@@ -304,7 +304,7 @@ filsys_desc_t filsys_getformat(int edition);
  * `force` proceeds despite a magic that matches neither byte order. */
 int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
                              uint64_t offset, const char *arch, int force,
-                             const char **errmsg);
+                             const char **errmsg, filsys_edition_t *via);
 
 /* ---- lifecycle --------------------------------------------------------- */
 

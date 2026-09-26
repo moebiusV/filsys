@@ -12,6 +12,7 @@
 
 #include "v7fs.h"
 #include "filsys_ops.h"
+#include "unixpc.h"
 #include "instrument.h"
 
 #include <errno.h>
@@ -34,40 +35,47 @@ static int flush_fs(filsys_edition_t *fs) {
 
 /* ---- lifecycle --------------------------------------------------------- */
 
+/* Close the image and drop a UNIX PC map.  Safe when no map is bound. */
+static int open_fail(filsys_edition_t *fs, int err) {
+    if (fs->fd >= 0)
+        close(fs->fd);
+    fs->fd = -1;
+    unixpc_unbind(fs);
+    return err;
+}
+
 int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
               const filsys_desc_t *proto, uint64_t offset) {
+    int bound = fs->disk_map != NULL;
     if (&fs->desc != proto)
         fs->desc = *proto;   /* copy the static descriptor fields */
     fs->readonly = readonly;
-    fs->base = offset;
-    fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
-    if (fs->fd < 0)
-        return -errno;
-    fs->io = &filsys_io_file;
+    /* A UNIX PC map already speaks slice-relative offsets.  fs->base is 0 in
+     * that view; the slice origin lives inside the map. */
+    fs->base = bound ? 0 : offset;
+    if (!bound) {
+        fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
+        if (fs->fd < 0)
+            return -errno;
+        fs->io = &filsys_io_file;
+    }
 
     if (fs->desc.dyn_bsize) {
         /* System V: the 512-byte superblock sits at a fixed byte offset (512),
          * not "block 1" -- that only coincides with byte 512 when the block size
-         * is 512.  s_type (offset 508) names the block size. */
+         * is 512.  s_type sits four bytes after the magic (508, or 500 on the
+         * packed UNIX PC superblock). */
         uint8_t probe[512];
-        if (fs->io->read(fs, probe, sizeof probe, 512 + (off_t)fs->base)) {
-            close(fs->fd);
-            fs->fd = -1;
-            return -EIO;
-        }
+        int mag = fs->desc.magic_off;
+        if (fs->io->read(fs, probe, sizeof probe, 512 + (off_t)fs->base))
+            return open_fail(fs, -EIO);
         if (!fs->desc.ignore_magic &&
-            fs->desc.bo->get32(probe + V7_SYSV_MAGIC_OFF) != V7_SYSV_MAGIC) {
-            close(fs->fd);
-            fs->fd = -1;
-            return -EINVAL;
-        }
-        uint32_t t = fs->desc.bo->get32(probe + V7_SYSV_TYPE_OFF);
+            fs->desc.bo->get32(probe + mag) != V7_SYSV_MAGIC)
+            return open_fail(fs, -EINVAL);
+        uint32_t t = fs->desc.bo->get32(probe + mag + 4);
         uint32_t bsize = t == V7_SYSV_Fs1b ? 512 : t == V7_SYSV_Fs2b ? 1024 : t == V7_SYSV_Fs4b ? 2048 : 0;
-        if (bsize == 0) {
-            close(fs->fd);
-            fs->fd = -1;
-            return -EINVAL;
-        }
+        if (bsize == 0)
+            return open_fail(fs, -EINVAL);
         /* The logical block size and the indirect-block entry count both follow
          * from s_type; the 4-byte daddr_t is fixed. */
         fs->desc.bsize = bsize;
@@ -78,24 +86,18 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
     if (fs->desc.dyn_bsize) {
         /* The System V superblock is a 512-byte struct at byte 512, whatever the
          * logical block size (for 1K/2K blocks it lives inside logical block 0). */
-        if (fs->io->read(fs, sb, 512, 512 + (off_t)fs->base)) {
-            close(fs->fd);
-            return -EIO;
-        }
+        if (fs->io->read(fs, sb, 512, 512 + (off_t)fs->base))
+            return open_fail(fs, -EIO);
     } else if (v7fs_read_block(fs, V7_SUPERB, sb)) {
-        close(fs->fd);
-        return -EIO;
+        return open_fail(fs, -EIO);
     }
     uint16_t (*get16)(const uint8_t *) = fs->desc.bo->get16;
     uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
     if (fs->desc.sb_decode) {
         /* V8-family: the rearranged superblock is decoded by the format's own
          * codec (v8_sb_decode), which also validates the cache counts. */
-        if (fs->desc.sb_decode(fs, sb)) {
-            close(fs->fd);
-            fs->fd = -1;
-            return -EINVAL;
-        }
+        if (fs->desc.sb_decode(fs, sb))
+            return open_fail(fs, -EINVAL);
     } else if (fs->desc.isize_count) {
         /* V6: 16-bit superblock (s_fsize and the free cache are 2 bytes). */
         fs->isize  = get16(sb + 0);
@@ -124,21 +126,15 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
         /* V8-family bitmap forms: load the free-space bitmap into core (from
          * the superblock for the in-superblock form, from its blocks for the
          * out-of-superblock v10 form). */
-        if (v8_bitmap_load(fs, sb)) {
-            close(fs->fd);
-            fs->fd = -1;
-            return -EIO;
-        }
+        if (v8_bitmap_load(fs, sb))
+            return open_fail(fs, -EIO);
     }
     /* The free/inode cache counts are bounded by the cache depth.  A value past
      * it means this superblock was mis-decoded (the wrong edition, e.g. a V7
      * volume opened as V6) -- reject before the free-list walk reads cur[nfree]
      * out of bounds. */
-    if (fs->fl.nfree > fs->desc.nicfree || fs->fl.ninode > fs->desc.nicinod) {
-        close(fs->fd);
-        fs->fd = -1;
-        return -EINVAL;
-    }
+    if (fs->fl.nfree > fs->desc.nicfree || fs->fl.ninode > fs->desc.nicinod)
+        return open_fail(fs, -EINVAL);
     /* s_tfree/s_tinode carry the true free-space totals (v7fs_makefree writes
      * them); the 50/100-entry caches are only the in-core spill.  Read them so
      * statfs can report real free space rather than the cache depth.  V6 has no
@@ -169,26 +165,26 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
         /* Xenix carries a magic at superblock offset 1016; System V carries one
          * at 504.  Validate it rather than mis-decoding a foreign volume named
          * with this edition. */
-        close(fs->fd);
-        fs->fd = -1;
-        return -EINVAL;
+        return open_fail(fs, -EINVAL);
     }
 
     /* Reject a superblock that claims more disk than the image file actually
      * holds, one with no data area, or an i-list too small to subtract 2 from
      * (`(isize - 2)` underflows when isize is 0 or 1, turning the inode walk
      * into a multi-gigabyte loop).  Without this, a corrupt image can make
-     * the checker (and directory readers) allocate gigabytes. */
-    uint64_t imgsize;
-    if (filsys_dev_size(fs->fd, &imgsize) != 0 ||
+     * the checker (and directory readers) allocate gigabytes.  A UNIX PC map
+     * limits this to the slice's logical length, not the raw file: a corrupt
+     * s_fsize that merely fits in the file must still be rejected. */
+    uint64_t rawsize = 0;
+    int sized = filsys_dev_size(fs->fd, &rawsize) == 0;
+    uint64_t limit = fs->disk_map ? fs->imgsize : rawsize;
+    if (!sized ||
         fs->isize < (fs->desc.isize_count ? 1 : 2) ||
-        fs->base + (uint64_t)fs->fsize * fs->desc.bsize > imgsize ||
-        fs->fsize <= v7_data_first(fs)) {
-        close(fs->fd);
-        fs->fd = -1;
-        return -EINVAL;
-    }
-    fs->imgsize = imgsize;
+        fs->base + (uint64_t)fs->fsize * fs->desc.bsize > limit ||
+        fs->fsize <= v7_data_first(fs))
+        return open_fail(fs, -EINVAL);
+    if (!fs->disk_map)
+        fs->imgsize = rawsize;
     return 0;
 }
 
@@ -207,6 +203,7 @@ int v7fs_close(filsys_edition_t *fs) {
         close(fs->fd);
         fs->fd = -1;
     }
+    unixpc_unbind(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->v8_bits, (size_t)(fs->v8_nbits + 7) / 8);
     fs->v8_bits = NULL;
     return rc;
@@ -894,42 +891,55 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
 {
     (void)bsize;
+    /* Flat sysvr2 is pack4 with the magic at 504.  A UNIX PC open clears
+     * pack4 and moves the magic to 496; the same helpers then name every
+     * other field, so the flat offsets do not move. */
+    int pack4 = fmt->desc.pack4;
+    int mag = fmt->desc.magic_off;
+    int fsize_off = sb_fsize_off(pack4);
+    int nfree_off = sb_nfree_off(pack4);
+    int free_off = sb_free_off(pack4);
+    int ninode_off = sb_ninode_off(pack4, fmt->desc.nicfree);
+    /* Flat sysvr2 keeps df_nfree_wid 2 and a pack4 chain (array at 4), so
+     * this is still offset 4.  UNIX PC chain blocks are the same shape with
+     * a 32-bit count; df_nfree_wid 4 names that without moving the flat path. */
+    int chain_off = fmt->desc.df_nfree_wid == 4 ? 4 : fb_free_off(pack4);
     uint8_t sb[V7_MAXBSIZE];
     if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
         return 0;
     int le;
-    if (bo_get32le(sb + 504) == V7_SYSV_MAGIC)      le = 1;
-    else if (bo_get32be(sb + 504) == V7_SYSV_MAGIC) le = 0;
+    if (bo_get32le(sb + mag) == V7_SYSV_MAGIC)      le = 1;
+    else if (bo_get32be(sb + mag) == V7_SYSV_MAGIC) le = 0;
     else return 0;
     res->conf = FILSYS_PROBE_MAGIC;   /* the magic word matched */
 
     uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
     uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
 
-    if (g16(sb + 8) == 0xffff) {
+    if (g16(sb + nfree_off) == 0xffff) {
         res->class = "AFS";
         return 1;
     }
-    uint32_t t = g32(sb + 508);
+    uint32_t t = g32(sb + mag + 4);
     int bsz = t == 1 ? 512 : t == 2 ? 1024 : t == 3 ? 2048 : 0;
     if (bsz == 0)
         return 0;
     uint16_t isz = g16(sb + 0);
-    uint16_t nfree = g16(sb + 8), ninode = g16(sb + 212);
-    if (nfree > V7_NICFREE || ninode > V7_NICINOD)
+    uint16_t nfree = g16(sb + nfree_off), ninode = g16(sb + ninode_off);
+    if (nfree > fmt->desc.nicfree || ninode > V7_NICINOD)
         return 0;
-    uint32_t fsz = g32(sb + 4);
+    uint32_t fsz = g32(sb + fsize_off);
     if (fsz <= isz || base + (uint64_t)fsz * bsz > nbytes)
         return 0;
     for (int i = 0; i < nfree; i++) {
-        uint32_t fb = g32(sb + 12 + 4 * i);
+        uint32_t fb = g32(sb + free_off + 4 * i);
         if (fb != 0 && (fb < isz || fb >= fsz))
             return 0;
     }
     uint32_t s = 0;
     const char *why = NULL;
-    if (probe_walk_chain(fmt, io, g32(sb + 12), isz, fsz, base, bsz, V7_NICFREE, 4,
-                         g16, g32, 4, &s, &why) < 0) {
+    if (probe_walk_chain(fmt, io, g32(sb + free_off), isz, fsz, base, bsz,
+                         fmt->desc.nicfree, 4, g16, g32, chain_off, &s, &why) < 0) {
         res->class = probe_sysv_class(sb, g32); res->why = why;
         res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = bsz;
         return 2;

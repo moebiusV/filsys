@@ -1,0 +1,456 @@
+/* unixpc.c - UNIX PC / 3B1 volume home block and spare-sector map.
+ *
+ * Sector 0 is read through the inner filsys_io_t before the slice translation
+ * is installed.  After unixpc_bind(), fs->io offsets are bytes within the
+ * selected slice; each 512-byte half is mapped to a physical LBA.  The last
+ * sector of a track is a spare and is written only as a bad-block alternate.
+ *
+ * SPDX-License-Identifier: ISC
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include "unixpc.h"
+#include "byteorder.h"
+#include "filsys.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    UNIXPC_NEWPART = 0x08,
+    UNIXPC_BBT_CELLS = 128,          /* 1024 / 8 */
+    UNIXPC_BBT_MAX = 128             /* HDMAXBADBLK: one block of entries */
+};
+
+struct unixpc_bad {
+    uint32_t bad_lba;
+    uint32_t alt_lba;
+};
+
+struct unixpc_map {
+    const filsys_io_t *inner;
+    unixpc_vhb_t vhb;
+    uint32_t origin;                 /* absolute logical block of slice byte 0 */
+    uint32_t nblocks;
+    uint64_t logical_bytes;
+    uint64_t phys_off;
+    uint64_t phys_len;
+    struct unixpc_bad bad[UNIXPC_BBT_MAX];
+    int nbad;
+};
+
+static uint32_t sum32(const uint8_t *p, size_t n) {
+    uint32_t s = 0;
+    for (size_t i = 0; i + 4 <= n; i += 4)
+        s += bo_get32be(p + i);
+    return s;
+}
+
+static int fail(const char **why, const char *msg) {
+    if (why)
+        *why = msg;
+    return -EINVAL;
+}
+
+int unixpc_parse_vhb(const uint8_t sec[UNIXPC_SECTOR], unixpc_vhb_t *out,
+                     const char **why) {
+    memset(out, 0, sizeof *out);
+    if (bo_get32be(sec) != UNIXPC_MAGIC)
+        return fail(why, "not a UNIX PC volume");
+    if (sum32(sec, UNIXPC_SECTOR) != 0xffffffffu)
+        return fail(why, "bad volume home block checksum");
+    out->cyls = bo_get16be(sec + 14);
+    out->heads = bo_get16be(sec + 16);
+    out->psectrk = bo_get16be(sec + 18);
+    out->pseccyl = bo_get16be(sec + 20);
+    out->flags = sec[22];
+    out->sectorsz = bo_get16be(sec + 24);
+    out->newstyle = (out->flags & UNIXPC_NEWPART) != 0;
+    if (out->sectorsz != UNIXPC_SECTOR)
+        return fail(why, "sector size is not 512");
+    if (out->psectrk < 2)
+        return fail(why, "physical sectors per track < 2");
+    if (out->heads == 0 || out->cyls == 0 ||
+        (uint32_t)out->pseccyl != (uint32_t)out->heads * out->psectrk)
+        return fail(why, "sectors per cylinder do not match heads");
+    out->tracks = (uint32_t)out->cyls * out->heads;
+    /* Even sector count per track, in 1024-byte blocks.  The odd sector is
+     * the spare and is not part of the logical map. */
+    out->blocks_per_track =
+        (uint32_t)(out->psectrk - (out->psectrk & 1)) * out->sectorsz / 1024;
+    if (out->blocks_per_track == 0)
+        return fail(why, "logical blocks per track is zero");
+    for (int i = 0; i < UNIXPC_NSLICE; i++) {
+        const uint8_t *p = sec + 26 + 4 * i;
+        if (out->newstyle) {
+            out->part_start[i] = bo_get32be(p);
+        } else {
+            out->part_start[i] = bo_get16be(p);
+            out->part_count[i] = bo_get16be(p + 2);
+        }
+        if (out->part_start[i] > out->tracks)
+            return fail(why, "slice start past end of disk");
+    }
+    out->loader_blk = bo_get32be(sec + 90);
+    out->loader_len = bo_get16be(sec + 94);
+    out->bbt_blk = bo_get32be(sec + 96);
+    out->bbt_len = bo_get16be(sec + 100);
+    if (why)
+        *why = NULL;
+    return 0;
+}
+
+int unixpc_slice(const unixpc_vhb_t *v, int slice,
+                 uint32_t *origin, uint32_t *nblocks, const char **why) {
+    if (slice < 0 || slice >= UNIXPC_NSLICE)
+        return fail(why, "slice number out of range");
+    uint32_t start = v->part_start[slice];
+    if (slice != 0 && start == 0) {
+        if (why)
+            *why = "slice is absent";
+        return -ENOENT;
+    }
+    uint32_t next = v->tracks;
+    for (int i = 0; i < UNIXPC_NSLICE; i++) {
+        if (i == slice)
+            continue;
+        uint32_t s = v->part_start[i];
+        if (i != 0 && s == 0)
+            continue;
+        if (s > start && s < next)
+            next = s;
+    }
+    uint32_t bpt = v->blocks_per_track;
+    if (!v->newstyle) {
+        uint32_t count = v->part_count[slice];
+        if (count == 0)
+            return fail(why, "slice length is zero");
+        uint64_t end = (uint64_t)start * bpt + count;
+        if (end > (uint64_t)next * bpt)
+            return fail(why, "old-style slice crosses the next partition");
+        if (end > (uint64_t)v->tracks * bpt)
+            return fail(why, "slice extends past the disk");
+        *origin = start * bpt;
+        *nblocks = count;
+    } else {
+        if (next <= start)
+            return fail(why, "slice length is zero");
+        *origin = start * bpt;
+        *nblocks = (next - start) * bpt;
+    }
+    if (*nblocks == 0)
+        return fail(why, "slice length is zero");
+    if (why)
+        *why = NULL;
+    return 0;
+}
+
+int unixpc_map_block(const unixpc_vhb_t *v, uint32_t block,
+                     uint32_t lba[2], const char **why) {
+    uint64_t maxb = (uint64_t)v->tracks * v->blocks_per_track;
+    if ((uint64_t)block >= maxb)
+        return fail(why, "logical block past end of disk");
+    uint32_t bpt = v->blocks_per_track;
+    uint32_t track = block / bpt;
+    uint32_t index = block % bpt;
+    uint32_t first = track * v->psectrk + index * 2;
+    uint32_t sec0 = index * 2;
+    uint32_t sec1 = sec0 + 1;
+    if (sec0 >= (uint32_t)(v->psectrk - 1) || sec1 >= (uint32_t)(v->psectrk - 1))
+        return fail(why, "logical block maps onto the spare sector");
+    uint32_t nsec = v->tracks * v->psectrk;
+    if (first + 1 >= nsec)
+        return fail(why, "logical block past end of disk");
+    lba[0] = first;
+    lba[1] = first + 1;
+    if (why)
+        *why = NULL;
+    return 0;
+}
+
+/* One 1024-byte bad-block table block.  Cell 0 is the checksum (cyl+badblk)
+ * and the link to the next table block (altblk; 0 ends the chain).  Its
+ * nxtind is the count of entries that follow.  Later cells are four
+ * big-endian ushorts: cylinder, physical sector within the cylinder,
+ * alternate track on that cylinder, next cell. */
+static int bbt_block(struct unixpc_map *m, const uint8_t *blk, int last,
+                     uint16_t *next_out, const char **why) {
+    if (sum32(blk, 1024) != 0xffffffffu)
+        return fail(why, "bad block table checksum");
+    uint16_t next = bo_get16be(blk + 4);
+    uint16_t count = bo_get16be(blk + 6);
+    if (!last && next == 0)
+        return fail(why, "bad block table ends before its declared length");
+    if (last && next != 0)
+        return fail(why, "bad block table continues past its length");
+    if (count >= UNIXPC_BBT_CELLS)
+        return fail(why, "bad block table index leaves the table");
+    if (m->nbad + count > UNIXPC_BBT_MAX)
+        return fail(why, "bad block table index leaves the table");
+
+    struct {
+        uint16_t cyl, bad, alt, nxt;
+    } cell[UNIXPC_BBT_CELLS];
+    for (int i = 1; i <= count; i++) {
+        const uint8_t *p = blk + i * 8;
+        cell[i].cyl = bo_get16be(p);
+        cell[i].bad = bo_get16be(p + 2);
+        cell[i].alt = bo_get16be(p + 4);
+        cell[i].nxt = bo_get16be(p + 6);
+        if (cell[i].cyl >= m->vhb.cyls)
+            return fail(why, "bad block table names another cylinder");
+        if (cell[i].bad >= m->vhb.pseccyl)
+            return fail(why, "bad block sector is outside its cylinder");
+        if (cell[i].alt >= m->vhb.heads)
+            return fail(why, "bad block table names another cylinder");
+    }
+    for (int i = 1; i <= count; i++) {
+        uint8_t seen[UNIXPC_BBT_CELLS] = {0};
+        int idx = i;
+        uint16_t cyl = cell[i].cyl;
+        for (;;) {
+            if (idx == 0)
+                break;
+            if (idx < 1 || idx > count || idx >= UNIXPC_BBT_CELLS)
+                return fail(why, "bad block table index leaves the table");
+            if (seen[idx])
+                return fail(why, "bad block table cycle");
+            seen[idx] = 1;
+            if (cell[idx].cyl != cyl)
+                return fail(why, "bad block table names another cylinder");
+            idx = cell[idx].nxt;
+        }
+    }
+    for (int i = 1; i <= count; i++) {
+        uint32_t bad_lba = (uint32_t)cell[i].cyl * m->vhb.pseccyl + cell[i].bad;
+        uint32_t alt_lba = (uint32_t)cell[i].cyl * m->vhb.pseccyl
+                         + (uint32_t)cell[i].alt * m->vhb.psectrk
+                         + (uint32_t)(m->vhb.psectrk - 1);
+        for (int j = 0; j < m->nbad; j++) {
+            if (m->bad[j].bad_lba == bad_lba)
+                return fail(why, "bad block listed twice");
+            if (m->bad[j].bad_lba == alt_lba || m->bad[j].alt_lba == bad_lba)
+                return fail(why, "bad block replacement is itself bad");
+        }
+        for (int j = 1; j <= count; j++) {
+            uint32_t other = (uint32_t)cell[j].cyl * m->vhb.pseccyl + cell[j].bad;
+            if (other == alt_lba)
+                return fail(why, "bad block replacement is itself bad");
+        }
+        m->bad[m->nbad].bad_lba = bad_lba;
+        m->bad[m->nbad].alt_lba = alt_lba;
+        m->nbad++;
+    }
+    *next_out = next;
+    if (why)
+        *why = NULL;
+    return 0;
+}
+
+static int read_logical(filsys_edition_t *fs, const filsys_io_t *inner,
+                        const unixpc_vhb_t *v, uint32_t block, uint8_t *buf,
+                        const char **why) {
+    uint32_t lba[2];
+    if (unixpc_map_block(v, block, lba, why))
+        return -EINVAL;
+    if (inner->read(fs, buf, UNIXPC_SECTOR, (off_t)lba[0] * UNIXPC_SECTOR) ||
+        inner->read(fs, buf + UNIXPC_SECTOR, UNIXPC_SECTOR,
+                    (off_t)lba[1] * UNIXPC_SECTOR))
+        return fail(why, "bad block table block is unreadable");
+    return 0;
+}
+
+static int load_bbt(filsys_edition_t *fs, struct unixpc_map *m, const char **why) {
+    if (m->vhb.bbt_len == 0)
+        return fail(why, "bad block table is absent");
+    if (m->vhb.bbt_len > 8)
+        return fail(why, "bad block table continues past its length");
+    const filsys_io_t *inner = m->inner;
+    uint32_t blkno = m->vhb.bbt_blk;
+    uint8_t blk[1024];
+    for (int n = 0; n < m->vhb.bbt_len; n++) {
+        uint16_t next = 0;
+        if (read_logical(fs, inner, &m->vhb, blkno, blk, why))
+            return -EINVAL;
+        if (bbt_block(m, blk, n + 1 == m->vhb.bbt_len, &next, why))
+            return -EINVAL;
+        blkno = next;
+    }
+    return 0;
+}
+
+static const filsys_io_t unixpc_io;
+
+int unixpc_bind(filsys_edition_t *fs, int slice, const char **why) {
+    if (!fs->io)
+        fs->io = &filsys_io_file;
+    const filsys_io_t *inner = fs->io;
+    uint8_t sec[UNIXPC_SECTOR];
+    if (inner->read(fs, sec, sizeof sec, 0))
+        return fail(why, "cannot read volume home block");
+    struct unixpc_map *m = filsys_alloc(FILSYS_AL_MOUNT, sizeof *m, 1);
+    if (!m)
+        return fail(why, "out of memory");
+    m->inner = inner;
+    if (unixpc_parse_vhb(sec, &m->vhb, why)) {
+        filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
+        return -EINVAL;
+    }
+    uint32_t origin = 0, nblocks = 0;
+    int rc = unixpc_slice(&m->vhb, slice, &origin, &nblocks, why);
+    if (rc) {
+        filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
+        return rc;
+    }
+    m->origin = origin;
+    m->nblocks = nblocks;
+    m->logical_bytes = (uint64_t)nblocks * 1024;
+    uint32_t bpt = m->vhb.blocks_per_track;
+    uint32_t start_track = origin / bpt;
+    uint32_t ntracks = (nblocks + bpt - 1) / bpt;
+    m->phys_off = (uint64_t)start_track * m->vhb.psectrk * UNIXPC_SECTOR;
+    m->phys_len = (uint64_t)ntracks * m->vhb.psectrk * UNIXPC_SECTOR;
+    uint64_t sz = 0;
+    if (filsys_dev_size(fs->fd, &sz) != 0 || m->phys_off + m->phys_len > sz) {
+        filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
+        return fail(why, "slice extends past the disk");
+    }
+    if (load_bbt(fs, m, why)) {
+        filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
+        return -EINVAL;
+    }
+    fs->disk_map = m;
+    fs->imgsize = m->logical_bytes;
+    fs->io = &unixpc_io;
+    if (why)
+        *why = NULL;
+    return 0;
+}
+
+void unixpc_unbind(filsys_edition_t *fs) {
+    if (!fs || !fs->disk_map)
+        return;
+    struct unixpc_map *m = fs->disk_map;
+    if (fs->io == &unixpc_io && m->inner)
+        fs->io = m->inner;
+    filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
+    fs->disk_map = NULL;
+}
+
+int unixpc_phys_span(const filsys_edition_t *fs, uint64_t *off, uint64_t *len) {
+    if (!fs->disk_map)
+        return -EINVAL;
+    const struct unixpc_map *m = fs->disk_map;
+    *off = m->phys_off;
+    *len = m->phys_len;
+    return 0;
+}
+
+void unixpc_pack_sysv(filsys_desc_t *d) {
+    /* R4 carries s_state where this packing puts s_type.  Only sysvr2. */
+    if (d->magic == 0xfd187e20u && d->dyn_bsize && !d->has_state) {
+        d->pack4 = 0;
+        d->has_dinfo = 1;
+        d->magic_off = 496;
+        /* Superblock s_nfree stays a uint16 at the packed offset.  Chain
+         * blocks on this disk store a 32-bit count and a 4-byte-aligned
+         * address list, which df_nfree_wid selects. */
+        d->df_nfree_wid = 4;
+    }
+}
+
+int unixpc_parse_spec(const char *spec, int *slice, int *slice_set,
+                      const char **why) {
+    *slice = 0;
+    *slice_set = 0;
+    if (strncmp(spec, "unixpc", 6) != 0 || (spec[6] != '\0' && spec[6] != ','))
+        return fail(why, "unknown disk type");
+    const char *p = spec + 6;
+    while (*p) {
+        if (*p != ',')
+            return fail(why, "bad unixpc disk option");
+        p++;
+        if (strncmp(p, "slice=", 6) != 0)
+            return fail(why, "bad unixpc disk option");
+        p += 6;
+        char *end = NULL;
+        long v = strtol(p, &end, 10);
+        if (end == p || (*end != '\0' && *end != ',') || v < 0 || v >= UNIXPC_NSLICE)
+            return fail(why, "bad unixpc slice");
+        *slice = (int)v;
+        *slice_set = 1;
+        p = end;
+    }
+    if (why)
+        *why = NULL;
+    return 0;
+}
+
+static int remap_lba(const struct unixpc_map *m, uint32_t phys, uint32_t *out,
+                     int *is_alt) {
+    *is_alt = 0;
+    for (int i = 0; i < m->nbad; i++) {
+        if (m->bad[i].bad_lba == phys) {
+            *out = m->bad[i].alt_lba;
+            *is_alt = 1;
+            return 0;
+        }
+    }
+    *out = phys;
+    return 0;
+}
+
+/* off is a byte offset in the slice.  Split on 512-byte halves so one side
+ * of a logical block can be remapped and the other not. */
+static int unixpc_xfer(filsys_edition_t *fs, void *buf, size_t n, off_t off, int write) {
+    struct unixpc_map *m = fs->disk_map;
+    if (!m || !m->inner)
+        return -EIO;
+    if (write && fs->readonly)
+        return -EROFS;
+    if (off < 0)
+        return -EINVAL;
+    uint64_t u = (uint64_t)off;
+    if (n > m->logical_bytes || u > m->logical_bytes - n)
+        return -EINVAL;
+    uint8_t *p = buf;
+    while (n) {
+        uint32_t sec = (uint32_t)(u / UNIXPC_SECTOR);
+        uint32_t blk = sec / 2;
+        int half = (int)(sec % 2);
+        size_t into = (size_t)(u % UNIXPC_SECTOR);
+        size_t chunk = UNIXPC_SECTOR - into;
+        if (chunk > n)
+            chunk = n;
+        uint32_t lba[2];
+        const char *why = NULL;
+        if (unixpc_map_block(&m->vhb, m->origin + blk, lba, &why))
+            return -EIO;
+        uint32_t phys = lba[half];
+        int is_alt = 0;
+        if (remap_lba(m, phys, &phys, &is_alt))
+            return -EIO;
+        /* A spare is written only when it is the alternate for this half. */
+        if ((phys % m->vhb.psectrk) == (uint32_t)(m->vhb.psectrk - 1) && !is_alt)
+            return -EIO;
+        off_t poff = (off_t)phys * UNIXPC_SECTOR + (off_t)into;
+        int rc = write ? m->inner->write(fs, p, chunk, poff)
+                       : m->inner->read(fs, p, chunk, poff);
+        if (rc)
+            return rc;
+        p += chunk;
+        n -= chunk;
+        u += chunk;
+    }
+    return 0;
+}
+
+static int unixpc_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
+    return unixpc_xfer(fs, buf, n, off, 0);
+}
+
+static int unixpc_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
+    return unixpc_xfer(fs, (void *)buf, n, off, 1);
+}
+
+static const filsys_io_t unixpc_io = { unixpc_read, unixpc_write };

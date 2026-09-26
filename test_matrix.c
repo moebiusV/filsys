@@ -19,6 +19,7 @@
 #include "v7fs.h"
 #include "filsys_ops.h"
 #include "pdp7fs.h"
+#include "unixpc.h"
 #include "instrument.h"
 #include <errno.h>
 #include <stdio.h>
@@ -2152,6 +2153,638 @@ static void bmap_extent(void) {
     unlink(img);
 }
 
+/* Sector 0 of the 186 MB image, bytes past this prefix are zero. */
+static const uint8_t vhb_186_prefix[] = {
+    0x55, 0x51, 0x56, 0x51, 0x05, 0xe9, 0x4d, 0xca, 0x57, 0x49, 0x4e, 0x43, 0x48, 0x45, 0x05, 0x78,
+    0x00, 0x10, 0x00, 0x11, 0x01, 0x10, 0x08, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x10, 0x00, 0x00, 0x02, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x17,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x01
+};
+
+static int contains(const uint8_t *p, size_t n, const char *s) {
+    size_t m = strlen(s);
+    if (m > n)
+        return 0;
+    for (size_t i = 0; i + m <= n; i++)
+        if (memcmp(p + i, s, m) == 0)
+            return 1;
+    return 0;
+}
+
+static void vhb_finish(uint8_t sec[512]) {
+    bo_put32be(sec + 4, 0);
+    uint32_t sum = 0;
+    for (int i = 0; i < 128; i++)
+        sum += bo_get32be(sec + 4 * i);
+    bo_put32be(sec + 4, 0xffffffffu - sum);
+}
+
+/* Hand-built label.  starts[i] == 0 means "absent" for i != 0.  newstyle=0
+ * stores a 16-bit start and a 16-bit block count in each partition word. */
+static void vhb_build(uint8_t sec[512], uint16_t cyls, uint16_t heads, uint16_t psectrk,
+                      int newstyle, const uint32_t *start, const uint16_t *count) {
+    memset(sec, 0, 512);
+    bo_put32be(sec, UNIXPC_MAGIC);
+    memcpy(sec + 8, "WINCHE", 6);
+    bo_put16be(sec + 14, cyls);
+    bo_put16be(sec + 16, heads);
+    bo_put16be(sec + 18, psectrk);
+    bo_put16be(sec + 20, (uint16_t)(heads * psectrk));
+    sec[22] = newstyle ? 0x08 : 0;
+    bo_put16be(sec + 24, 512);
+    for (int i = 0; i < 16; i++) {
+        if (newstyle)
+            bo_put32be(sec + 26 + 4 * i, start ? start[i] : 0);
+        else {
+            bo_put16be(sec + 26 + 4 * i, start ? (uint16_t)start[i] : 0);
+            bo_put16be(sec + 28 + 4 * i, count ? count[i] : 0);
+        }
+    }
+    bo_put32be(sec + 90, 2);  /* loader block */
+    bo_put16be(sec + 94, 1);
+    bo_put32be(sec + 96, 1);  /* bad-block table block */
+    bo_put16be(sec + 100, 1);
+    vhb_finish(sec);
+}
+
+static void bbt_checksum(uint8_t blk[1024]) {
+    bo_put32be(blk, 0);
+    uint32_t sum = 0;
+    for (int i = 0; i < 256; i++)
+        sum += bo_get32be(blk + 4 * i);
+    bo_put32be(blk, 0xffffffffu - sum);
+}
+
+static void unixpc_header_tests(void) {
+    uint8_t sec[512];
+    memset(sec, 0, sizeof sec);
+    memcpy(sec, vhb_186_prefix, sizeof vhb_186_prefix);
+    unixpc_vhb_t v;
+    const char *why = NULL;
+    ok("186 MB header parses", unixpc_parse_vhb(sec, &v, &why) == 0);
+    ok("186 MB geometry 1400/16/17",
+       v.cyls == 1400 && v.heads == 16 && v.psectrk == 17 && v.sectorsz == 512);
+    ok("186 MB slices at 0, 16, 516",
+       v.part_start[0] == 0 && v.part_start[1] == 16 && v.part_start[2] == 516 &&
+       v.part_start[3] == 0);
+    ok("186 MB loader and bad-block records",
+       v.loader_blk == 2 && v.loader_len == 23 && v.bbt_blk == 1 && v.bbt_len == 1);
+    uint32_t origin = 0, nblocks = 0;
+    ok("186 MB slice 2",
+       unixpc_slice(&v, 2, &origin, &nblocks, &why) == 0 &&
+       origin == 516u * 8 && nblocks == 175072);
+    sec[4] ^= 0x01;
+    ok("flipped checksum fails", unixpc_parse_vhb(sec, &v, &why) != 0);
+
+    uint32_t st[16] = {0};
+    vhb_build(sec, 32, 4, 17, 1, st, NULL);
+    ok("32/4/17 header parses", unixpc_parse_vhb(sec, &v, &why) == 0);
+    ok("32/4/17 is not special-cased",
+       v.cyls == 32 && v.heads == 4 && v.psectrk == 17 && v.blocks_per_track == 8);
+
+    /* The 67 MB label's geometry and slice starts, built the same way. */
+    st[0] = 0; st[1] = 8; st[2] = 633;
+    vhb_build(sec, 1024, 8, 17, 1, st, NULL);
+    ok("67 MB geometry header parses", unixpc_parse_vhb(sec, &v, &why) == 0);
+    ok("67 MB slice 2",
+       v.cyls == 1024 && v.heads == 8 && v.psectrk == 17 &&
+       unixpc_slice(&v, 2, &origin, &nblocks, &why) == 0 &&
+       origin == 633u * 8 && nblocks == 60472);
+
+    uint32_t lba[2];
+    unixpc_vhb_t g186 = {0};
+    memset(sec, 0, sizeof sec);
+    memcpy(sec, vhb_186_prefix, sizeof vhb_186_prefix);
+    unixpc_parse_vhb(sec, &g186, &why);
+    ok("root block maps to 14588/14589",
+       unixpc_map_block(&g186, 516u * 8 + 2737, lba, &why) == 0 &&
+       lba[0] == 14588 && lba[1] == 14589);
+    vhb_build(sec, 32, 4, 17, 1, NULL, NULL);
+    unixpc_parse_vhb(sec, &v, &why);
+    ok("32/4/17 block 0 is LBAs 0 and 1",
+       unixpc_map_block(&v, 0, lba, &why) == 0 && lba[0] == 0 && lba[1] == 1);
+    ok("32/4/17 block 8 is LBA 17 not 16",
+       unixpc_map_block(&v, 8, lba, &why) == 0 && lba[0] == 17 && lba[1] == 18);
+    ok("one block past the disk fails",
+       unixpc_map_block(&v, 32u * 4 * 8, lba, &why) != 0);
+
+    uint32_t ost[16] = {0, 2, 10};
+    uint16_t ocnt[16] = {16, 1000, 8};
+    vhb_build(sec, 32, 4, 17, 0, ost, ocnt);
+    ok("old-style header parses", unixpc_parse_vhb(sec, &v, &why) == 0 && !v.newstyle);
+    ok("old-style count that crosses the next start fails",
+       unixpc_slice(&v, 1, &origin, &nblocks, &why) != 0);
+}
+
+static int write_bbt_image(const char *path, const uint8_t bbt[1024], uint16_t cyls,
+                           uint16_t heads) {
+    uint8_t sec[512];
+    uint32_t st[16] = {0};
+    vhb_build(sec, cyls, heads, 17, 1, st, NULL);
+    unixpc_vhb_t v;
+    const char *why = NULL;
+    if (unixpc_parse_vhb(sec, &v, &why))
+        return -1;
+    uint64_t bytes = (uint64_t)v.tracks * v.psectrk * 512;
+    int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return -1;
+    if (ftruncate(fd, (off_t)bytes) < 0) { close(fd); return -1; }
+    uint32_t lba[2];
+    if (unixpc_map_block(&v, 1, lba, &why)) { close(fd); return -1; }
+    if (pwrite(fd, sec, 512, 0) != 512 ||
+        pwrite(fd, bbt, 512, (off_t)lba[0] * 512) != 512 ||
+        pwrite(fd, bbt + 512, 512, (off_t)lba[1] * 512) != 512) {
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    return 0;
+}
+
+static void unixpc_badblock_tests(void) {
+    const char *img = "test_matrix_unixpc_bbt.img";
+    uint8_t bbt[1024];
+    memset(bbt, 0, sizeof bbt);
+    /* cyl 0, physical sector 8 (not the label), alternate track 1. */
+    bo_put16be(bbt + 6, 1);
+    bo_put16be(bbt + 8, 0);
+    bo_put16be(bbt + 10, 8);
+    bo_put16be(bbt + 12, 1);
+    bo_put16be(bbt + 14, 0);
+    bbt_checksum(bbt);
+    unlink(img);
+    if (write_bbt_image(img, bbt, 4, 2)) { ok("bbt image", 0); return; }
+    /* Logical block 4 is LBAs 8 and 9.  Spare of track 1 is LBA 33. */
+    int fd = open(img, O_RDWR);
+    uint8_t bad[512], spare[512];
+    memset(bad, 0x11, sizeof bad);
+    memset(spare, 0x22, sizeof spare);
+    pwrite(fd, bad, 512, 8 * 512);
+    pwrite(fd, spare, 512, 33 * 512);
+    close(fd);
+
+    filsys_edition_t ed = {0};
+    ed.fd = open(img, O_RDONLY);
+    ed.io = &filsys_io_file;
+    const char *why = NULL;
+    int rc = unixpc_bind(&ed, 0, &why);
+    ok("bad-block table binds", rc == 0);
+    uint8_t got[512];
+    ok("read of bad sector returns the spare",
+       rc == 0 && ed.io->read(&ed, got, 512, 4 * 1024) == 0 && memcmp(got, spare, 512) == 0);
+    unixpc_unbind(&ed);
+    if (ed.fd >= 0)
+        close(ed.fd);
+
+    /* nxtind cycle: entry 1 -> 2 -> 1. */
+    memset(bbt, 0, sizeof bbt);
+    bo_put16be(bbt + 6, 2);
+    bo_put16be(bbt + 8, 0); bo_put16be(bbt + 10, 1); bo_put16be(bbt + 12, 0); bo_put16be(bbt + 14, 2);
+    bo_put16be(bbt + 16, 0); bo_put16be(bbt + 18, 2); bo_put16be(bbt + 20, 1); bo_put16be(bbt + 22, 1);
+    bbt_checksum(bbt);
+    write_bbt_image(img, bbt, 4, 2);
+    ed = (filsys_edition_t){0};
+    ed.fd = open(img, O_RDONLY);
+    ed.io = &filsys_io_file;
+    ok("nxtind cycle fails", unixpc_bind(&ed, 0, &why) != 0);
+    if (ed.fd >= 0)
+        close(ed.fd);
+
+    /* Replacement (cyl 0 track 1 spare, sector 33) is itself listed bad. */
+    memset(bbt, 0, sizeof bbt);
+    bo_put16be(bbt + 6, 2);
+    bo_put16be(bbt + 8, 0); bo_put16be(bbt + 10, 0); bo_put16be(bbt + 12, 1); bo_put16be(bbt + 14, 2);
+    bo_put16be(bbt + 16, 0); bo_put16be(bbt + 18, 33); bo_put16be(bbt + 20, 0); bo_put16be(bbt + 22, 0);
+    bbt_checksum(bbt);
+    write_bbt_image(img, bbt, 4, 2);
+    ed = (filsys_edition_t){0};
+    ed.fd = open(img, O_RDONLY);
+    ed.io = &filsys_io_file;
+    ok("replacement that is itself bad fails", unixpc_bind(&ed, 0, &why) != 0);
+    if (ed.fd >= 0)
+        close(ed.fd);
+    unlink(img);
+}
+
+static int mkfs_sysv_be(const char *img, uint32_t blocks) {
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return -1;
+    if (ftruncate(fd, (off_t)blocks * 1024) < 0) { close(fd); return -1; }
+    filsys_mkfs_opts_t opts;
+    memset(&opts, 0, sizeof opts);
+    opts.blocks = blocks;
+    opts.bsize = 1024;
+    opts.arch = "68k";
+    uint64_t written = 0;
+    const char *err = NULL;
+    int rc = filsys_mkfs(FILSYS_SVR2, &filsys_io_file, fd, 0, &opts, &written, &err);
+    if (rc == 0 && written && ftruncate(fd, (off_t)written) < 0)
+        rc = -1;
+    close(fd);
+    return rc;
+}
+
+static int seed_names(const char *img) {
+    filsys_t *fs = NULL;
+    if (filsys_open_arch(&fs, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, "68k", 0, NULL, 0, NULL))
+        return -1;
+    const char *dirs[] = { "/bin", "/etc", "/usr", "/unix", "/UNIX3.51" };
+    int rc = 0;
+    for (int i = 0; i < 5; i++)
+        if (filsys_mkdir(fs, dirs[i], 0755, 0, 0))
+            rc = -1;
+    if (filsys_close(fs))
+        rc = -1;
+    return rc;
+}
+
+/* Move a pack4 sysvr2 superblock onto the packed UNIX PC offsets.  Chain
+ * blocks keep the address list at offset 4; their count is widened from the
+ * uint16 mkfs wrote to the 32-bit count this disk stores.  Inodes and
+ * directory blocks are unchanged. */
+static int pack_sysv_image(const char *img) {
+    int fd = open(img, O_RDWR);
+    if (fd < 0)
+        return -1;
+    uint8_t old[512], sb[512];
+    if (pread(fd, old, 512, 512) != 512) { close(fd); return -1; }
+    uint32_t link = bo_get32be(old + sb_free_off(1));
+    while (link) {
+        uint8_t blk[1024];
+        if (pread(fd, blk, 1024, (off_t)link * 1024) != 1024) { close(fd); return -1; }
+        uint16_t n = bo_get16be(blk);
+        uint32_t next = bo_get32be(blk + 4);
+        bo_put32be(blk, n); /* uint16 count -> uint32, padding was already 0 */
+        if (pwrite(fd, blk, 4, (off_t)link * 1024) != 4) { close(fd); return -1; }
+        link = next;
+    }
+    memset(sb, 0, sizeof sb);
+    bo_put16be(sb, bo_get16be(old));
+    bo_put32be(sb + sb_fsize_off(0), bo_get32be(old + sb_fsize_off(1)));
+    bo_put16be(sb + sb_nfree_off(0), bo_get16be(old + sb_nfree_off(1)));
+    for (int i = 0; i < V7_NICFREE; i++)
+        bo_put32be(sb + sb_free_off(0) + 4 * i, bo_get32be(old + sb_free_off(1) + 4 * i));
+    bo_put16be(sb + sb_ninode_off(0, V7_NICFREE), bo_get16be(old + sb_ninode_off(1, V7_NICFREE)));
+    for (int i = 0; i < V7_NICINOD; i++)
+        bo_put16be(sb + sb_inode_off(0, V7_NICFREE) + 2 * i,
+                   bo_get16be(old + sb_inode_off(1, V7_NICFREE) + 2 * i));
+    int t0 = sb_time_off(0, V7_NICFREE), t4 = sb_time_off(1, V7_NICFREE);
+    sb[t0 - 2] = old[t4 - 2];
+    bo_put32be(sb + t0, bo_get32be(old + t4));
+    memcpy(sb + t0 + 4, old + t4 + 4, 8);
+    int f0 = sb_tfree_off(0, V7_NICFREE, 1), f4 = sb_tfree_off(1, V7_NICFREE, 1);
+    bo_put32be(sb + f0, bo_get32be(old + f4));
+    bo_put16be(sb + f0 + 4, bo_get16be(old + f4 + 4));
+    bo_put32be(sb + 496, bo_get32be(old + 504));
+    bo_put32be(sb + 500, bo_get32be(old + 508));
+    int rc = pwrite(fd, sb, 512, 512) == 512 ? 0 : -1;
+    close(fd);
+    return rc;
+}
+
+static int scatter_fs(int flat, int disk, const unixpc_vhb_t *v, int slice, uint32_t fsize) {
+    uint32_t origin = 0, nblocks = 0;
+    const char *why = NULL;
+    if (unixpc_slice(v, slice, &origin, &nblocks, &why) || fsize > nblocks)
+        return -1;
+    uint8_t blk[1024];
+    for (uint32_t b = 0; b < fsize; b++) {
+        uint32_t lba[2];
+        if (unixpc_map_block(v, origin + b, lba, &why))
+            return -1;
+        if (pread(flat, blk, 1024, (off_t)b * 1024) != 1024)
+            return -1;
+        if (pwrite(disk, blk, 512, (off_t)lba[0] * 512) != 512 ||
+            pwrite(disk, blk + 512, 512, (off_t)lba[1] * 512) != 512)
+            return -1;
+    }
+    return 0;
+}
+
+static int make_disk(const char *path, const unixpc_vhb_t *v, const uint8_t sec[512],
+                     const uint8_t *bbt) {
+    uint64_t bytes = (uint64_t)v->tracks * v->psectrk * 512;
+    int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return -1;
+    if (ftruncate(fd, (off_t)bytes) < 0) { close(fd); return -1; }
+    uint8_t fill[512];
+    memset(fill, 0xa5, sizeof fill);
+    for (uint64_t off = 0; off < bytes; off += 512)
+        if (pwrite(fd, fill, 512, (off_t)off) != 512) { close(fd); return -1; }
+    uint32_t lba[2];
+    const char *why = NULL;
+    if (pwrite(fd, sec, 512, 0) != 512 || unixpc_map_block(v, v->bbt_blk, lba, &why) ||
+        pwrite(fd, bbt, 512, (off_t)lba[0] * 512) != 512 ||
+        pwrite(fd, bbt + 512, 512, (off_t)lba[1] * 512) != 512) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static int root_has(filsys_t *fs, const char *name) {
+    filsys_iter_t it;
+    if (filsys_dir_seek(fs, filsys_rootino(fs), 0, &it) != 0)
+        return 0;
+    uint32_t ino; const char *n; uint16_t namlen; uint64_t next;
+    int found = 0;
+    size_t want = strlen(name);
+    while (filsys_dir_next(&it, &ino, &n, &namlen, &next) == 1) {
+        if (namlen == want && memcmp(n, name, want) == 0)
+            found = 1;
+    }
+    filsys_dir_release(&it);
+    return found;
+}
+
+static int tool_out(const char *cmd, char *out, size_t n) {
+    FILE *p = popen(cmd, "r");
+    if (!p)
+        return -1;
+    size_t got = fread(out, 1, n - 1, p);
+    out[got] = 0;
+    pclose(p);
+    return 0;
+}
+
+static void unixpc_fs_tests(void) {
+    const char *flat = "test_matrix_unixpc_flat.img";
+    const char *img = "test_matrix_unixpc.img";
+    unlink(flat);
+    unlink(img);
+    const char *err = NULL;
+    filsys_t *dummy = NULL;
+    ok("disk=unixpc rejects offset",
+       filsys_open_disk(&dummy, FILSYS_SVR2, img, 1, 512, 0, 0, NULL, NULL, 0, NULL,
+                        0, &err, 2) == -EINVAL);
+
+    if (mkfs_sysv_be(flat, 80) || seed_names(flat) || pack_sysv_image(flat)) {
+        ok("unixpc fixture", 0);
+        unlink(flat);
+        return;
+    }
+    uint8_t sec[512];
+    uint32_t st[16] = {0, 0, 20};
+    vhb_build(sec, 16, 4, 17, 1, st, NULL);
+    unixpc_vhb_t v;
+    const char *why = NULL;
+    if (unixpc_parse_vhb(sec, &v, &why)) { ok("unixpc disk label", 0); unlink(flat); return; }
+    ok("fixture geometry is not 1400/16/17",
+       !(v.cyls == 1400 && v.heads == 16 && v.psectrk == 17));
+    uint32_t origin = 0, nblocks = 0;
+    unixpc_slice(&v, 2, &origin, &nblocks, &why);
+    ok("fixture slice does not start at track 0", origin != 0);
+
+    uint8_t bbt[1024];
+    memset(bbt, 0, sizeof bbt);
+    bo_put32be(bbt, 0xffffffffu);
+    int disk = make_disk(img, &v, sec, bbt);
+    int flatfd = open(flat, O_RDONLY);
+    int scattered = disk >= 0 && flatfd >= 0 && scatter_fs(flatfd, disk, &v, 2, 80) == 0;
+    if (flatfd >= 0) close(flatfd);
+    if (disk >= 0) close(disk);
+    ok("unixpc image scattered", scattered);
+    if (!scattered) { unlink(flat); unlink(img); return; }
+
+    filsys_t *fs = NULL;
+    int rc = filsys_open_disk(&fs, FILSYS_SVR2, img, 1, 0, 0, 0, NULL, NULL, 0, NULL,
+                              0, &err, 2);
+    ok("open read-only through disk=unixpc", rc == 0 && fs);
+    if (rc == 0) {
+        filsys_inode_t ip;
+        ok("root block sits past a spare",
+           filsys_read_inode(fs, 2, &ip) == 0 && ip.addr[0] >= 16);
+        ok("root lists bin", root_has(fs, "bin"));
+        ok("root lists etc", root_has(fs, "etc"));
+        ok("root lists usr", root_has(fs, "usr"));
+        ok("root lists unix", root_has(fs, "unix"));
+        ok("root lists UNIX3.51", root_has(fs, "UNIX3.51"));
+        filsys_close(fs);
+    }
+    ok("flat mount of a unixpc image fails",
+       filsys_open(&dummy, FILSYS_SVR2, img, 1, 0, 0, 0, NULL) != 0);
+
+    filsys_edition_t ed = {0};
+    ed.fd = open(img, O_RDONLY);
+    ed.io = &filsys_io_file;
+    ok("bound superblock uses packed offsets",
+       unixpc_bind(&ed, 2, &why) == 0);
+    if (ed.disk_map) {
+        uint8_t sb[512];
+        uint8_t raw[1024];
+        int rd = ed.io->read(&ed, sb, 512, 512);
+        uint16_t isize = bo_get16be(sb);
+        uint64_t poff = 0, plen = 0;
+        unixpc_phys_span(&ed, &poff, &plen);
+        ssize_t n = pread(ed.fd, raw, sizeof raw,
+                          (off_t)(poff + 512 + (uint64_t)isize * 1024));
+        ok("packed magic at 496, s_fsize at 2, s_type 2 at 500",
+           rd == 0 && bo_get32be(sb + 496) == 0xfd187e20u &&
+           bo_get32be(sb + 2) == 80 && bo_get32be(sb + 500) == 2);
+        ok("linear superblock-plus-isize offset lacks the names",
+           n < 0 || !contains(raw, (size_t)n, "UNIX3.51"));
+        unixpc_unbind(&ed);
+    }
+    if (ed.fd >= 0)
+        close(ed.fd);
+
+    char cmd[512], out[4096];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v sysvr2 -d unixpc,slice=2 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck -n reports no errors", strstr(out, "errors=0") != NULL);
+    snprintf(cmd, sizeof cmd, "./findfs.filsys -d unixpc %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("findfs -d unixpc prints sysvr2, disk=unixpc and the slice",
+       strstr(out, "sysvr2") && strstr(out, "disk=unixpc") && strstr(out, "slice=2"));
+    unlink(flat);
+    unlink(img);
+}
+
+static void unixpc_rw_tests(void) {
+    const char *flat1 = "test_matrix_unixpc_f1.img";
+    const char *flat2 = "test_matrix_unixpc_f2.img";
+    const char *img = "test_matrix_unixpc_rw.img";
+    unlink(flat1); unlink(flat2); unlink(img);
+    if (mkfs_sysv_be(flat1, 80) || mkfs_sysv_be(flat2, 80) ||
+        pack_sysv_image(flat1) || pack_sysv_image(flat2)) {
+        ok("unixpc rw fixture", 0);
+        unlink(flat1); unlink(flat2);
+        return;
+    }
+    uint8_t sec[512];
+    uint32_t st[16] = {0, 4, 20};
+    vhb_build(sec, 16, 4, 17, 1, st, NULL);
+    unixpc_vhb_t v;
+    const char *why = NULL;
+    if (unixpc_parse_vhb(sec, &v, &why)) { ok("unixpc rw label", 0); return; }
+
+    /* Bad sector: first half of slice 2's logical block 0.  Alternate is the
+     * spare of the next head on that cylinder. */
+    uint32_t origin = 0, nblocks = 0;
+    unixpc_slice(&v, 2, &origin, &nblocks, &why);
+    uint32_t lba[2];
+    unixpc_map_block(&v, origin, lba, &why);
+    uint32_t bad_lba = lba[0];
+    uint32_t cyl = bad_lba / v.pseccyl;
+    uint16_t badblk = (uint16_t)(bad_lba % v.pseccyl);
+    uint16_t alt = 1;
+    uint32_t alt_lba = cyl * v.pseccyl + (uint32_t)alt * v.psectrk + (v.psectrk - 1);
+    uint8_t bbt[1024];
+    memset(bbt, 0, sizeof bbt);
+    bo_put16be(bbt + 6, 1);
+    bo_put16be(bbt + 8, (uint16_t)cyl);
+    bo_put16be(bbt + 10, badblk);
+    bo_put16be(bbt + 12, alt);
+    bbt_checksum(bbt);
+
+    int disk = make_disk(img, &v, sec, bbt);
+    int f1 = open(flat1, O_RDONLY), f2 = open(flat2, O_RDONLY);
+    int okscatter = disk >= 0 && f1 >= 0 && f2 >= 0 &&
+                    scatter_fs(f1, disk, &v, 1, 80) == 0 &&
+                    scatter_fs(f2, disk, &v, 2, 80) == 0;
+    if (f1 >= 0) close(f1);
+    if (f2 >= 0) close(f2);
+    if (disk >= 0) {
+        uint8_t mark[512];
+        memset(mark, 0x5a, sizeof mark);
+        pwrite(disk, mark, 512, (off_t)bad_lba * 512);
+        close(disk);
+    }
+    ok("unixpc rw image", okscatter);
+    if (!okscatter) { unlink(flat1); unlink(flat2); unlink(img); return; }
+
+    const char *err = NULL;
+    filsys_t *fs = NULL;
+    int rc = filsys_open_disk(&fs, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                              0, &err, 2);
+    ok("unixpc read-write open", rc == 0);
+    if (rc == 0) {
+        char payload[] = "hello unixpc";
+        ok("unixpc create", filsys_create(fs, "/hello", 0644, 0, 0, NULL) == 0);
+        ok("unixpc write",
+           filsys_write(fs, "/hello", payload, sizeof payload, 0) == (ssize_t)sizeof payload);
+        char back[32];
+        memset(back, 0, sizeof back);
+        ok("unixpc read back",
+           filsys_read(fs, "/hello", back, sizeof payload, 0) == (ssize_t)sizeof payload &&
+           memcmp(back, payload, sizeof payload) == 0);
+
+        pid_t pid = fork();
+        if (pid == 0) {
+            filsys_t *fs2 = NULL;
+            _exit(filsys_open_disk(&fs2, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0,
+                                   NULL, 0, &err, 2) == -EBUSY ? 0 : 1);
+        }
+        int stt = 0;
+        if (pid > 0)
+            waitpid(pid, &stt, 0);
+        ok("second read-write open of the same slice returns -EBUSY",
+           pid > 0 && WIFEXITED(stt) && WEXITSTATUS(stt) == 0);
+
+        filsys_t *other = NULL;
+        ok("two slices both succeed",
+           filsys_open_disk(&other, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0,
+                            NULL, 0, &err, 1) == 0);
+        if (other)
+            filsys_close(other);
+        filsys_close(fs);
+    }
+
+    disk = open(img, O_RDONLY);
+    int spares_ok = disk >= 0;
+    for (uint32_t t = 0; spares_ok && t < v.tracks; t++) {
+        uint32_t spare = t * v.psectrk + (v.psectrk - 1);
+        if (spare == alt_lba)
+            continue; /* checked after the alternate write */
+        uint8_t b;
+        if (pread(disk, &b, 1, (off_t)spare * 512) != 1 || b != 0xa5)
+            spares_ok = 0;
+    }
+    ok("spare sectors stay 0xa5", spares_ok);
+    if (disk >= 0) close(disk);
+
+    filsys_edition_t ed = {0};
+    ed.fd = open(img, O_RDWR);
+    ed.io = &filsys_io_file;
+    rc = unixpc_bind(&ed, 2, &why);
+    uint8_t pat[512];
+    memset(pat, 0x3c, sizeof pat);
+    ok("bad-sector write is accepted",
+       rc == 0 && ed.io->write(&ed, pat, 512, 0) == 0);
+    unixpc_unbind(&ed);
+    if (ed.fd >= 0) close(ed.fd);
+    disk = open(img, O_RDONLY);
+    uint8_t gotb[512], gota[512];
+    int nb = disk >= 0 && pread(disk, gotb, 512, (off_t)bad_lba * 512) == 512;
+    int na = disk >= 0 && pread(disk, gota, 512, (off_t)alt_lba * 512) == 512;
+    if (disk >= 0) close(disk);
+    int bad_same = 1, alt_new = 1;
+    for (int i = 0; i < 512; i++) {
+        if (gotb[i] != 0x5a) bad_same = 0;
+        if (gota[i] != 0x3c) alt_new = 0;
+    }
+    ok("bad physical sector is unchanged", nb && bad_same);
+    ok("write landed in the alternate", na && alt_new);
+
+    unlink(flat1); unlink(flat2); unlink(img);
+}
+
+static void unixpc_image_env(void) {
+    const char *path = getenv("FILSYS_UNIXPC_IMAGE");
+    if (!path || !path[0]) {
+        ok("unixpc image skipped", 1);
+        return;
+    }
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) { ok("unixpc image opens", 0); return; }
+    uint8_t sec[512];
+    if (read(fd, sec, 512) != 512) { ok("unixpc image label", 0); close(fd); return; }
+    close(fd);
+    unixpc_vhb_t v;
+    const char *why = NULL;
+    if (unixpc_parse_vhb(sec, &v, &why)) { ok("unixpc image label parses", 0); return; }
+    uint32_t origin = 0, nblocks = 0;
+    if (unixpc_slice(&v, 2, &origin, &nblocks, &why)) {
+        ok("unixpc image slice 2", 0);
+        return;
+    }
+    const char *err = NULL;
+    filsys_t *fs = NULL;
+    if (filsys_open_disk(&fs, FILSYS_SVR2, path, 1, 0, 0, 0, NULL, NULL, 0, NULL,
+                         0, &err, 2)) {
+        ok("unixpc image filesystem", 0);
+        return;
+    }
+    filsys_statfs_t st;
+    filsys_inode_t ip;
+    int st_ok = filsys_statfs(fs, &st) == 0;
+    int ino_ok = filsys_read_inode(fs, 2, &ip) == 0;
+    ok("slice 2 length equals s_fsize", st_ok && st.blocks == nblocks);
+    ok("inode 2 is a directory 0x41ff", ino_ok && (ip.mode & 0xffff) == 0x41ff);
+    ok("image root has bin", root_has(fs, "bin"));
+    ok("image root has etc", root_has(fs, "etc"));
+    ok("image root has usr", root_has(fs, "usr"));
+    ok("image root has unix", root_has(fs, "unix"));
+    ok("image root has UNIX3.51", root_has(fs, "UNIX3.51"));
+    filsys_close(fs);
+    ok("flat mount of the unixpc image fails",
+       filsys_open(&fs, FILSYS_SVR2, path, 1, 0, 0, 0, NULL) != 0);
+}
+
+static void unixpc_tests(void) {
+    unixpc_header_tests();
+    unixpc_badblock_tests();
+    unixpc_fs_tests();
+    unixpc_rw_tests();
+    unixpc_image_env();
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -2201,6 +2834,7 @@ int main(void) {
         stat_blocks_eio();
         review_regressions();
         bmap_extent();
+        unixpc_tests();
     }
     if (want_fault) fault_test();
     if (want_crash) crash_prefix_test();

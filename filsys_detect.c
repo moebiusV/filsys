@@ -13,6 +13,7 @@
 
 #include "filsys.h"
 #include "filsys_ops.h"
+#include "unixpc.h"
 #include "v7fs.h"
 
 static int edition_is_strong(const filsys_format_t *f) {
@@ -105,9 +106,14 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
     return 2;   /* V8 / V10 */
 }
 
-int filsys_detect(filsys_detect_t *out, int fd, uint64_t offset, uint64_t size,
-                  int filter, const char **why)
+int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
+                     uint64_t offset, uint64_t size, int filter,
+                     const char **why)
 {
+    const filsys_io_t *io = (via && via->io) ? via->io : &filsys_io_file;
+    int use_fd = (via && via->io) ? via->fd : fd;
+    if (via && via->io)
+        offset = 0;
     *why = NULL;
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; ; i++) {
@@ -118,17 +124,22 @@ int filsys_detect(filsys_detect_t *out, int fd, uint64_t offset, uint64_t size,
             desc.desc = filsys_getformat(f->edition);
             if (!desc.desc.ops)
                 continue;
+            if (via && via->disk_map)
+                unixpc_pack_sysv(&desc.desc);
             if ((pass == 0) != edition_is_strong(f))
                 continue;
             if (f->edition == FILSYS_PDP7) {
-                /* word-addressed: only a surface-0 image is reachable here */
+                /* word-addressed: only a surface-0 image is reachable here.
+                 * A UNIX PC slice is not a PDP-7 platter. */
+                if (via && via->disk_map)
+                    continue;
                 if (offset != 0)
                     continue;
-                desc.fd = fd;
-                desc.io = &filsys_io_file;
+                desc.fd = use_fd;
+                desc.io = io;
                 filsys_probe_t res;
                 memset(&res, 0, sizeof res);
-                if (desc.desc.ops->probe(&desc, &filsys_io_file, offset, 0, size, &res) == 1)
+                if (desc.desc.ops->probe(&desc, io, offset, 0, size, &res) == 1)
                     return resolve_class(res.class, &res, filter, out, why);
                 continue;
             }
@@ -138,15 +149,23 @@ int filsys_detect(filsys_detect_t *out, int fd, uint64_t offset, uint64_t size,
                 int bsize = sizes[b];
                 if (offset % (uint64_t)bsize != 0 || offset + (uint64_t)bsize > size)
                     continue;
-                desc.fd = fd;
-                desc.io = &filsys_io_file;
+                desc.fd = use_fd;
+                desc.io = io;
+                desc.disk_map = via ? via->disk_map : NULL;
+                desc.imgsize = via ? via->imgsize : 0;
                 filsys_probe_t res;
                 memset(&res, 0, sizeof res);
-                if (desc.desc.ops->probe(&desc, &filsys_io_file, offset, bsize, size, &res) == 1)
+                if (desc.desc.ops->probe(&desc, io, offset, bsize, size, &res) == 1)
                     return resolve_class(res.class, &res, filter, out, why);
             }
         }
     }
     *why = "no filesystem recognised at this offset";
     return -1;
+}
+
+int filsys_detect(filsys_detect_t *out, int fd, uint64_t offset, uint64_t size,
+                  int filter, const char **why)
+{
+    return filsys_detect_io(out, NULL, fd, offset, size, filter, why);
 }

@@ -94,6 +94,19 @@ point is writable).  Any other
 option is passed through to FUSE
 .RB ( allow_other ,
 \&...).
+.B disk=unixpc,slice=N
+mounts slice
+.I N
+of a raw UNIX PC (3B1) hard disk.  The bytes behind the spare-sector map are
+.B sysvr2
+with the packed superblock (magic at offset 496, not 504).  The slice start
+comes from the volume home block;
+.B disk=unixpc
+together with
+.B offset=
+is an error.
+.B arch=68k
+is optional and does not select that packing.
 .TP
 .B \-r
 Mount read-only.

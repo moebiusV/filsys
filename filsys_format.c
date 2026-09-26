@@ -456,7 +456,7 @@ static off_t magic_byte_offset(const filsys_desc_t *fmt) {
  */
 int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
                              uint64_t offset, const char *arch, int force,
-                             const char **errmsg) {
+                             const char **errmsg, filsys_edition_t *via) {
     static char msgbuf[160];
     if (errmsg)
         *errmsg = NULL;
@@ -484,21 +484,32 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
     }
 
     uint8_t m[4];
-    int fd = open(path, O_RDONLY);
-    if (fd < 0) {
-        int e = errno;
-        snprintf(msgbuf, sizeof msgbuf, "cannot open image: %s", strerror(e));
-        if (errmsg) *errmsg = msgbuf;
-        return -e;
-    }
     off_t moff = magic_byte_offset(fmt) + (off_t)offset;
-    ssize_t n = pread(fd, m, sizeof m, moff);
-    close(fd);
-    if (n != (ssize_t)sizeof m) {
-        snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
-                 (long long)moff);
-        if (errmsg) *errmsg = msgbuf;
-        return -EIO;
+    /* A bound transport (the UNIX PC slice map) is the only way to see the
+     * magic: it is not at a flat file offset.  Otherwise read the file. */
+    if (via && via->io) {
+        if (via->io->read(via, m, sizeof m, moff) != 0) {
+            snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
+                     (long long)moff);
+            if (errmsg) *errmsg = msgbuf;
+            return -EIO;
+        }
+    } else {
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) {
+            int e = errno;
+            snprintf(msgbuf, sizeof msgbuf, "cannot open image: %s", strerror(e));
+            if (errmsg) *errmsg = msgbuf;
+            return -e;
+        }
+        ssize_t n = pread(fd, m, sizeof m, moff);
+        close(fd);
+        if (n != (ssize_t)sizeof m) {
+            snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
+                     (long long)moff);
+            if (errmsg) *errmsg = msgbuf;
+            return -EIO;
+        }
     }
 
     int le = (bo_get32le(m) == fmt->magic);

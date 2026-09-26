@@ -120,6 +120,21 @@ int filsys_invariants(filsys_t *fs, filsys_check_t *rep);
 int filsys_fl_alloc(filsys_edition_t *fs, const filsys_desc_t *desc);
 void filsys_fl_free(filsys_edition_t *fs);
 
+/* Like filsys_open_arch, but slice >= 0 selects a UNIX PC partition.  slice
+ * < 0 is the flat image filsys_open_arch opens.  disk=unixpc rejects a
+ * non-zero offset.  Not part of filsys.h. */
+int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
+                     uint64_t offset, uid_t uid, gid_t gid, const char *packing,
+                     const char *arch, int force, const filsys_geom_t *geom,
+                     int no_lock, const char **errmsg, int slice);
+
+/* Like filsys_detect.  via != NULL reads through via->io (a bound UNIX PC
+ * slice); size is then the slice's logical length and offset is ignored.
+ * The sysvr2 descriptor is packed (magic at 496) only in that case. */
+int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
+                     uint64_t offset, uint64_t size, int filter,
+                     const char **why);
+
 /* ---- image creation ------------------------------------------------------ */
 
 /* Options for filsys_mkfs().  Zero/NULL = the edition's default.  `boot` is a

@@ -163,6 +163,9 @@ typedef struct filsys_edition {
     int        fd;             /* open disk image */
     int        readonly;
     const filsys_io_t *io;     /* raw byte-slice transport (default: filsys_io_file) */
+    void      *disk_map;       /* UNIX PC slice map (unixpc.c), or NULL.
+                                * When set, io offsets are slice-relative and
+                                * imgsize is the slice's logical byte length. */
     uint64_t   base;           /* byte offset of this filesystem within the file */
     uint64_t   imgsize;        /* backing file size (0 = unknown: mkfs/detect) */
     /* in-core superblock (kept in sync with block 1) */
