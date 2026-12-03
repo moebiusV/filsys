@@ -167,61 +167,46 @@ int bsd211_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const cha
     if (rc)
         return rc;
 
-    /* Reuse a free entry (d_ino == 0) that is big enough. */
+    /* As 2.11BSD's direnter: the first record with room for the new entry
+     * in its slack takes it.  A free record (d_ino 0) is reused whole; a
+     * live one is cut to its own size and the new entry takes the rest. */
     bsd211_iter_t it;
     bsd211_iter_init(&it, &fs->desc, buf, n);
+    size_t end = 0;
     while (bsd211_iter_next(&it)) {
-        if (it.ino != 0 || it.reclen < need)
+        end = it.off + it.reclen;
+        uint32_t used = it.ino ? bsd211_dirsiz(it.namlen) : 0;
+        if (it.reclen < used + need)
             continue;
-        uint16_t reclen = it.reclen;
-        memset(buf + it.off, 0, reclen);
-        fs->desc.bo->put16(buf + it.off, (uint16_t)ino);
-        fs->desc.bo->put16(buf + it.off + 2, reclen);
-        fs->desc.bo->put16(buf + it.off + 4, (uint16_t)namlen);
-        memcpy(buf + it.off + BSD211_DIRHDRSZ, name, namlen);
+        size_t at = it.off + used;
+        uint16_t reclen = (uint16_t)(it.reclen - used);
+        if (used)
+            fs->desc.bo->put16(buf + it.off + 2, (uint16_t)used);
+        memset(buf + at, 0, reclen);
+        fs->desc.bo->put16(buf + at, (uint16_t)ino);
+        fs->desc.bo->put16(buf + at + 2, reclen);
+        fs->desc.bo->put16(buf + at + 4, (uint16_t)namlen);
+        memcpy(buf + at + BSD211_DIRHDRSZ, name, namlen);
         ssize_t w = filsys_file_write(fs, ip, buf, n, 0);
         filsys_free(FILSYS_AL_SCRATCH, buf, ip->size ? ip->size : 1);
         return w < 0 ? (int)w : 0;
     }
-
-    /* Append a new entry at the end (the directory grows).  The append offset
-     * is the end of the last *valid* record, not ip->size: a directory whose
-     * tail is damaged must not have new records stacked behind the damage.
-     *
-     * 2.11BSD forbids a record from spanning a DIRBLKSIZ (512) boundary, so a
-     * new entry that would cross one first pads the previous record out to the
-     * chunk edge, and the new entry starts at the next 512-byte boundary. */
-    size_t end = 0, prev_off = 0;
-    bsd211_iter_init(&it, &fs->desc, buf, n);
-    while (bsd211_iter_next(&it)) {
-        prev_off = it.off;
-        end = it.off + it.reclen;
-    }
     filsys_free(FILSYS_AL_SCRATCH, buf, ip->size ? ip->size : 1);
-    if (end & 3u)
+
+    /* No room: the directory grows by one 512-byte chunk (DIRBLKSIZ) holding
+     * the new entry, whose record fills the chunk.  The chunk starts at the
+     * end of the last valid record, which in a sound directory is a chunk
+     * boundary; a directory whose tail is damaged is not grown behind the
+     * damage. */
+    if (end % BSD211_DIRBLKSIZ)
         return -EIO;
-
-    size_t slot = end;
-    size_t in_chunk = end % BSD211_DIRBLKSIZ;
-    if (in_chunk != 0 && in_chunk + need > BSD211_DIRBLKSIZ) {
-        /* Extend the previous record's d_reclen so it fills its chunk, leaving
-         * the new record to start at the next boundary.  The padding bytes are
-         * skipped by every reader (they sit inside the padded record's reclen),
-         * so they need not be written out. */
-        slot = end + (BSD211_DIRBLKSIZ - in_chunk);
-        uint8_t reclen[2];
-        fs->desc.bo->put16(reclen, (uint16_t)(slot - prev_off));
-        if (filsys_file_write(fs, ip, reclen, 2, (off_t)(prev_off + 2)) < 0)
-            return -EIO;
-    }
-
-    uint8_t ent[BSD211_DIRHDRSZ + BSD211_MAXNAMLEN + 4];
-    memset(ent, 0, sizeof ent);
-    fs->desc.bo->put16(ent, (uint16_t)ino);
-    fs->desc.bo->put16(ent + 2, (uint16_t)need);
-    fs->desc.bo->put16(ent + 4, (uint16_t)namlen);
-    memcpy(ent + BSD211_DIRHDRSZ, name, namlen);
-    ssize_t w = filsys_file_write(fs, ip, ent, need, (off_t)slot);
+    uint8_t chunk[BSD211_DIRBLKSIZ];
+    memset(chunk, 0, sizeof chunk);
+    fs->desc.bo->put16(chunk, (uint16_t)ino);
+    fs->desc.bo->put16(chunk + 2, (uint16_t)BSD211_DIRBLKSIZ);
+    fs->desc.bo->put16(chunk + 4, (uint16_t)namlen);
+    memcpy(chunk + BSD211_DIRHDRSZ, name, namlen);
+    ssize_t w = filsys_file_write(fs, ip, chunk, sizeof chunk, (off_t)end);
     return w < 0 ? (int)w : 0;
 }
 
@@ -233,14 +218,24 @@ int bsd211_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name) {
     if (rc)
         return rc;
 
+    /* As 2.11BSD's dirremove: the record joins the one before it in its
+     * chunk; the first record of a chunk is only marked free (d_ino 0). */
     bsd211_iter_t it;
     bsd211_iter_init(&it, &fs->desc, buf, n);
+    size_t prev = (size_t)-1;
     while (bsd211_iter_next(&it)) {
-        if (it.ino == 0 || it.namlen != namlen)
+        if (it.off % BSD211_DIRBLKSIZ == 0)
+            prev = (size_t)-1;
+        if (it.ino == 0 || it.namlen != namlen ||
+            memcmp(it.name, name, namlen) != 0) {
+            prev = it.off;
             continue;
-        if (memcmp(it.name, name, namlen) != 0)
-            continue;
-        fs->desc.bo->put16(buf + it.off, 0);   /* mark free */
+        }
+        if (prev == (size_t)-1)
+            fs->desc.bo->put16(buf + it.off, 0);   /* mark free */
+        else
+            fs->desc.bo->put16(buf + prev + 2,
+                               (uint16_t)(fs->desc.bo->get16(buf + prev + 2) + it.reclen));
         ssize_t w = filsys_file_write(fs, ip, buf, n, 0);
         filsys_free(FILSYS_AL_SCRATCH, buf, ip->size ? ip->size : 1);
         return w < 0 ? (int)w : 0;
