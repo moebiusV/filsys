@@ -2225,19 +2225,19 @@ static int contains(const uint8_t *p, size_t n, const char *s) {
     return 0;
 }
 
-static void vhb_finish(uint8_t sec[512]) {
+static void vhb_finish(uint8_t sec[1024]) {
     bo_put32be(sec + 4, 0);
     uint32_t sum = 0;
-    for (int i = 0; i < 128; i++)
+    for (int i = 0; i < 256; i++)
         sum += bo_get32be(sec + 4 * i);
     bo_put32be(sec + 4, 0xffffffffu - sum);
 }
 
 /* Hand-built label.  starts[i] == 0 means "absent" for i != 0.  newstyle=0
  * stores a 16-bit start and a 16-bit block count in each partition word. */
-static void vhb_build(uint8_t sec[512], uint16_t cyls, uint16_t heads, uint16_t psectrk,
+static void vhb_build(uint8_t sec[1024], uint16_t cyls, uint16_t heads, uint16_t psectrk,
                       int newstyle, const uint32_t *start, const uint16_t *count) {
-    memset(sec, 0, 512);
+    memset(sec, 0, 1024);
     bo_put32be(sec, UNIXPC_MAGIC);
     memcpy(sec + 8, "WINCHE", 6);
     bo_put16be(sec + 14, cyls);
@@ -2270,7 +2270,7 @@ static void bbt_checksum(uint8_t blk[1024]) {
 }
 
 static void unixpc_header_tests(void) {
-    uint8_t sec[512];
+    uint8_t sec[1024];
     memset(sec, 0, sizeof sec);
     memcpy(sec, vhb_186_prefix, sizeof vhb_186_prefix);
     unixpc_vhb_t v;
@@ -2367,7 +2367,7 @@ static void unixpc_header_tests(void) {
 
 static int write_bbt_image(const char *path, const uint8_t bbt[1024], uint16_t cyls,
                            uint16_t heads) {
-    uint8_t sec[512];
+    uint8_t sec[1024];
     uint32_t st[16] = {0};
     vhb_build(sec, cyls, heads, 17, 1, st, NULL);
     unixpc_vhb_t v;
@@ -2381,7 +2381,7 @@ static int write_bbt_image(const char *path, const uint8_t bbt[1024], uint16_t c
     if (ftruncate(fd, (off_t)bytes) < 0) { close(fd); return -1; }
     uint32_t lba[2];
     if (unixpc_map_block(&v, 1, lba, &why)) { close(fd); return -1; }
-    if (pwrite(fd, sec, 512, 0) != 512 ||
+    if (pwrite(fd, sec, 1024, 0) != 1024 ||
         pwrite(fd, bbt, 512, (off_t)lba[0] * 512) != 512 ||
         pwrite(fd, bbt + 512, 512, (off_t)lba[1] * 512) != 512) {
         close(fd);
@@ -2401,11 +2401,11 @@ static void unixpc_badblock_tests(void) {
         unlink(img);
         int made = write_bbt_image(img, bbt, 4, 2) == 0;
         int fd0 = made ? open(img, O_RDWR) : -1;
-        uint8_t l0[512];
-        if (fd0 >= 0 && pread(fd0, l0, 512, 0) == 512) {
+        uint8_t l0[1024];
+        if (fd0 >= 0 && pread(fd0, l0, 1024, 0) == 1024) {
             bo_put16be(l0 + 100, 0);
             vhb_finish(l0);
-            made = pwrite(fd0, l0, 512, 0) == 512;
+            made = pwrite(fd0, l0, 1024, 0) == 1024;
         } else {
             made = 0;
         }
@@ -2574,7 +2574,7 @@ static int scatter_fs(int flat, int disk, const unixpc_vhb_t *v, int slice, uint
     return 0;
 }
 
-static int make_disk(const char *path, const unixpc_vhb_t *v, const uint8_t sec[512],
+static int make_disk(const char *path, const unixpc_vhb_t *v, const uint8_t sec[1024],
                      const uint8_t *bbt) {
     uint64_t bytes = (uint64_t)v->tracks * v->psectrk * 512;
     int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0666);
@@ -2587,7 +2587,7 @@ static int make_disk(const char *path, const unixpc_vhb_t *v, const uint8_t sec[
         if (pwrite(fd, fill, 512, (off_t)off) != 512) { close(fd); return -1; }
     uint32_t lba[2];
     const char *why = NULL;
-    if (pwrite(fd, sec, 512, 0) != 512 || unixpc_map_block(v, v->bbt_blk, lba, &why) ||
+    if (pwrite(fd, sec, 1024, 0) != 1024 || unixpc_map_block(v, v->bbt_blk, lba, &why) ||
         pwrite(fd, bbt, 512, (off_t)lba[0] * 512) != 512 ||
         pwrite(fd, bbt + 512, 512, (off_t)lba[1] * 512) != 512) {
         close(fd);
@@ -2684,7 +2684,7 @@ static void unixpc_fs_tests(void) {
         if (dfd >= 0)
             close(dfd);
     }
-    uint8_t sec[512];
+    uint8_t sec[1024];
     uint32_t st[16] = {0, 0, 20};
     vhb_build(sec, 16, 4, 17, 1, st, NULL);
     unixpc_vhb_t v;
@@ -2787,7 +2787,7 @@ static void unixpc_rw_tests(void) {
         unlink(flat1); unlink(flat2);
         return;
     }
-    uint8_t sec[512];
+    uint8_t sec[1024];
     uint32_t st[16] = {0, 4, 20};
     vhb_build(sec, 16, 4, 17, 1, st, NULL);
     unixpc_vhb_t v;
@@ -2913,8 +2913,8 @@ static void unixpc_image_env(void) {
     }
     int fd = open(path, O_RDONLY);
     if (fd < 0) { ok("unixpc image opens", 0); return; }
-    uint8_t sec[512];
-    if (read(fd, sec, 512) != 512) { ok("unixpc image label", 0); close(fd); return; }
+    uint8_t sec[1024];
+    if (read(fd, sec, 1024) != 1024) { ok("unixpc image label", 0); close(fd); return; }
     close(fd);
     unixpc_vhb_t v;
     const char *why = NULL;
@@ -2951,7 +2951,7 @@ static void unixpc_image_env(void) {
  * bad-block table, the rest zero.  starts[] are slice start tracks. */
 static int make_blank_unixpc(const char *path, uint16_t cyls, uint16_t heads,
                              uint16_t psectrk, const uint32_t starts[16]) {
-    uint8_t sec[512];
+    uint8_t sec[1024];
     vhb_build(sec, cyls, heads, psectrk, 1, starts, NULL);
     memset(sec + 90, 0, 12);          /* no loader, no bad-block table */
     vhb_finish(sec);
@@ -2959,7 +2959,7 @@ static int make_blank_unixpc(const char *path, uint16_t cyls, uint16_t heads,
     if (fd < 0)
         return -1;
     int rc = ftruncate(fd, (off_t)cyls * heads * psectrk * 512) == 0 &&
-             pwrite(fd, sec, 512, 0) == 512 ? 0 : -1;
+             pwrite(fd, sec, 1024, 0) == 1024 ? 0 : -1;
     close(fd);
     return rc;
 }

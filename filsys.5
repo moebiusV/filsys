@@ -650,13 +650,14 @@ look like an MBR.
 prints and writes all four.  Writes through a slice never land on the
 label's own sectors.
 .SS AT&T UNIX PC (3B1) volume home block
-Sector 0 of the disk, big-endian, 512-byte sectors:
+Logical block 0 of the disk: its first 1024 bytes, sectors 0 and 1,
+big-endian:
 .PP
 .TS
 l l l.
 offset	size	field
 0	4	magic 0x55515651 ("UQVQ")
-4	4	checksum: the sector's 32-bit words sum to \-1
+4	4	checksum: the block's 256 32-bit words sum to \-1
 8	6	name
 14	2	cylinders
 16	2	heads
@@ -710,9 +711,8 @@ in AT&T System V Release 4's
 .I cmd/cpiopc/cpiopc.c
 (cpio for UNIX PC diskettes), which also writes a floppy label: 40/2/8,
 flags 0x08, and a 1 in byte 33, which is slice 1's start track in the
-partition table at byte 26.  That label's checksum does not sum to \-1 over
-512 bytes: AT&T's tool puts four of its bytes at offset 780, outside the
-sector.  The whole label, its partition table (old and new style, flag
+partition table at byte 26, and its own fields at byte 780, in the
+second sector.  The whole label, its partition table (old and new style, flag
 0x08), the reserved-area map and the bad-block table (cells of
 .IR cyl ,
 .IR badblk ,
@@ -726,7 +726,16 @@ and
 .B struct bbcell
 in the UNIX PC 3.51 kernel source,
 .IR uts/kern/sys/gdisk.h ,
-and agree with what is described here.  The 2-byte-aligned superblock follows
+and agree with what is described here, with one correction: the comment on
+.B struct vhbd
+says the checksum covers 512 bytes, but the driver
+.RI ( io/gd.c ,
+.IR gdcsum (buf,\ 256))
+sums 256 words, the whole 1024-byte block, and so do the 3.51 install
+floppies.  A hard disk whose second sector is zero passes either way; a
+floppy written by
+.I cpiopc
+passes only the driver's.  The 2-byte-aligned superblock follows
 from laying out SVR4's
 .I uts/i386/sys/fs/s5filsys.h
 .B struct filsys

@@ -13,6 +13,7 @@
 
 #define UNIXPC_MAGIC   0x55515651u
 #define UNIXPC_SECTOR  512
+#define UNIXPC_VHB     1024   /* the home block: logical block 0, sectors 0 and 1 */
 #define UNIXPC_NSLICE  16
 
 typedef struct unixpc_vhb {
@@ -33,7 +34,7 @@ typedef struct unixpc_vhb {
 
 /* Parse a 512-byte volume home block.  Geometry comes only from the label.
  * *why is a static string on failure. */
-int unixpc_parse_vhb(const uint8_t sec[UNIXPC_SECTOR], unixpc_vhb_t *out,
+int unixpc_parse_vhb(const uint8_t sec[UNIXPC_VHB], unixpc_vhb_t *out,
                      const char **why);
 
 /* Absolute logical origin and block count of one slice.  -ENOENT if the

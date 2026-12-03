@@ -622,7 +622,7 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
 
 /* The UNIX PC label as a table: slices in whole tracks of the disk. */
 static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t sec[UNIXPC_SECTOR];
+    uint8_t sec[UNIXPC_VHB];
     unixpc_vhb_t v;
     if (rd(fs, sec, sizeof sec, 0))
         return -ENOENT;
@@ -720,8 +720,12 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
     int rc = resolve(t, tracks * spt, UNIXPC_NSLICE, why);
     if (rc)
         return rc;
-    uint8_t sec[SECT];
+    /* The home block is the 1024-byte logical block 0; its second sector
+     * (cpio's fields, on a floppy) is kept and counted in the checksum. */
+    uint8_t sec[UNIXPC_VHB];
     memset(sec, 0, sizeof sec);
+    if (pread(fd, sec + SECT, SECT, SECT) < 0)
+        return lfail(why, "cannot read sector 1", -EIO);
     bo_put32be(sec, UNIXPC_MAGIC);
     memcpy(sec + 8, "filsys", 6);
     bo_put16be(sec + 14, (uint16_t)t->cyls);
@@ -746,10 +750,10 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
         bo_put32be(sec + 26 + 4 * i, (uint32_t)(t->start[i] / spt));
     }
     uint32_t sum = 0;
-    for (int i = 0; i < (int)SECT; i += 4)
+    for (int i = 0; i < UNIXPC_VHB; i += 4)
         sum += bo_get32be(sec + i);
     bo_put32be(sec + 4, 0xffffffffu - sum);
-    return wr(fd, sec, SECT, 0);
+    return wr(fd, sec, UNIXPC_VHB, 0);
 }
 
 /* An MBR entry; CHS from the geometry when it fits, else the LBA marker. */

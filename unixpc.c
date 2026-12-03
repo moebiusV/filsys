@@ -39,7 +39,7 @@ struct unixpc_map {
     int nbad;
     /* Sectors no write through the map may touch: the volume home block and
      * the bad-block table's sectors.  Slice 0 starts at track 0 and holds them. */
-    uint32_t meta[1 + 2 * 8];
+    uint32_t meta[2 + 2 * 8];
     int nmeta;
 };
 
@@ -56,7 +56,7 @@ static int fail(const char **why, const char *msg) {
     return -EINVAL;
 }
 
-int unixpc_parse_vhb(const uint8_t sec[UNIXPC_SECTOR], unixpc_vhb_t *out,
+int unixpc_parse_vhb(const uint8_t sec[UNIXPC_VHB], unixpc_vhb_t *out,
                      const char **why) {
     memset(out, 0, sizeof *out);
     if (bo_get32be(sec) != UNIXPC_MAGIC) {
@@ -64,7 +64,10 @@ int unixpc_parse_vhb(const uint8_t sec[UNIXPC_SECTOR], unixpc_vhb_t *out,
             *why = "not a UNIX PC volume";
         return -ENOENT;   /* no label of this kind: not an error */
     }
-    if (sum32(sec, UNIXPC_SECTOR) != 0xffffffffu)
+    /* gd.c's gdcsum(buf, 256): the 32-bit words of the whole 1024-byte
+     * logical block sum to -1, not those of the first 512 bytes as the
+     * comment on struct vhbd in gdisk.h says. */
+    if (sum32(sec, UNIXPC_VHB) != 0xffffffffu)
         return fail(why, "bad volume home block checksum");
     out->cyls = bo_get16be(sec + 14);
     out->heads = bo_get16be(sec + 16);
@@ -310,14 +313,15 @@ int unixpc_bind(filsys_edition_t *fs, int slice, const char **why) {
     if (!fs->io)
         fs->io = &filsys_io_file;
     const filsys_io_t *inner = fs->io;
-    uint8_t sec[UNIXPC_SECTOR];
+    uint8_t sec[UNIXPC_VHB];
     if (inner->read(fs, sec, sizeof sec, 0))
         return fail(why, "cannot read volume home block");
     struct unixpc_map *m = filsys_alloc(FILSYS_AL_MOUNT, sizeof *m, 1);
     if (!m)
         return fail(why, "out of memory");
     m->inner = inner;
-    m->meta[m->nmeta++] = 0;   /* the volume home block */
+    m->meta[m->nmeta++] = 0;   /* the volume home block, both sectors */
+    m->meta[m->nmeta++] = 1;
     int rc = unixpc_parse_vhb(sec, &m->vhb, why);
     if (rc) {
         filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
@@ -454,7 +458,7 @@ static const filsys_io_t unixpc_io = {
 
 int unixpc_slices(filsys_edition_t *fs, const char **why) {
     const filsys_io_t *io = fs->io ? fs->io : &filsys_io_file;
-    uint8_t sec[UNIXPC_SECTOR];
+    uint8_t sec[UNIXPC_VHB];
     if (io->read(fs, sec, sizeof sec, 0))
         return -ENOENT;   /* too short to hold a label */
     unixpc_vhb_t v;
