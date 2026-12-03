@@ -1932,6 +1932,57 @@ static int dir_has(filsys_t *fs, const char *path, const char *name) {
  * boundaries with maximum-length names and require every name to round-trip
  * plus fsck to stay clean -- a spanning record stops the iterator, so the names
  * behind it would be lost and the link counts would read as missing. */
+/* 2.11BSD directories hold whole 512-byte chunks: entries go into the slack
+ * of existing records, the directory grows a chunk at a time, and a removed
+ * entry joins the record before it.  The image stays autodetected. */
+static void bsd211_dir_chunk_test(void) {
+    const char *img = "test_matrix_bsddir.img";
+    char cmd[256], out[4096] = "", nm[32];
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v bsd211 %s 2000 >/dev/null 2>&1", img);
+    if (system(cmd) != 0)
+        ok("bsd211: mkfs for the directory test", 0);
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    int made = 0, aligned = 1;
+    filsys_stat_t st;
+    uint64_t full = 0;
+    if (filsys_open_arch(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                         1, &err) == 0) {
+        uint32_t ino;
+        for (int i = 0; i < 80; i++) {
+            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
+            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
+            if (filsys_stat_ino(fs, 2, &st) || st.size % 512)
+                aligned = 0;
+        }
+        full = st.size;
+        for (int i = 0; i < 80; i += 2) {
+            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
+            made += filsys_unlink(fs, nm, 0) == 0;
+        }
+        for (int i = 0; i < 20; i++) {
+            snprintf(nm, sizeof nm, "/again-%02d", i);
+            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
+        }
+        filsys_stat_ino(fs, 2, &st);
+        filsys_close(fs);
+    }
+    ok("bsd211: 80 creates, 40 removes, 20 creates", made == 140);
+    ok("bsd211: the root grows by whole 512-byte chunks", aligned && st.size % 512 == 0);
+    ok("bsd211: new entries fill the freed slack (the root does not grow)",
+       full > 512 && st.size == full);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
+    FILE *p = popen(cmd, "r");
+    if (p) {
+        (void)!fread(out, 1, sizeof out - 1, p);
+        pclose(p);
+    }
+    ok("bsd211: autodetected and clean after it all",
+       strstr(out, "errors=0") && !strstr(out, "cannot determine"));
+    unlink(img);
+}
+
 static void bsd211_dir_framing(void) {
     char img[64] = "test_matrix_bsd211_framing.img";
     unlink(img);
@@ -2187,7 +2238,8 @@ int main(void) {
         v6_large_file();
         v7_triple_indirect();
         bitmap_roundtrip();
-        bsd211_dir_framing();
+        bsd211_dir_chunk_test();
+    bsd211_dir_framing();
         crash_consistency();
         durability_test();
         instrument_test();
