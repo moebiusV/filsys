@@ -3410,6 +3410,67 @@ static int patch_dir_entry(const char *img, filsys_t *fs, const char *dir,
     return done;
 }
 
+/* Linked directories (V7 lets the superuser link a directory, and filsys
+ * keeps that; README "Hard-linking a directory").  Such a directory has several
+ * names but one "..", and only the parent ".." names counts it.  rename moved
+ * ".." to the new parent whatever it named, and lowered the old parent, so a
+ * name moved out of a parent ".." did not name left one count high and one low
+ * (fsck: "too low: unsafe"); rename over an empty directory that had another
+ * name freed it under that name; rmdir of the last name lowered the parent that
+ * name was in.  Each case is a script the comparison property test found,
+ * shrunk to its last operation, run on every directory format. */
+static void linked_dir_tests(void) {
+    static const char *const cases[] = {
+        "m/d1 m/d2 m/d2/d2 l/d2/d2,/d1/d1 r/d1/d1,/a",
+        "m/d1 m/d2 m/d2/d1 r/d2,/d1/e m/d1/e/b l/d1/e/d1,/d1/e/e r/d1/e/b,/d1/e/e",
+        "m/d1 m/d2 l/d1,/d2/a r/d2/a,/a",
+        "m/d1 m/d2 m/d1/d1 l/d1/d1,/d2/d2 l/d2/d2,/dd r/dd,/d1/c",
+        "m/d1 m/d2 m/d1/e m/b r/d1/e,/d2/c l/b,/d1/b r/d2/c,/d1/b",
+        "m/d1 m/d2 l/d1,/d2/c r/d2/c,/d2/dd",
+        "m/a m/b m/a/x l/a/x,/b/y d/a/x d/b/y",
+    };
+    const char *eds[] = { "v6", "v7", "bsd29", "bsd211", "sysvr2", "sysvr4", "xenix" };
+    const char *img = "test_matrix_ldir.img";
+    char cmd[512], out[4096], what[160];
+    for (size_t e = 0; e < sizeof eds / sizeof eds[0]; e++) {
+        for (size_t c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+            filsys_t *fs = NULL;
+            unlink(img);
+            snprintf(cmd, sizeof cmd, "./mkfs.filsys -v %s %s 4000 >/dev/null 2>&1", eds[e], img);
+            tool_out(cmd, out, sizeof out);
+            int rcs = 0;
+            if (filsys_open(&fs, filsys_edition_by_name(eds[e]), img, 0, 0, 0, 0, NULL) != 0) {
+                rcs = -1;
+            } else {
+                char buf[256];
+                snprintf(buf, sizeof buf, "%s", cases[c]);
+                for (char *op = strtok(buf, " "); op && rcs == 0; op = strtok(NULL, " ")) {
+                    char *b = strchr(op + 1, ',');
+                    if (b) *b++ = 0;
+                    switch (op[0]) {
+                    case 'm': rcs = filsys_mkdir(fs, op + 1, 0755, 0, 0); break;
+                    case 'l': rcs = filsys_link(fs, op + 1, b); break;
+                    case 'r': rcs = filsys_rename(fs, op + 1, b, 0, 0); break;
+                    case 'd': rcs = filsys_rmdir(fs, op + 1); break;
+                    }
+                }
+                /* the replaced name's other name (case 5: /b) still a directory */
+                if (rcs == 0 && c == 4) {
+                    uint32_t ino;
+                    filsys_stat_t sb;
+                    rcs = filsys_lookup(fs, "/b", &ino, NULL) == 0 &&
+                          filsys_stat_ino(fs, ino, &sb) == 0 && S_ISDIR(sb.mode) ? 0 : -1;
+                }
+                filsys_close(fs);
+            }
+            snprintf(what, sizeof what, "%s: linked directory case %zu runs and fsck is clean",
+                     eds[e], c + 1);
+            ok(what, rcs == 0 && fsck_is_clean(eds[e], img));
+        }
+    }
+    unlink(img);
+}
+
 static void comparison_fix_tests(void) {
     char cmd[512], out[4096];
     const char *img = "test_matrix_cmp.img";
@@ -4101,6 +4162,7 @@ static void label_kinds_tests(void) {
     icheck_order_tests();
     real_image_detect_tests();
     comparison_fix_tests();
+    linked_dir_tests();
     mkfs_badblock_tests();
     sysv_xenix_state_tests();
     fsck_badblock_tests();

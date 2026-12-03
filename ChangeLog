@@ -1,5 +1,14 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.c (dotdot_of): new.
+	(filsys_rename_in): move a directory's ".." and adjust the parents'
+	counts only when ".." named the source parent; replacing an empty
+	directory that has another name drops one name instead of freeing it,
+	and a freed directory lowers the parent its ".." named.
+	(filsys_rmdir_in): lower the parent ".." names.
+	* test_matrix.c (linked_dir_tests): new.
+	* README.md: Contributing section.
+
 	* grammars/opscript.hbnf: new, the grammar of the comparison
 	drivers' operation scripts.
 	* tests/comparison/opscript.c: new, generated from it.

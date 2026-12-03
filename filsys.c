@@ -935,6 +935,19 @@ int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
 /* Drop one name.  The public unlink refuses a directory (rmdir keeps ".." and
  * the link counts right); rename, which fixes those itself, drops a moved
  * directory's old name through here with dirs_ok set. */
+/* The parent a directory's ".." names, or 0 if it cannot be read.  A directory
+ * may have several names (V7 lets the superuser link one, and filsys keeps
+ * that), but ".." names only one parent, and only that parent's link count
+ * holds the reference; rename and rmdir adjust that parent, not whichever
+ * parent the name being moved or removed happens to be in. */
+static uint32_t dotdot_of(filsys_t *fs, uint32_t dino) {
+    filsys_inode_t dip;
+    uint32_t p;
+    if (read_inode(fs, dino, &dip) || dir_lookup(fs, &dip, "..", &p))
+        return 0;
+    return p;
+}
+
 static int unlink_name(filsys_t *fs, uint32_t dir, const char *name, int defer,
                        int dirs_ok) {
     filsys_inode_t ddir;
@@ -995,15 +1008,20 @@ int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
         return write_inode(fs, ino, &tip);
     }
     /* Orphaned: the name goes first, then the directory, whose ".." counted
-     * the parent; the parent's count drops last, so that a crash anywhere
-     * leaves it one high (fsck repairs), never short. */
+     * its parent; that parent's count drops last, so that a crash anywhere
+     * leaves it one high (fsck repairs), never short.  The parent is the one
+     * ".." names, which for a directory that was linked elsewhere need not be
+     * the directory its last name was in. */
+    uint32_t up = dotdot_of(fs, ino);
+    if (up == 0) up = dir;
     rc = dir_remove(fs, &ddir, name);
     if (rc) return rc;
     rc = inode_destroy(fs, ino, &tip);   /* orphaned: truncate, clear, free */
     if (rc) return rc;
-    if (read_inode(fs, dir, &ddir) == 0 && ddir.nlink > 1) {
-        ddir.nlink--;
-        rc = write_inode(fs, dir, &ddir);
+    filsys_inode_t uip;
+    if (read_inode(fs, up, &uip) == 0 && uip.nlink > 1) {
+        uip.nlink--;
+        rc = write_inode(fs, up, &uip);
     }
     return rc;
 }
@@ -1115,6 +1133,10 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
         if (a == 1) return -EINVAL;   /* would form a cycle */
         if (a < 0) return a;          /* cannot verify: fail closed */
     }
+    /* A moved directory's ".." follows it only if it named the parent the name
+     * leaves.  A directory linked elsewhere may have its ".." in a third
+     * parent, which keeps it, and neither sdir's count nor tdir's changes. */
+    int move_dotdot = isdir && sdir != tdir && dotdot_of(fs, sino) == sdir;
 
     /* Overwrite an existing target.  Enforce the POSIX type rules: a directory
      * may only replace another directory (and then only an empty one), and a
@@ -1123,6 +1145,7 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
     filsys_inode_t tip_saved;          /* snapshot of the removed target */
     int had_target = 0;
     int tisdir = 0;                    /* the removed target was a directory */
+    uint32_t tup = 0;                  /* the parent its ".." counted, if it is freed */
     int free_target = 0;               /* orphaned target to free at commit */
     if (dir_lookup(fs, &tdirip, tname, &tino) == 0) {
         if (flags & FS_RENAME_NOREPLACE) return -EEXIST;   /* don't clobber */
@@ -1147,9 +1170,15 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
          * a rollback that re-adds the name and rewrites tip_saved stays clean. */
         rc = dir_remove(fs, &tdirip, tname);
         if (rc) return rc;
-        if (tisdir) {
+        if (tisdir && tip.nlink <= 2) {
+            /* its "." and this name: orphaned, freed at commit, and the parent
+             * its ".." named loses that reference then */
+            tup = dotdot_of(fs, tino);
+            if (tup == 0) tup = tdir;
             free_target = 1;
         } else {
+            /* a file, or an empty directory still linked elsewhere: one name
+             * fewer; a directory keeps its ".." and its parent's count */
             tip.nlink--;
             rc = write_inode(fs, tino, &tip);
             if (rc) {
@@ -1210,19 +1239,19 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
          * repairs it), never short.  tdirip was read before filsys_link_in,
          * which rewrote the target directory's inode (its size grew to hold
          * the new entry): re-read it so the bump does not clobber that. */
-        if (sdir != tdir && read_inode(fs, tdir, &tdirip) == 0) {
+        if (move_dotdot && read_inode(fs, tdir, &tdirip) == 0) {
             tdirip.nlink++;
             rc = write_inode(fs, tdir, &tdirip);
             if (rc) return rc;
         }
         filsys_inode_t cip;
-        if (read_inode(fs, sino, &cip) == 0) {
+        if (move_dotdot && read_inode(fs, sino, &cip) == 0) {
             rc = dir_remove(fs, &cip, "..");
             if (rc) return rc;
             rc = dir_add(fs, &cip, tdir, "..");
             if (rc) return rc;
         }
-        if (sdir != tdir) {
+        if (move_dotdot) {
             filsys_inode_t fddir;
             if (read_inode(fs, sdir, &fddir) == 0) {
                 if (fddir.nlink > 1) fddir.nlink--;
@@ -1250,12 +1279,14 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
             (void)inode_destroy(fs, tino, &tip_saved);
         }
     }
-    /* A replaced directory's ".." counted tdir; with the directory gone (or
-     * orphaned, deferred) tdir loses that reference.  Lowered last, so that a
-     * crash before it leaves tdir one high, never short. */
-    if (tisdir && read_inode(fs, tdir, &tdirip) == 0 && tdirip.nlink > 1) {
-        tdirip.nlink--;
-        rc = write_inode(fs, tdir, &tdirip);
+    /* A freed directory's ".." counted its parent (tdir, unless it was linked
+     * from elsewhere); with the directory gone (or orphaned, deferred) that
+     * parent loses the reference.  Lowered last, so that a crash before it
+     * leaves the count one high, never short. */
+    filsys_inode_t uip;
+    if (tup && read_inode(fs, tup, &uip) == 0 && uip.nlink > 1) {
+        uip.nlink--;
+        rc = write_inode(fs, tup, &uip);
         if (rc) return rc;
     }
     return 0;
