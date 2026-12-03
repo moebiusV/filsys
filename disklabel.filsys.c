@@ -125,6 +125,11 @@ static int print_label(const char *path) {
         if (t.mask & (1 << i))
             printf("%5d %11llu %11llu  %u\n", i, (unsigned long long)t.start[i],
                    (unsigned long long)t.size[i], t.type[i]);
+    for (int i = 0; i < t.nremap; i++)
+        printf("bad sector%s %llu%s replaced by %llu%s\n", t.remap[i].len > 1 ? "s" : "",
+               (unsigned long long)t.remap[i].bad,
+               t.remap[i].len > 1 ? "..." : "", (unsigned long long)t.remap[i].alt,
+               t.remap[i].len > 1 ? "..." : "");
     /* The command that writes it again.  The UNIX PC's slice 0 is the
      * whole disk, implied; its slices have no type. */
     int unixpc = !strcmp(t.kind, "unixpc");

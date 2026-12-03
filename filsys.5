@@ -754,10 +754,48 @@ to
 Partition
 .I a
 may start at sector 0; its filesystem's boot block then holds the label.
-Sources: 2.11BSD
-.I h/disklabel.h
+.PP
+The DEC STD 144 bad-sector table is the first sector of the last track,
+at
+.I d_ncylinders
+\(mu
+.I d_secpercyl
+\-
+.I d_nsectors
+(the label's words at 44, 46 and 40):
+.I bt_csn
+(4 bytes),
+.I bt_mbz
+(0),
+.IR bt_flag ,
+then up to 32 entries of
+.I bt_cyl
 and
-.IR sys/ufs_disksubr.c .
+.I bt_trksec
+(track \(mu 256 + sector), ended by a cylinder of 0xffff.  Entry
+.I i
+is replaced by the sector
+.I i
++ 1 before the table.  The kernel revectors a sector only when the drive
+reports it bad; an image reports nothing, so filsys maps every listed
+sector to its replacement, in every slice, and no slice may write the
+table's track or the replacements in use.  The kernel's
+.I isbad
+searches the entries in increasing order, so only a table whose entries
+increase, each on the disk and before the replacements, is one; zeroes on
+the last track (as simh leaves it) or a filesystem's data there are no
+table, and nothing is remapped.
+Sources: 2.11BSD
+.IR h/disklabel.h ,
+.IR sys/ufs_disksubr.c ,
+.IR h/dkbad.h ,
+.I pdpuba/dkbad.c
+and the
+.I xp
+and
+.I hk
+drivers, and
+.BR bad144 (8).
 The 4.4BSD label, with the same magic but 16-byte partitions in the host's
 byte order, is not read.
 .SS SVR4 i386 VTOC
@@ -781,9 +819,38 @@ at 16, and from 60 sixteen partitions of 12 bytes,
 .I p_start
 and
 .IR p_size ,
-the start counted from the start of the disk.  The alternates table
-(sanity 0xdeadbeef) maps bad sectors and tracks to spares; it is not
-applied, so a disk with any alternates in use is refused.
+the start counted from the start of the disk.
+.PP
+The alternates table, at
+.I alt_ptr
+bytes from the partition's start, is
+.BR "struct alt_info" :
+sanity 0xdeadbeef at 0, version 2 at 4, then the bad-track table at 8 and
+the bad-sector table at 1028, each
+.I alt_used
+and
+.I alt_reserved
+(16 bits),
+.I alt_base
+and 253
+.I alt_bad
+entries (32 bits; \-1 is empty).  As the driver applies it: entry
+.I n
+of the bad-sector table, an absolute sector, is read and written at
+.I alt_base
++
+.IR n ;
+entry
+.I n
+of the bad-track table, an absolute track, at the track starting at
+.I alt_base
++
+.I n
+\(mu sectors per track; a track with an entry in the bad-sector table uses
+that table only; a sector listed twice goes where its first entry says.
+Slice 0, the whole UNIX partition, is not remapped.  A table whose counts
+exceed its reserve or whose entries lie outside the UNIX partition is
+refused.
 .B disklabel.filsys
 writes the VTOC after pdinfo in the same sector.
 Sources: SVR4

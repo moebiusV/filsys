@@ -122,20 +122,24 @@ void filsys_fl_free(filsys_edition_t *fs);
 
 /* ---- disk labels (label.c) ----------------------------------------------- */
 
-/* A disk label at the start of an image names its slices (partitions).  Only
- * the AT&T UNIX PC volume home block is known today; each further kind (a BSD
- * disklabel, a PC MBR) is one more entry in label.c's table.  A slice is
- * numbered as its label numbers it. */
+/* A disk label at the start of an image names its slices (partitions).  Each
+ * kind (the UNIX PC volume home block, the 2.11BSD disklabel, the SVR4 VTOC,
+ * the PC MBR) is one entry in label.c's table.  A slice is numbered as its
+ * label numbers it. */
 enum {
     FILSYS_NSLICE     = 16,   /* most slices any known label has */
-    FILSYS_SLICE_NONE = -1    /* no slice: the flat image (or offset=) */
+    FILSYS_SLICE_NONE = -1,   /* no slice: the flat image (or offset=) */
+    FILSYS_NREMAP     = 506   /* most bad-sector replacements: SVR4's 253 + 253 */
 };
 
 /* A disk label as a table: the kind, the geometry it records (0 where it
  * records none), and each slice's first sector and length in 512-byte
  * sectors of the disk, with its type (the MBR's system id, the VTOC's tag,
  * the 2.11BSD fstype; 0 for the UNIX PC, which has none).  prot_* are the
- * sectors holding the label and its tables, which no slice may write. */
+ * sectors holding the label and its tables, which no slice may write.
+ * remap lists the bad sectors the disk's driver replaced: sectors bad to
+ * bad+len-1 of the disk live at alt to alt+len-1, in the slices of
+ * remap_mask (SVR4 does not remap its slice 0).  Sorted by bad. */
 typedef struct filsys_label {
     const char *kind;
     uint32_t    cyls, heads, sects;
@@ -144,6 +148,8 @@ typedef struct filsys_label {
     uint16_t    type[FILSYS_NSLICE];
     int         nprot;
     uint64_t    prot_start[4], prot_len[4];
+    int         nremap, remap_mask;
+    struct { uint32_t bad, len, alt; } remap[FILSYS_NREMAP];
 } filsys_label_t;
 
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */

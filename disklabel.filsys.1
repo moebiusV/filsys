@@ -35,7 +35,11 @@ With no
 prints the label on
 .IR image :
 its kind, the geometry it records, each slice's first sector, length (in
-512-byte sectors) and type, and the command that would write it again.
+512-byte sectors) and type, the bad sectors its table replaces (the 2.11BSD
+DEC STD 144 table, the SVR4 alternates; see
+.BR filsys (5)),
+and the command that would write it again.  Writing a label writes no
+bad-sector table.
 .PP
 With
 .BR \-t ,

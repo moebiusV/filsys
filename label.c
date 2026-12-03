@@ -9,9 +9,9 @@
  *
  * The UNIX PC maps around spare sectors and bad blocks, and has a transport
  * of its own (unixpc.c).  Every other kind here names slices that lie in one
- * piece on the disk: its reader fills a `ltab` (each slice's first sector and
- * length, and the sectors holding the label itself), and one window
- * transport serves them all.  The layouts and their sources are in filsys(5),
+ * piece on the disk: its reader fills a filsys_label_t (each slice's first
+ * sector and length, the sectors holding the label itself, and the bad
+ * sectors its driver replaced), and one window transport serves them all.  The layouts and their sources are in filsys(5),
  * DISK LABELS.
  *
  * SPDX-License-Identifier: ISC
@@ -47,6 +47,40 @@ static void protect(filsys_label_t *t, uint64_t start, uint64_t len) {
         t->prot_start[t->nprot] = start;
         t->prot_len[t->nprot++] = len;
     }
+}
+
+/* Replace sectors bad..bad+len-1 by alt..: one entry of the remap list. */
+static int remap_add(filsys_label_t *t, uint32_t bad, uint32_t len, uint32_t alt) {
+    if (t->nremap == FILSYS_NREMAP)
+        return -1;
+    t->remap[t->nremap].bad = bad;
+    t->remap[t->nremap].len = len;
+    t->remap[t->nremap++].alt = alt;
+    return 0;
+}
+
+/* Sort the remap list and check it: no two bad ranges and no two
+ * replacement ranges overlap, and every replacement is on the disk. */
+static int remap_finish(filsys_label_t *t, uint64_t disk_sects, const char **why) {
+    for (int i = 1; i < t->nremap; i++)
+        for (int j = i; j > 0 && t->remap[j - 1].bad > t->remap[j].bad; j--) {
+            __typeof__(t->remap[0]) x = t->remap[j];
+            t->remap[j] = t->remap[j - 1];
+            t->remap[j - 1] = x;
+        }
+    for (int i = 0; i < t->nremap; i++) {
+        uint64_t b = t->remap[i].bad, a = t->remap[i].alt, n = t->remap[i].len;
+        if (b + n > disk_sects || a + n > disk_sects)
+            return lfail(why, "a bad sector or its replacement lies past the disk", -EINVAL);
+        if (i && (uint64_t)t->remap[i - 1].bad + t->remap[i - 1].len > b)
+            return lfail(why, "a bad sector is listed twice", -EINVAL);
+        for (int j = 0; j < i; j++) {
+            uint64_t a2 = t->remap[j].alt, n2 = t->remap[j].len;
+            if (a < a2 + n2 && a2 < a + n)
+                return lfail(why, "two bad sectors share a replacement", -EINVAL);
+        }
+    }
+    return 0;
 }
 
 /* ---- PC master boot record (SVR4 i386 <sys/fdisk.h>) ----------------- */
@@ -108,7 +142,61 @@ static int mbr_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
  * VTOC at pdinfo.vtoc_ptr bytes from the partition start (VTOC_SANE), 16
  * partitions of {tag, flag, start, size}, start counted from the start of
  * the disk.  Little-endian.  The alternates table (alt_ptr) remaps bad
- * sectors; that is not done here, so a disk with any in use is refused. */
+ * sectors and tracks (vtoc_alts). */
+/* The alternates table (<sys/alttbl.h> struct alt_info, little-endian) as
+ * hd.c applies it: entry n of the bad-sector table (absolute sectors) goes
+ * to alt_base + n; entry n of the bad-track table (absolute tracks) to the
+ * nsecs sectors from alt_base + n * nsecs; a track with an entry in the
+ * bad-sector table uses that table only; -1 is an empty entry, and a sector
+ * listed twice goes where its first entry says.  Not applied to slice 0,
+ * the whole UNIX partition. */
+static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
+                     uint64_t ustart, uint64_t usize, uint64_t disk, const char **why) {
+    uint8_t a[2048];
+    if (rd(fs, a, sizeof a, at) || bo_get32le(a) != 0xdeadbeefu)
+        return lfail(why, "VTOC: pdinfo names no sane alternates table", -EINVAL);
+    uint32_t nsecs = t->sects;
+    unsigned tused = bo_get16le(a + 8), sused = bo_get16le(a + 1028);
+    if (bo_get16le(a + 4) != 2 || tused > bo_get16le(a + 10) ||
+        sused > bo_get16le(a + 1030) || tused > 253 || sused > 253)
+        return lfail(why, "VTOC: the alternates table is damaged", -EINVAL);
+    if ((tused || sused) && !nsecs)
+        return lfail(why, "VTOC: alternates but no sectors per track", -EINVAL);
+    uint32_t tbase = bo_get32le(a + 12), sbase = bo_get32le(a + 1032);
+    uint64_t first = nsecs ? ustart / nsecs : 0;
+    uint64_t last = nsecs ? (ustart + usize - 1) / nsecs : 0;
+    for (unsigned n = 0; n < sused; n++) {
+        uint32_t b = bo_get32le(a + 1036 + 4 * n);
+        if (b == 0xffffffffu)
+            continue;
+        if (b / nsecs < first || b / nsecs > last)
+            return lfail(why, "VTOC: a bad sector lies outside the UNIX partition", -EINVAL);
+        int seen = 0;
+        for (unsigned k = 0; k < n; k++)
+            seen |= bo_get32le(a + 1036 + 4 * k) == b;
+        if (!seen && remap_add(t, b, 1, sbase + n))
+            return lfail(why, "VTOC: too many alternates", -EINVAL);
+    }
+    for (unsigned n = 0; n < tused; n++) {
+        uint32_t tr = bo_get32le(a + 16 + 4 * n);
+        if (tr == 0xffffffffu)
+            continue;
+        if (tr < first || tr > last)
+            return lfail(why, "VTOC: a bad track lies outside the UNIX partition", -EINVAL);
+        int skip = 0;
+        for (unsigned k = 0; k < n; k++)
+            skip |= bo_get32le(a + 16 + 4 * k) == tr;
+        for (unsigned k = 0; k < sused; k++) {
+            uint32_t b = bo_get32le(a + 1036 + 4 * k);
+            skip |= b != 0xffffffffu && b / nsecs == tr;
+        }
+        if (!skip && remap_add(t, tr * nsecs, nsecs, tbase + n * nsecs))
+            return lfail(why, "VTOC: too many alternates", -EINVAL);
+    }
+    t->remap_mask = ~1;
+    return remap_finish(t, disk / SECT, why);
+}
+
 static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
     uint8_t sec[SECT];
     filsys_label_t m;
@@ -148,16 +236,9 @@ static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why)
     uint32_t aptr = bo_get32le(pd + 92);
     uint16_t alen = bo_get16le(pd + 96);
     if (aptr && alen) {
-        uint8_t a[16];
-        if (rd(fs, a, 4, base * SECT + aptr) || bo_get32le(a) != 0xdeadbeefu)
-            return lfail(why, "VTOC: pdinfo names no sane alternates table", -EINVAL);
-        uint8_t u[2], w[2];
-        if (rd(fs, u, 2, base * SECT + aptr + 8) ||
-            rd(fs, w, 2, base * SECT + aptr + 1028))
-            return lfail(why, "VTOC: cannot read the alternates table", -EINVAL);
-        if (bo_get16le(u) || bo_get16le(w))
-            return lfail(why, "VTOC: the disk has alternate sectors in use, "
-                         "which filsys does not map yet", -EINVAL);
+        int rc = vtoc_alts(fs, t, base * SECT + aptr, m.start[ux], m.size[ux], disk, why);
+        if (rc)
+            return rc;
         protect(t, base + aptr / SECT, (aptr % SECT + alen + SECT - 1) / SECT);
     }
     protect(t, 0, 1);
@@ -172,6 +253,55 @@ static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why)
  * high word first.  DISKMAGIC at 0 and at 108, a 16-bit XOR checksum over
  * the label through the last partition, up to 8 partitions of {size,
  * offset} in sectors from 120.  Slices 0 to 7 are partitions a to h. */
+/* The DEC STD 144 bad-sector table (h/dkbad.h, pdpuba/dkbad.c, xp.c, hk.c):
+ * the first sector of the disk's last track, at ncyl * secpercyl - nsect,
+ * holds bt_csn, bt_mbz, bt_flag and then up to MAXBAD (32) entries of
+ * {cyl, trk << 8 | sec}, ended by cyl 0xffff.  Entry i is replaced by the
+ * sector ncyl * secpercyl - nsect - 1 - i, counting back from the table.
+ * The kernel revectors a sector when the drive reports it bad; an image
+ * reports nothing, so every listed sector is mapped.  isbad() searches the
+ * entries in increasing order, so only a table whose entries increase is
+ * one: anything else on the last track (zeroes, as simh leaves it, or a
+ * filesystem's data) is no table, and nothing is remapped. */
+static int bsd211_bad144(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
+                         const char **why) {
+    uint32_t nsect = t->sects, ntrk = t->heads, ncyl = t->cyls;
+    uint64_t disk = 0;
+    if (!nsect || !ntrk || !ncyl || nspc < nsect * ntrk || ncyl < 2 ||
+        filsys_dev_size(fs->fd, &disk) || (uint64_t)ncyl * nspc * SECT > disk)
+        return 0;   /* no geometry to place a table by */
+    uint32_t end = ncyl * nspc, at = end - nsect;
+    if (end < 2 * nsect + 32)
+        return 0;
+    uint8_t b[136];
+    if (rd(fs, b, sizeof b, (uint64_t)at * SECT) || bo_get16le(b + 4) != 0)
+        return 0;
+    int n = 0;
+    uint32_t prev = 0;
+    for (; n < 32; n++) {
+        uint16_t cyl = bo_get16le(b + 8 + 4 * n), ts = bo_get16le(b + 10 + 4 * n);
+        if (cyl & 0x8000)
+            break;   /* bblk < 0: the end */
+        uint32_t key = (uint32_t)cyl << 16 | ts;
+        if ((n && key <= prev) || cyl >= ncyl || (ts >> 8) >= ntrk ||
+            (ts & 0xff) >= nsect)
+            return 0;
+        uint32_t sec = cyl * nspc + (ts >> 8) * nsect + (ts & 0xff);
+        if (sec >= end - nsect - 32)
+            return 0;   /* on the replacement sectors or the table's track */
+        prev = key;
+    }
+    for (int i = 0; i < n; i++) {
+        uint16_t cyl = bo_get16le(b + 8 + 4 * i), ts = bo_get16le(b + 10 + 4 * i);
+        remap_add(t, cyl * nspc + (ts >> 8) * nsect + (ts & 0xff), 1, at - 1 - i);
+    }
+    t->remap_mask = ~0;
+    protect(t, at, nsect);
+    if (n)
+        protect(t, at - n, n);
+    return remap_finish(t, disk / SECT, why);
+}
+
 static int bsd211_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
     uint8_t l[SECT];
     if (rd(fs, l, SECT, SECT) || bo_get32me(l) != 0x82564557u ||
@@ -200,7 +330,7 @@ static int bsd211_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
     t->heads = bo_get16le(l + 42);
     t->cyls = bo_get16le(l + 44);
     protect(t, 1, 1);
-    return 0;
+    return bsd211_bad144(fs, t, bo_get16le(l + 46), why);
 }
 
 /* ---- the window transport -------------------------------------------- */
@@ -210,7 +340,43 @@ struct window {
     uint64_t off, len;                   /* bytes of the disk */
     int nprot;
     uint64_t prot_off[4], prot_end[4];   /* bytes no write may touch */
+    int nremap;
+    struct { uint32_t bad, len, alt; } remap[];   /* as filsys_label_t's */
 };
+
+/* Move n bytes at byte a of the disk through the remap list: runs of good
+ * sectors go to the disk as they are, a bad sector to its replacement. */
+static int win_xfer(filsys_edition_t *fs, const struct window *w, void *buf,
+                    size_t n, uint64_t a, int wr) {
+    uint8_t *p = buf;
+    while (n) {
+        uint64_t s = a / SECT, to = a, run = n;
+        int lo = 0, hi = w->nremap;      /* first entry ending after s */
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if ((uint64_t)w->remap[mid].bad + w->remap[mid].len <= s)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo < w->nremap && w->remap[lo].bad <= s) {
+            uint64_t endb = ((uint64_t)w->remap[lo].bad + w->remap[lo].len) * SECT;
+            to = (uint64_t)w->remap[lo].alt * SECT + (a - (uint64_t)w->remap[lo].bad * SECT);
+            if (run > endb - a)
+                run = endb - a;
+        } else if (lo < w->nremap && (uint64_t)w->remap[lo].bad * SECT - a < run) {
+            run = (uint64_t)w->remap[lo].bad * SECT - a;
+        }
+        int rc = wr ? w->inner->write(fs, p, run, (off_t)to)
+                    : w->inner->read(fs, p, run, (off_t)to);
+        if (rc)
+            return rc;
+        p += run;
+        a += run;
+        n -= run;
+    }
+    return 0;
+}
 
 static int win_check(const struct window *w, size_t n, off_t off) {
     if (!w || off < 0 || n > w->len || (uint64_t)off > w->len - n)
@@ -221,7 +387,7 @@ static int win_check(const struct window *w, size_t n, off_t off) {
 static int win_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
     const struct window *w = fs->io_state;
     int rc = win_check(w, n, off);
-    return rc ? rc : w->inner->read(fs, buf, n, (off_t)(w->off + (uint64_t)off));
+    return rc ? rc : win_xfer(fs, w, buf, n, w->off + (uint64_t)off, 0);
 }
 
 static int win_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
@@ -235,7 +401,7 @@ static int win_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off)
     for (int i = 0; i < w->nprot; i++)
         if (a < w->prot_end[i] && w->prot_off[i] < b)
             return -EROFS;   /* the label or its tables */
-    return w->inner->write(fs, buf, n, (off_t)a);
+    return win_xfer(fs, w, (void *)buf, n, a, 1);
 }
 
 static const filsys_io_t window_io;
@@ -246,7 +412,7 @@ static void win_release(filsys_edition_t *fs) {
         return;
     if (fs->io == &window_io)
         fs->io = w->inner;
-    filsys_free(FILSYS_AL_MOUNT, w, sizeof *w);
+    filsys_free(FILSYS_AL_MOUNT, w, sizeof *w + (size_t)w->nremap * sizeof w->remap[0]);
     fs->io_state = NULL;
 }
 
@@ -301,9 +467,17 @@ static int kind_bind(const struct label_kind *k, filsys_edition_t *fs, int slice
         return lfail(why, "cannot size the disk", -EIO);
     if ((t.start[slice] + t.size[slice]) * SECT > disk)
         return lfail(why, "slice extends past the disk", -EINVAL);
-    struct window *w = filsys_alloc(FILSYS_AL_MOUNT, sizeof *w, 1);
+    int nremap = (t.remap_mask >> slice) & 1 ? t.nremap : 0;
+    struct window *w = filsys_alloc(FILSYS_AL_MOUNT,
+                                    sizeof *w + (size_t)nremap * sizeof w->remap[0], 1);
     if (!w)
         return lfail(why, "out of memory", -ENOMEM);
+    w->nremap = nremap;
+    for (int i = 0; i < nremap; i++) {
+        w->remap[i].bad = t.remap[i].bad;
+        w->remap[i].len = t.remap[i].len;
+        w->remap[i].alt = t.remap[i].alt;
+    }
     w->inner = fs->io;
     w->off = t.start[slice] * SECT;
     w->len = t.size[slice] * SECT;

@@ -3420,6 +3420,149 @@ static void fsck_badblock_tests(void) {
     unlink(lst);
 }
 
+/* Bad-sector replacement through a slice: the 2.11BSD DEC STD 144 table
+ * and the SVR4 alternates table. */
+static void put_sector(int fd, uint32_t sec, const char *tag) {
+    uint8_t b[512];
+    memset(b, 0, sizeof b);
+    snprintf((char *)b, sizeof b, "%s", tag);
+    (void)!pwrite(fd, b, sizeof b, (off_t)sec * 512);
+}
+
+static int slice_sector_is(const char *img, int slice, uint32_t sec_in_slice,
+                           const char *tag) {
+    filsys_edition_t e;
+    memset(&e, 0, sizeof e);
+    e.fd = open(img, O_RDWR);
+    e.io = &filsys_io_file;
+    const char *why = NULL;
+    char b[512] = "";
+    int r = e.fd >= 0 && filsys_label_bind(&e, slice, &why) == 0 &&
+            e.io->read(&e, b, sizeof b, (off_t)sec_in_slice * 512) == 0 &&
+            !strcmp(b, tag);
+    if (e.io_state)
+        filsys_io_release(&e);
+    if (e.fd >= 0)
+        close(e.fd);
+    return r;
+}
+
+static int slice_write_sector(const char *img, int slice, uint32_t sec_in_slice,
+                              const char *tag) {
+    filsys_edition_t e;
+    memset(&e, 0, sizeof e);
+    e.fd = open(img, O_RDWR);
+    e.io = &filsys_io_file;
+    const char *why = NULL;
+    uint8_t b[512];
+    memset(b, 0, sizeof b);
+    snprintf((char *)b, sizeof b, "%s", tag);
+    int r = e.fd >= 0 && filsys_label_bind(&e, slice, &why) == 0 &&
+            e.io->write(&e, b, sizeof b, (off_t)sec_in_slice * 512) == 0;
+    if (e.io_state)
+        filsys_io_release(&e);
+    if (e.fd >= 0)
+        close(e.fd);
+    return r;
+}
+
+static int sector_is(const char *img, uint32_t sec, const char *tag) {
+    int fd = open(img, O_RDONLY);
+    char b[512] = "";
+    int r = fd >= 0 && pread(fd, b, sizeof b, (off_t)sec * 512) == 512 && !strcmp(b, tag);
+    if (fd >= 0)
+        close(fd);
+    return r;
+}
+
+static void label_remap_tests(void) {
+    const char *img = "test_matrix_remap.img";
+    char cmd[512], out[4096];
+
+    /* 2.11BSD: 10 cylinders of 2 tracks of 16 sectors; the table at 304. */
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t bsd211 -g 10/2/16 -s 0:0:288 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    int fd = open(img, O_RDWR);
+    uint8_t t[512];
+    memset(t, 0, sizeof t);
+    /* entries {cyl, trk<<8|sec}: 37 = c1 t0 s5, 83 = c2 t1 s3; then the end */
+    t[8] = 1; t[9] = 0; t[10] = 5; t[11] = 0;
+    t[12] = 2; t[13] = 0; t[14] = 3; t[15] = 1;
+    memset(t + 16, 0xff, 4);
+    (void)!pwrite(fd, t, sizeof t, 304 * 512);
+    put_sector(fd, 37, "BAD37");
+    put_sector(fd, 303, "ALT37");
+    put_sector(fd, 83, "BAD83");
+    close(fd);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("bad144: disklabel.filsys prints the replacements",
+       strstr(out, "bad sector 37 replaced by 303") && strstr(out, "bad sector 83 replaced by 302"));
+    ok("bad144: a bad sector reads from its replacement", slice_sector_is(img, 0, 37, "ALT37"));
+    ok("bad144: its neighbour reads in place", slice_sector_is(img, 0, 38, ""));
+    ok("bad144: a write to a bad sector lands on its replacement",
+       slice_write_sector(img, 0, 83, "NEW83") && sector_is(img, 302, "NEW83") &&
+       sector_is(img, 83, "BAD83"));
+    {   /* a read across a bad sector is split around it */
+        filsys_edition_t e;
+        memset(&e, 0, sizeof e);
+        e.fd = open(img, O_RDWR);
+        e.io = &filsys_io_file;
+        const char *why = NULL;
+        static char b[3 * 512];
+        int r = filsys_label_bind(&e, 0, &why) == 0 &&
+                e.io->read(&e, b, sizeof b, 36 * 512) == 0 &&
+                !strcmp(b + 512, "ALT37");
+        filsys_io_release(&e);
+        close(e.fd);
+        ok("bad144: a read spanning a bad sector takes it from the replacement", r);
+    }
+    /* zeroes on the last track are no table */
+    fd = open(img, O_RDWR);
+    memset(t, 0, sizeof t);
+    (void)!pwrite(fd, t, sizeof t, 304 * 512);
+    close(fd);
+    ok("bad144: a zeroed last track is no table", slice_sector_is(img, 0, 37, "BAD37"));
+
+    /* SVR4: 20 cylinders of 2 tracks of 16 sectors; UNIX partition from 16. */
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t vtoc -g 20/2/16 -s 1:64:200 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    fd = open(img, O_RDWR);
+    uint8_t pd[512];
+    (void)!pread(fd, pd, sizeof pd, (16 + 29) * 512);
+    uint32_t aptr = 30 * 512;
+    pd[92] = aptr & 0xff; pd[93] = aptr >> 8; pd[94] = 0; pd[95] = 0;
+    pd[96] = 0x00; pd[97] = 0x08;   /* 2048 bytes */
+    (void)!pwrite(fd, pd, sizeof pd, (16 + 29) * 512);
+    static uint8_t a[2048];
+    memset(a, 0, sizeof a);
+    a[0] = 0xef; a[1] = 0xbe; a[2] = 0xad; a[3] = 0xde; a[4] = 2;
+    a[8] = 1; a[10] = 2; a[12] = 600 & 0xff; a[13] = 600 >> 8;   /* bad tracks */
+    a[16] = 7;                                                    /* track 7 */
+    a[1028] = 1; a[1030] = 4; a[1032] = 590 & 0xff; a[1033] = 590 >> 8;
+    a[1036] = 100;                                                /* sector 100 */
+    (void)!pwrite(fd, a, sizeof a, (16 + 30) * 512);
+    put_sector(fd, 100, "BAD100");
+    put_sector(fd, 590, "ALT100");
+    put_sector(fd, 115, "BAD115");
+    put_sector(fd, 603, "ALT115");
+    close(fd);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("vtoc alternates: disklabel.filsys prints them",
+       strstr(out, "bad sector 100 replaced by 590") &&
+       strstr(out, "bad sectors 112... replaced by 600..."));
+    ok("vtoc alternates: a bad sector reads from its alternate",
+       slice_sector_is(img, 1, 100 - 64, "ALT100"));
+    ok("vtoc alternates: a sector on a bad track reads from the alternate track",
+       slice_sector_is(img, 1, 115 - 64, "ALT115"));
+    ok("vtoc alternates: slice 0, the whole partition, is not remapped",
+       slice_sector_is(img, 0, 100 - 16, "BAD100"));
+    unlink(img);
+}
+
 static void label_kinds_tests(void) {
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
               "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
@@ -3436,6 +3579,7 @@ static void label_kinds_tests(void) {
     mkfs_badblock_tests();
     sysv_xenix_state_tests();
     fsck_badblock_tests();
+    label_remap_tests();
 }
 
 static void unixpc_tests(void) {

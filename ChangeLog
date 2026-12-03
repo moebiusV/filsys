@@ -1,5 +1,8 @@
 2026-12-02  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c, filsys_ops.h: a remap list in filsys_label_t, applied by the
+	window transport; the 2.11BSD bad144 table and the SVR4 alternates
+	fill it.  disklabel.filsys prints it.  filsys.5, disklabel.filsys.1.
 	* check.c, v7fs.h, fsck.filsys.c, fsck.filsys.1: fsck -l and -c;
 	filsys_add_badblocks; icheck pass 1 is own_pass, shared.
 	* filsys_mkfs.c, mkfs.filsys.c, filsys_ops.h, grammars/badblocks.hbnf,
