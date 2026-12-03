@@ -95,6 +95,16 @@ static int parse_geom(const char *spec, filsys_geom_t *g, const char **errmsg)
     return 0;
 }
 
+/* -v is optional: without it the edition is detected, as with -v unix. */
+static int usage(void) {
+    fprintf(stderr,
+        "usage: fsck.filsys [-v edition] [-o block] [-S slice] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
+        "       fsck.filsys [-v edition] [-o block] -N ino image\n"
+        "       fsck.filsys [-v edition] [-o block] -C ino image\n"
+        "  editions: %s (default: detect)\n", filsys_editions_usage());
+    return 2;
+}
+
 int main(int argc, char **argv)
 {
     const char *path;
@@ -178,21 +188,11 @@ int main(int argc, char **argv)
             geom_spec = optarg;
             break;
         default:
-            fprintf(stderr,
-                "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
-                "       fsck.filsys -v <edition> [-o block] -N ino image\n"
-                "       fsck.filsys -v <edition> [-o block] -C ino image\n"
-                "  editions: %s\n", filsys_editions_usage());
-            return 2;
+            return usage();
         }
     }
     if (optind >= argc) {
-        fprintf(stderr,
-            "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
-            "       fsck.filsys -v <edition> [-o block] -N ino image\n"
-            "       fsck.filsys -v <edition> [-o block] -C ino image\n"
-            "  editions: %s\n", filsys_editions_usage());
-        return 2;
+        return usage();
     }
     path = argv[optind];
 
