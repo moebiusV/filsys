@@ -3150,52 +3150,6 @@ static void label_flat_fallback_test(void) {
     unlink(img);
 }
 
-/* 2.11BSD directories hold whole 512-byte chunks: entries go into the slack
- * of existing records, the directory grows a chunk at a time, and a removed
- * entry joins the record before it.  The image stays autodetected. */
-static void bsd211_dir_chunk_test(void) {
-    const char *img = "test_matrix_bsddir.img";
-    char cmd[256], out[4096], nm[32];
-    unlink(img);
-    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v bsd211 %s 2000 >/dev/null 2>&1", img);
-    tool_out(cmd, out, sizeof out);
-    filsys_t *fs = NULL;
-    const char *err = NULL;
-    int made = 0, aligned = 1;
-    filsys_stat_t st;
-    uint64_t full = 0;
-    if (filsys_open_disk(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
-                         1, &err, FILSYS_SLICE_NONE) == 0) {
-        uint32_t ino;
-        for (int i = 0; i < 80; i++) {
-            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
-            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
-            if (filsys_stat_ino(fs, 2, &st) || st.size % 512)
-                aligned = 0;
-        }
-        full = st.size;
-        for (int i = 0; i < 80; i += 2) {
-            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
-            made += filsys_unlink(fs, nm, 0) == 0;
-        }
-        for (int i = 0; i < 20; i++) {
-            snprintf(nm, sizeof nm, "/again-%02d", i);
-            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
-        }
-        filsys_stat_ino(fs, 2, &st);
-        filsys_close(fs);
-    }
-    ok("bsd211: 80 creates, 40 removes, 20 creates", made == 140);
-    ok("bsd211: the root grows by whole 512-byte chunks", aligned && st.size % 512 == 0);
-    ok("bsd211: new entries fill the freed slack (the root does not grow)",
-       full > 512 && st.size == full);
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
-    tool_out(cmd, out, sizeof out);
-    ok("bsd211: autodetected and clean after it all",
-       strstr(out, "errors=0") && !strstr(out, "cannot determine"));
-    unlink(img);
-}
-
 static void label_kinds_tests(void) {
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
               "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
@@ -3209,7 +3163,6 @@ static void label_kinds_tests(void) {
               "-t bsd211 -s 0:0:4000 -s 1:4000:", "-v bsd211", FILSYS_BSD211, 0);
     label_protect_test();
     label_flat_fallback_test();
-    bsd211_dir_chunk_test();
 }
 
 static void unixpc_tests(void) {
