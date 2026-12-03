@@ -672,18 +672,36 @@ offset	size	field
 .TE
 .PP
 A track with an odd number of sectors (17 on the hard disk) keeps its last
-sector as a spare; a track with an even number (8 on the floppy) has none.
+sector as a spare; a track with an even number (8 or 10 on the floppy) has
+none.
 A 1024-byte logical block is two data sectors of one track, so a track of
 17 sectors holds 8 blocks and a track of 8 holds 4.  A
 slice runs from its start track to the next slice's start.  The bad-block
-table is a chain of 1024-byte blocks whose 32-bit words sum to 0xffffffff;
-each entry names a bad sector on a cylinder and the track on that cylinder
-whose spare replaces it.  A table that sends two bad sectors to one spare,
-or replaces a sector with a bad one, is refused, and no write through a
-slice may land on sector 0 or on the table.
+table is a chain of 1024-byte blocks whose 32-bit words sum to 0xffffffff.
+Each holds 128 cells of four 16-bit words.  Cell 0 carries the checksum and,
+in its third word, the next block of the chain (0 ends it).  Cells 1 to 127
+are
+.IR cyl ,
+.I badblk
+(the physical sector within the cylinder),
+.I altblk
+(the absolute track, cylinder \(mu heads + head, whose spare replaces it)
+and
+.IR nxtind ;
+a cell of cylinder 0 and sector 0 ends the table.  As the 3.51 driver
+does, filsys ignores
+.I nxtind
+and cell 0's count, and keeps the first of two cells for one sector.
+Unlike the driver, it refuses a table that sends two bad sectors to one
+spare (a write to one would overwrite the other), that replaces a sector
+with a bad one, or whose chain of blocks loops back (with duplicate cells
+and no end cell, the driver reads it for ever), and no write through a slice may land on the home block or
+on the table.
 .PP
-The floppy (40 cylinders, 2 heads, 8 sectors) has slice 1 from track 1,
-and track 0 holds only the label.
+The floppy (40 cylinders, 2 heads, 8 sectors as
+.I cpiopc
+writes it, 10 on the 3.51 install floppies) has slice 1 from track 1, and
+track 0 holds only the label.
 .PP
 The filesystem in a slice is
 .B sysvr2

@@ -185,86 +185,56 @@ int unixpc_map_block(const unixpc_vhb_t *v, uint32_t block,
     return 0;
 }
 
-/* One 1024-byte bad-block table block.  Cell 0 is the checksum (cyl+badblk)
- * and the link to the next table block (altblk; 0 ends the chain).  Its
- * nxtind is the count of entries that follow.  Later cells are four
- * big-endian ushorts: cylinder, physical sector within the cylinder,
- * alternate track on that cylinder, next cell. */
-static int bbt_block(struct unixpc_map *m, const uint8_t *blk, int last,
-                     uint16_t *next_out, const char **why) {
+/* One 1024-byte bad-block table block, read as the 3.51 driver reads it
+ * (io/gd.c gdldbbtbl, io/gdhd.c): cell 0 holds the checksum and, in altblk,
+ * the next table block (0 ends the chain); cells 1 to 127 are four
+ * big-endian ushorts: cylinder, physical sector within the cylinder, the
+ * absolute track whose spare sector replaces it, and nxtind.  A cell of
+ * cylinder 0 and sector 0 ends the table.  The driver ignores nxtind and
+ * cell 0's count (it builds its own chains), and keeps the first of two
+ * cells for one sector; so does this.  Two bad sectors sent to one spare,
+ * which the driver accepts and which would overwrite each other, are
+ * refused, as is a replacement that is itself listed bad.  *end is set at
+ * the end of the table. */
+static int bbt_block(struct unixpc_map *m, const uint8_t *blk, uint16_t *next_out,
+                     int *end, const char **why) {
     if (sum32(blk, 1024) != 0xffffffffu)
         return fail(why, "bad block table checksum");
-    uint16_t next = bo_get16be(blk + 4);
-    uint16_t count = bo_get16be(blk + 6);
-    if (!last && next == 0)
-        return fail(why, "bad block table ends before its declared length");
-    if (last && next != 0)
-        return fail(why, "bad block table continues past its length");
-    if (count >= UNIXPC_BBT_CELLS)
-        return fail(why, "bad block table index leaves the table");
-    if (count && !m->vhb.spare)
-        return fail(why, "bad blocks listed on a disk with no spare sectors");
-    if (m->nbad + count > UNIXPC_BBT_MAX)
-        return fail(why, "bad block table index leaves the table");
-
-    struct {
-        uint16_t cyl, bad, alt, nxt;
-    } cell[UNIXPC_BBT_CELLS];
-    for (int i = 1; i <= count; i++) {
+    *next_out = bo_get16be(blk + 4);
+    *end = 0;
+    uint32_t ntracks = (uint32_t)m->vhb.cyls * m->vhb.heads;
+    for (int i = 1; i < UNIXPC_BBT_CELLS; i++) {
         const uint8_t *p = blk + i * 8;
-        cell[i].cyl = bo_get16be(p);
-        cell[i].bad = bo_get16be(p + 2);
-        cell[i].alt = bo_get16be(p + 4);
-        cell[i].nxt = bo_get16be(p + 6);
-        if (cell[i].cyl >= m->vhb.cyls)
-            return fail(why, "bad block table names another cylinder");
-        if (cell[i].bad >= m->vhb.pseccyl)
-            return fail(why, "bad block sector is outside its cylinder");
-        if (cell[i].alt >= m->vhb.heads)
-            return fail(why, "bad block table names another cylinder");
-    }
-    for (int i = 1; i <= count; i++) {
-        uint8_t seen[UNIXPC_BBT_CELLS] = {0};
-        int idx = i;
-        uint16_t cyl = cell[i].cyl;
-        for (;;) {
-            if (idx == 0)
-                break;
-            if (idx < 1 || idx > count || idx >= UNIXPC_BBT_CELLS)
-                return fail(why, "bad block table index leaves the table");
-            if (seen[idx])
-                return fail(why, "bad block table cycle");
-            seen[idx] = 1;
-            if (cell[idx].cyl != cyl)
-                return fail(why, "bad block table names another cylinder");
-            idx = cell[idx].nxt;
+        uint16_t cyl = bo_get16be(p), bad = bo_get16be(p + 2), alt = bo_get16be(p + 4);
+        if (cyl == 0 && bad == 0) {
+            *end = 1;
+            break;
         }
-    }
-    for (int i = 1; i <= count; i++) {
-        uint32_t bad_lba = (uint32_t)cell[i].cyl * m->vhb.pseccyl + cell[i].bad;
-        uint32_t alt_lba = (uint32_t)cell[i].cyl * m->vhb.pseccyl
-                         + (uint32_t)cell[i].alt * m->vhb.psectrk
-                         + (uint32_t)(m->vhb.psectrk - 1);
-        for (int j = 0; j < m->nbad; j++) {
-            if (m->bad[j].bad_lba == bad_lba)
-                return fail(why, "bad block listed twice");
-            if (m->bad[j].bad_lba == alt_lba || m->bad[j].alt_lba == bad_lba)
-                return fail(why, "bad block replacement is itself bad");
-            /* One spare holds one sector: a second bad sector sent to the same
-             * alternate would overwrite the first. */
-            if (m->bad[j].alt_lba == alt_lba)
+        if (!m->vhb.spare)
+            return fail(why, "bad blocks listed on a disk with no spare sectors");
+        if (cyl >= m->vhb.cyls)
+            return fail(why, "bad block table names a cylinder past the disk");
+        if (bad >= m->vhb.pseccyl)
+            return fail(why, "bad block sector is outside its cylinder");
+        if (alt >= ntracks)
+            return fail(why, "bad block alternate track is past the disk");
+        uint32_t bad_lba = (uint32_t)cyl * m->vhb.pseccyl + bad;
+        uint32_t alt_lba = (uint32_t)alt * m->vhb.psectrk + (uint32_t)(m->vhb.psectrk - 1);
+        int dup = 0;
+        for (int k = 0; k < m->nbad; k++) {
+            if (m->bad[k].bad_lba == bad_lba)
+                dup = 1;   /* the driver keeps the first */
+            else if (m->bad[k].alt_lba == alt_lba)
                 return fail(why, "two bad blocks share one alternate");
         }
-        for (int j = 1; j <= count; j++) {
-            uint32_t other = (uint32_t)cell[j].cyl * m->vhb.pseccyl + cell[j].bad;
-            if (other == alt_lba)
-                return fail(why, "bad block replacement is itself bad");
-        }
+        if (dup)
+            continue;
+        if (m->nbad == UNIXPC_BBT_MAX)
+            return fail(why, "bad block table overflow");
         m->bad[m->nbad].bad_lba = bad_lba;
         m->bad[m->nbad].alt_lba = alt_lba;
         m->nbad++;
     }
-    *next_out = next;
     if (why)
         *why = NULL;
     return 0;
@@ -291,8 +261,21 @@ static int load_bbt(filsys_edition_t *fs, struct unixpc_map *m, const char **why
     const filsys_io_t *inner = m->inner;
     uint32_t blkno = m->vhb.bbt_blk;
     uint8_t blk[1024];
-    for (int n = 0; n < m->vhb.bbt_len; n++) {
+    uint32_t seen[8];
+    for (int n = 0; ; n++) {
+        /* The driver follows the chain until a 0 link or the end cell.  A
+         * block with no end cell linking back to an earlier one, whose
+         * cells are duplicates, makes it read them for ever: its table
+         * never fills, so it never reports overflow.  The chain is held to
+         * the reserved area's length and refused if it loops. */
+        if (n == m->vhb.bbt_len)
+            return fail(why, "bad block table continues past its length");
+        for (int k = 0; k < n; k++)
+            if (seen[k] == blkno)
+                return fail(why, "bad block table chain loops");
+        seen[n] = blkno;
         uint16_t next = 0;
+        int end = 0;
         if (read_logical(fs, inner, &m->vhb, blkno, blk, why))
             return -EINVAL;
         uint32_t lba[2];
@@ -300,10 +283,17 @@ static int load_bbt(filsys_edition_t *fs, struct unixpc_map *m, const char **why
             m->meta[m->nmeta++] = lba[0];
             m->meta[m->nmeta++] = lba[1];
         }
-        if (bbt_block(m, blk, n + 1 == m->vhb.bbt_len, &next, why))
+        if (bbt_block(m, blk, &next, &end, why))
             return -EINVAL;
+        if (end || next == 0)
+            break;
         blkno = next;
     }
+    /* A replacement that is itself listed bad holds nothing. */
+    for (int i = 0; i < m->nbad; i++)
+        for (int k = 0; k < m->nbad; k++)
+            if (m->bad[k].bad_lba == m->bad[i].alt_lba)
+                return fail(why, "bad block replacement is itself bad");
     return 0;
 }
 

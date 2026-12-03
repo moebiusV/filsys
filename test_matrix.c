@@ -2454,7 +2454,8 @@ static void unixpc_badblock_tests(void) {
     if (ed.fd >= 0)
         close(ed.fd);
 
-    /* nxtind cycle: entry 1 -> 2 -> 1. */
+    /* nxtind cycle: entry 1 -> 2 -> 1.  The 3.51 driver ignores nxtind
+     * (gd.c: "Ignore disk index"), so this table is good. */
     memset(bbt, 0, sizeof bbt);
     bo_put16be(bbt + 6, 2);
     bo_put16be(bbt + 8, 0); bo_put16be(bbt + 10, 1); bo_put16be(bbt + 12, 0); bo_put16be(bbt + 14, 2);
@@ -2464,14 +2465,37 @@ static void unixpc_badblock_tests(void) {
     ed = (filsys_edition_t){0};
     ed.fd = open(img, O_RDONLY);
     ed.io = &filsys_io_file;
-    ok("nxtind cycle fails", unixpc_bind(&ed, 0, &why) != 0);
+    ok("nxtind cycle is ignored, as the driver ignores nxtind",
+       unixpc_bind(&ed, 0, &why) == 0);
+    filsys_io_release(&ed);
+    if (ed.fd >= 0)
+        close(ed.fd);
+
+    /* A table block with no end cell, its cells all naming one sector, that
+     * links back to itself: gdldbbtbl adds the sector once, then every cell
+     * is a duplicate, its index never reaches the table's size (128), and
+     * it reads the block for ever. */
+    memset(bbt, 0, sizeof bbt);
+    bo_put16be(bbt + 4, 1);   /* next table block: itself (logical block 1) */
+    for (int i = 1; i < 128; i++) {
+        bo_put16be(bbt + 8 * i, 0);
+        bo_put16be(bbt + 8 * i + 2, 8);
+        bo_put16be(bbt + 8 * i + 4, 1);
+    }
+    bbt_checksum(bbt);
+    write_bbt_image(img, bbt, 4, 2);
+    ed = (filsys_edition_t){0};
+    ed.fd = open(img, O_RDONLY);
+    ed.io = &filsys_io_file;
+    ok("a bad-block table chain that loops is refused (the driver hangs)",
+       unixpc_bind(&ed, 0, &why) != 0);
     if (ed.fd >= 0)
         close(ed.fd);
 
     /* Replacement (cyl 0 track 1 spare, sector 33) is itself listed bad. */
     memset(bbt, 0, sizeof bbt);
     bo_put16be(bbt + 6, 2);
-    bo_put16be(bbt + 8, 0); bo_put16be(bbt + 10, 0); bo_put16be(bbt + 12, 1); bo_put16be(bbt + 14, 2);
+    bo_put16be(bbt + 8, 0); bo_put16be(bbt + 10, 2); bo_put16be(bbt + 12, 1); bo_put16be(bbt + 14, 2);
     bo_put16be(bbt + 16, 0); bo_put16be(bbt + 18, 33); bo_put16be(bbt + 20, 0); bo_put16be(bbt + 22, 0);
     bbt_checksum(bbt);
     write_bbt_image(img, bbt, 4, 2);
@@ -2795,7 +2819,8 @@ static void unixpc_rw_tests(void) {
     if (unixpc_parse_vhb(sec, &v, &why)) { ok("unixpc rw label", 0); return; }
 
     /* Bad sector: first half of slice 2's logical block 0.  Alternate is the
-     * spare of the next head on that cylinder. */
+     * spare of the next head on that cylinder; altblk is the absolute track
+     * (gdhd.c: cyl = altblk / heads). */
     uint32_t origin = 0, nblocks = 0;
     unixpc_slice(&v, 2, &origin, &nblocks, &why);
     uint32_t lba[2];
@@ -2803,8 +2828,8 @@ static void unixpc_rw_tests(void) {
     uint32_t bad_lba = lba[0];
     uint32_t cyl = bad_lba / v.pseccyl;
     uint16_t badblk = (uint16_t)(bad_lba % v.pseccyl);
-    uint16_t alt = 1;
-    uint32_t alt_lba = cyl * v.pseccyl + (uint32_t)alt * v.psectrk + (v.psectrk - 1);
+    uint16_t alt = (uint16_t)(cyl * v.heads + 1);
+    uint32_t alt_lba = (uint32_t)alt * v.psectrk + (v.psectrk - 1);
     uint8_t bbt[1024];
     memset(bbt, 0, sizeof bbt);
     bo_put16be(bbt + 6, 1);

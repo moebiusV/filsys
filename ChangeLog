@@ -1,5 +1,7 @@
 2026-12-02  David Walther  <david@clearbrookdistillery.com>
 
+	* unixpc.c, test_matrix.c, filsys.5: the bad-block table as
+	gd.c and gdhd.c read it; a looping chain refused.
 	* unixpc.c, unixpc.h, label.c, test_matrix.c, filsys.5: the volume
 	home block is 1024 bytes and its checksum covers them all.
 	* label.c, filsys_ops.h: a remap list in filsys_label_t, applied by the
