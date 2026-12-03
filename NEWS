@@ -136,8 +136,17 @@ fillers moved to the FUSE frontend.
   geometry) and marked "(floppy)" by disklabel.filsys and findfs.filsys.
   disklabel.filsys -t unixpc names a floppy Floppy and gives it slice 1
   from track 1 when no slice is given, and writes an empty bad-block table
-  on a disk with spare sectors, as iv does; the loader area iv reserves is
-  left empty.
+  on a disk with spare sectors, as iv does.  A disk with no description is
+  named WINCHE, as the 3B1's Diagnostic Disk names one.
+- disklabel.filsys -b bootfile writes a disk's boot code where its kind of
+  label keeps it: the UNIX PC loader area (after the bad-block table, in the
+  reserved-area map, as iv writes s4load), the code of an MBR's sector 0
+  (for mbr and vtoc), or 2.11BSD's sector 0.  It is the label's half of
+  mkfs.filsys -b, which writes a filesystem's block 0.  disklabel.filsys
+  prints a UNIX PC label's loader area.  Rebuilt this way from its own
+  loader, the home block and loader of a real 3.51 hard disk come out byte
+  for byte (FILSYS_UNIXPC_IMAGE runs the check).  filsys ships no loader;
+  prebsd distributes s4load.silent, taken from AT&T's 3.51 disks.
 - README: a Contributing section (fork and open a pull request, or open an
   issue).
 - The comparison drivers (tests/comparison/) read their operation scripts

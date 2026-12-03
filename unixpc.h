@@ -35,7 +35,8 @@ typedef struct unixpc_vhb {
 
 /* The floppy: iv(1M) initializes one from a type FD description (usr/lib/iv
  * FDnl, FD10nl, FD18nl ...): 40 cylinders, 1 or 2 heads, 8 or 10 sectors,
- * named "Floppy", and only a floppy may have the density flags.  A home block
+ * named "Floppy" ("FLOPPY" by the Diagnostic Disk), and only a floppy may
+ * have the density flags.  A home block
  * is a floppy's if it is named so, has a density flag, or has a floppy's
  * geometry: an even sector count (no spare, no bad-block table), at most two
  * heads and 80 cylinders, which no Winchester description has (17 sectors). */

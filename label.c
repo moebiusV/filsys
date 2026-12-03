@@ -645,6 +645,8 @@ static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
     t->heads = v.heads;
     t->sects = v.psectrk;
     t->floppy = v.floppy;
+    t->bootat = v.loader_blk;
+    t->bootlen = (uint32_t)v.loader_len * 1024;
     /* The label iv writes from a description, exactly: name, geometry,
      * flags, bad-block table and slices (the first that fits: FDnl and
      * FD28nl are one description under two names). */
@@ -731,6 +733,23 @@ static void read0(int fd, uint8_t sec[SECT]) {
         memset(sec, 0, SECT);
 }
 
+/* New boot code over the code part of an MBR's sector 0: at most 446
+ * bytes, or a whole boot sector (512 bytes, signature 0x55AA), whose
+ * partition table is replaced by the label's. */
+static int mbr_boot(const filsys_label_t *t, uint8_t sec[SECT], const char **why) {
+    if (!t->boot)
+        return 0;
+    uint32_t n = t->bootlen;
+    if (n == SECT && bo_get16le(t->boot + 510) == 0xAA55)
+        n = 446;
+    if (n > 446)
+        return lfail(why, "MBR boot code is at most 446 bytes, or a 512-byte boot "
+                     "sector ending in 0x55AA", -EINVAL);
+    memset(sec, 0, 446);
+    memcpy(sec, t->boot, n);
+    return 0;
+}
+
 int filsys_label_iv(const char *desc, filsys_label_t *t, const char **why) {
     for (size_t i = 0; i < sizeof unixpc_iv / sizeof unixpc_iv[0]; i++) {
         const unixpc_iv_t *d = &unixpc_iv[i];
@@ -799,11 +818,13 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
         return lfail(why, "cannot read sector 1", -EIO);
     bo_put32be(sec, UNIXPC_MAGIC);
     /* iv names a disk after its description: every floppy description
-     * (type FD) says "Floppy" and single density, so no density flag. */
+     * (type FD) says "Floppy" and single density, so no density flag.  The
+     * 3.51 Diagnostic Disk, which initialized most hard disks, names one
+     * "WINCHESTER" cut to six (disktst.c, disksub.c). */
     if (iv)
         memcpy(sec + 8, iv->name, strlen(iv->name));
     else
-        memcpy(sec + 8, floppy ? "Floppy" : "filsys", 6);
+        memcpy(sec + 8, floppy ? "Floppy" : "WINCHE", 6);
     bo_put16be(sec + 14, (uint16_t)t->cyls);
     bo_put16be(sec + 16, (uint16_t)t->heads);
     bo_put16be(sec + 18, (uint16_t)spt);
@@ -816,6 +837,21 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
     if (bbt) {
         bo_put32be(sec + 96, 1);
         bo_put16be(sec + 100, bbt);
+    }
+    /* The loader (iv's initResv): from the block after the bad-block table,
+     * in whole 1024-byte blocks, and it must end before the first slice. */
+    uint32_t bpt = (spt - (spt & 1)) / 2, ldr = 1u + bbt, nldr = 0;
+    if (t->boot) {
+        uint64_t first = tracks;
+        for (int i = 1; i < UNIXPC_NSLICE; i++)
+            if ((t->mask & (1 << i)) && t->start[i] / spt < first)
+                first = t->start[i] / spt;
+        nldr = (t->bootlen + 1023) / 1024;
+        if (!nldr || nldr > 0xffff || ldr + nldr > first * bpt)
+            return lfail(why, "the loader does not fit between the bad-block table and "
+                         "the first slice", -EINVAL);
+        bo_put32be(sec + 90, ldr);
+        bo_put16be(sec + 94, (uint16_t)nldr);
     }
     bo_put16be(sec + 24, SECT);
     for (int i = 1; i < UNIXPC_NSLICE; i++) {
@@ -839,13 +875,21 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
     bo_put32be(sec + 4, 0xffffffffu - sum);
     /* An empty table (iv's initBBT): no cells, the checksum word -1.
      * Logical block 1 is sectors 2 and 3 of track 0. */
-    if (bbt) {
-        uint8_t b[UNIXPC_VHB];
+    /* A logical block is two sectors of one track; a track's spare (an odd
+     * count) is skipped. */
+    uint8_t b[UNIXPC_VHB];
+    for (uint32_t i = 0; i < (uint32_t)bbt + nldr; i++) {
+        uint32_t blk = 1 + i;
         memset(b, 0, sizeof b);
-        bo_put32be(b, 0xffffffffu);
-        for (uint8_t i = 0; i < bbt; i++)
-            if ((rc = wr(fd, b, sizeof b, (uint64_t)(1 + i) * UNIXPC_VHB)))
-                return rc;
+        if (i < bbt)
+            bo_put32be(b, 0xffffffffu);
+        else if ((uint64_t)(i - bbt) * 1024 < t->bootlen) {
+            uint32_t off = (i - bbt) * 1024, n = t->bootlen - off;
+            memcpy(b, t->boot + off, n < 1024 ? n : 1024);
+        }
+        uint64_t s = (uint64_t)(blk / bpt) * spt + 2 * (blk % bpt);
+        if ((rc = wr(fd, b, sizeof b, s * SECT)))
+            return rc;
     }
     return wr(fd, sec, UNIXPC_VHB, 0);
 }
@@ -898,6 +942,8 @@ static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why)
                 return lfail(why, "MBR slices overlap", -EINVAL);
     uint8_t sec[SECT];
     read0(fd, sec);
+    if ((rc = mbr_boot(t, sec, why)))
+        return rc;
     memset(sec + 446, 0, 64);
     for (int i = 1; i <= 4; i++)
         if (t->mask & (1 << i))
@@ -939,6 +985,8 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
     }
     uint8_t mbr[SECT];
     read0(fd, mbr);
+    if ((rc = mbr_boot(t, mbr, why)))
+        return rc;
     memset(mbr + 446, 0, 64);
     mbr_entry(mbr + 446, t, 0x80, 99, base, t->size[0]);
     bo_put16le(mbr + 510, 0xAA55);
@@ -1005,6 +1053,16 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
     for (int i = 0; i < 120 + 12 * 8; i += 2)
         x ^= bo_get16le(l + i);
     bo_put16le(l + 112, x);
+    /* The boot block: sector 0, before the label. */
+    if (t->boot) {
+        uint8_t b0[SECT];
+        if (t->bootlen > SECT)
+            return lfail(why, "a 2.11BSD boot block is at most 512 bytes", -EINVAL);
+        memset(b0, 0, sizeof b0);
+        memcpy(b0, t->boot, t->bootlen);
+        if ((rc = wr(fd, b0, SECT, 0)))
+            return rc;
+    }
     return wr(fd, l, SECT, SECT);
 }
 

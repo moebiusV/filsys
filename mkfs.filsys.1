@@ -253,7 +253,9 @@ at block 1.  This is the standard PDP-11 boot block: text plus data, at most
 one block (512 bytes).  Without
 .BR \-b ,
 block 0 is left untouched.  filsys ships no boot blocks; get one from the
-prebsd project, which distributes the PDP-11 bootstraps.
+prebsd project, which distributes the PDP-11 bootstraps.  The boot code of a
+whole disk, kept by its label (the UNIX PC loader, an MBR's code), is
+.BR "disklabel.filsys \-b" .
 .TP
 .I blocks
 Size of the filesystem in blocks.  If omitted, the size defaults to the image's

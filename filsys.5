@@ -687,7 +687,7 @@ offset	size	field
 24	2	sector size (512)
 26	64	16 partition starts: 32-bit track numbers (new style),
 		or a 16-bit track and a 16-bit block count (old style)
-90	6	loader: 32-bit block, 16-bit length
+90	6	loader: 32-bit block, 16-bit length in blocks
 96	6	bad-block table: 32-bit block, 16-bit length (0 = none)
 .TE
 .PP
@@ -724,7 +724,11 @@ writes it, 10 on the 3.51 install floppies) has slice 1 from track 1, and
 track 0 holds only the label.  The 3B1 tells a floppy from a hard disk by
 its device; in an image, filsys takes a home block to be a floppy's if its
 name is
-.BR Floppy ,
+.B Floppy
+.RB ( iv )
+or
+.B FLOPPY
+(the Diagnostic Disk),
 if it has a density flag (which
 .B iv
 refuses on a hard disk), or if its geometry is a floppy's: an even number of

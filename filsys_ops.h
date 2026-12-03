@@ -152,6 +152,9 @@ typedef struct filsys_label {
     struct { uint32_t bad, len, alt; } remap[FILSYS_NREMAP];
     int         floppy;                  /* unixpc: the home block is a floppy's */
     int         iv;                      /* unixpc: 1 + an iv description's index, 0 none */
+    const uint8_t *boot;                 /* boot code to write, or NULL (filsys_label_write) */
+    uint32_t    bootlen;                 /* its length; read: the UNIX PC loader area's */
+    uint32_t    bootat;                  /* read: the UNIX PC loader's first logical block */
 } filsys_label_t;
 
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
@@ -162,7 +165,11 @@ int filsys_label_read(int fd, filsys_label_t *out, const char **why);
  * start and type of each slice; a size of 0 runs the slice to the next
  * slice's start or the end of the disk.  The slices are checked against the
  * disk and the kind's rules before anything is written; the boot code in
- * sector 0 is kept.  0, or -errno with *why. */
+ * sector 0 is kept, unless spec->boot gives new boot code, which goes where
+ * the kind keeps it: the UNIX PC's loader area (after the bad-block table,
+ * up to the first slice), the code of an MBR's sector 0 (446 bytes, or a
+ * whole boot sector with the 0x55AA signature, whose table is dropped), or
+ * 2.11BSD's sector 0.  0, or -errno with *why. */
 /* The UNIX PC's iv(1M) description `desc` (FDnl, seagate4051 ...: unixpc_iv.h)
  * into *spec: its geometry and slices, and spec->iv, which gives the writer
  * its name, flags and bad-block table.  0, or -ENOENT with *why. */

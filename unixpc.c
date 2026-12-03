@@ -102,7 +102,7 @@ int unixpc_parse_vhb(const uint8_t sec[UNIXPC_VHB], unixpc_vhb_t *out,
         (uint32_t)(out->psectrk - out->spare) * out->sectorsz / 1024;
     if (out->blocks_per_track == 0)
         return fail(why, "logical blocks per track is zero");
-    out->floppy = (uint8_t)(!memcmp(sec + 8, "Floppy", 6) ||
+    out->floppy = (uint8_t)(!memcmp(sec + 8, "Floppy", 6) || !memcmp(sec + 8, "FLOPPY", 6) ||
                             (out->flags & (UNIXPC_FPDENSITY | UNIXPC_FPMIXDENS)) ||
                             unixpc_floppy_geometry(out->cyls, out->heads, out->psectrk));
     for (int i = 0; i < UNIXPC_NSLICE; i++) {

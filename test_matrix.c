@@ -3065,6 +3065,60 @@ static void unixpc_image_env(void) {
     filsys_close(fs);
     ok("flat mount of the unixpc image fails",
        filsys_open(&fs, FILSYS_SVR2, path, 1, 0, 0, 0, NULL) != 0);
+
+    /* Its loader, taken out through the track map and written back by
+     * disklabel.filsys -b with the image's geometry and slices: the same
+     * home block fields 14 to 101 (geometry, flags, slices, reserved-area
+     * map) and the same bad-block table and loader blocks. */
+    if (v.loader_len == 0) {
+        ok("unixpc image has no loader: rebuild skipped", 1);
+        return;
+    }
+    const char *ldr = "test_matrix_unixpc_loader.bin", *re = "test_matrix_unixpc_reload.img";
+    uint32_t bpt = v.blocks_per_track, total = v.loader_blk + v.loader_len;
+    uint8_t *orig = malloc((size_t)total * 1024);
+    fd = open(path, O_RDONLY);
+    int got = orig && fd >= 0;
+    for (uint32_t b = 0; got && b < total; b++)
+        got = pread(fd, orig + (size_t)b * 1024, 1024,
+                    ((off_t)(b / bpt) * v.psectrk + 2 * (b % bpt)) * 512) == 1024;
+    if (fd >= 0)
+        close(fd);
+    FILE *lf = got ? fopen(ldr, "wb") : NULL;
+    got = lf && fwrite(orig + (size_t)v.loader_blk * 1024, 1024, v.loader_len, lf) == v.loader_len;
+    if (lf && fclose(lf))
+        got = 0;
+    char cmd[1024], out[1024];
+    int len = snprintf(cmd, sizeof cmd, "rm -f %s; ./disklabel.filsys -t unixpc -g %u/%u/%u",
+                       re, v.cyls, v.heads, v.psectrk);
+    for (int i = 1; i < UNIXPC_NSLICE; i++)
+        if (v.part_start[i])
+            len += snprintf(cmd + len, sizeof cmd - (size_t)len, " -s %d:%ut", i, v.part_start[i]);
+    snprintf(cmd + len, sizeof cmd - (size_t)len, " -b %s %s >/dev/null 2>&1; echo rc=$?", ldr, re);
+    tool_out(cmd, out, sizeof out);
+    got = got && strstr(out, "rc=0");
+    uint8_t *mine = malloc((size_t)total * 1024);
+    fd = open(re, O_RDONLY);
+    for (uint32_t b = 0; got && mine && b < total; b++)
+        got = pread(fd, mine + (size_t)b * 1024, 1024,
+                    ((off_t)(b / bpt) * v.psectrk + 2 * (b % bpt)) * 512) == 1024;
+    if (fd >= 0)
+        close(fd);
+    /* a real table may list bad sectors; the rebuilt one is empty */
+    int bbt_empty = 1;
+    for (uint32_t k = 4; got && v.bbt_len && k < 1024; k++)
+        bbt_empty &= orig[(size_t)v.bbt_blk * 1024 + k] == 0;
+    ok("unixpc image: disklabel.filsys -b rebuilds its home block fields 14-101 and loader",
+       got && mine && !memcmp(orig + 14, mine + 14, 88) &&
+       !memcmp(orig + (size_t)v.loader_blk * 1024, mine + (size_t)v.loader_blk * 1024,
+               (size_t)v.loader_len * 1024));
+    ok("unixpc image: and its bad-block table, if empty",
+       got && mine && (!v.bbt_len || !bbt_empty ||
+                       !memcmp(orig + (size_t)v.bbt_blk * 1024, mine + (size_t)v.bbt_blk * 1024, 1024)));
+    free(orig);
+    free(mine);
+    unlink(ldr);
+    unlink(re);
 }
 
 /* A blank labelled disk: the volume home block in sector 0, no loader and no
@@ -3173,6 +3227,118 @@ static void unixpc_mkfs_tests(void) {
     hst[1] = 8;
     hst[2] = 40;                      /* swap at 8, the filesystem from 40 */
     unixpc_mkfs_one("disk 32/4/17", "test_matrix_unixpc_hd.img", 32, 4, 17, hst, 2);
+}
+
+/* A pattern file of n bytes for disklabel.filsys -b. */
+static int boot_file(const char *path, uint32_t n, uint8_t seed) {
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return -1;
+    for (uint32_t i = 0; i < n; i++)
+        putc((int)(uint8_t)(i * 7u + seed + (i >> 10)), f);
+    return fclose(f);
+}
+
+static int boot_byte_ok(const uint8_t *b, uint32_t off, uint32_t n, uint8_t seed) {
+    for (uint32_t i = 0; i < n; i++)
+        if (b[i] != (uint8_t)((off + i) * 7u + seed + ((off + i) >> 10)))
+            return 0;
+    return 1;
+}
+
+/* disklabel.filsys -b: boot code where each kind of label keeps it.  The
+ * UNIX PC loader goes after the bad-block table in whole blocks through the
+ * track map (spares skipped) and must end before the first slice; an MBR's
+ * code is the first 446 bytes of sector 0 (or a whole boot sector with its
+ * signature); 2.11BSD's is sector 0. */
+static void boot_code_tests(void) {
+    const char *img = "test_matrix_boot.img", *bf = "test_matrix_boot.bin";
+    char cmd[512], out[2048];
+    struct { const char *args; uint32_t n; int want; const char *what; } c[] = {
+        { "-d seagate4051", 23 * 1024 - 100, 1, "seagate4051: a 23K loader from block 2" },
+        { "-d seagate4051", 38 * 1024, 1, "seagate4051: a loader to the last block before slice 1" },
+        { "-d seagate4051", 38 * 1024 + 1, 0, "seagate4051: one byte more is refused" },
+        { "-d FDsl", 27 * 1024, 1, "FDsl: a loader from block 1 up to track 7" },
+        { "-d FDnl", 4 * 1024, 0, "FDnl: a 4K loader does not fit before track 1" },
+        { "-t mbr -s 1:63:1000", 446, 1, "mbr: 446 bytes of boot code" },
+        { "-t mbr -s 1:63:1000", 447, 0, "mbr: 447 bytes refused" },
+        { "-t vtoc -g 100/4/17", 300, 1, "vtoc: boot code in the MBR" },
+        { "-t bsd211 -s 0:0:2000", 512, 1, "bsd211: a 512-byte boot block in sector 0" },
+        { "-t bsd211 -s 0:0:2000", 513, 0, "bsd211: 513 bytes refused" },
+    };
+    for (size_t k = 0; k < sizeof c / sizeof c[0]; k++) {
+        uint8_t seed = (uint8_t)(k * 13 + 1);
+        unlink(img);
+        int fdi = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        if (fdi >= 0) {
+            if (ftruncate(fdi, 40L * 1024 * 1024) != 0) { /* sized by the label */ }
+            close(fdi);
+        }
+        boot_file(bf, c[k].n, seed);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys %s -b %s %s 2>&1; echo rc=$?",
+                 c[k].args, bf, img);
+        tool_out(cmd, out, sizeof out);
+        int wrote = strstr(out, "rc=0") != NULL;
+        if (!c[k].want) {
+            ok(c[k].what, !wrote);
+            continue;
+        }
+        uint8_t *d = malloc(64 * 1024);
+        fdi = open(img, O_RDONLY);
+        int good = wrote && d && fdi >= 0 && pread(fdi, d, 64 * 1024, 0) == 64 * 1024;
+        if (good && !strncmp(c[k].args, "-d", 2)) {
+            filsys_label_t lab;
+            const char *why = NULL;
+            good = filsys_label_read(fdi, &lab, &why) == 0 && lab.floppy == (c[k].args[3] == 'F');
+            uint32_t spt = lab.sects, bpt = spt / 2, first = bo_get32be(d + 96) ? 2 : 1;
+            good = good && bo_get32be(d + 90) == first &&
+                   bo_get16be(d + 94) == (c[k].n + 1023) / 1024 &&
+                   lab.bootat == first && lab.bootlen == (c[k].n + 1023) / 1024 * 1024;
+            for (uint32_t off = 0; good && off < c[k].n; off += 1024) {
+                uint32_t blk = first + off / 1024, n = c[k].n - off < 1024 ? c[k].n - off : 1024;
+                good = boot_byte_ok(d + ((blk / bpt) * spt + 2 * (blk % bpt)) * 512, off, n, seed);
+            }
+            good = good && strstr(out, "loader: ");
+        } else if (good) {
+            good = boot_byte_ok(d, 0, c[k].n, seed);
+            if (strstr(c[k].args, "mbr") || strstr(c[k].args, "vtoc"))
+                good = good && bo_get16le(d + 510) == 0xAA55 && d[446 + 4] == 99;
+        }
+        if (fdi >= 0)
+            close(fdi);
+        free(d);
+        ok(c[k].what, good);
+    }
+    /* a whole boot sector with its signature: its code, the label's table */
+    unlink(img);
+    boot_file(bf, 512, 5);
+    {
+        FILE *f = fopen(bf, "r+b");
+        if (f) { fseek(f, 510, SEEK_SET); putc(0x55, f); putc(0xAA, f); fclose(f); }
+    }
+    snprintf(cmd, sizeof cmd, "truncate -s 1M %s; ./disklabel.filsys -t mbr -s 1:63:1000 -b %s %s "
+             ">/dev/null 2>&1; echo rc=$?", img, bf, img);
+    tool_out(cmd, out, sizeof out);
+    uint8_t d[512];
+    int fdi = open(img, O_RDONLY);
+    int good = strstr(out, "rc=0") && fdi >= 0 && pread(fdi, d, 512, 0) == 512 &&
+               boot_byte_ok(d, 0, 446, 5) && bo_get32le(d + 446 + 8) == 63 && d[510] == 0x55;
+    if (fdi >= 0)
+        close(fdi);
+    ok("mbr: a 512-byte boot sector gives its code, and the label its table", good);
+    /* the boot code survives a relabel without -b, and -b needs -t or -d */
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t mbr -s 1:63:1500 %s >/dev/null 2>&1; "
+             "./disklabel.filsys -b %s %s 2>&1; echo rc=$?", img, bf, img);
+    tool_out(cmd, out, sizeof out);
+    fdi = open(img, O_RDONLY);
+    good = fdi >= 0 && pread(fdi, d, 512, 0) == 512 && boot_byte_ok(d, 0, 446, 5) &&
+           bo_get32le(d + 446 + 12) == 1500;
+    if (fdi >= 0)
+        close(fdi);
+    ok("mbr: a relabel without -b keeps the boot code", good);
+    ok("-b without -t or -d is refused", strstr(out, "need -t or -d") && strstr(out, "rc=1"));
+    unlink(img);
+    unlink(bf);
 }
 
 /* UNIX PC floppies, made as iv(1M) and fdfmt make them: a description of
@@ -3300,6 +3466,7 @@ static void unixpc_floppy_tests(void) {
     if (fdi >= 0)
         close(fdi);
     unlink(img);
+    boot_code_tests();
 }
 
 /* disklabel.filsys, mkfs -S, fsck with no options, a file written and read

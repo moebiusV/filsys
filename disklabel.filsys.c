@@ -6,6 +6,7 @@
  *     disklabel.filsys image
  *     disklabel.filsys -t kind [-g cyls/heads/sectors] -s slice:start[:size[:type]]... image
  *     disklabel.filsys -d description image
+ *     (-b bootfile with either: the boot code, where the kind keeps it)
  *
  * With no -t it prints the label the library finds (the kinds of label.c)
  * and the command that would write it again.  With -t it writes a label of
@@ -36,6 +37,7 @@ static const char usage[] =
     "       disklabel.filsys -t unixpc|mbr|vtoc|bsd211 [-g cyls/heads/sectors]\n"
     "                        -s slice:start[:size[:type]] ... image\n"
     "       disklabel.filsys -d iv-description image   (-d list: the descriptions)\n"
+    "  -b bootfile with -t or -d: boot code, where the kind of label keeps it\n"
     "  start and size are sectors, or tracks (12t) or cylinders (3c)\n";
 
 static int bad(const char *what, const char *arg) {
@@ -124,7 +126,10 @@ static int print_label(const char *path) {
     printf("%s: %s disk label%s", path, t.kind, t.floppy ? " (floppy)" : "");
     if (t.cyls || t.heads || t.sects)
         printf(", geometry %u/%u/%u", t.cyls, t.heads, t.sects);
-    printf("\nslice       start        size  type\n");
+    printf("\n");
+    if (t.bootlen)
+        printf("loader: %u blocks from logical block %u\n", t.bootlen / 1024, t.bootat);
+    printf("slice       start        size  type\n");
     for (int i = 0; i < FILSYS_NSLICE; i++)
         if (t.mask & (1 << i))
             printf("%5d %11llu %11llu  %u\n", i, (unsigned long long)t.start[i],
@@ -164,9 +169,12 @@ int main(int argc, char **argv) {
     int nslices = 0;
     int c;
 
-    const char *desc = NULL;
-    while ((c = getopt(argc, argv, "t:g:s:d:")) != -1) {
+    const char *desc = NULL, *bootfile = NULL;
+    while ((c = getopt(argc, argv, "t:g:s:d:b:")) != -1) {
         switch (c) {
+        case 'b':
+            bootfile = optarg;
+            break;
         case 'd':
             desc = optarg;
             break;
@@ -220,8 +228,8 @@ int main(int argc, char **argv) {
         kind = "unixpc";
     }
     if (!kind) {
-        if (nslices || spec.cyls) {
-            fprintf(stderr, "disklabel.filsys: -s and -g need -t to write a label\n");
+        if (nslices || spec.cyls || bootfile) {
+            fprintf(stderr, "disklabel.filsys: -s, -g and -b need -t or -d to write a label\n");
             return 1;
         }
         return print_label(path);
@@ -229,6 +237,26 @@ int main(int argc, char **argv) {
     for (int i = 0; i < nslices; i++)
         if (parse_slice(slices[i], &spec))
             return 1;
+    /* The boot code: any file, up to the largest a label holds (a UNIX PC
+     * loader area of 65535 blocks). */
+    static uint8_t boot[65535u * 1024];
+    if (bootfile) {
+        FILE *bf = fopen(bootfile, "rb");
+        if (!bf) {
+            fprintf(stderr, "disklabel.filsys: %s: %s\n", bootfile, strerror(errno));
+            return 1;
+        }
+        size_t n = fread(boot, 1, sizeof boot, bf);
+        int more = getc(bf) != EOF, err = ferror(bf);
+        fclose(bf);
+        if (err || more || n == 0) {
+            fprintf(stderr, "disklabel.filsys: %s: %s\n", bootfile,
+                    err ? "read error" : n ? "too big for any label" : "empty");
+            return 1;
+        }
+        spec.boot = boot;
+        spec.bootlen = (uint32_t)n;
+    }
 
     int fd = open(path, O_RDWR | O_CREAT, 0666);
     if (fd < 0) {
