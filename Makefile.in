@@ -204,7 +204,9 @@ findfs_filsys_OBJECTS = $(am_findfs_filsys_OBJECTS)
 findfs_filsys_DEPENDENCIES = libfilsys.a
 findfs_filsys_LINK = $(CCLD) $(findfs_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
-am_fsck_filsys_OBJECTS = fsck_filsys-fsck.filsys.$(OBJEXT)
+am_fsck_filsys_OBJECTS = fsck_filsys-fsck.filsys.$(OBJEXT) \
+	fsck_filsys-badblocks_list.$(OBJEXT) \
+	fsck_filsys-hbnf_conf.$(OBJEXT)
 fsck_filsys_OBJECTS = $(am_fsck_filsys_OBJECTS)
 fsck_filsys_DEPENDENCIES = libfilsys.a
 fsck_filsys_LINK = $(CCLD) $(fsck_filsys_CFLAGS) $(CFLAGS) \
@@ -271,7 +273,9 @@ depcomp = $(SHELL) $(top_srcdir)/build-aux/depcomp
 am__maybe_remake_depfiles = depfiles
 am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/findfs_filsys-findfs.filsys.Po \
+	./$(DEPDIR)/fsck_filsys-badblocks_list.Po \
 	./$(DEPDIR)/fsck_filsys-fsck.filsys.Po \
+	./$(DEPDIR)/fsck_filsys-hbnf_conf.Po \
 	./$(DEPDIR)/libfilsys_a-alloc_freelist.Po \
 	./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po \
 	./$(DEPDIR)/libfilsys_a-blocktree.Po \
@@ -731,7 +735,7 @@ findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 mkfs_filsys_SOURCES = mkfs.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
 mkfs_filsys_LDADD = libfilsys.a
 mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
-fsck_filsys_SOURCES = fsck.filsys.c
+fsck_filsys_SOURCES = fsck.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
 fsck_filsys_LDADD = libfilsys.a
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
@@ -998,7 +1002,9 @@ distclean-compile:
 
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/disklabel.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/findfs_filsys-findfs.filsys.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-badblocks_list.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-fsck.filsys.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-hbnf_conf.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-alloc_freelist.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-blocktree.Po@am__quote@ # am--include-marker
@@ -1376,6 +1382,34 @@ fsck_filsys-fsck.filsys.obj: fsck.filsys.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fsck.filsys.c' object='fsck_filsys-fsck.filsys.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-fsck.filsys.obj `if test -f 'fsck.filsys.c'; then $(CYGPATH_W) 'fsck.filsys.c'; else $(CYGPATH_W) '$(srcdir)/fsck.filsys.c'; fi`
+
+fsck_filsys-badblocks_list.o: badblocks_list.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -MT fsck_filsys-badblocks_list.o -MD -MP -MF $(DEPDIR)/fsck_filsys-badblocks_list.Tpo -c -o fsck_filsys-badblocks_list.o `test -f 'badblocks_list.c' || echo '$(srcdir)/'`badblocks_list.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/fsck_filsys-badblocks_list.Tpo $(DEPDIR)/fsck_filsys-badblocks_list.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='badblocks_list.c' object='fsck_filsys-badblocks_list.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-badblocks_list.o `test -f 'badblocks_list.c' || echo '$(srcdir)/'`badblocks_list.c
+
+fsck_filsys-badblocks_list.obj: badblocks_list.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -MT fsck_filsys-badblocks_list.obj -MD -MP -MF $(DEPDIR)/fsck_filsys-badblocks_list.Tpo -c -o fsck_filsys-badblocks_list.obj `if test -f 'badblocks_list.c'; then $(CYGPATH_W) 'badblocks_list.c'; else $(CYGPATH_W) '$(srcdir)/badblocks_list.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/fsck_filsys-badblocks_list.Tpo $(DEPDIR)/fsck_filsys-badblocks_list.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='badblocks_list.c' object='fsck_filsys-badblocks_list.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-badblocks_list.obj `if test -f 'badblocks_list.c'; then $(CYGPATH_W) 'badblocks_list.c'; else $(CYGPATH_W) '$(srcdir)/badblocks_list.c'; fi`
+
+fsck_filsys-hbnf_conf.o: hbnf_conf.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -MT fsck_filsys-hbnf_conf.o -MD -MP -MF $(DEPDIR)/fsck_filsys-hbnf_conf.Tpo -c -o fsck_filsys-hbnf_conf.o `test -f 'hbnf_conf.c' || echo '$(srcdir)/'`hbnf_conf.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/fsck_filsys-hbnf_conf.Tpo $(DEPDIR)/fsck_filsys-hbnf_conf.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='hbnf_conf.c' object='fsck_filsys-hbnf_conf.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-hbnf_conf.o `test -f 'hbnf_conf.c' || echo '$(srcdir)/'`hbnf_conf.c
+
+fsck_filsys-hbnf_conf.obj: hbnf_conf.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -MT fsck_filsys-hbnf_conf.obj -MD -MP -MF $(DEPDIR)/fsck_filsys-hbnf_conf.Tpo -c -o fsck_filsys-hbnf_conf.obj `if test -f 'hbnf_conf.c'; then $(CYGPATH_W) 'hbnf_conf.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_conf.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/fsck_filsys-hbnf_conf.Tpo $(DEPDIR)/fsck_filsys-hbnf_conf.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='hbnf_conf.c' object='fsck_filsys-hbnf_conf.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-hbnf_conf.obj `if test -f 'hbnf_conf.c'; then $(CYGPATH_W) 'hbnf_conf.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_conf.c'; fi`
 
 mkfs_filsys-mkfs.filsys.o: mkfs.filsys.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(mkfs_filsys_CFLAGS) $(CFLAGS) -MT mkfs_filsys-mkfs.filsys.o -MD -MP -MF $(DEPDIR)/mkfs_filsys-mkfs.filsys.Tpo -c -o mkfs_filsys-mkfs.filsys.o `test -f 'mkfs.filsys.c' || echo '$(srcdir)/'`mkfs.filsys.c
@@ -2170,7 +2204,9 @@ distclean: distclean-am
 	-rm -f $(am__CONFIG_DISTCLEAN_FILES)
 	-rm -f ./$(DEPDIR)/disklabel.filsys.Po
 	-rm -f ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po
+	-rm -f ./$(DEPDIR)/fsck_filsys-badblocks_list.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po
+	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_conf.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_freelist.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-blocktree.Po
@@ -2255,7 +2291,9 @@ maintainer-clean: maintainer-clean-am
 	-rm -rf $(top_srcdir)/autom4te.cache
 	-rm -f ./$(DEPDIR)/disklabel.filsys.Po
 	-rm -f ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po
+	-rm -f ./$(DEPDIR)/fsck_filsys-badblocks_list.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po
+	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_conf.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_freelist.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-blocktree.Po

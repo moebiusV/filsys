@@ -48,6 +48,7 @@
 
 #include "filsys.h"
 #include "filsys_ops.h"
+#include "badblocks_list.h"
 #include "v1fs.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
@@ -107,9 +108,11 @@ int main(int argc, char **argv)
     const char *geom_spec = NULL; /* -g: V8-family blocksize/freemap/byteorder */
     int slice = FILSYS_SLICE_NONE; /* -S: slice of a labelled disk */
     int off_set = 0;
+    const char *badfile = NULL;   /* -l: a bad-block list to add */
+    int scan = 0;                 /* -c: read every block, add the unreadable */
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:S:srpfinN:C:yP:a:Fg:")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:S:srpfinN:C:yP:a:Fg:l:c")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition("fsck.filsys", optarg);
@@ -148,6 +151,12 @@ int main(int argc, char **argv)
         case 'y':
             yes = 1;
             break;
+        case 'l':
+            badfile = optarg;
+            break;
+        case 'c':
+            scan = 1;
+            break;
         case 'N':
             ncheck = 1;
             ino = (uint32_t)strtoul(optarg, NULL, 0);
@@ -170,7 +179,7 @@ int main(int argc, char **argv)
             break;
         default:
             fprintf(stderr,
-                "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] image\n"
+                "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
                 "       fsck.filsys -v <edition> [-o block] -N ino image\n"
                 "       fsck.filsys -v <edition> [-o block] -C ino image\n"
                 "  editions: %s\n", filsys_editions_usage());
@@ -179,7 +188,7 @@ int main(int argc, char **argv)
     }
     if (optind >= argc) {
         fprintf(stderr,
-            "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] image\n"
+            "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
             "       fsck.filsys -v <edition> [-o block] -N ino image\n"
             "       fsck.filsys -v <edition> [-o block] -C ino image\n"
             "  editions: %s\n", filsys_editions_usage());
@@ -290,6 +299,10 @@ int main(int argc, char **argv)
     }
 
     if (edition == FILSYS_V6) {
+        if (badfile || scan) {
+            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
+            return 2;
+        }
         int readonly = !(salvage || resolve || clri || preen || yes || ask);
         filsys_edition_t fs = {0};
         fs.desc = filsys_getformat(edition);
@@ -322,6 +335,10 @@ int main(int argc, char **argv)
     }
 
     if (edition == FILSYS_V1) {
+        if (badfile || scan) {
+            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
+            return 2;
+        }
         int readonly = !(salvage || resolve || clri || preen || yes || ask);
         filsys_edition_t fs = {0};
         fs.desc = filsys_getformat(edition);
@@ -348,6 +365,10 @@ int main(int argc, char **argv)
     }
 
     if (edition == FILSYS_PDP7) {
+        if (badfile || scan) {
+            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
+            return 2;
+        }
         int readonly = !(salvage || resolve || clri || preen || yes || ask);
         filsys_edition_t fs = {0};
         fs.desc = filsys_getformat(edition);
@@ -377,7 +398,8 @@ int main(int argc, char **argv)
         return (err || cl) ? 1 : 0;
     }
 
-    int readonly = !(salvage || resolve || clri || preen || yes || ask);
+    int readonly = !(salvage || resolve || clri || preen || yes || ask ||
+                     ((badfile || scan) && !nochange));
     filsys_edition_t fs = {0};
     fs.desc = filsys_getformat(edition);
     const char *errmsg = NULL;
@@ -448,11 +470,31 @@ int main(int argc, char **argv)
     }
 
     int err = 0;
+    if (badfile || scan) {
+        /* e2fsck -l / -c: the bad blocks go into the bad-block inode first,
+         * then the filesystem is checked as usual. */
+        struct badblocks_list bl = { NULL, 0, 0 };
+        if (badfile && badblocks_list_parse(badfile, &bl)) {
+            v7fs_close(&fs);
+            filsys_fl_free(&fs);
+            return 2;
+        }
+        filsys_check_t brep;
+        int brc = filsys_add_badblocks(&fs, bl.block, (uint32_t)bl.n, scan, nochange, &brep);
+        badblocks_list_free(&bl);
+        if (brc == -ENOTSUP) {
+            v7fs_close(&fs);
+            filsys_fl_free(&fs);
+            return 2;
+        }
+        if (brc)
+            err = 1;
+    }
     if (edition == FILSYS_BSD211) {
         /* 2.11BSD: check/preen/salvage via the shared driver; the ncheck/clri/
          * resolve maintenance commands are not wired up for it. */
         v7_check_t rep;
-        err = bsd211_check(&fs, &rep, mode);
+        err |= bsd211_check(&fs, &rep, mode);
     } else if (ncheck) {
         err = filsys_ncheck(&fs, ino);
     } else if (clri) {
@@ -461,7 +503,7 @@ int main(int argc, char **argv)
         err = filsys_resolve_dups(&fs);
     } else {
         v7_check_t rep;
-        err = v7fs_check(&fs, &rep, mode);
+        err |= v7fs_check(&fs, &rep, mode);
     }
     int cl = v7fs_close(&fs);
     if (cl)

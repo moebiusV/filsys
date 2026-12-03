@@ -18,6 +18,9 @@ fsck.filsys \- filesystem storage and directory consistency check
 .RB [ \-f ]
 .RB [ \-F ]
 .RB [ \-n ]
+.RB [ \-l
+.IR badlist ]
+.RB [ \-c ]
 .RB [ \-a
 .IR arch ]
 .I image
@@ -136,6 +139,30 @@ option checks a filesystem at a different block offset.
 The exit status is 0 if the filesystem is clean, 1 if errors were found, and 2
 on a usage error.
 .SH OPTIONS
+.TP
+.BI \-l " badlist"
+Add the blocks in
+.I badlist
+(one block number to a line, as
+.BR badblocks (8)
+writes them; see
+.BR filsys (5),
+BAD-BLOCK LIST) to the bad-block file, inode 1, as
+.B e2fsck \-l
+does, then check the filesystem.  A free block is taken and the free list
+rebuilt without it.  A block that belongs to a file is not taken from it:
+fsck names the file's inode and exits 1, so that the file can be copied
+elsewhere and removed first.  A block in the boot block, superblock or
+i-list cannot be given up and is reported.  With
+.BR \-n ,
+fsck says what it would do and changes nothing.  Editions without a
+bad-block inode (V1, V6, V8 to V10, the PDP-7) refuse it.
+.TP
+.B \-c
+Read every block of the filesystem first and add those that cannot be
+read, as with
+.BR \-l .
+Worth doing on a real disk; an image file reads whole.
 .TP
 .BI \-v " <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd29|bsd211|sysiii|sysvr2|sysvr4>"
 Filesystem edition.  pdp7 is the word-addressed PDP-7; v1, v2 and v3 are one

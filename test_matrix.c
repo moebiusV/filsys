@@ -3330,6 +3330,96 @@ static void sysv_xenix_state_tests(void) {
     unlink(img);
 }
 
+/* fsck -l and -c: bad blocks added to a live filesystem. */
+static uint32_t fsck_bad_blk;
+static int fsck_scan_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
+    uint64_t first = (uint64_t)off / 512, last = ((uint64_t)off + n - 1) / 512;
+    if (first <= fsck_bad_blk && fsck_bad_blk <= last)
+        return -EIO;
+    return filsys_io_file.read(fs, buf, n, off);
+}
+
+static void fsck_badblock_tests(void) {
+    const char *img = "test_matrix_fbad.img", *lst = "test_matrix_fbad.lst";
+    char cmd[512], out[4096];
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    /* a file that owns some blocks */
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    uint32_t fino = 0;
+    static char data[512 * 4];
+    memset(data, 'd', sizeof data);
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        if (filsys_create(fs, "/f", 0644, 0, 0, &fino) == 0)
+            (void)filsys_write(fs, "/f", data, sizeof data, 0);
+        filsys_close(fs);
+    }
+    filsys_edition_t e;
+    memset(&e, 0, sizeof e);
+    e.desc = filsys_getformat(FILSYS_V7);
+    filsys_inode_t fip;
+    uint32_t owned = 0;
+    if (filsys_fl_alloc(&e, &e.desc) == 0 && v7fs_open(&e, img, 1, &e.desc, 0) == 0) {
+        if (e.desc.ops->inode->read_inode(&e, fino, &fip) == 0)
+            owned = fip.addr[0];
+        v7fs_close(&e);
+    }
+    filsys_fl_free(&e);
+
+    FILE *f = fopen(lst, "w");
+    if (f) {
+        fprintf(f, "1900\n1901\n%u\n", owned);
+        fclose(f);
+    }
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 -l %s %s 2>&1", lst, img);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck -n -l: says what it would do, and names the file's inode",
+       strstr(out, "1900 would go into") && strstr(out, "belongs to inode"));
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -y -v v7 -l %s %s 2>&1; echo rc=$?", lst, img);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck -y -l: free blocks taken, an owned one refused (exit 1)",
+       strstr(out, "1900 goes into") && strstr(out, "1901 goes into") && strstr(out, "rc=1"));
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck -l: the filesystem is clean afterwards", strstr(out, "errors=0") && strstr(out, "dup=0"));
+    char back[sizeof data];
+    fs = NULL;
+    int same = 0;
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 1, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        same = filsys_read(fs, "/f", back, sizeof back, 0) == (ssize_t)sizeof back &&
+               !memcmp(back, data, sizeof data);
+        filsys_close(fs);
+    }
+    ok("fsck -l: the file owning a listed block is untouched", same);
+
+    /* -c: a scan through a transport that cannot read block 1700 */
+    memset(&e, 0, sizeof e);
+    e.desc = filsys_getformat(FILSYS_V7);
+    filsys_check_t rep;
+    int rc = -99;
+    fsck_bad_blk = 1700;
+    filsys_io_t io = { fsck_scan_read, NULL, NULL, NULL };
+    if (filsys_fl_alloc(&e, &e.desc) == 0 && v7fs_open(&e, img, 0, &e.desc, 0) == 0) {
+        io.write = e.io->write;
+        e.io = &io;
+        rc = filsys_add_badblocks(&e, NULL, 0, 1, 0, &rep);
+        e.io = &filsys_io_file;
+        v7fs_close(&e);
+    }
+    filsys_fl_free(&e);
+    ok("fsck -c: the unreadable block is taken", rc == 0 && rep.used_blocks == 1);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck -c: clean afterwards", strstr(out, "errors=0") && strstr(out, "dup=0"));
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v6 -c %s 2>&1; echo rc=$?", img);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck -c: V6 (no bad-block inode) refuses", strstr(out, "no bad-block inode") != NULL);
+    unlink(img);
+    unlink(lst);
+}
+
 static void label_kinds_tests(void) {
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
               "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
@@ -3345,6 +3435,7 @@ static void label_kinds_tests(void) {
     label_flat_fallback_test();
     mkfs_badblock_tests();
     sysv_xenix_state_tests();
+    fsck_badblock_tests();
 }
 
 static void unixpc_tests(void) {

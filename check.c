@@ -41,6 +41,38 @@ static int check_iter_begin(filsys_edition_t *fs, const filsys_inode_t *ip,
     *out = st;
     return 0;
 }
+/* icheck pass 1: mark every block an inode references in cx (bmap: used;
+ * owner: the first inode to claim it), set state[] per inode, and count
+ * used inodes and errors into rep. */
+static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
+                     filsys_chkctx_t *cxp, filsys_check_t *rep) {
+    const struct filsys_ops *o = fs->desc.ops;
+    filsys_chkctx_t cx = *cxp;
+    for (uint32_t ino = 1; ino <= maxino; ino++) {
+        filsys_inode_t ip;
+        if (o->inode->read_inode(fs, ino, &ip)) {
+            printf("inode %u unreadable\n", ino);
+            rep->errors++;
+            continue;
+        }
+        uint8_t st = o->inode->inode_state(fs, ino, ip.mode);
+        state[ino] = st;
+        if (st == FILSYS_IN_UNALLOC)
+            continue;   /* mode says free */
+        rep->used_inodes++;
+        if (st == FILSYS_IN_UNKNOWN) {
+            printf("inode %u unknown type 0%o\n", ino, ip.mode & 0177777);
+            rep->errors++;
+            continue;   /* unknown type: block addresses are untrusted */
+        }
+        if (st == FILSYS_IN_ICHR || st == FILSYS_IN_IBLK)
+            continue;   /* device inode: addr[0] is a device number, not a block */
+        cx.ino = ino;
+        filsys_mark_blocks(fs, &ip, ino, &cx);
+    }
+    *cxp = cx;
+}
+
 int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                         filsys_check_t *rep, int mode)
 {
@@ -101,28 +133,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
     }
 
     /* 2. icheck pass 1: mark every block referenced by an inode. */
-    for (uint32_t ino = 1; ino <= maxino; ino++) {
-        filsys_inode_t ip;
-        if (o->inode->read_inode(fs, ino, &ip)) {
-            printf("inode %u unreadable\n", ino);
-            rep->errors++;
-            continue;
-        }
-        uint8_t st = o->inode->inode_state(fs, ino, ip.mode);
-        state[ino] = st;
-        if (st == FILSYS_IN_UNALLOC)
-            continue;   /* mode says free */
-        rep->used_inodes++;
-        if (st == FILSYS_IN_UNKNOWN) {
-            printf("inode %u unknown type 0%o\n", ino, ip.mode & 0177777);
-            rep->errors++;
-            continue;   /* unknown type: block addresses are untrusted */
-        }
-        if (st == FILSYS_IN_ICHR || st == FILSYS_IN_IBLK)
-            continue;   /* device inode: addr[0] is a device number, not a block */
-        cx.ino = ino;
-        filsys_mark_blocks(fs, &ip, ino, &cx);
-    }
+    own_pass(fs, maxino, state, &cx, rep);
     rep->errors += cx.errors;
 
     /* Too many bad blocks leave the accounting untrustworthy (BSD fsck's
@@ -651,3 +662,198 @@ int filsys_resolve_dups(filsys_edition_t *fs)
     return resolved == (int)ndup ? 0 : -1;
 }
 
+/* ---- adding bad blocks to a filesystem (fsck -l, -c) ---------------------
+ *
+ * As e2fsck -l and -c: blocks named bad, or found unreadable by reading every
+ * block, go into the bad-block inode.  A free block is simply taken: inode 1
+ * gains it and the free list is rebuilt without it (the salvage path).  A
+ * block already in inode 1 is left alone.  A block in the boot block,
+ * superblock or i-list cannot be given up, and one that belongs to a file
+ * is not taken from it: both are reported, the file by inode, and the run
+ * fails, so that the owner can copy the file elsewhere and remove it. */
+int filsys_add_badblocks(filsys_edition_t *fs, const uint32_t *bad, uint32_t nbad,
+                         int scan, int dry, filsys_check_t *rep)
+{
+    const struct filsys_ops *o = fs->desc.ops;
+    memset(rep, 0, sizeof *rep);
+    uint32_t badino = fs->desc.badino;
+    if (!badino || fs->desc.alloc != &freelist_alloc_ops) {
+        printf("this edition has no bad-block inode\n");
+        return -ENOTSUP;
+    }
+    uint32_t maxino = o->maxino(fs);
+    uint32_t dstart = o->data_start(fs), dend = o->data_end(fs);
+    if (dstart >= dend)
+        return -EINVAL;
+    uint32_t nblk = dend - dstart;
+    uint32_t bsize = fs->desc.bsize;
+
+    /* the candidates: the list, then what will not read */
+    uint32_t cap = nbad + 16, n = 0;
+    uint32_t *cand = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)cap * sizeof *cand, 1);
+    if (!cand)
+        return -ENOMEM;
+    for (uint32_t i = 0; i < nbad; i++)
+        cand[n++] = bad[i];
+    if (scan) {
+        uint8_t *buf = filsys_alloc(FILSYS_AL_SCRATCH, bsize, 1);
+        if (!buf) {
+            filsys_free(FILSYS_AL_SCRATCH, cand, (size_t)cap * sizeof *cand);
+            return -ENOMEM;
+        }
+        for (uint32_t b = 0; b < fs->fsize; b++) {
+            if (fs->io->read(fs, buf, bsize, (off_t)b * bsize + (off_t)fs->base) == 0)
+                continue;
+            printf("block %u cannot be read\n", b);
+            if (n == cap) {
+                uint32_t *m = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)cap * 2 * sizeof *m, 1);
+                if (!m)
+                    break;
+                memcpy(m, cand, (size_t)n * sizeof *m);
+                filsys_free(FILSYS_AL_SCRATCH, cand, (size_t)cap * sizeof *cand);
+                cand = m;
+                cap *= 2;
+            }
+            cand[n++] = b;
+        }
+        filsys_free(FILSYS_AL_SCRATCH, buf, bsize);
+    }
+
+    filsys_chkctx_t cx;
+    memset(&cx, 0, sizeof cx);
+    cx.nblk = nblk;
+    cx.bmap = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 7) / 8, 1);
+    cx.owner = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 1) * sizeof(uint32_t), 1);
+    uint8_t *state = filsys_alloc(FILSYS_AL_SCRATCH, maxino + 1, 1);
+    int rc = 0;
+    uint32_t *list = NULL;
+    size_t list_cap = 0;
+    if (!cx.bmap || !cx.owner || !state) {
+        rc = -ENOMEM;
+        goto out;
+    }
+    filsys_check_t scratch;
+    memset(&scratch, 0, sizeof scratch);
+    own_pass(fs, maxino, state, &cx, &scratch);
+
+    /* the bad-block file's present list */
+    filsys_inode_t bip;
+    if (o->inode->read_inode(fs, badino, &bip)) {
+        rc = -EIO;
+        goto out;
+    }
+    uint32_t nd = fs->desc.ndaddr, nind = fs->desc.nindir;
+    list_cap = (size_t)nd + nind;
+    list = filsys_alloc(FILSYS_AL_SCRATCH, list_cap * sizeof *list, 1);
+    if (!list) {
+        rc = -ENOMEM;
+        goto out;
+    }
+    uint32_t have = 0, ind = bip.addr[nd];
+    uint8_t ib[V7_MAXBSIZE];
+    memset(ib, 0, sizeof ib);
+    for (uint32_t i = 0; i < nd && bip.addr[i]; i++)
+        list[have++] = bip.addr[i];
+    if (ind) {
+        if (ind < dstart || ind >= dend || o->read_block(fs, ind, ib)) {
+            printf("the bad-block file's indirect block %u is unusable\n", ind);
+            rc = -EIO;
+            goto out;
+        }
+        for (uint32_t i = 0; i < nind; i++) {
+            uint32_t b = v7_ind_get(fs, ib, i);
+            if (b)
+                list[have++] = b;
+        }
+    }
+    if (bip.mode == 0)
+        bip.mode = fs->desc.ifreg;
+
+    uint32_t added = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t b = cand[i];
+        int dup = 0;
+        for (uint32_t j = 0; j < i; j++)
+            dup |= cand[j] == b;
+        if (dup)
+            continue;
+        if (b < dstart || b >= dend) {
+            printf("bad block %u is %s: it cannot be given up\n", b,
+                   b >= dend ? "past the data area" : "in the boot block, superblock or i-list");
+            rep->errors++;
+            continue;
+        }
+        uint32_t own = cx.owner[b - dstart];
+        int used = (cx.bmap[(b - dstart) >> 3] >> ((b - dstart) & 7)) & 1;
+        if (used && own == badino)
+            continue;   /* already listed */
+        if (used) {
+            printf("bad block %u belongs to inode %u: copy the file and remove it, "
+                   "then run again\n", b, own);
+            rep->errors++;
+            continue;
+        }
+        if (have == list_cap) {
+            printf("bad block %u: the bad-block file is full (%u blocks)\n", b, (unsigned)list_cap);
+            rep->errors++;
+            continue;
+        }
+        list[have++] = b;
+        cx.bmap[(b - dstart) >> 3] |= (uint8_t)(1u << ((b - dstart) & 7));
+        cx.owner[b - dstart] = badino;
+        printf("bad block %u %s the bad-block file\n", b, dry ? "would go into" : "goes into");
+        added++;
+    }
+    rep->used_blocks = added;
+    if (dry || added == 0)
+        goto out;
+
+    /* the indirect block, when the list outgrows the direct slots */
+    if (have > nd && !ind) {
+        for (uint32_t off = nblk; off-- > 0; )
+            if (!((cx.bmap[off >> 3] >> (off & 7)) & 1)) {
+                ind = dstart + off;
+                cx.bmap[off >> 3] |= (uint8_t)(1u << (off & 7));
+                break;
+            }
+        if (!ind) {
+            printf("no free block for the bad-block file's indirect block\n");
+            rc = -ENOSPC;
+            goto out;
+        }
+    }
+    memset(bip.addr, 0, sizeof bip.addr);
+    for (uint32_t i = 0; i < have && i < nd; i++)
+        bip.addr[i] = list[i];
+    if (have > nd) {
+        memset(ib, 0, bsize);
+        for (uint32_t i = nd; i < have; i++)
+            v7_ind_put(fs, ib, i - nd, list[i]);
+        if (o->write_block(fs, ind, ib)) {
+            rc = -EIO;
+            goto out;
+        }
+        bip.addr[nd] = ind;
+    }
+    bip.size = (uint64_t)have * bsize;
+    if (o->inode->write_inode(fs, badino, &bip)) {
+        rc = -EIO;
+        goto out;
+    }
+    /* the free list, rebuilt from the used map, no longer holds them */
+    o->makefree(fs, &cx);
+    fs->fmod = 1;
+out:
+    if (list)
+        filsys_free(FILSYS_AL_SCRATCH, list, list_cap * sizeof *list);
+    if (state)
+        filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
+    if (cx.owner)
+        filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
+    if (cx.bmap)
+        filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
+    filsys_free(FILSYS_AL_SCRATCH, cand, (size_t)cap * sizeof *cand);
+    if (rc == 0 && rep->errors)
+        rc = -1;
+    return rc;
+}

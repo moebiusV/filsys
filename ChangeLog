@@ -1,5 +1,7 @@
 2026-12-02  David Walther  <david@clearbrookdistillery.com>
 
+	* check.c, v7fs.h, fsck.filsys.c, fsck.filsys.1: fsck -l and -c;
+	filsys_add_badblocks; icheck pass 1 is own_pass, shared.
 	* filsys_mkfs.c, mkfs.filsys.c, filsys_ops.h, grammars/badblocks.hbnf,
 	badblocks_list.c, badblocks_list.h, hbnf_conf.c, hbnf_conf.h,
 	tools/regen-parsers.sh, Makefile.am: mkfs -l (a bad-block list into

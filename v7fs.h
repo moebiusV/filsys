@@ -565,5 +565,11 @@ int filsys_clri(filsys_edition_t *fs, uint32_t ino);
 void filsys_preen(filsys_edition_t *fs, const uint8_t *ecount, const uint8_t *state,
                   uint32_t maxino, int mode);
 int filsys_resolve_dups(filsys_edition_t *fs);
+/* fsck -l/-c: put bad blocks (the list, and with scan every block that will
+ * not read) into the bad-block inode; free ones are taken and the free list
+ * rebuilt, ones owned by a file or in the metadata are reported.  dry: say
+ * what would be done.  0, or -1 when some could not be taken, or -errno. */
+int filsys_add_badblocks(filsys_edition_t *fs, const uint32_t *bad, uint32_t nbad,
+                         int scan, int dry, filsys_check_t *rep);
 
 #endif /* V7FS_H */

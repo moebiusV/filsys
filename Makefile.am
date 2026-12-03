@@ -73,7 +73,7 @@ mkfs_filsys_SOURCES = mkfs.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.
 mkfs_filsys_LDADD = libfilsys.a
 mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-fsck_filsys_SOURCES = fsck.filsys.c
+fsck_filsys_SOURCES = fsck.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
 fsck_filsys_LDADD = libfilsys.a
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
