@@ -2238,6 +2238,17 @@ static void unixpc_header_tests(void) {
        origin == 516u * 8 && nblocks == 175072);
     sec[4] ^= 0x01;
     ok("flipped checksum fails", unixpc_parse_vhb(sec, &v, &why) != 0);
+    memset(sec, 0, sizeof sec);
+    ok("sector 0 without the magic is no label (-ENOENT)",
+       unixpc_parse_vhb(sec, &v, &why) == -ENOENT);
+    {
+        /* heads * psectrk past 16 bits cannot match the 16-bit pseccyl, which
+         * is what bounds the disk below 2^32 sectors (unixpc_parse_vhb). */
+        uint32_t big[16] = {0};
+        vhb_build(sec, 65535, 65535, 2, 1, big, NULL);
+        ok("geometry past 16-bit sectors per cylinder fails",
+           unixpc_parse_vhb(sec, &v, &why) != 0);
+    }
 
     uint32_t st[16] = {0};
     vhb_build(sec, 32, 4, 17, 1, st, NULL);
@@ -2308,6 +2319,34 @@ static int write_bbt_image(const char *path, const uint8_t bbt[1024], uint16_t c
 static void unixpc_badblock_tests(void) {
     const char *img = "test_matrix_unixpc_bbt.img";
     uint8_t bbt[1024];
+    {
+        /* A label with no bad-block table (length 0) binds, and no sector is
+         * remapped. */
+        memset(bbt, 0, sizeof bbt);
+        unlink(img);
+        int made = write_bbt_image(img, bbt, 4, 2) == 0;
+        int fd0 = made ? open(img, O_RDWR) : -1;
+        uint8_t l0[512];
+        if (fd0 >= 0 && pread(fd0, l0, 512, 0) == 512) {
+            bo_put16be(l0 + 100, 0);
+            vhb_finish(l0);
+            made = pwrite(fd0, l0, 512, 0) == 512;
+        } else {
+            made = 0;
+        }
+        if (fd0 >= 0)
+            close(fd0);
+        filsys_edition_t e0 = {0};
+        e0.fd = made ? open(img, O_RDONLY) : -1;
+        e0.io = &filsys_io_file;
+        const char *w0 = NULL;
+        ok("label with no bad-block table binds",
+           e0.fd >= 0 && unixpc_bind(&e0, 0, &w0) == 0);
+        filsys_io_release(&e0);
+        if (e0.fd >= 0)
+            close(e0.fd);
+        unlink(img);
+    }
     memset(bbt, 0, sizeof bbt);
     /* cyl 0, physical sector 8 (not the label), alternate track 1. */
     bo_put16be(bbt + 6, 1);
@@ -2365,6 +2404,44 @@ static void unixpc_badblock_tests(void) {
     ed.fd = open(img, O_RDONLY);
     ed.io = &filsys_io_file;
     ok("replacement that is itself bad fails", unixpc_bind(&ed, 0, &why) != 0);
+    if (ed.fd >= 0)
+        close(ed.fd);
+
+    /* Two bad sectors on cylinder 0 (8 and 10) sent to one alternate (the
+     * spare of track 1): a write to one would overwrite the other. */
+    memset(bbt, 0, sizeof bbt);
+    bo_put16be(bbt + 6, 2);
+    bo_put16be(bbt + 8, 0); bo_put16be(bbt + 10, 8);  bo_put16be(bbt + 12, 1); bo_put16be(bbt + 14, 0);
+    bo_put16be(bbt + 16, 0); bo_put16be(bbt + 18, 10); bo_put16be(bbt + 20, 1); bo_put16be(bbt + 22, 0);
+    bbt_checksum(bbt);
+    write_bbt_image(img, bbt, 4, 2);
+    ed = (filsys_edition_t){0};
+    ed.fd = open(img, O_RDONLY);
+    ed.io = &filsys_io_file;
+    ok("two bad sectors sharing one alternate fail", unixpc_bind(&ed, 0, &why) != 0);
+    if (ed.fd >= 0)
+        close(ed.fd);
+
+    /* Slice 0 starts at track 0: a write through it must not reach the
+     * volume home block (sector 0) or the bad-block table (logical block 1). */
+    memset(bbt, 0, sizeof bbt);
+    bbt_checksum(bbt);
+    write_bbt_image(img, bbt, 4, 2);
+    ed = (filsys_edition_t){0};
+    ed.fd = open(img, O_RDWR);
+    ed.io = &filsys_io_file;
+    {
+        uint8_t z[512];
+        memset(z, 0, sizeof z);
+        int bound = unixpc_bind(&ed, 0, &why) == 0;
+        ok("write onto the label through slice 0 is refused",
+           bound && ed.io->write(&ed, z, 512, 0) == -EROFS);
+        ok("write onto the bad-block table through slice 0 is refused",
+           bound && ed.io->write(&ed, z, 512, 1024) == -EROFS);
+        ok("write elsewhere in slice 0 is allowed",
+           bound && ed.io->write(&ed, z, 512, 2048) == 0);
+        filsys_io_release(&ed);
+    }
     if (ed.fd >= 0)
         close(ed.fd);
     unlink(img);

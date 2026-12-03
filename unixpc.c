@@ -37,6 +37,10 @@ struct unixpc_map {
     uint64_t phys_len;
     struct unixpc_bad bad[UNIXPC_BBT_MAX];
     int nbad;
+    /* Sectors no write through the map may touch: the volume home block and
+     * the bad-block table's sectors.  Slice 0 starts at track 0 and holds them. */
+    uint32_t meta[1 + 2 * 8];
+    int nmeta;
 };
 
 static uint32_t sum32(const uint8_t *p, size_t n) {
@@ -77,6 +81,9 @@ int unixpc_parse_vhb(const uint8_t sec[UNIXPC_SECTOR], unixpc_vhb_t *out,
         (uint32_t)out->pseccyl != (uint32_t)out->heads * out->psectrk)
         return fail(why, "sectors per cylinder do not match heads");
     out->tracks = (uint32_t)out->cyls * out->heads;
+    /* Sector numbers below are 32-bit (track * psectrk + sector).  They
+     * cannot wrap: cyls and pseccyl (= heads * psectrk, checked above) are
+     * 16-bit, so the disk has at most 65535 * 65535 < 2^32 sectors. */
     /* Even sector count per track, in 1024-byte blocks.  The odd sector is
      * the spare and is not part of the logical map. */
     out->blocks_per_track =
@@ -234,6 +241,10 @@ static int bbt_block(struct unixpc_map *m, const uint8_t *blk, int last,
                 return fail(why, "bad block listed twice");
             if (m->bad[j].bad_lba == alt_lba || m->bad[j].alt_lba == bad_lba)
                 return fail(why, "bad block replacement is itself bad");
+            /* One spare holds one sector: a second bad sector sent to the same
+             * alternate would overwrite the first. */
+            if (m->bad[j].alt_lba == alt_lba)
+                return fail(why, "two bad blocks share one alternate");
         }
         for (int j = 1; j <= count; j++) {
             uint32_t other = (uint32_t)cell[j].cyl * m->vhb.pseccyl + cell[j].bad;
@@ -265,7 +276,7 @@ static int read_logical(filsys_edition_t *fs, const filsys_io_t *inner,
 
 static int load_bbt(filsys_edition_t *fs, struct unixpc_map *m, const char **why) {
     if (m->vhb.bbt_len == 0)
-        return fail(why, "bad block table is absent");
+        return 0;   /* no table: no sector is remapped */
     if (m->vhb.bbt_len > 8)
         return fail(why, "bad block table continues past its length");
     const filsys_io_t *inner = m->inner;
@@ -275,6 +286,11 @@ static int load_bbt(filsys_edition_t *fs, struct unixpc_map *m, const char **why
         uint16_t next = 0;
         if (read_logical(fs, inner, &m->vhb, blkno, blk, why))
             return -EINVAL;
+        uint32_t lba[2];
+        if (unixpc_map_block(&m->vhb, blkno, lba, why) == 0) {
+            m->meta[m->nmeta++] = lba[0];
+            m->meta[m->nmeta++] = lba[1];
+        }
         if (bbt_block(m, blk, n + 1 == m->vhb.bbt_len, &next, why))
             return -EINVAL;
         blkno = next;
@@ -295,6 +311,7 @@ int unixpc_bind(filsys_edition_t *fs, int slice, const char **why) {
     if (!m)
         return fail(why, "out of memory");
     m->inner = inner;
+    m->meta[m->nmeta++] = 0;   /* the volume home block */
     int rc = unixpc_parse_vhb(sec, &m->vhb, why);
     if (rc) {
         filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
@@ -378,6 +395,11 @@ static int unixpc_xfer(filsys_edition_t *fs, void *buf, size_t n, off_t off, int
         /* A spare is written only when it is the alternate for this half. */
         if ((phys % m->vhb.psectrk) == (uint32_t)(m->vhb.psectrk - 1) && !is_alt)
             return -EIO;
+        if (write) {
+            for (int i = 0; i < m->nmeta; i++)
+                if (m->meta[i] == phys)
+                    return -EROFS;   /* the label or its bad-block table */
+        }
         off_t poff = (off_t)phys * UNIXPC_SECTOR + (off_t)into;
         int rc = write ? m->inner->write(fs, p, chunk, poff)
                        : m->inner->read(fs, p, chunk, poff);
