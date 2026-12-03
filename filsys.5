@@ -781,10 +781,13 @@ reports it bad; an image reports nothing, so filsys maps every listed
 sector to its replacement, in every slice, and no slice may write the
 table's track or the replacements in use.  The kernel's
 .I isbad
-searches the entries in increasing order, so only a table whose entries
-increase, each on the disk and before the replacements, is one; zeroes on
-the last track (as simh leaves it) or a filesystem's data there are no
-table, and nothing is remapped.
+stops at the first entry above the sector it seeks, but
+.BR bad144 (8)
+writes the entries in the order it is given them, so on the PDP-11 a bad
+sector listed after a higher one is never replaced; filsys replaces every
+entry, in any order.  A table is entries each on the disk and before the
+replacements, none listed twice; zeroes on the last track (as simh leaves
+it) or a filesystem's data there are no table, and nothing is remapped.
 Sources: 2.11BSD
 .IR h/disklabel.h ,
 .IR sys/ufs_disksubr.c ,

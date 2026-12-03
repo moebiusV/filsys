@@ -3518,6 +3518,15 @@ static void label_remap_tests(void) {
         close(e.fd);
         ok("bad144: a read spanning a bad sector takes it from the replacement", r);
     }
+    /* bad144(8) does not sort; the kernel's isbad() would miss 37 here */
+    fd = open(img, O_RDWR);
+    t[8] = 2; t[9] = 0; t[10] = 3; t[11] = 1;
+    t[12] = 1; t[13] = 0; t[14] = 5; t[15] = 0;
+    (void)!pwrite(fd, t, sizeof t, 304 * 512);
+    put_sector(fd, 302, "ALT37b");
+    close(fd);
+    ok("bad144: an unsorted table (which isbad() half misses) replaces every entry",
+       slice_sector_is(img, 0, 37, "ALT37b"));
     /* zeroes on the last track are no table */
     fd = open(img, O_RDWR);
     memset(t, 0, sizeof t);

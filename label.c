@@ -259,9 +259,12 @@ static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why)
  * {cyl, trk << 8 | sec}, ended by cyl 0xffff.  Entry i is replaced by the
  * sector ncyl * secpercyl - nsect - 1 - i, counting back from the table.
  * The kernel revectors a sector when the drive reports it bad; an image
- * reports nothing, so every listed sector is mapped.  isbad() searches the
- * entries in increasing order, so only a table whose entries increase is
- * one: anything else on the last track (zeroes, as simh leaves it, or a
+ * reports nothing, so every listed sector is mapped.  isbad() stops at the
+ * first entry above the sector it seeks, but bad144(8) writes the entries
+ * in the order it is given them, so on the PDP-11 a bad sector listed after
+ * a higher one is never replaced; filsys sorts them and replaces every one.
+ * A table is entries each on the disk before the replacements, none listed
+ * twice: anything else on the last track (zeroes, as simh leaves it, or a
  * filesystem's data) is no table, and nothing is remapped. */
 static int bsd211_bad144(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
                          const char **why) {
@@ -277,19 +280,21 @@ static int bsd211_bad144(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
     if (rd(fs, b, sizeof b, (uint64_t)at * SECT) || bo_get16le(b + 4) != 0)
         return 0;
     int n = 0;
-    uint32_t prev = 0;
+    uint32_t keys[32];
     for (; n < 32; n++) {
         uint16_t cyl = bo_get16le(b + 8 + 4 * n), ts = bo_get16le(b + 10 + 4 * n);
         if (cyl & 0x8000)
             break;   /* bblk < 0: the end */
         uint32_t key = (uint32_t)cyl << 16 | ts;
-        if ((n && key <= prev) || cyl >= ncyl || (ts >> 8) >= ntrk ||
-            (ts & 0xff) >= nsect)
+        if (cyl >= ncyl || (ts >> 8) >= ntrk || (ts & 0xff) >= nsect)
             return 0;
+        for (int k = 0; k < n; k++)
+            if (keys[k] == key)
+                return 0;   /* listed twice: zeroes, or not a table */
         uint32_t sec = cyl * nspc + (ts >> 8) * nsect + (ts & 0xff);
         if (sec >= end - nsect - 32)
             return 0;   /* on the replacement sectors or the table's track */
-        prev = key;
+        keys[n] = key;
     }
     for (int i = 0; i < n; i++) {
         uint16_t cyl = bo_get16le(b + 8 + 4 * i), ts = bo_get16le(b + 10 + 4 * i);
