@@ -279,7 +279,7 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
             uint32_t st = fs->desc.bsize == 512 ? V7_SYSV_Fs1b
                         : fs->desc.bsize == 1024 ? V7_SYSV_Fs2b
                         : V7_SYSV_Fs4b;
-            fs->desc.bo->put32(sb + V7_SYSV_TYPE_OFF, st);
+            fs->desc.bo->put32(sb + fs->desc.magic_off + 4, st);   /* s_type */
             fs->io->write(fs, sb, 512, 512 + (off_t)fs->base);
         } else {
             fs->desc.ops->write_block(fs, V7_SUPERB, sb);
@@ -580,12 +580,9 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
     fs.n = opts->n;
 
     if (opts->arch) {
-        const byte_order_ops_t *bo = filsys_arch_bo(opts->arch);
-        if (!bo)
-            return fail("bad arch '%s'\n", opts->arch);
-        fs.desc.bo = bo;
-        if (bo == &bo_me)
-            fs.desc.pack4 = 0;   /* PDP-11 packs the s5fs; no 4-byte alignment */
+        const char *awhy = NULL;
+        if (filsys_arch_layout(&fs.desc, opts->arch, &awhy))
+            return fail("arch '%s': %s\n", opts->arch, awhy);
     }
     if (opts->geom) {
         const char *gerr = NULL;

@@ -114,7 +114,8 @@ const byte_order_ops_t *filsys_arch_bo(const char *arch) {
         { "vax",      &bo_le }, { "x86", &bo_le }, { "386", &bo_le }, { "i386", &bo_le },
         { "ns32k",    &bo_le }, { "ns32000", &bo_le }, { "i860", &bo_le }, { "clipper", &bo_le },
         { "3b2",      &bo_be }, { "3b20", &bo_be }, { "we32000", &bo_be },
-        { "68k",      &bo_be }, { "m68k", &bo_be }, { "68000", &bo_be },
+        { "68k",      &bo_be }, { "m68k", &bo_be }, { "68000", &bo_be }, { "68010", &bo_be },
+        { "3b1",      &bo_be }, { "unixpc", &bo_be }, { "7300", &bo_be },
         { "sparc",    &bo_be }, { "mips", &bo_be },
         { "parisc",   &bo_be }, { "hppa", &bo_be }, { "powerpc", &bo_be }, { "ppc", &bo_be },
     };
@@ -122,4 +123,20 @@ const byte_order_ops_t *filsys_arch_bo(const char *arch) {
         if (!strcmp(arch, A[i].name))
             return A[i].bo;
     return NULL;
+}
+
+/* The alignment, in bytes, an arch's C compiler gave 32-bit fields in a struct:
+ * 2 on the PDP-11 and the 68k (so the s5fs superblock is packed: s_fsize at 2,
+ * the System V magic at 496), 4 everywhere else (s_fsize at 4, magic at 504).
+ * 0 for an unknown name. */
+int filsys_arch_align(const char *arch) {
+    static const char *const two[] = {
+        "pdp11", "68k", "m68k", "68000", "68010", "3b1", "unixpc", "7300",
+    };
+    if (!filsys_arch_bo(arch))
+        return 0;
+    for (size_t i = 0; i < sizeof two / sizeof two[0]; i++)
+        if (!strcmp(arch, two[i]))
+            return 2;
+    return 4;
 }

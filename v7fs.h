@@ -34,6 +34,12 @@
  * order it stored multi-byte fields in, or NULL for an unknown arch.  The arch
  * (not the edition) selects the byte order: System V ran on both endiannesses. */
 const byte_order_ops_t *filsys_arch_bo(const char *arch);
+/* 2 or 4: how the arch's compiler aligned 32-bit struct fields; 0 if unknown. */
+int filsys_arch_align(const char *arch);
+/* Lay a descriptor out as `arch` did: its byte order, and with 2-byte
+ * alignment the packed superblock (pack4 0; System V R2's magic at 496).
+ * 0, or -EINVAL with *why for an unknown arch or a layout no port had. */
+int filsys_arch_layout(filsys_desc_t *fmt, const char *arch, const char **why);
 
 /* The type a to_disk_mode caller is encoding (create / mkdir / mknod / symlink). */
 enum {

@@ -439,6 +439,26 @@ static off_t magic_byte_offset(const filsys_desc_t *fmt) {
     return (off_t)fmt->bsize + fmt->magic_off;
 }
 
+int filsys_arch_layout(filsys_desc_t *fmt, const char *arch, const char **why) {
+    const byte_order_ops_t *bo = filsys_arch_bo(arch);
+    if (!bo) {
+        if (why) *why = "unknown architecture";
+        return -EINVAL;
+    }
+    fmt->bo = bo;
+    if (filsys_arch_align(arch) == 2) {
+        if (fmt->has_state) {
+            /* No 2-byte-aligned port ran R4: there is no layout to write. */
+            if (why) *why = "System V Release 4 did not run on that architecture";
+            return -EINVAL;
+        }
+        fmt->pack4 = 0;
+        if (fmt->magic == V7_SYSV_MAGIC)
+            fmt->magic_off = V7_SYSV_MAGIC_OFF2;
+    }
+    return 0;
+}
+
 /* Read the 4-byte magic word at byte `off` of the filesystem: through `via`'s
  * transport when one is bound (a slice of a labelled disk, whose bytes are not
  * at a flat file offset), else from the file. */
@@ -501,11 +521,14 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
             if (errmsg) *errmsg = msgbuf;
             return -EINVAL;
         }
-        /* The PDP-11 packs its s5fs superblock (no 4-byte alignment for 32-bit
-         * fields), unlike the VAX/x86/68k ports.  middle-endian is the PDP-11
-         * marker, so the packing follows the arch's byte order. */
-        if (arch_bo == &bo_me)
+        /* The PDP-11 and the 68k pack the s5fs superblock (2-byte alignment
+         * for 32-bit fields), unlike the VAX/x86/3B2 ports.  The magic, read
+         * below, still decides where it is: the image is the evidence. */
+        if (filsys_arch_align(arch) == 2)
             fmt->pack4 = 0;
+        if (filsys_arch_align(arch) == 2 && fmt->magic == V7_SYSV_MAGIC &&
+            !fmt->has_state)
+            fmt->magic_off = V7_SYSV_MAGIC_OFF2;
     }
 
     /* No magic word: nothing to detect; the arch (if any) simply wins. */
@@ -524,17 +547,18 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
      * bytes, not 4, which moves the magic from 504 to 496 (v7fs.c:
      * sysv_layout).  Where the magic is found names the packing.  R4 never
      * ran on that port, so only the R2 shape is tried. */
-    if (fmt->dyn_bsize && fmt->pack4 && !fmt->has_state &&
+    if (fmt->dyn_bsize && fmt->magic == V7_SYSV_MAGIC && !fmt->has_state &&
         bo_get32le(m) != fmt->magic && bo_get32be(m) != fmt->magic &&
         bo_get32me(m) != fmt->magic) {
+        int pack2 = fmt->magic_off == V7_SYSV_MAGIC_OFF2;   /* the other layout */
         uint8_t m2[4];
-        off_t moff2 = moff - (V7_SYSV_MAGIC_OFF - V7_SYSV_MAGIC_OFF2);
+        off_t moff2 = moff + (pack2 ? 8 : -8);
         rc = read_magic(path, via, moff2, m2, errmsg);
         if (rc)
             return rc;
         if (bo_get32le(m2) == fmt->magic || bo_get32be(m2) == fmt->magic) {
-            fmt->pack4 = 0;
-            fmt->magic_off = V7_SYSV_MAGIC_OFF2;
+            fmt->pack4 = pack2;
+            fmt->magic_off = pack2 ? V7_SYSV_MAGIC_OFF : V7_SYSV_MAGIC_OFF2;
             memcpy(m, m2, sizeof m);
         }
     }

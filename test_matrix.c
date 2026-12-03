@@ -2504,39 +2504,6 @@ static int seed_names(const char *img) {
     return rc;
 }
 
-/* Move a pack4 sysvr2 superblock onto the 2-byte-aligned 68k offsets.  Chain
- * blocks need no change: both ports store an `int df_nfree` and the address
- * list at offset 4.  Inodes and directory blocks are unchanged. */
-static int pack_sysv_image(const char *img) {
-    int fd = open(img, O_RDWR);
-    if (fd < 0)
-        return -1;
-    uint8_t old[512], sb[512];
-    if (pread(fd, old, 512, 512) != 512) { close(fd); return -1; }
-    memset(sb, 0, sizeof sb);
-    bo_put16be(sb, bo_get16be(old));
-    bo_put32be(sb + sb_fsize_off(0), bo_get32be(old + sb_fsize_off(1)));
-    bo_put16be(sb + sb_nfree_off(0), bo_get16be(old + sb_nfree_off(1)));
-    for (int i = 0; i < V7_NICFREE; i++)
-        bo_put32be(sb + sb_free_off(0) + 4 * i, bo_get32be(old + sb_free_off(1) + 4 * i));
-    bo_put16be(sb + sb_ninode_off(0, V7_NICFREE), bo_get16be(old + sb_ninode_off(1, V7_NICFREE)));
-    for (int i = 0; i < V7_NICINOD; i++)
-        bo_put16be(sb + sb_inode_off(0, V7_NICFREE) + 2 * i,
-                   bo_get16be(old + sb_inode_off(1, V7_NICFREE) + 2 * i));
-    int t0 = sb_time_off(0, V7_NICFREE), t4 = sb_time_off(1, V7_NICFREE);
-    sb[t0 - 2] = old[t4 - 2];
-    bo_put32be(sb + t0, bo_get32be(old + t4));
-    memcpy(sb + t0 + 4, old + t4 + 4, 8);
-    int f0 = sb_tfree_off(0, V7_NICFREE, 1), f4 = sb_tfree_off(1, V7_NICFREE, 1);
-    bo_put32be(sb + f0, bo_get32be(old + f4));
-    bo_put16be(sb + f0 + 4, bo_get16be(old + f4 + 4));
-    bo_put32be(sb + 496, bo_get32be(old + 504));
-    bo_put32be(sb + 500, bo_get32be(old + 508));
-    int rc = pwrite(fd, sb, 512, 512) == 512 ? 0 : -1;
-    close(fd);
-    return rc;
-}
-
 static int scatter_fs(int flat, int disk, const unixpc_vhb_t *v, int slice, uint32_t fsize) {
     uint32_t origin = 0, nblocks = 0;
     const char *why = NULL;
@@ -2614,13 +2581,41 @@ static void unixpc_fs_tests(void) {
        filsys_open_disk(&dummy, FILSYS_SVR2, img, 1, 512, 0, 0, NULL, NULL, 0, NULL,
                         0, &err, 2) == -EINVAL);
 
-    if (mkfs_sysv_be(flat, 80) || seed_names(flat) || pack_sysv_image(flat)) {
+    if (mkfs_sysv_be(flat, 80) || seed_names(flat)) {
         ok("unixpc fixture", 0);
         unlink(flat);
         return;
     }
     /* The 2-byte-aligned 68k superblock is a property of the CPU, not of the
-     * disk label: a flat image opens and is detected with no option. */
+     * disk label: mkfs -a 68k writes it, and a flat image opens and is
+     * detected with no option. */
+    {
+        uint8_t fsb[512];
+        int ffd = open(flat, O_RDONLY);
+        ok("mkfs -a 68k writes magic at 496, s_fsize at 2, s_type at 500",
+           ffd >= 0 && pread(ffd, fsb, 512, 512) == 512 &&
+           bo_get32be(fsb + 496) == 0xfd187e20u && bo_get32be(fsb + 2) == 80 &&
+           bo_get32be(fsb + 500) == 2);
+        if (ffd >= 0)
+            close(ffd);
+        const char *b3 = "test_matrix_3b2.img";
+        filsys_mkfs_opts_t o3;
+        memset(&o3, 0, sizeof o3);
+        o3.arch = "3b2";
+        o3.bsize = 1024;
+        o3.blocks = 80;
+        uint64_t w3 = 0;
+        const char *e3 = NULL;
+        int fd3 = open(b3, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        int made = fd3 >= 0 && ftruncate(fd3, 80 * 1024) == 0 &&
+                   filsys_mkfs(FILSYS_SVR2, &filsys_io_file, fd3, 0, &o3, &w3, &e3) == 0;
+        ok("mkfs -a 3b2 keeps the 4-byte layout (magic at 504)",
+           made && pread(fd3, fsb, 512, 512) == 512 &&
+           bo_get32be(fsb + 504) == 0xfd187e20u && bo_get32be(fsb + 4) == 80);
+        if (fd3 >= 0)
+            close(fd3);
+        unlink(b3);
+    }
     {
         filsys_t *f68 = NULL;
         ok("flat 68k sysvr2 opens (magic at 496 names the packing)",
@@ -2736,7 +2731,7 @@ static void unixpc_rw_tests(void) {
     const char *img = "test_matrix_unixpc_rw.img";
     unlink(flat1); unlink(flat2); unlink(img);
     if (mkfs_sysv_be(flat1, 80) || mkfs_sysv_be(flat2, 80) ||
-        pack_sysv_image(flat1) || pack_sysv_image(flat2)) {
+        0) {
         ok("unixpc rw fixture", 0);
         unlink(flat1); unlink(flat2);
         return;
