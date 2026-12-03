@@ -895,7 +895,8 @@ links only `libfilsys.a` (the FUSE-free core) and never touches `mount.filsys`.
 
 ## Bugs of the originals
 
-Bugs found in the original sources that filsys does not have, one to a line:
+Bugs found in the original sources that filsys does not have (a wrong
+comment counts), one to a line:
 system, source, the bug, what filsys does.  Each is written up, with its
 cost, the code and the test, in [docs/original-bugs.md](docs/original-bugs.md).
 
@@ -904,10 +905,17 @@ cost, the code and the test, in [docs/original-bugs.md](docs/original-bugs.md).
 - [OB-3](docs/original-bugs.md#ob-3) UNIX PC 3.51 `gd.c`: a bad-block table chain that loops back hangs the open for ever; filsys refuses it.
 - [OB-4](docs/original-bugs.md#ob-4) UNIX PC 3.51 `gd.c`: two bad sectors may share one spare, each overwriting the other; filsys refuses it.
 - [OB-5](docs/original-bugs.md#ob-5) UNIX PC 3.51 `gd.c`: a bad sector may be replaced by a sector itself listed bad; filsys refuses it.
-- [OB-6](docs/original-bugs.md#ob-6) UNIX PC 3.51 `gdisk.h`: says the home block's checksum covers 512 bytes, the driver sums 1024; filsys sums 1024.
 - [OB-7](docs/original-bugs.md#ob-7) V7 `link(2)`: a directory can be linked into its own subtree, a cycle; filsys refuses that link or rename.
 - [OB-8](docs/original-bugs.md#ob-8) V7 `bwrite`/`writei`: a failed write is reported as done; filsys returns the error and unwinds.
 - [OB-9](docs/original-bugs.md#ob-9) 32V, System III: `s_tfree`/`s_tinode` go stale; filsys counts them afresh.
+
+Wrong comments, which mislead whoever learns the format from the source:
+
+- [OB-6](docs/original-bugs.md#ob-6) UNIX PC 3.51 `gdisk.h`: says the home block's checksum covers 512 bytes, the driver sums 1024; filsys sums 1024.
+- [OB-10](docs/original-bugs.md#ob-10) 2.11BSD `dkbad.h`: says 126 bad sectors, the kernel uses 32; filsys reads 32.
+- [OB-11](docs/original-bugs.md#ob-11) 2.11BSD `dkbad.h`: says five identical copies, `bad144` writes only the first; filsys reads the first.
+- [OB-12](docs/original-bugs.md#ob-12) 2.11BSD `dkbad.h`: says the table is reached through partition `c`, `xp.c` uses `h`; filsys uses neither.
+- [OB-13](docs/original-bugs.md#ob-13) UNIX PC 3.51 `gdisk.h`: describes a count, `nxtind` chains and 256-cell blocks the driver ignores or lacks; filsys reads as the driver does.
 
 ## Linux kernel support
 
