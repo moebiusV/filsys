@@ -1,5 +1,18 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* v7fs.h (sysv_dinfo_edition): new.
+	* v7fs.c (v7fs_open, v7fs_super_write): keep s_dinfo[0..1] in m and n.
+	* alloc_freelist.c (sysv_fsck_order): new, System V fsck -s's order.
+	(v7fs_makefree): use it for sysvr2 and sysvr4.
+	* filsys_mkfs.c (isize_sysv): new, one inode for every four blocks.
+	(mkfs_run): default gap and cylinder 7 and 400 for System V.
+	* mkfs.filsys.c (main): -S on a UNIX PC disk defaults the gap to 1 and
+	the cylinder to the label's data sectors per cylinder.
+	* test_matrix.c (sysv_freelist_tests): new.  (unixpc_mkfs_one): check
+	the 3B1 defaults.  (seed_names, unixpc_fs_tests): a file across two
+	spare sectors replaces the root-block placement check.
+	* mkfs.filsys.1, fsck.filsys.1: document them.
+
 	* filsys.c (dotdot_of): new.
 	(filsys_rename_in): move a directory's ".." and adjust the parents'
 	counts only when ".." named the source parent; replacing an empty

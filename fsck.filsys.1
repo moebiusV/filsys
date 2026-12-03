@@ -115,7 +115,16 @@ bits and uses variable-length directory entries); sysiii selects System III
 Release 2/3 and Release 4 (the one 4-byte-aligned s5fs layout, plus a magic and
 a block-size field; R4 additionally stores an s_state clean/dirty word, whose
 byte order is set with
-.BR \-a ).
+.BR \-a ;
+their
+.B \-s
+lays the free list down as System V's
+.B "fsck \-s"
+did, spaced by the gap and cylinder size in
+.I s_dinfo[0]
+and
+.IR s_dinfo[1] ,
+or by 7 and 400 if those are not valid, which it then writes there).
 .B \-v
 is optional: omitting it is the same as
 .BR "\-v unix" ,

@@ -282,6 +282,18 @@ int main(int argc, char **argv)
             die("%s: slice %d: %s\n", path, slice, why ? why : "cannot open");
         if (blocks == 0)
             blocks = (uint32_t)(ed.imgsize / bsize);
+        /* On a UNIX PC disk the 3B1's mkfs -a takes the free list's spacing
+         * from the label (its mkfsdflt): a gap of 1 and the cylinder's data
+         * sectors, (sectors per track, even) times heads.  -m 2 is its
+         * floppy gap. */
+        filsys_label_t lab;
+        const char *lwhy = NULL;
+        if (filsys_label_read(fd, &lab, &lwhy) == 0 && !strcmp(lab.kind, "unixpc")) {
+            if (m == 0)
+                m = 1;
+            if (n == 0)
+                n = (uint16_t)((lab.sects & ~1u) * lab.heads);
+        }
         filsys_mkfs_opts_t sopts = {0};
         sopts.blocks = blocks;
         sopts.bsize = user_bsize;

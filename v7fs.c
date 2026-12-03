@@ -158,6 +158,10 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
         fs->m = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10);
         fs->n = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12);
     }
+    if (sysv_dinfo_edition(fs)) {   /* s_dinfo[0..1], right after s_time */
+        fs->m = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 4);
+        fs->n = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 6);
+    }
     if (fs->desc.interleave) {
         fs->m      = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10);
         fs->n      = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12);
@@ -338,6 +342,10 @@ int v7fs_super_write(filsys_edition_t *fs) {
         if (v7_icheck_edition(fs)) {
             put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10, fs->m);  /* s_m */
             put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12, fs->n);  /* s_n */
+        }
+        if (sysv_dinfo_edition(fs)) {
+            put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 4, fs->m);   /* s_dinfo[0] */
+            put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 6, fs->n);   /* s_dinfo[1] */
         }
         if (fs->desc.interleave) {
             put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10, fs->m);

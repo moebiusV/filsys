@@ -235,6 +235,53 @@ static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
     return nfree;
 }
 
+/* System V fsck -s (UNIX PC 3.51 fsck.c, makefree; its mkfs.c bflist is the
+ * same): the gap and cylinder size are s_dinfo[0] and [1] (fs->m, fs->n), in
+ * 512-byte sectors; if the gap is 0 or more than the cylinder, or the cylinder
+ * is 0 or more than MAXCYL (1000), fsck says "Default free list spacing
+ * assumed" and uses 7 and 400, and writes back what it used.  Both are divided
+ * into filesystem blocks.  Each cylinder's blocks are freed every gap-th going
+ * round, the cylinders from the end of the disk down, so that allocation, which
+ * takes the last freed block first, runs up the disk from the i-list. */
+static uint32_t sysv_fsck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
+{
+    enum { MAXCYL = 1000, STEPSIZE = 7, CYLSIZE = 400 };
+    uint32_t step = f->m, cyl = f->n;
+    if (step > cyl || step == 0 || cyl == 0 || cyl > MAXCYL) {
+        step = STEPSIZE;
+        cyl = CYLSIZE;
+    }
+    f->m = (uint16_t)step;
+    f->n = (uint16_t)cyl;
+    uint32_t per = f->desc.bsize / 512;
+    step /= per;
+    cyl /= per;
+    if (cyl == 0)
+        cyl = 1;
+    char flg[MAXCYL] = {0};
+    uint32_t adr[MAXCYL];
+    for (uint32_t j = 0, i = 0; j < cyl; j++) {
+        while (flg[i])
+            i = (i + 1) % cyl;
+        adr[j] = i + 1;
+        flg[i] = 1;
+        i = (i + step) % cyl;
+    }
+    uint32_t nfree = 0;
+    uint32_t base = ((f->fsize + cyl - 1) / cyl) * cyl;   /* roundup(fmax, cyl) */
+    for (; base > 0; base -= cyl)
+        for (uint32_t i = 0; i < cyl; i++) {
+            if (base < adr[i])
+                continue;
+            uint32_t blk = base - adr[i];
+            if (map_free(f, cx, blk)) {
+                v7fs_bfree(f, blk);
+                nfree++;
+            }
+        }
+    return nfree;
+}
+
 uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
 {
     filsys_edition_t *f = fs;
@@ -273,6 +320,8 @@ uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
     uint32_t nfree = 0;
     if (v7_icheck_edition(f)) {
         nfree = v7_icheck_order(f, cx);
+    } else if (sysv_dinfo_edition(f)) {
+        nfree = sysv_fsck_order(f, cx);
     } else {
         for (uint32_t bn = f->isize; bn < f->fsize; bn++) {
             uint32_t blk = bn;

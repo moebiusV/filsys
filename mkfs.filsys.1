@@ -32,7 +32,14 @@ constructs a Research Unix filesystem by writing on the image file
 .IR image .
 It builds a fresh superblock, a zeroed i-list, an interleaved free-block
 list, and an empty root directory, and grows the file to the filesystem
-size if needed.  The image is opened read-write and created if it does not
+size if needed.
+For
+.B sysvr2
+and
+.B sysvr4
+the i-list holds one inode for every four blocks, as System V's
+.B mkfs
+makes it.  The image is opened read-write and created if it does not
 already exist.
 .I image
 may be a regular file or a block (or character) device; a device is used at
@@ -161,6 +168,32 @@ For V7 and 32V they default to 3 and 500, as their own
 .B mkfs
 had them, and the free list is laid down in the order of their
 .BR "icheck \-s" .
+.IP
+For
+.B sysvr2
+and
+.B sysvr4
+they are the gap and the cylinder size, in 512-byte sectors, kept in
+.I s_dinfo[0]
+and
+.IR s_dinfo[1] ,
+and the free list is laid down in the order of System V's
+.B mkfs
+and
+.BR "fsck \-s" :
+each cylinder's blocks every gap-th going round, so that allocation runs up
+the disk from the i-list.  They default to 7 and 400, as System V's
+.B mkfs
+had them.  With
+.B \-S
+on a UNIX PC disk they default to what the 3B1's own
+.B "mkfs \-a"
+takes from the label: a gap of 1 and the data sectors of one cylinder
+(sectors per track, rounded down to even, times heads).  The 3B1 uses a gap of
+2 on a floppy, which an image cannot tell from a hard disk: give
+.B \-m 2
+there.
+.IP
 Ignored for every other edition.
 .TP
 .BI \-a " arch"

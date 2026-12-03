@@ -71,6 +71,19 @@ static uint32_t isize_v7(uint32_t blocks, uint32_t ipb)
     return isz + 2;   /* s_isize is the first data block */
 }
 
+/* System V Release 2 and 4 (UNIX PC 3.51 mkfs.c, AT&T's SVR2 code): with no
+ * inode count given, one inode for every four blocks, n = nb / (NBINODE * 4)
+ * blocks of them, at least one, and no more than 65500 inodes. */
+static uint32_t isize_sysv(uint32_t blocks, uint32_t ipb)
+{
+    uint32_t isz = blocks / (ipb * 4);
+    if (isz == 0)
+        isz = 1;
+    if (isz > 65500 / ipb)
+        isz = 65500 / ipb;
+    return isz + 2;   /* s_isize is the first data block */
+}
+
 static uint32_t isize_v6(uint32_t blocks, uint32_t ipb)
 {
     (void)ipb;
@@ -702,9 +715,12 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
     fs.fd = fd;
     fs.base = base;
     /* s_m/s_n, 0 meaning the edition's default: V7 and 32V mkfs write 3 and 500
-     * (their mkfs.c, f_m and f_n), Coherent's base floppies 1 and 1. */
-    fs.m = opts->m ? opts->m : v7_icheck_edition(&fs) ? 3 : 1;
-    fs.n = opts->n ? opts->n : v7_icheck_edition(&fs) ? 500 : 1;
+     * (their mkfs.c, f_m and f_n), Coherent's base floppies 1 and 1.  System V
+     * keeps them in s_dinfo[0..1], the gap and cylinder in 512-byte sectors:
+     * its mkfs's STEPSIZE and CYLSIZE, 7 and 400, unless given (mkfs -S on a
+     * UNIX PC disk gives the 3B1's own, from the label). */
+    fs.m = opts->m ? opts->m : v7_icheck_edition(&fs) ? 3 : sysv_dinfo_edition(&fs) ? 7 : 1;
+    fs.n = opts->n ? opts->n : v7_icheck_edition(&fs) ? 500 : sysv_dinfo_edition(&fs) ? 400 : 1;
     if (opts->via) {
         /* A slice of a labelled disk: write through its transport, at bytes
          * of the slice.  V1 and the PDP-7 write their own way. */
@@ -753,10 +769,12 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
         const struct mkfs_fmt v6_hook = { isize_v6, seed_v6 };
         const struct mkfs_fmt v8_hook = { isize_v8, seed_v8 };
         const struct mkfs_fmt bsd211_hook = { isize_v7, seed_bsd211 };
+        const struct mkfs_fmt sysv_hook = { isize_sysv, seed_v7 };
         const struct mkfs_fmt *hook =
             (edition == FILSYS_V6) ? &v6_hook :
             (edition == FILSYS_BSD211) ? &bsd211_hook :
             (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) ? &v8_hook :
+            (edition == FILSYS_SVR2 || edition == FILSYS_SVR4) ? &sysv_hook :
             &v7_hook;
         if (opts->via &&
             (uint64_t)opts->blocks * fs.desc.bsize > opts->via->imgsize)

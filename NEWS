@@ -118,6 +118,15 @@ fillers moved to the FUSE frontend.
   - A label whose slices cannot be read now says why ("two bad blocks share
     one alternate") with no slice named, not only "no filesystem in any
     slice".
+- System V (sysvr2, sysvr4) mkfs and fsck -s lay the free list down as
+  System V's own did (the UNIX PC 3.51 mkfs.c and fsck.c, AT&T's SVR2
+  code): spaced by the gap and cylinder size in s_dinfo[0..1], 7 and 400 by
+  default (mkfs -m and -n set them), so that allocation runs up the disk
+  from the i-list; before, s_dinfo was left 0, which the 3B1's fsck answers
+  with "Default free list spacing assumed", and allocation ran down from the
+  end.  mkfs makes one inode for every four blocks, as System V's did.  On
+  a UNIX PC disk, mkfs -S takes the 3B1's own defaults from the label: a gap
+  of 1 and the cylinder's data sectors.
 - README: a Contributing section (fork and open a pull request, or open an
   issue).
 - The comparison drivers (tests/comparison/) read their operation scripts

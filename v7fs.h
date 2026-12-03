@@ -405,6 +405,15 @@ static inline int v7_icheck_edition(const filsys_edition_t *fs) {
            !fs->desc.sb_decode && !fs->desc.magic && !fs->desc.has_dinfo &&
            !fs->desc.interleave && fs->desc.bsize == 512;
 }
+/* System V Release 2 and 4: s_dinfo[0] and s_dinfo[1] are the free list's gap
+ * and cylinder size, in 512-byte sectors, as mkfs writes them and fsck -s reads
+ * them (the UNIX PC 3.51 source's mkfs.c and fsck.c, AT&T's SVR2 code).  They
+ * are kept in fs->m and fs->n, and the free list is rebuilt in fsck's order.
+ * System III has s_dinfo too, but no System III source is at hand to show how
+ * its tools use it, so it keeps the plain order. */
+static inline int sysv_dinfo_edition(const filsys_edition_t *fs) {
+    return fs->desc.freemap == V8_FREEMAP_LIST && fs->desc.has_dinfo && fs->desc.magic;
+}
 static inline uint32_t v7_maxinode(const filsys_edition_t *fs) {
     return (uint32_t)(fs->isize - (fs->desc.isize_count ? 0u : 2u)) * v7_inopb(fs);
 }

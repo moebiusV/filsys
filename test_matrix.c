@@ -2647,6 +2647,17 @@ static int seed_names(const char *img) {
         return -1;
     const char *dirs[] = { "/bin", "/etc", "/usr", "/unix", "/UNIX3.51" };
     int rc = 0;
+    /* /pad: 16 blocks of a known pattern, right after the root directory
+     * (allocation runs up the disk from the i-list, as System V's fsck -s
+     * lays the free list), so that on the scattered disk it crosses the
+     * spare sectors at the end of the slice's first and second tracks */
+    uint8_t pad[16 * 1024];
+    for (size_t i = 0; i < sizeof pad; i++)
+        pad[i] = (uint8_t)(i * 7 + 3);
+    uint32_t pino;
+    if (filsys_create(fs, "/pad", S_IFREG | 0644, 0, 0, &pino) ||
+        filsys_write(fs, "/pad", pad, sizeof pad, 0) != (ssize_t)sizeof pad)
+        rc = -1;
     for (int i = 0; i < 5; i++)
         if (filsys_mkdir(fs, dirs[i], 0755, 0, 0))
             rc = -1;
@@ -2812,9 +2823,16 @@ static void unixpc_fs_tests(void) {
                               0, &err, 2);
     ok("open read-only through slice 2", rc == 0 && fs);
     if (rc == 0) {
+        /* /pad spans blocks past both spares: every byte comes back */
+        uint8_t pad[16 * 1024];
+        uint32_t pino = 0;
         filsys_inode_t ip;
-        ok("root block sits past a spare",
-           filsys_read_inode(fs, 2, &ip) == 0 && ip.addr[0] >= 16);
+        int same = filsys_lookup(fs, "/pad", &pino, NULL) == 0 &&
+                   filsys_read_inode(fs, pino, &ip) == 0 && ip.addr[9] >= 16 &&
+                   filsys_read(fs, "/pad", pad, sizeof pad, 0) == (ssize_t)sizeof pad;
+        for (size_t i = 0; same && i < sizeof pad; i++)
+            same = pad[i] == (uint8_t)(i * 7 + 3);
+        ok("a file across two spare sectors reads back whole", same);
         ok("root lists bin", root_has(fs, "bin"));
         ok("root lists etc", root_has(fs, "etc"));
         ok("root lists usr", root_has(fs, "usr"));
@@ -3082,6 +3100,28 @@ static void unixpc_mkfs_one(const char *what, const char *img, uint16_t cyls,
     tool_out(cmd, out, sizeof out);
     snprintf(label, sizeof label, "%s: mkfs -a 3b1 -S %d", what, slice);
     ok(label, strstr(out, "rc=0") != NULL);
+
+    /* the 3B1's mkfs -a defaults (its mkfsdflt and mkfs.c): s_dinfo[0], the
+     * gap, 1; s_dinfo[1], the cylinder, (sectors per track, even) * heads; one
+     * inode for every four 1K blocks.  The 68k superblock: s_time at 414. */
+    {
+        filsys_edition_t ed = {0};
+        const char *bwhy = NULL;
+        uint8_t sb[512];
+        ed.fd = open(img, O_RDONLY);
+        ed.io = &filsys_io_file;
+        int got = ed.fd >= 0 && filsys_label_bind(&ed, slice, &bwhy) == 0 &&
+                  ed.io->read(&ed, sb, 512, 512) == 0;
+        uint32_t fsize = got ? bo_get32be(sb + 2) : 0;
+        snprintf(label, sizeof label, "%s: s_dinfo is the 3B1's (1, %u), inodes fsize/4",
+                 what, (unsigned)((psectrk & ~1u) * heads));
+        ok(label, got && bo_get16be(sb + 418) == 1 &&
+                  bo_get16be(sb + 420) == (uint16_t)((psectrk & ~1u) * heads) &&
+                  bo_get16be(sb + 0) == fsize / 64 + 2);
+        filsys_io_release(&ed);
+        if (ed.fd >= 0)
+            close(ed.fd);
+    }
 
     snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
     tool_out(cmd, out, sizeof out);
@@ -3469,6 +3509,80 @@ static void linked_dir_tests(void) {
         }
     }
     unlink(img);
+}
+
+/* System V's free list (SVR2 and SVR4): mkfs and fsck -s lay it out as the
+ * UNIX PC 3.51 mkfs.c and fsck.c do, AT&T's SVR2 code: s_dinfo[0] and [1] are
+ * the gap and cylinder in 512-byte sectors (7 and 400 by default, and when
+ * fsck finds them invalid); each cylinder is freed every gap-th block, from the
+ * end of the disk down, so allocation runs up from the i-list; and mkfs makes
+ * one inode for every four blocks. */
+static void sysv_freelist_tests(void) {
+    const char *a = "test_matrix_svfl_a.img", *b = "test_matrix_svfl_b.img";
+    char cmd[512], out[4096];
+    uint8_t sa[512], sb[512];
+    static uint8_t ia[6000 * 1024], ib[6000 * 1024];
+    unlink(a);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v sysvr2 -B 1024 %s 6000 >/dev/null 2>&1", a);
+    tool_out(cmd, out, sizeof out);
+    int fa = open(a, O_RDONLY);
+    int got = fa >= 0 && pread(fa, sa, 512, 512) == 512;
+    ok("sysvr2 mkfs: s_dinfo 7 and 400, one inode for every four blocks",
+       got && bo_get16le(sa + 424) == 7 && bo_get16le(sa + 426) == 400 &&
+       bo_get16le(sa + 0) == 6000 / 64 + 2);
+    filsys_t *fs = NULL;
+    uint32_t first = 0;
+    if (filsys_open(&fs, FILSYS_SVR2, a, 0, 0, 0, 0, NULL) == 0) {
+        uint32_t ino;
+        filsys_inode_t ip;
+        if (filsys_create(fs, "/f", S_IFREG | 0644, 0, 0, &ino) == 0 &&
+            filsys_write(fs, "/f", "x", 1, 0) == 1 && filsys_read_inode(fs, ino, &ip) == 0)
+            first = ip.addr[0];
+        filsys_close(fs);
+    }
+    /* the root took isize (95); then every third 1K block (gap 7 sectors) */
+    ok("sysvr2: allocation runs up the disk from the i-list, at the gap", first == 98);
+    if (fa >= 0)
+        close(fa);
+
+    /* fsck -s lays down the list mkfs laid: the image comes back the same but
+     * for s_time (at 420) and what follows it in the superblock */
+    unlink(a);
+    tool_out(cmd, out, sizeof out);
+    snprintf(cmd, sizeof cmd, "cp %s %s && ./fsck.filsys -s -v sysvr2 %s >/dev/null 2>&1", a, b, b);
+    tool_out(cmd, out, sizeof out);
+    fa = open(a, O_RDONLY);
+    int fb = open(b, O_RDWR);
+    got = fa >= 0 && fb >= 0 && pread(fa, ia, sizeof ia, 0) == (ssize_t)sizeof ia &&
+          pread(fb, ib, sizeof ib, 0) == (ssize_t)sizeof ib;
+    /* the cache's slots past s_nfree (at 8) hold whatever was there: mkfs's
+     * last one is the block the root took; they are not part of the list */
+    if (got)
+        for (uint32_t k = bo_get16le(ia + 512 + 8); k < 50; k++) {
+            memset(ia + 512 + 12 + 4 * k, 0, 4);
+            memset(ib + 512 + 12 + 4 * k, 0, 4);
+        }
+    ok("sysvr2 fsck -s rebuilds exactly the free list mkfs laid down",
+       got && memcmp(ia, ib, 512 + 420) == 0 && memcmp(ia + 1024, ib + 1024, sizeof ia - 1024) == 0);
+
+    /* s_dinfo zeroed: fsck -s says so and uses 7 and 400, as the 3B1's does */
+    memset(sb, 0, 8);
+    int z = fb >= 0 && pwrite(fb, sb, 4, 512 + 424) == 4;
+    if (fb >= 0)
+        close(fb);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -s -v sysvr2 %s >/dev/null 2>&1", b);
+    tool_out(cmd, out, sizeof out);
+    fb = open(b, O_RDONLY);
+    got = z && fb >= 0 && pread(fb, sb, 512, 512) == 512 && pread(fb, ib, sizeof ib, 0) == (ssize_t)sizeof ib;
+    ok("sysvr2 fsck -s: an invalid s_dinfo becomes 7 and 400, the same list",
+       got && bo_get16le(sb + 424) == 7 && bo_get16le(sb + 426) == 400 &&
+       memcmp(ia + 1024, ib + 1024, sizeof ia - 1024) == 0);
+    if (fa >= 0)
+        close(fa);
+    if (fb >= 0)
+        close(fb);
+    unlink(a);
+    unlink(b);
 }
 
 static void comparison_fix_tests(void) {
@@ -4163,6 +4277,7 @@ static void label_kinds_tests(void) {
     real_image_detect_tests();
     comparison_fix_tests();
     linked_dir_tests();
+    sysv_freelist_tests();
     mkfs_badblock_tests();
     sysv_xenix_state_tests();
     fsck_badblock_tests();
