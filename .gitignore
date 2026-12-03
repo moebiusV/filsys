@@ -3,6 +3,7 @@ mount.filsys
 findfs.filsys
 mkfs.filsys
 fsck.filsys
+disklabel.filsys
 *.o
 *.a
 /Makefile

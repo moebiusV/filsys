@@ -3185,6 +3185,119 @@ static int scan_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
 }
 static const filsys_io_t scan_io = { scan_read, NULL, NULL, NULL };
 
+/* V7 and 32V: the free list is rebuilt in the order of their icheck -s
+ * (icheck.c, makefree), as a native repair of the Bostic V7 and 32V disks
+ * showed; mkfs writes their s_m/s_n defaults (3, 500); the totals are right
+ * (icheck's s_tfree is one too high and its s_tinode 0); and the last block,
+ * which icheck never frees when fsize-1 is a multiple of s_n, is free. */
+static uint32_t ick_get32(const uint8_t *b, int pdp) {
+    return pdp ? ((uint32_t)b[1] << 24 | (uint32_t)b[0] << 16 | (uint32_t)b[3] << 8 | b[2])
+               : ((uint32_t)b[3] << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0]);
+}
+static int ick_check(const char *ed, int pdp, const char *mopt, uint32_t fsize) {
+    const char *img = "test_matrix_icheck.img";
+    char cmd[512], out[4096];
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v %s %s %s %u >/dev/null 2>&1; "
+             "./fsck.filsys -v %s -s -y %s >/dev/null 2>&1; ./fsck.filsys -n -v %s %s 2>&1",
+             ed, mopt, img, fsize, ed, img, ed, img);
+    tool_out(cmd, out, sizeof out);
+    if (!strstr(out, "errors=0") || !strstr(out, "missing=0"))
+        return 0;
+    FILE *f = fopen(img, "rb");
+    if (!f)
+        return 0;
+    static uint8_t d[2000 * 512];
+    size_t got = fread(d, 1, sizeof d, f);
+    fclose(f);
+    if (got < (size_t)fsize * 512)
+        return 0;
+    /* the superblock: PDP-11 V7 packing, or 32V's 4-byte alignment */
+    const uint8_t *sb = d + 512;
+    int fs_o = pdp ? 2 : 4, nf_o = pdp ? 6 : 8, fr_o = pdp ? 8 : 12, tm_o = pdp ? 414 : 420;
+    uint32_t isize = sb[0] | sb[1] << 8;
+    int m = sb[tm_o + 10] | sb[tm_o + 11] << 8, n = sb[tm_o + 12] | sb[tm_o + 13] << 8;
+    uint32_t tfree = ick_get32(sb + tm_o + 4, pdp);
+    uint32_t tinode = sb[tm_o + 8] | sb[tm_o + 9] << 8;
+    if (ick_get32(sb + fs_o, pdp) != fsize)
+        return 0;
+    /* the free blocks in the order alloc() takes them */
+    static uint32_t walk[2000];
+    uint32_t nwalk = 0;
+    int nfree = (int16_t)(sb[nf_o] | sb[nf_o + 1] << 8);
+    uint32_t cache[50];
+    for (int i = 0; i < nfree && i < 50; i++)
+        cache[i] = ick_get32(sb + fr_o + 4 * i, pdp);
+    while (nfree > 0 && nwalk < 2000) {
+        uint32_t b = cache[--nfree];
+        if (b == 0)
+            break;
+        walk[nwalk++] = b;
+        if (nfree == 0) {
+            const uint8_t *c = d + (size_t)b * 512;
+            nfree = pdp ? (int16_t)(c[0] | c[1] << 8) : (int)ick_get32(c, 0);
+            for (int i = 0; i < nfree && i < 50; i++)
+                cache[i] = ick_get32(c + (pdp ? 2 : 4) + 4 * i, pdp);
+        }
+    }
+    /* icheck's order over the same blocks: alloc() takes them in reverse */
+    static uint8_t isfree[2000];
+    memset(isfree, 0, sizeof isfree);
+    for (uint32_t i = 0; i < nwalk; i++)
+        isfree[walk[i]] = 1;
+    int nn = n, mm = m;
+    char flg[500] = {0};
+    int adr[500];
+    for (int j = 0, i = 0; j < nn; j++) {
+        while (flg[i])
+            i = (i + 1) % nn;
+        adr[j] = i + 1;
+        flg[i] = 1;
+        i = (i + mm) % nn;
+    }
+    static uint32_t order[2000];
+    uint32_t norder = 0;
+    uint32_t dd = fsize - 1;
+    while (dd % (uint32_t)nn)
+        dd++;
+    if (dd == fsize - 1 && isfree[dd])
+        order[norder++] = dd;
+    for (; dd > 0; dd -= (uint32_t)nn)
+        for (int i = 0; i < nn; i++) {
+            if (dd < (uint32_t)adr[i])
+                continue;
+            uint32_t b = dd - (uint32_t)adr[i];
+            if (b >= isize && b < fsize && isfree[b])
+                order[norder++] = b;
+        }
+    if (norder != nwalk)
+        return 0;
+    for (uint32_t i = 0; i < nwalk; i++)
+        if (walk[i] != order[norder - 1 - i])
+            return 0;
+    uint32_t maxino = (isize - 2) * 8, used = 0;
+    for (uint32_t ino = 1; ino <= maxino; ino++) {
+        const uint8_t *ip = d + 1024 + (size_t)(ino - 1) * 64;
+        if (ip[0] | ip[1])
+            used++;
+    }
+    unlink(img);
+    return tfree == nwalk && tinode == maxino - used &&
+           (strcmp(mopt, "") ? (m == 1 && n == 1) : (m == 3 && n == 500)) &&
+           isfree[fsize - 1];
+}
+
+static void icheck_order_tests(void) {
+    ok("v7: mkfs writes s_m 3, s_n 500; -s lays the free list in icheck's order, totals right",
+       ick_check("v7", 1, "", 2000));
+    ok("32v: the same, and its s_tfree/s_tinode are written",
+       ick_check("32v", 0, "", 2000));
+    ok("v7 with s_n 1: the last block, which icheck never frees, is free",
+       ick_check("v7", 1, "-m 1 -n 1", 2000));
+    ok("v7 with fsize-1 a multiple of 500: the last block is free",
+       ick_check("v7", 1, "", 1501));
+}
+
 static void mkfs_badblock_tests(void) {
     const char *img = "test_matrix_bad.img", *lst = "test_matrix_bad.lst";
     char cmd[512], out[4096];
@@ -3610,6 +3723,7 @@ static void label_kinds_tests(void) {
               "-t bsd211 -s 0:0:4000 -s 1:4000:", "-v bsd211", FILSYS_BSD211, 0);
     label_protect_test();
     label_flat_fallback_test();
+    icheck_order_tests();
     mkfs_badblock_tests();
     sysv_xenix_state_tests();
     fsck_badblock_tests();

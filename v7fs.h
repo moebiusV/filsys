@@ -383,6 +383,16 @@ static inline uint32_t v7_itoo(const filsys_edition_t *fs, uint32_t ino) { retur
 static inline uint32_t v7_data_first(const filsys_edition_t *fs) {
     return fs->isize + (fs->desc.isize_count ? 2u : 0u);
 }
+/* V7 and 32V: 512-byte blocks, a free list, and no magic, s_dinfo or Coherent
+ * interleave.  Their repair tool is icheck -s, so their free list is rebuilt in
+ * icheck's order, spaced by s_m and s_n (V7 and 32V icheck.c, makefree), and
+ * s_m, s_n, s_tfree and s_tinode are kept as icheck keeps them.  (2.9BSD's
+ * icheck is the same, but has not been checked against a native repair.) */
+static inline int v7_icheck_edition(const filsys_edition_t *fs) {
+    return fs->desc.freemap == V8_FREEMAP_LIST && !fs->desc.isize_count &&
+           !fs->desc.sb_decode && !fs->desc.magic && !fs->desc.has_dinfo &&
+           !fs->desc.interleave && fs->desc.bsize == 512;
+}
 static inline uint32_t v7_maxinode(const filsys_edition_t *fs) {
     return (uint32_t)(fs->isize - (fs->desc.isize_count ? 0u : 2u)) * v7_inopb(fs);
 }

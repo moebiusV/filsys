@@ -161,8 +161,73 @@ void v7fs_ifree(filsys_edition_t *fs, uint32_t ino) {
  * (bn/n)*n + maptab[bn%n], where maptab[i] = (i/ratio) + (i%ratio)*m and
  * ratio = n/m (s_m, s_n).  The free list and inode addresses store the
  * resulting physical (interleaved) numbers, so the read/write path uses them
- * directly -- no runtime mapping.  V7/32V have no interleave: s_m = s_n = 1,
- * the identity map. */
+ * directly -- no runtime mapping.
+ *
+ * V7 and 32V interleave too, differently (v7_icheck_edition, v7_icheck_order):
+ * the free list is laid down as their icheck -s lays it, from s_m and s_n.
+ * (This comment used to say that V7 and 32V have no interleave; their icheck.c
+ * says otherwise, and a disk repaired natively showed it.) */
+/* Whether block blk of the data band is free in the usage map. */
+static int map_free(const filsys_edition_t *f, const filsys_chkctx_t *cx, uint32_t blk)
+{
+    if (blk < f->isize || blk >= f->fsize)
+        return 0;
+    uint32_t off = blk - f->isize;
+    return off < cx->nblk && !(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)));
+}
+
+/* V7 and 32V icheck -s (icheck.c, makefree): n = s_n (500 if out of range) and
+ * m = s_m (3 if out of range) are written back; adr[] is the order in which the
+ * blocks of each group of n are freed, every m-th going round; the groups are
+ * walked from the end of the disk down, so that allocation, which takes the
+ * last freed block first, runs up the disk at the spacing m.  The terminating
+ * 0 that icheck frees first is v7fs_bfree's, and is not counted: icheck counts
+ * it, which leaves s_tfree one too high. */
+static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
+{
+    enum { MAXFN = 500 };
+    uint32_t n = f->n, m = f->m;
+    if (n < 1 || n > MAXFN)
+        n = MAXFN;
+    if (m < 1 || m > n)
+        m = 3;
+    f->n = (uint16_t)n;
+    f->m = (uint16_t)m;
+    char flg[MAXFN] = {0};
+    uint32_t adr[MAXFN];
+    for (uint32_t j = 0, i = 0; j < n; j++) {
+        while (flg[i])
+            i = (i + 1) % n;
+        adr[j] = i + 1;
+        flg[i] = 1;
+        i = (i + m) % n;
+    }
+    uint32_t nfree = 0;
+    uint32_t d = f->fsize - 1;
+    while (d % n)
+        d++;
+    /* icheck starts at fsize-1 rounded up to a multiple of n and frees only the
+     * blocks below it: when fsize-1 is itself a multiple (always, with n = 1),
+     * the last block of the filesystem is never freed.  It is freed here first,
+     * so it is the last to be allocated, and every other block keeps icheck's
+     * place in the chain. */
+    if (d == f->fsize - 1 && map_free(f, cx, d)) {
+        v7fs_bfree(f, d);
+        nfree++;
+    }
+    for (; d > 0; d -= n)
+        for (uint32_t i = 0; i < n; i++) {
+            if (d < adr[i])
+                continue;
+            uint32_t blk = d - adr[i];
+            if (map_free(f, cx, blk)) {
+                v7fs_bfree(f, blk);
+                nfree++;
+            }
+        }
+    return nfree;
+}
+
 uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
 {
     filsys_edition_t *f = fs;
@@ -199,16 +264,20 @@ uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
     f->fl.tfree = 0;
     f->fl.tinode = 0;
     uint32_t nfree = 0;
-    for (uint32_t bn = f->isize; bn < f->fsize; bn++) {
-        uint32_t blk = bn;
-        if (bn >= mapbot && bn < maptop)
-            blk = (bn / n) * n + maptab[bn % n];
-        uint32_t off = blk - f->isize;
-        if (off >= cx->nblk)
-            continue;   /* interleave stays within [isize, fsize), but be safe */
-        if (!(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))) {
-            v7fs_bfree(f, blk);
-            nfree++;
+    if (v7_icheck_edition(f)) {
+        nfree = v7_icheck_order(f, cx);
+    } else {
+        for (uint32_t bn = f->isize; bn < f->fsize; bn++) {
+            uint32_t blk = bn;
+            if (bn >= mapbot && bn < maptop)
+                blk = (bn / n) * n + maptab[bn % n];
+            uint32_t off = blk - f->isize;
+            if (off >= cx->nblk)
+                continue;   /* interleave stays within [isize, fsize), but be safe */
+            if (!(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))) {
+                v7fs_bfree(f, blk);
+                nfree++;
+            }
         }
     }
     /* The free-inode total is s_tinode, not the 50-entry cache: rebuild it from

@@ -701,8 +701,10 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
     fs.io = io;
     fs.fd = fd;
     fs.base = base;
-    fs.m = opts->m;
-    fs.n = opts->n;
+    /* s_m/s_n, 0 meaning the edition's default: V7 and 32V mkfs write 3 and 500
+     * (their mkfs.c, f_m and f_n), Coherent's base floppies 1 and 1. */
+    fs.m = opts->m ? opts->m : v7_icheck_edition(&fs) ? 3 : 1;
+    fs.n = opts->n ? opts->n : v7_icheck_edition(&fs) ? 500 : 1;
     if (opts->via) {
         /* A slice of a labelled disk: write through its transport, at bytes
          * of the slice.  V1 and the PDP-7 write their own way. */

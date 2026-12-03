@@ -1,3 +1,16 @@
+2026-12-03  David Walther  <david@clearbrookdistillery.com>
+
+	* alloc_freelist.c, v7fs.h, v7fs.c: V7 and 32V free lists rebuilt in
+	icheck -s's order from s_m/s_n; s_m/s_n kept; 32V's s_tfree and
+	s_tinode written; the block icheck loses is freed.  The comment that
+	said V7 and 32V have no interleave corrected.
+	* filsys_mkfs.c, mkfs.filsys.c, mkfs.filsys.1: -m/-n default to the
+	edition's: 3 and 500 for V7 and 32V, 1 and 1 for Coherent.
+	* test_matrix.c: icheck_order_tests.
+	* docs/original-bugs.md, README.md: OB-14, OB-15, OB-16; OB-9 notes
+	that no kernel keeps the totals.
+	* .gitignore: disklabel.filsys, which was committed by mistake.
+
 2026-12-02  David Walther  <david@clearbrookdistillery.com>
 
 	* docs/original-bugs.md, README.md: bugs of the originals; the

@@ -180,7 +180,7 @@ int main(int argc, char **argv)
     const char *arch = NULL;      /* CPU arch: overrides the edition's byte order */
     uint32_t user_bsize = 0;      /* -B: System V logical block size (512/1024/2048) */
     const char *geom_spec = NULL; /* -g: V8-family blocksize/freemap/byteorder */
-    uint16_t m = 1, n = 1;        /* coherent interleave (s_m/s_n) */
+    uint16_t m = 0, n = 0;        /* interleave (s_m/s_n); 0: the edition's default */
     int slice = FILSYS_SLICE_NONE; /* -S: a slice of a labelled disk */
     const char *badfile = NULL;   /* -l: a list of bad blocks */
     int scan = 0;                 /* -c: read every block, add the unreadable */

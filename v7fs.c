@@ -154,6 +154,10 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
          * does for its layout. */
         v7_count_free(fs, &fs->fl.tfree, &fs->fl.tinode);
     }
+    if (v7_icheck_edition(fs)) {
+        fs->m = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10);
+        fs->n = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12);
+    }
     if (fs->desc.interleave) {
         fs->m      = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10);
         fs->n      = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12);
@@ -314,10 +318,16 @@ int v7fs_super_write(filsys_edition_t *fs) {
             put32(sb + V7_SYSV_STATE_OFF,     /* s_state (R4 only), as s5vfsops.c */
                   fs->fmod ? (uint32_t)V7_SYSV_STATE_ACTIVE
                            : (uint32_t)V7_SYSV_STATE_CLEAN - now);
-        if (!fs->desc.pack4 || fs->desc.magic) {
+        /* 32V's totals too: no kernel keeps them (neither V7's nor 32V's alloc.c
+         * touches them), but icheck -s writes them, and so does a rebuild here. */
+        if (!fs->desc.pack4 || fs->desc.magic || v7_icheck_edition(fs)) {
             int toff = sb_tfree_off(fs->desc.pack4, fs->desc.nicfree, fs->desc.has_dinfo);
             put32(sb + toff, fs->fl.tfree);        /* s_tfree */
             put16(sb + toff + 4, (uint16_t)fs->fl.tinode);   /* s_tinode */
+        }
+        if (v7_icheck_edition(fs)) {
+            put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10, fs->m);  /* s_m */
+            put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12, fs->n);  /* s_n */
         }
         if (fs->desc.interleave) {
             put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10, fs->m);

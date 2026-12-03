@@ -908,6 +908,9 @@ cost, the code and the test, in [docs/original-bugs.md](docs/original-bugs.md).
 - [OB-7](docs/original-bugs.md#ob-7) V7 `link(2)`: a directory can be linked into its own subtree, a cycle; filsys refuses that link or rename.
 - [OB-8](docs/original-bugs.md#ob-8) V7 `bwrite`/`writei`: a failed write is reported as done; filsys returns the error and unwinds.
 - [OB-9](docs/original-bugs.md#ob-9) 32V, System III: `s_tfree`/`s_tinode` go stale; filsys counts them afresh.
+- [OB-14](docs/original-bugs.md#ob-14) V7, 32V `icheck -s`: counts the list's closing 0 as a free block, so `s_tfree` is one too high; filsys counts the blocks.
+- [OB-15](docs/original-bugs.md#ob-15) V7, 32V `icheck -s`: writes `s_tinode` as 0; filsys counts the free inodes.
+- [OB-16](docs/original-bugs.md#ob-16) V7, 32V `icheck -s`: never frees the last block when `s_fsize - 1` is a multiple of `s_n`; filsys frees it.
 
 Wrong comments, which mislead whoever learns the format from the source:
 

@@ -149,10 +149,18 @@ Interleave factors
 .I s_m
 and
 .I s_n
-for a Coherent filesystem.
-Both default to 1 (no interleave), which matches the Coherent base floppies;
-a hard-disk image can use e.g.\&
+for a Coherent, V7 or 32V filesystem: the free list is laid down so that
+consecutive allocations are
+.I m
+blocks apart in groups of
+.IR n .
+For Coherent both default to 1 (no interleave), which matches the Coherent base
+floppies; a hard-disk image can use e.g.\&
 .BR "\-m 3 \-n 255" .
+For V7 and 32V they default to 3 and 500, as their own
+.B mkfs
+had them, and the free list is laid down in the order of their
+.BR "icheck \-s" .
 Ignored for every other edition.
 .TP
 .BI \-a " arch"
