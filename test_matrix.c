@@ -2031,6 +2031,51 @@ static void readdir_randomized(void) {
  * rejected at the block-I/O boundary -- with -EINVAL -- rather than read or
  * written out of bounds.  A synthetic descriptor with imgsize == 4096 stands in
  * for a 4 KB image, so the check is exercised without real I/O. */
+/* A directory has no holes: a block past its last written one, inside its
+ * size, does not exist, and reading it is an error (filsys_dir_read), never a
+ * block of zeros.  fsck reports it instead of walking the directory to its
+ * claimed size (a forged size made the checker read gigabytes of nothing). */
+static void dir_hole_test(void) {
+    const char *img = "test_matrix_dirhole.img";
+    unlink(img);
+    if (mkfs_image(FILSYS_V7, img, 2000, NULL) != 0) { ok("dir hole: mkfs", 0); return; }
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    filsys_inode_t ip;
+    int ready = filsys_open(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL) == 0 &&
+                filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 &&
+                filsys_lookup(fs, "/d", &ino, &ip) == 0;
+    if (fs)
+        filsys_close(fs);
+    if (ready) {
+        /* Grow the directory's size, not its blocks: open the edition as
+         * fsck does, since filsys_t is opaque here. */
+        filsys_edition_t e = {0};
+        e.desc = filsys_getformat(FILSYS_V7);
+        v7_inode_t raw;
+        ready = filsys_fl_alloc(&e, &e.desc) == 0 &&
+                v7fs_open(&e, img, 0, &e.desc, 0) == 0;
+        if (ready) {
+            ready = v7fs_read_inode(&e, ino, &raw) == 0;
+            raw.size = 64u * e.desc.bsize;   /* 63 blocks that do not exist */
+            ready = ready && v7fs_write_inode(&e, ino, &raw) == 0;
+            v7fs_close(&e);
+        }
+        filsys_fl_free(&e);
+    }
+    ok("dir hole: image prepared", ready);
+    char cmd[256], out[4096];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    FILE *p = popen(cmd, "r");
+    size_t got = p ? fread(out, 1, sizeof out - 1, p) : 0;
+    out[got] = 0;
+    if (p)
+        pclose(p);
+    ok("dir hole: fsck reports the unreadable directory",
+       strstr(out, "unreadable past byte") != NULL);
+    unlink(img);
+}
+
 static void range_check_test(void) {
     filsys_edition_t fs = {0};
     fs.desc = filsys_getformat(FILSYS_V7);
@@ -2147,6 +2192,7 @@ int main(void) {
         durability_test();
         instrument_test();
         range_check_test();
+        dir_hole_test();
         readdir_randomized();
         rename_semantics();
         dir_link_semantics();

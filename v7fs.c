@@ -413,7 +413,22 @@ int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
 
 /* ---- file data ---------------------------------------------------------- */
 
+/* A hole in a regular file reads as zeros.  A directory has none: the kernel
+ * writes it block by block from its start, so a hole there is damage, and
+ * reading it is an error, not an empty block (filsys_dir_read). */
+static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
+                         off_t off, int holes_ok);
+
 ssize_t filsys_file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size, off_t off) {
+    return file_read(fs, ip, buf, size, off, 1);
+}
+
+ssize_t filsys_dir_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size, off_t off) {
+    return file_read(fs, ip, buf, size, off, 0);
+}
+
+static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
+                         off_t off, int holes_ok) {
     if (off < 0)
         return -EINVAL;
     if ((uint64_t)off >= ip->size)
@@ -431,6 +446,8 @@ ssize_t filsys_file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, siz
             return -EIO;
         uint8_t blk[V7_MAXBSIZE];
         if (pbn == 0) {
+            if (!holes_ok)
+                return -EIO;                  /* a directory block that does not exist */
             memset(blk, 0, fs->desc.bsize);   /* sparse hole */
         } else if (fs->desc.ops->blk_get(fs, pbn, blk)) {
             return -EIO;

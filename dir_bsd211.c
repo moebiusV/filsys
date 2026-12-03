@@ -77,7 +77,7 @@ static int bsd211_slurp(filsys_edition_t *fs, v7_inode_t *ip, uint8_t **out, siz
     uint8_t *buf = filsys_alloc(FILSYS_AL_SCRATCH, ip->size ? ip->size : 1, 0);
     if (!buf)
         return -ENOMEM;
-    ssize_t got = filsys_file_read(fs, ip, buf, ip->size, 0);
+    ssize_t got = filsys_dir_read(fs, ip, buf, ip->size, 0);
     if (got < 0) { filsys_free(FILSYS_AL_SCRATCH, buf, ip->size ? ip->size : 1); return (int)got; }
     *out = buf;
     *n = (size_t)got;
@@ -102,7 +102,7 @@ int bsd211_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **name,
             size_t n = BSD211_DIRBLKSIZ;
             if (n > ip->size - chunk_off)
                 n = (size_t)(ip->size - chunk_off);
-            ssize_t got = filsys_file_read(fs, ip, st->buf, n, (off_t)chunk_off);
+            ssize_t got = filsys_dir_read(fs, ip, st->buf, n, (off_t)chunk_off);
             if (got < 0)
                 return (int)got;
             st->buf_off = chunk_off;

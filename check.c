@@ -212,6 +212,14 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                     if (ecount[dno] == 0)
                         ecount[dno] = 0377;
                 }
+                if (rc < 0) {
+                    /* A hole or an unreadable block: the rest of the
+                     * directory is not walked, and its entries are not
+                     * counted. */
+                    printf("dir %u: unreadable past byte %llu (%s)\n", ino,
+                           (unsigned long long)it->next_off, strerror(-rc));
+                    rep->errors++;
+                }
                 filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + V7_MAXBSIZE);
             }
         }

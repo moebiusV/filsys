@@ -64,7 +64,7 @@ int v7fs_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **name,
             size_t n = chunk;
             if (n > ip->size - chunk_off)
                 n = (size_t)(ip->size - chunk_off);
-            ssize_t got = filsys_file_read(fs, ip, st->buf, n, (off_t)chunk_off);
+            ssize_t got = filsys_dir_read(fs, ip, st->buf, n, (off_t)chunk_off);
             if (got < 0)
                 return (int)got;
             st->buf_off = chunk_off;
@@ -98,7 +98,7 @@ int v7fs_dir_lookup(filsys_edition_t *fs, v7_inode_t *ip, const char *name, uint
         size_t n = dir_chunk(fs);
         if (n > ip->size - off)
             n = ip->size - off;
-        ssize_t got = filsys_file_read(fs, ip, blk, n, off);
+        ssize_t got = filsys_dir_read(fs, ip, blk, n, off);
         if (got < 0)
             return (int)got;
         for (size_t b = 0; b + esize <= (size_t)got; b += esize) {
@@ -132,7 +132,7 @@ int v7fs_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char 
         size_t n = dir_chunk(fs);
         if (n > ip->size - off)
             n = ip->size - off;
-        ssize_t got = filsys_file_read(fs, ip, blk, n, off);
+        ssize_t got = filsys_dir_read(fs, ip, blk, n, off);
         if (got < 0)
             return (int)got;
         for (size_t b = 0; b + esize <= (size_t)got; b += esize) {
@@ -154,7 +154,7 @@ int v7fs_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name) {
         size_t n = dir_chunk(fs);
         if (n > ip->size - off)
             n = ip->size - off;
-        ssize_t got = filsys_file_read(fs, ip, blk, n, off);
+        ssize_t got = filsys_dir_read(fs, ip, blk, n, off);
         if (got < 0)
             return (int)got;
         for (size_t b = 0; b + esize <= (size_t)got; b += esize) {

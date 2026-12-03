@@ -447,6 +447,8 @@ int  v8_bitmap_sync(filsys_edition_t *fs);
 /* ---- file / directory data --------------------------------------------- */
 
 ssize_t filsys_file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size, off_t off);
+/* filsys_file_read for a directory: a hole is -EIO, not a block of zeros. */
+ssize_t filsys_dir_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size, off_t off);
 ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off);
 
 /* Offset-resumable iteration over a directory (see filsys_ops.h). */
