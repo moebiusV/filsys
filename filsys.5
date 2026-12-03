@@ -712,9 +712,21 @@ in AT&T System V Release 4's
 flags 0x08, and a 1 in byte 33, which is slice 1's start track in the
 partition table at byte 26.  That label's checksum does not sum to \-1 over
 512 bytes: AT&T's tool puts four of its bytes at offset 780, outside the
-sector.  The partition and bad-block tables are otherwise as the UNIX PC
-disks read by the contributor of this code lay them out; no AT&T definition
-of them has been found.  The 2-byte-aligned superblock follows
+sector.  The whole label, its partition table (old and new style, flag
+0x08), the reserved-area map and the bad-block table (cells of
+.IR cyl ,
+.IR badblk ,
+.I altblk
+and
+.IR nxtind ,
+chained 1024-byte blocks on track 0 each summing to \-1, the alternate
+always the last sector of a track, none on floppies) are
+.B struct vhbd
+and
+.B struct bbcell
+in the UNIX PC 3.51 kernel source,
+.IR uts/kern/sys/gdisk.h ,
+and agree with what is described here.  The 2-byte-aligned superblock follows
 from laying out SVR4's
 .I uts/i386/sys/fs/s5filsys.h
 .B struct filsys
