@@ -1,0 +1,176 @@
+.\" opscript.5 - part of filsys
+.TH OPSCRIPT 5 "December 3, 2026" "filsys 5.0.0" "File Formats"
+.SH NAME
+opscript \- operation scripts of the filsys comparison drivers
+.SH SYNOPSIS
+.B rfdrv\-\fIed\fB run
+.I image script
+[\fImode n\fR]
+.br
+.B fsdrv
+.I edition
+.B run
+.I image script
+[\fImode n\fR]
+.br
+.B rfposix
+.I root script
+.SH DESCRIPTION
+The comparison drivers in
+.I tests/comparison/retrofuse
+run one script on retro\-fuse
+.RB ( rfdrv ),
+on the filsys library
+.RB ( fsdrv )
+and on a mounted or host directory
+.RB ( rfposix ),
+so that their results can be diffed.
+This page describes the script.
+Its parser is generated from
+.I grammars/opscript.hbnf
+by hbnf; the grammar is the definition and this page says what it says.
+.PP
+A script holds one operation to a line: the operation's name, then its
+arguments, separated by spaces or tabs.
+Blank lines are skipped, and
+.B #
+starts a comment that runs to the end of the line.
+.PP
+A
+.I path
+is a run of printable ASCII characters other than blanks.
+The drivers take it from the root of the filesystem;
+.B rfposix
+takes it from
+.IR root ,
+leading slashes dropped.
+A
+.I perm
+is octal, at most 7777.
+An
+.IR off ,
+.I len
+or
+.I size
+is decimal, below 2^63; a
+.I seed
+is decimal, below 2^32.
+.SH OPERATIONS
+.TP
+.B create \fIpath perm\fR
+Create a regular file; fail if it exists (O_CREAT|O_EXCL).
+.TP
+.B ocreat \fIpath perm\fR
+Create a regular file, or open it if it exists (O_CREAT).
+.TP
+.B write \fIpath off len seed\fR
+Write
+.I len
+bytes of the pattern numbered
+.I seed
+at
+.IR off .
+Byte
+.I x
+of the pattern is bits 24 to 31 of
+.RI ( x +1)\(mu(2\(mu seed +1)\(mu0x9E3779B1,
+taken modulo 2^32, so that each byte depends on its offset.
+.TP
+.B verify \fIpath off len seed\fR
+Read the same bytes back and compare; EBADDATA if they differ.
+.TP
+.B trunc \fIpath size\fR
+Truncate or extend to
+.IR size .
+.TP
+.B unlink \fIpath\fR
+.TQ
+.B rmdir \fIpath\fR
+.TP
+.B mkdir \fIpath perm\fR
+.TP
+.B rename \fIfrom to\fR
+.TQ
+.B link \fIfrom to\fR
+.TP
+.B chmod \fIpath perm\fR
+.TP
+.B symlink \fItarget path\fR
+.I target
+is stored as written, not taken from the root.
+.TP
+.B hash \fIpath\fR
+.RB ( rfdrv
+only; ENOSYS elsewhere) the file's FNV\-1a\-64, as the dump gives it.
+.TP
+.B sync
+.SH OUTPUT
+For each operation the drivers print
+.IP
+.B op
+.I line text
+.B =
+.I result
+.PP
+where
+.I line
+is its line in the script,
+.I text
+the operation with single blanks and without its comment, and
+.I result
+0, an errno name (ENOENT, EEXIST, ...) or EBADDATA.
+Then come
+.B dump
+and one line per entry, sorted by name, directories followed into:
+.IP
+.I path type perm nlink size hash
+.PP
+.I type
+is f, d, l, c, b or p;
+.I hash
+the FNV\-1a\-64 of a file's data or a symlink's target, else \-.
+In its dump,
+.B rfposix
+prints an entry it cannot
+.BR lstat (2)
+as
+.IP
+.I path
+.B "? 0 0 0 lstat:"\fIerrno\fR
+.PP
+and a directory it cannot open as
+.IB path /*
+.B "? 0 0 0 opendir:"\fIerrno\fR,
+and a file it cannot open has
+.BI open: errno
+for its hash.
+.SH DIAGNOSTICS
+A script is read whole before any operation runs.
+A malformed one is refused, with exit status 2 and each error printed as
+.IP
+.IB file : line : " message"
+.PP
+on the standard error, and the image is not touched.
+.SH EXAMPLE
+.nf
+# a file, a hard link to it, and a check of its data
+create /a 644
+write /a 0 9000 3
+mkdir /d 755
+link /a /d/b      # the count of /a goes to 2
+verify /d/b 0 9000 3
+.fi
+.SH FILES
+.TP
+.I grammars/opscript.hbnf
+the grammar
+.TP
+.I tests/comparison/opscript.c
+the parser generated from it (committed; regenerate with
+.BR "make regen\-parsers" )
+.TP
+.I docs/comparison.md
+the comparison the scripts are used for
+.SH SEE ALSO
+.BR filsys (5),
+.BR fsck.filsys (1)

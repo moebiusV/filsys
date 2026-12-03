@@ -8,7 +8,8 @@
  * MODE (applied to filsys's byte-slice transport, filsys_set_io):
  *   1 fail the N-th write with -EIO      2 fail the N-th read with -EIO
  *   3 _exit(77) on write N+1 (N writes land: a crash prefix)
- * The output format is rfdrv's (op lines, "counts", "dump").
+ * SCRIPT is an operation script, opscript(5); the output format is rfdrv's
+ * (op lines, "counts", "dump").
  * Build: see build.sh (links the filsys tree's libfilsys.a).
  */
 #include <errno.h>
@@ -21,6 +22,7 @@
 #include <sys/stat.h>
 #include "filsys.h"
 #include "filsys_ops.h"
+#include "opscript.h"
 
 static int fmode, trace;
 static long fn, nw, nr, hits;
@@ -105,51 +107,38 @@ static int do_verify(const char *p, uint64_t off, uint64_t len, unsigned seed)
 	return 0;
 }
 
-static void run_line(int lineno, char *line)
+static void run_op(const struct opscript *sc, int i)
 {
-	char *nl = strchr(line, '\n');
-	if (nl) *nl = 0;
-	char text[512];
-	snprintf(text, sizeof text, "%s", line);
-	char *a[8] = { 0 };
-	int n = 0;
-	for (char *t = strtok(line, " \t"); t && n < 8; t = strtok(NULL, " \t"))
-		a[n++] = t;
-	if (n == 0 || a[0][0] == '#')
-		return;
-	const char *op = a[0];
+	const char *p1 = opscript_path(sc, i), *p2 = opscript_path2(sc, i);
+	mode_t perm = (mode_t)opscript_perm(sc, i);
+	unsigned long long n0 = opscript_num(sc, i, 0), n1 = opscript_num(sc, i, 1);
+	unsigned seed = (unsigned)opscript_num(sc, i, 2);
 	int rc = -ENOSYS;
 	uint32_t ino;
-	if ((!strcmp(op, "create") || !strcmp(op, "ocreat")) && n == 3) {
-		rc = filsys_create(FS, a[1], S_IFREG | (mode_t)strtol(a[2], 0, 8), 0, 0, &ino);
-		if (rc == -EEXIST && !strcmp(op, "ocreat"))
+	switch (opscript_kind(sc, i)) {
+	case OPS_CREATE:
+	case OPS_OCREAT:
+		rc = filsys_create(FS, p1, S_IFREG | perm, 0, 0, &ino);
+		if (rc == -EEXIST && opscript_kind(sc, i) == OPS_OCREAT)
 			rc = 0;
-	} else if (!strcmp(op, "write") && n == 5)
-		rc = do_write(a[1], strtoull(a[2], 0, 10), strtoull(a[3], 0, 10), (unsigned)atoi(a[4]));
-	else if (!strcmp(op, "verify") && n == 5)
-		rc = do_verify(a[1], strtoull(a[2], 0, 10), strtoull(a[3], 0, 10), (unsigned)atoi(a[4]));
-	else if (!strcmp(op, "trunc") && n == 3)
-		rc = filsys_truncate(FS, a[1], (off_t)strtoll(a[2], 0, 10));
-	else if (!strcmp(op, "unlink") && n == 2)
-		rc = filsys_unlink(FS, a[1], 0);
-	else if (!strcmp(op, "mkdir") && n == 3)
-		rc = filsys_mkdir(FS, a[1], (mode_t)strtol(a[2], 0, 8), 0, 0);
-	else if (!strcmp(op, "rmdir") && n == 2)
-		rc = filsys_rmdir(FS, a[1]);
-	else if (!strcmp(op, "rename") && n == 3)
-		rc = filsys_rename(FS, a[1], a[2], 0, 0);
-	else if (!strcmp(op, "link") && n == 3)
-		rc = filsys_link(FS, a[1], a[2]);
-	else if (!strcmp(op, "chmod") && n == 3)
-		rc = filsys_chmod(FS, a[1], (mode_t)strtol(a[2], 0, 8));
-	else if (!strcmp(op, "symlink") && n == 3)
-		rc = filsys_symlink(FS, a[1], a[2]);
-	else if (!strcmp(op, "sync") && n == 1)
-		rc = filsys_sync(FS);
+		break;
+	case OPS_WRITE:   rc = do_write(p1, n0, n1, seed); break;
+	case OPS_VERIFY:  rc = do_verify(p1, n0, n1, seed); break;
+	case OPS_TRUNC:   rc = filsys_truncate(FS, p1, (off_t)n0); break;
+	case OPS_UNLINK:  rc = filsys_unlink(FS, p1, 0); break;
+	case OPS_MKDIR:   rc = filsys_mkdir(FS, p1, perm, 0, 0); break;
+	case OPS_RMDIR:   rc = filsys_rmdir(FS, p1); break;
+	case OPS_RENAME:  rc = filsys_rename(FS, p1, p2, 0, 0); break;
+	case OPS_LINK:    rc = filsys_link(FS, p1, p2); break;
+	case OPS_CHMOD:   rc = filsys_chmod(FS, p1, perm); break;
+	case OPS_SYMLINK: rc = filsys_symlink(FS, p1, p2); break;
+	case OPS_SYNC:    rc = filsys_sync(FS); break;
+	default:          break;   /* hash: rfdrv's alone */
+	}
 	if (rc == 1)
-		printf("op %d %s = EBADDATA\n", lineno, text);
+		printf("op %d %s = EBADDATA\n", opscript_line(sc, i), opscript_text(sc, i));
 	else
-		printf("op %d %s = %s\n", lineno, text, ename(rc));
+		printf("op %d %s = %s\n", opscript_line(sc, i), opscript_text(sc, i), ename(rc));
 }
 
 static uint64_t fnv(uint64_t h, const uint8_t *p, size_t n)
@@ -225,19 +214,18 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	int ed = filsys_edition_by_name(argv[1]);
-	FILE *s = fopen(argv[4], "r");
-	if (ed < 0 || !s) { fprintf(stderr, "bad edition or script\n"); return 2; }
+	if (ed < 0) { fprintf(stderr, "bad edition\n"); return 2; }
+	struct opscript *sc = opscript_load(argv[4]);   /* errors printed */
+	if (!sc) return 2;
 	int rc = filsys_open(&FS, ed, argv[3], 0, 0, 0, 0, NULL);
 	if (rc) { printf("init = %s\n", ename(rc)); return 1; }
 	filsys_set_io(FS, &hook_io);
 	trace = getenv("FSDRV_TRACE") != NULL;
 	if (argc >= 7) { fmode = atoi(argv[5]); fn = atol(argv[6]); }
 	nw = nr = hits = 0;
-	char line[512];
-	int ln = 0;
-	while (fgets(line, sizeof line, s))
-		run_line(++ln, line);
-	fclose(s);
+	for (int i = 0; i < opscript_count(sc); i++)
+		run_op(sc, i);
+	opscript_free(sc);
 	rc = filsys_close(FS);
 	printf("shutdown = %s\n", ename(rc));
 	printf("counts writes=%ld reads=%ld faults=%ld\n", nw, nr, hits);

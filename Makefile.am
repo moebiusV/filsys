@@ -79,7 +79,10 @@ fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
 
-EXTRA_DIST = grammars/badblocks.hbnf tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
+# tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
+# parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
+EXTRA_DIST = grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
+	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	conformance/fuse-conformance.c conformance/fuse-conformance-fuse2.c \
 	conformance/conformance-client.c conformance/run.sh \
 	fuzz/filsys-fuzz.c

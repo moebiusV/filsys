@@ -3,7 +3,7 @@
 
 usage: python3 -I rfcmp.py BIN FILSYS OUT TEST EDITION...
 
-  BIN     directory holding rfdrv-<ed> and fsdrv (build.sh)
+  BIN     directory holding rfdrv-<ed>, fsdrv and rfposix (build.sh)
   FILSYS  a built filsys tree (fsck.filsys, mount.filsys)
   OUT     work and results directory (created)
   TEST    wave1 | crash | rfault | semantics | property | all
@@ -78,7 +78,7 @@ def fs(ed, img, script, mode=None, n=None):
 
 
 def posix(root, script):
-    return sh([sys.executable, "-I", os.path.join(HERE, "rfposix.py"), root, script])
+    return sh([os.path.join(BIN, "rfposix"), root, script])
 
 
 def host(script):

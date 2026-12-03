@@ -1,5 +1,19 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* grammars/opscript.hbnf: new, the grammar of the comparison
+	drivers' operation scripts.
+	* tests/comparison/opscript.c: new, generated from it.
+	* tests/comparison/opscript.h, tests/comparison/opscript.5: new.
+	* tests/comparison/retrofuse/rfdrv.c, tests/comparison/retrofuse/fsdrv.c
+	(run_op): read the script through opscript_load, replacing run_line.
+	* tests/comparison/retrofuse/rfposix.c: new, replacing rfposix.py.
+	* tests/comparison/retrofuse/build.sh: build rfposix; link the parser
+	and hbnf_conf.c into every driver.
+	* tests/comparison/retrofuse/rfcmp.py, realread.sh: run rfposix.
+	* tools/regen-parsers.sh: regenerate both parsers.
+	* Makefile.am (EXTRA_DIST): grammars/opscript.hbnf, tests/comparison.
+	* docs/comparison.md: the script format has its parser.
+
 	* blocktree.c (ind_write): flush the free list before writing an
 	indirect block that names a newly allocated block.
 	* v7fs.c (v7fs_open): V7, 32V and System III totals are counted, not

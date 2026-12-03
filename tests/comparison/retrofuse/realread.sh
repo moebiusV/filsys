@@ -3,7 +3,7 @@
 # Read fidelity on a real disk: copy COUNT 512-byte sectors from SKIP of
 # IMAGE into WORK, then dump the whole tree with retro-fuse (rfdrv, empty
 # script), with the filsys library (fsdrv) and through a read-only filsys
-# FUSE mount (rfposix.py), and diff the three dumps (names, types, modes,
+# FUSE mount (rfposix), and diff the three dumps (names, types, modes,
 # link counts, sizes, content hashes, symlink targets).
 set -e
 BIN=$1 FT=$2 W=$3 ED=$4 IMG=$5 SKIP=${6:-0} COUNT=$7
@@ -17,7 +17,7 @@ cp "$W/$B.rf" "$W/$B.fs"; cp "$W/$B.rf" "$W/$B.fuse"
 "$BIN/fsdrv" "$ED" run "$W/$B.fs" "$W/empty.s" 2>"$W/$B.fs.err" | sed -n '/^dump$/,$p' | sed 1d > "$W/$B.fs.dump"
 mkdir -p "$W/mnt"
 "$FT/mount.filsys" -v "$ED" -r "$W/$B.fuse" "$W/mnt"
-python3 -I "$HERE/rfposix.py" "$W/mnt" "$W/empty.s" | sed 1d > "$W/$B.fuse.dump" || true
+"$BIN/rfposix" "$W/mnt" "$W/empty.s" | sed 1d > "$W/$B.fuse.dump" || true
 fusermount3 -u "$W/mnt"
 echo "$B: entries rf=$(wc -l < "$W/$B.rf.dump") fs=$(wc -l < "$W/$B.fs.dump") fuse=$(wc -l < "$W/$B.fuse.dump")"
 echo "  rf vs fs:   $(diff "$W/$B.rf.dump" "$W/$B.fs.dump" | grep -c '^[<>]') differing lines"

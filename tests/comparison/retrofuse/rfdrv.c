@@ -13,10 +13,11 @@
  *                                            run SCRIPT, unmount (sync), print
  *                                            counters, then remount and dump the tree
  *
- * SCRIPT has one operation per line (the same language rfposix.py runs on a
- * mounted directory):  create P MODE | ocreat P MODE | write P OFF LEN SEED |
+ * SCRIPT is an operation script, opscript(5) (../opscript.5), read by the
+ * parser generated from grammars/opscript.hbnf that fsdrv and rfposix also
+ * use:  create P MODE | ocreat P MODE | write P OFF LEN SEED |
  * verify P OFF LEN SEED | trunc P LEN | unlink P | mkdir P MODE | rmdir P |
- * rename A B | link A B | chmod P MODE | symlink T P | sync | # comment.
+ * rename A B | link A B | chmod P MODE | symlink T P | hash P | sync | # comment.
  * MODE is octal.  Each operation prints "op N TEXT = RESULT", RESULT being 0
  * or an errno name; verify prints EBADDATA when it reads wrong bytes.
  *
@@ -36,6 +37,7 @@
 #include <sys/statvfs.h>
 #include "dskio.h"
 #include "rfops.h"
+#include "opscript.h"
 
 extern void dsk_fault_arm(int mode, long n);
 extern long dsk_nwrites, dsk_nreads, dsk_faults_hit;
@@ -129,53 +131,34 @@ static int do_ocreat(const char *p, mode_t m)
 	return F->close(fd);
 }
 
-static void run_line(int lineno, char *line)
+static void run_op(const struct opscript *sc, int i)
 {
-	char *nl = strchr(line, '\n');
-	if (nl)
-		*nl = 0;
-	char text[512];
-	snprintf(text, sizeof text, "%s", line);
-	char *a[8] = { 0 };
-	int n = 0;
-	for (char *t = strtok(line, " \t"); t && n < 8; t = strtok(NULL, " \t"))
-		a[n++] = t;
-	if (n == 0 || a[0][0] == '#')
-		return;
-	const char *op = a[0];
+	const char *p1 = opscript_path(sc, i), *p2 = opscript_path2(sc, i);
+	mode_t perm = (mode_t)opscript_perm(sc, i);
+	unsigned long long n0 = opscript_num(sc, i, 0), n1 = opscript_num(sc, i, 1);
+	unsigned seed = (unsigned)opscript_num(sc, i, 2);
 	int rc = -ENOSYS;
-	if (!strcmp(op, "create") && n == 3)
-		rc = F->mknod(a[1], S_IFREG | (mode_t)strtol(a[2], 0, 8), 0);
-	else if (!strcmp(op, "ocreat") && n == 3)
-		rc = do_ocreat(a[1], (mode_t)strtol(a[2], 0, 8));
-	else if (!strcmp(op, "write") && n == 5)
-		rc = do_write(a[1], strtoull(a[2], 0, 10), strtoull(a[3], 0, 10), (unsigned)atoi(a[4]));
-	else if (!strcmp(op, "verify") && n == 5)
-		rc = do_verify(a[1], strtoull(a[2], 0, 10), strtoull(a[3], 0, 10), (unsigned)atoi(a[4]));
-	else if (!strcmp(op, "trunc") && n == 3)
-		rc = F->truncate(a[1], (off_t)strtoll(a[2], 0, 10));
-	else if (!strcmp(op, "unlink") && n == 2)
-		rc = F->unlink(a[1]);
-	else if (!strcmp(op, "mkdir") && n == 3)
-		rc = F->mkdir(a[1], (mode_t)strtol(a[2], 0, 8));
-	else if (!strcmp(op, "rmdir") && n == 2)
-		rc = F->rmdir(a[1]);
-	else if (!strcmp(op, "rename") && n == 3)
-		rc = F->rename(a[1], a[2]);
-	else if (!strcmp(op, "link") && n == 3)
-		rc = F->link(a[1], a[2]);
-	else if (!strcmp(op, "chmod") && n == 3)
-		rc = F->chmod(a[1], (mode_t)strtol(a[2], 0, 8));
-	else if (!strcmp(op, "symlink") && n == 3)
-		rc = F->symlink ? F->symlink(a[1], a[2]) : -ENOSYS;
-	else if (!strcmp(op, "hash") && n == 2)
-		rc = do_hash(a[1]);
-	else if (!strcmp(op, "sync") && n == 1)
-		rc = F->sync();
+	switch (opscript_kind(sc, i)) {
+	case OPS_CREATE:  rc = F->mknod(p1, S_IFREG | perm, 0); break;
+	case OPS_OCREAT:  rc = do_ocreat(p1, perm); break;
+	case OPS_WRITE:   rc = do_write(p1, n0, n1, seed); break;
+	case OPS_VERIFY:  rc = do_verify(p1, n0, n1, seed); break;
+	case OPS_TRUNC:   rc = F->truncate(p1, (off_t)n0); break;
+	case OPS_UNLINK:  rc = F->unlink(p1); break;
+	case OPS_MKDIR:   rc = F->mkdir(p1, perm); break;
+	case OPS_RMDIR:   rc = F->rmdir(p1); break;
+	case OPS_RENAME:  rc = F->rename(p1, p2); break;
+	case OPS_LINK:    rc = F->link(p1, p2); break;
+	case OPS_CHMOD:   rc = F->chmod(p1, perm); break;
+	case OPS_SYMLINK: rc = F->symlink ? F->symlink(p1, p2) : -ENOSYS; break;
+	case OPS_HASH:    rc = do_hash(p1); break;
+	case OPS_SYNC:    rc = F->sync(); break;
+	default:          break;
+	}
 	if (rc == 1)
-		printf("op %d %s = EBADDATA\n", lineno, text);
+		printf("op %d %s = EBADDATA\n", opscript_line(sc, i), opscript_text(sc, i));
 	else
-		printf("op %d %s = %s\n", lineno, text, ename(rc));
+		printf("op %d %s = %s\n", opscript_line(sc, i), opscript_text(sc, i), ename(rc));
 	fflush(stdout);
 }
 
@@ -290,8 +273,8 @@ int main(int argc, char **argv)
 		return rc ? 1 : 0;
 	}
 	if (argc >= 4 && !strcmp(argv[1], "run")) {
-		FILE *s = fopen(argv[3], "r");
-		if (!s) { perror(argv[3]); return 2; }
+		struct opscript *sc = opscript_load(argv[3]);   /* errors printed */
+		if (!sc) return 2;
 		openimg(argv[2]);
 		int rc = F->init(0);
 		if (rc < 0) { printf("init = %s\n", ename(rc)); return 1; }
@@ -308,11 +291,9 @@ int main(int argc, char **argv)
 			dsk_fault_arm(atoi(argv[4]), atol(argv[5]));
 		else
 			dsk_fault_arm(0, 0);
-		char line[512];
-		int ln = 0;
-		while (fgets(line, sizeof line, s))
-			run_line(++ln, line);
-		fclose(s);
+		for (int i = 0; i < opscript_count(sc); i++)
+			run_op(sc, i);
+		opscript_free(sc);
 		rc = F->shutdown();
 		printf("shutdown = %s\n", ename(rc));
 		printf("counts writes=%ld reads=%ld faults=%ld\n", dsk_nwrites, dsk_nreads, dsk_faults_hit);

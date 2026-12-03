@@ -1,0 +1,279 @@
+; opscript -- the operation scripts of the comparison drivers (tests/comparison/), as an hbnf
+; grammar: rfdrv (retro-fuse), fsdrv (the filsys library) and rfposix (a mounted or host
+; directory) read the same scripts and print the same results, so that the three can be diffed.
+;
+; This is the source of tests/comparison/opscript.c, which was generated from it by the hbnf
+; parser generator meta compiler (https://github.com/moebiusV/hbnf).  Nothing needs hbnf to be
+; built: the generated file is committed.  Regenerate it with
+;
+;     make regen-parsers HBNF=/path/to/hbnf HBNF_TEMPLATES=/path/to/hbnf/templates
+;
+; which runs tools/regen-parsers.sh; in short
+;
+;     hbnf grammars/opscript.hbnf --backend=c > tests/comparison/opscript.c
+;
+; The format, which opscript(5) describes: one operation to a line (a statement ends at the end
+; of its line), its name and then its arguments, separated by blanks; blank lines are skipped
+; and `#` starts a comment to the end of the line.  A path is any run of printable ASCII but
+; blanks; a permission is octal (at most 7777); offsets, lengths, sizes and seeds are decimal.
+;
+;     create PATH PERM          create, failing if it exists (O_CREAT|O_EXCL)
+;     ocreat PATH PERM          create, or open if it exists (O_CREAT)
+;     write  PATH OFF LEN SEED  write LEN bytes of the pattern SEED at OFF
+;     verify PATH OFF LEN SEED  read them back and compare
+;     trunc  PATH SIZE          truncate or extend to SIZE
+;     unlink PATH
+;     mkdir  PATH PERM
+;     rmdir  PATH
+;     rename FROM TO
+;     link   FROM TO
+;     chmod  PATH PERM
+;     symlink TARGET PATH
+;     hash   PATH               (rfdrv) the file's FNV-1a-64, as the dump gives it
+;     sync
+
+language C
+prefix none
+statements
+keywords {
+    create ocreat write verify trunc unlink mkdir rmdir rename link chmod symlink hash sync
+}
+layout tailq
+whitespace ws
+{
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <errno.h>
+#include <sys/queue.h>
+#include "opscript.h"
+#include "hbnf_conf.h"
+
+/* One operation as the drivers read it back (opscript.h). */
+struct opscript_op {
+    int kind;
+    int line;
+    char *text;                  /* the operation as one line, single blanks */
+    char *path, *path2;
+    unsigned long long num[3];
+    int perm;
+};
+
+struct opscript {
+    struct opscript_op *op;
+    int n, cap;
+    int failed;                  /* out of memory: refuse the script */
+};
+
+/* the script being read (opscript_load sets it) */
+static struct opscript *script;
+
+static char *dupstr(const char *s) {
+    size_t n = strlen(s ? s : "") + 1;
+    char *d = malloc(n);
+    if (d == NULL)
+        script->failed = 1;
+    else
+        memcpy(d, s ? s : "", n);
+    return d;
+}
+
+/* A decimal number of at most `max` into *v; 0, or -1 if it is not one. */
+static int decimal(const char *s, unsigned long long max, unsigned long long *v) {
+    char *end;
+    errno = 0;
+    *v = strtoull(s, &end, 10);
+    return errno || *end || *v > max ? -1 : 0;
+}
+
+/* An octal permission, at most 7777, into *v; 0, or -1. */
+static int octal_perm(const char *s, int *v) {
+    char *end;
+    long x = strtol(s, &end, 8);
+    *v = (int)x;
+    return *end || x < 0 || x > 07777 ? -1 : 0;
+}
+}
+
+script = | script op
+
+; Each argument has a rule of its own, so that its field has one name in every alternative
+; (a rule used twice in one alternative is numbered across all of them).  For symlink, path
+; is the target, written as given, and to is the link.
+op = "create" path perm
+   | "ocreat" path perm
+   | "write" path offset length seed
+   | "verify" path offset length seed
+   | "trunc" path newsize
+   | "unlink" path
+   | "mkdir" path perm
+   | "rmdir" path
+   | "rename" path to
+   | "link" path to
+   | "chmod" path perm
+   | "symlink" path to
+   | "hash" path
+   | "sync"
+
+; every operation, in the order of the file
+action script {
+    static const char *const name[] = {
+        "create", "ocreat", "write", "verify", "trunc", "unlink", "mkdir", "rmdir",
+        "rename", "link", "chmod", "symlink", "hash", "sync",
+    };
+    static const int kind[] = {
+        OPS_CREATE, OPS_OCREAT, OPS_WRITE, OPS_VERIFY, OPS_TRUNC, OPS_UNLINK, OPS_MKDIR,
+        OPS_RMDIR, OPS_RENAME, OPS_LINK, OPS_CHMOD, OPS_SYMLINK, OPS_HASH, OPS_SYNC,
+    };
+    const op_t *o = &n->op;
+    int k = (int)o->kind;
+    if (k < 0 || k >= (int)(sizeof kind / sizeof kind[0])) {
+        bind_error("unknown operation");
+        continue;
+    }
+    if (script->n == script->cap) {
+        int cap = script->cap ? 2 * script->cap : 64;
+        struct opscript_op *v = realloc(script->op, (size_t)cap * sizeof *v);
+        if (v == NULL) {
+            script->failed = 1;
+            bind_error("out of memory");
+            return;
+        }
+        script->op = v;
+        script->cap = cap;
+    }
+    struct opscript_op *p = &script->op[script->n];
+    memset(p, 0, sizeof *p);
+    p->kind = kind[k];
+    p->line = (int)bind_line;
+    const char *path = o->path, *path2 = o->to;
+    p->path = dupstr(path);
+    p->path2 = dupstr(path2);
+    char text[1024];
+    int len = snprintf(text, sizeof text, "%s", name[k]);
+    switch (p->kind) {
+    case OPS_CREATE: case OPS_OCREAT: case OPS_MKDIR: case OPS_CHMOD:
+        if (octal_perm(o->perm, &p->perm))
+            bind_error("a permission is octal, at most 7777");
+        len += snprintf(text + len, sizeof text - (size_t)len, " %s %s", o->path, o->perm);
+        break;
+    case OPS_WRITE: case OPS_VERIFY:
+        if (decimal(o->offset, (unsigned long long)INT64_MAX, &p->num[0]) ||
+            decimal(o->length, (unsigned long long)INT64_MAX, &p->num[1]))
+            bind_error("an offset or a length is decimal, below 2^63");
+        if (decimal(o->seed, UINT32_MAX, &p->num[2]))
+            bind_error("a seed is decimal, below 2^32");
+        len += snprintf(text + len, sizeof text - (size_t)len, " %s %s %s %s",
+                        path, o->offset, o->length, o->seed);
+        break;
+    case OPS_TRUNC:
+        if (decimal(o->newsize, (unsigned long long)INT64_MAX, &p->num[0]))
+            bind_error("a size is decimal, below 2^63");
+        len += snprintf(text + len, sizeof text - (size_t)len, " %s %s", o->path, o->newsize);
+        break;
+    case OPS_RENAME: case OPS_LINK: case OPS_SYMLINK:
+        len += snprintf(text + len, sizeof text - (size_t)len, " %s %s", path, path2);
+        break;
+    case OPS_UNLINK: case OPS_RMDIR: case OPS_HASH:
+        len += snprintf(text + len, sizeof text - (size_t)len, " %s", o->path);
+        break;
+    default:
+        break;
+    }
+    if (len < 0 || (size_t)len >= sizeof text) {
+        bind_error("the operation is longer than %zu bytes", sizeof text - 1);
+        free(p->path);
+        free(p->path2);
+        continue;
+    }
+    p->text = dupstr(text);
+    script->n++;
+}
+
+; -- lexical rules (RFC 5234 appendix B.1 classes; obconf's comment and blank rules) --------
+
+DIGIT  = 0x30..0x39
+SP     = 0x20
+HTAB   = 0x09
+LF     = 0x0A
+CR     = 0x0D
+
+; a path: printable ASCII but blanks
+path     = 1*pathchar
+pathchar = 0x21..0x7E
+
+; the second path of rename, link and symlink
+to = 1*pathchar
+
+; checked by the actions: octal, at most 7777; decimal, in range
+perm    = 1*DIGIT
+offset  = 1*DIGIT
+length  = 1*DIGIT
+seed    = 1*DIGIT
+newsize = 1*DIGIT
+
+; `#` to the end of the line
+comment      = "#" *comment_char
+comment_char = 0x01..0x09 | 0x0B..0x10FFFF
+
+ws = SP | HTAB | CR | LF | comment
+
+{
+#define HBNF_CONF_RUN
+#include "hbnf_conf.h"
+
+static void opscript_error(size_t line, const char *msg) {
+    size_t l, col, off;
+    int k = 0;
+    if (sscanf(msg, "%zu:%zu:%zu: %n", &l, &col, &off, &k) >= 3 && k > 0)
+        fprintf(stderr, "%s:%s\n", conf_file ? conf_file : "script", msg);
+    else if (line)
+        fprintf(stderr, "%s:%zu: %s\n", conf_file ? conf_file : "script", line, msg);
+    else
+        fprintf(stderr, "%s: %s\n", conf_file ? conf_file : "script", msg);
+}
+
+struct opscript *opscript_load(const char *path) {
+    struct opscript *s = calloc(1, sizeof *s);
+    if (s == NULL)
+        return NULL;
+    script = s;
+    conf_error = opscript_error;
+    int rc = hbnf_conf_run(path);
+    script = NULL;
+    if (rc == -1 || s->failed) {
+        opscript_free(s);
+        return NULL;
+    }
+    return s;
+}
+
+void opscript_free(struct opscript *s) {
+    if (s == NULL)
+        return;
+    for (int i = 0; i < s->n; i++) {
+        free(s->op[i].text);
+        free(s->op[i].path);
+        free(s->op[i].path2);
+    }
+    free(s->op);
+    free(s);
+}
+
+static const struct opscript_op *at(const struct opscript *s, int i) {
+    return s && i >= 0 && i < s->n ? &s->op[i] : NULL;
+}
+
+int opscript_count(const struct opscript *s) { return s ? s->n : 0; }
+int opscript_kind(const struct opscript *s, int i) { return at(s, i) ? at(s, i)->kind : -1; }
+int opscript_line(const struct opscript *s, int i) { return at(s, i) ? at(s, i)->line : 0; }
+int opscript_perm(const struct opscript *s, int i) { return at(s, i) ? at(s, i)->perm : 0; }
+const char *opscript_text(const struct opscript *s, int i) { return at(s, i) ? at(s, i)->text : ""; }
+const char *opscript_path(const struct opscript *s, int i) { return at(s, i) ? at(s, i)->path : ""; }
+const char *opscript_path2(const struct opscript *s, int i) { return at(s, i) ? at(s, i)->path2 : ""; }
+
+unsigned long long opscript_num(const struct opscript *s, int i, int k) {
+    return at(s, i) && k >= 0 && k < 3 ? at(s, i)->num[k] : 0;
+}
+}
