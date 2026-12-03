@@ -267,7 +267,6 @@ static int findfs_unixpc(const char *image, int only, int only_set, int verbose)
         }
         filsys_edition_t st = {0};
         st.desc = filsys_getformat(FILSYS_SVR2);
-        unixpc_pack_sysv(&st.desc);
         st.fd = fd;
         st.io = ed.io;
         st.disk_map = ed.disk_map;

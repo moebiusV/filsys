@@ -297,6 +297,9 @@ filsys_desc_t filsys_getformat(int edition) {
         f.name = "sysvr2"; f.bo = &bo_le; f.pack4 = 1;
         f.magic = V7_SYSV_MAGIC; f.magic_off = V7_SYSV_MAGIC_OFF; f.dyn_bsize = 1;
         f.has_dinfo = 1;
+        /* struct fblk's df_nfree is an `int`: 4 bytes on every port with the
+         * magic.  A 2-byte read finds the high half (0) on a big-endian disk. */
+        f.df_nfree_wid = 4;
         return f;
     }
     case FILSYS_SVR4: {
@@ -309,6 +312,7 @@ filsys_desc_t filsys_getformat(int edition) {
         f.magic = V7_SYSV_MAGIC; f.magic_off = V7_SYSV_MAGIC_OFF; f.dyn_bsize = 1;
         f.has_state = 1;
         f.has_dinfo = 1;
+        f.df_nfree_wid = 4;   /* int df_nfree, as sysvr2 */
         return f;
     }
     default: {
@@ -435,6 +439,34 @@ static off_t magic_byte_offset(const filsys_desc_t *fmt) {
     return (off_t)fmt->bsize + fmt->magic_off;
 }
 
+/* Read the 4-byte magic word at byte `off` of the filesystem: through `via`'s
+ * transport when one is bound (a slice of a labelled disk, whose bytes are not
+ * at a flat file offset), else from the file. */
+static int read_magic(const char *path, filsys_edition_t *via, off_t off,
+                      uint8_t m[4], const char **errmsg) {
+    static char msgbuf[160];
+    if (via && via->io) {
+        if (via->io->read(via, m, 4, off) == 0)
+            return 0;
+    } else {
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) {
+            int e = errno;
+            snprintf(msgbuf, sizeof msgbuf, "cannot open image: %s", strerror(e));
+            if (errmsg) *errmsg = msgbuf;
+            return -e;
+        }
+        ssize_t n = pread(fd, m, 4, off);
+        close(fd);
+        if (n == 4)
+            return 0;
+    }
+    snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
+             (long long)off);
+    if (errmsg) *errmsg = msgbuf;
+    return -EIO;
+}
+
 /* Resolve the byte order of a magic-bearing edition from its on-disk magic
  * word, and apply the user's `arch` (if any) against it.  The magic determines
  * the byte order, and the byte order determines whether the other superblock
@@ -485,30 +517,25 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
 
     uint8_t m[4];
     off_t moff = magic_byte_offset(fmt) + (off_t)offset;
-    /* A bound transport (the UNIX PC slice map) is the only way to see the
-     * magic: it is not at a flat file offset.  Otherwise read the file. */
-    if (via && via->io) {
-        if (via->io->read(via, m, sizeof m, moff) != 0) {
-            snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
-                     (long long)moff);
-            if (errmsg) *errmsg = msgbuf;
-            return -EIO;
-        }
-    } else {
-        int fd = open(path, O_RDONLY);
-        if (fd < 0) {
-            int e = errno;
-            snprintf(msgbuf, sizeof msgbuf, "cannot open image: %s", strerror(e));
-            if (errmsg) *errmsg = msgbuf;
-            return -e;
-        }
-        ssize_t n = pread(fd, m, sizeof m, moff);
-        close(fd);
-        if (n != (ssize_t)sizeof m) {
-            snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
-                     (long long)moff);
-            if (errmsg) *errmsg = msgbuf;
-            return -EIO;
+    int rc = read_magic(path, via, moff, m, errmsg);
+    if (rc)
+        return rc;
+    /* A System V R2 superblock from the 68k port aligns daddr_t/time_t to 2
+     * bytes, not 4, which moves the magic from 504 to 496 (v7fs.c:
+     * sysv_layout).  Where the magic is found names the packing.  R4 never
+     * ran on that port, so only the R2 shape is tried. */
+    if (fmt->dyn_bsize && fmt->pack4 && !fmt->has_state &&
+        bo_get32le(m) != fmt->magic && bo_get32be(m) != fmt->magic &&
+        bo_get32me(m) != fmt->magic) {
+        uint8_t m2[4];
+        off_t moff2 = moff - (V7_SYSV_MAGIC_OFF - V7_SYSV_MAGIC_OFF2);
+        rc = read_magic(path, via, moff2, m2, errmsg);
+        if (rc)
+            return rc;
+        if (bo_get32le(m2) == fmt->magic || bo_get32be(m2) == fmt->magic) {
+            fmt->pack4 = 0;
+            fmt->magic_off = V7_SYSV_MAGIC_OFF2;
+            memcpy(m, m2, sizeof m);
         }
     }
 

@@ -2403,26 +2403,15 @@ static int seed_names(const char *img) {
     return rc;
 }
 
-/* Move a pack4 sysvr2 superblock onto the packed UNIX PC offsets.  Chain
- * blocks keep the address list at offset 4; their count is widened from the
- * uint16 mkfs wrote to the 32-bit count this disk stores.  Inodes and
- * directory blocks are unchanged. */
+/* Move a pack4 sysvr2 superblock onto the 2-byte-aligned 68k offsets.  Chain
+ * blocks need no change: both ports store an `int df_nfree` and the address
+ * list at offset 4.  Inodes and directory blocks are unchanged. */
 static int pack_sysv_image(const char *img) {
     int fd = open(img, O_RDWR);
     if (fd < 0)
         return -1;
     uint8_t old[512], sb[512];
     if (pread(fd, old, 512, 512) != 512) { close(fd); return -1; }
-    uint32_t link = bo_get32be(old + sb_free_off(1));
-    while (link) {
-        uint8_t blk[1024];
-        if (pread(fd, blk, 1024, (off_t)link * 1024) != 1024) { close(fd); return -1; }
-        uint16_t n = bo_get16be(blk);
-        uint32_t next = bo_get32be(blk + 4);
-        bo_put32be(blk, n); /* uint16 count -> uint32, padding was already 0 */
-        if (pwrite(fd, blk, 4, (off_t)link * 1024) != 4) { close(fd); return -1; }
-        link = next;
-    }
     memset(sb, 0, sizeof sb);
     bo_put16be(sb, bo_get16be(old));
     bo_put32be(sb + sb_fsize_off(0), bo_get32be(old + sb_fsize_off(1)));
@@ -2528,6 +2517,25 @@ static void unixpc_fs_tests(void) {
         ok("unixpc fixture", 0);
         unlink(flat);
         return;
+    }
+    /* The 2-byte-aligned 68k superblock is a property of the CPU, not of the
+     * disk label: a flat image opens and is detected with no option. */
+    {
+        filsys_t *f68 = NULL;
+        ok("flat 68k sysvr2 opens (magic at 496 names the packing)",
+           filsys_open(&f68, FILSYS_SVR2, flat, 1, 0, 0, 0, NULL) == 0);
+        if (f68) {
+            ok("flat 68k root lists UNIX3.51", root_has(f68, "UNIX3.51"));
+            filsys_close(f68);
+        }
+        int dfd = open(flat, O_RDONLY);
+        filsys_detect_t det;
+        const char *dwhy = NULL;
+        ok("flat 68k sysvr2 is autodetected",
+           dfd >= 0 && filsys_detect(&det, dfd, 0, 80 * 1024, -1, &dwhy) == 0 &&
+           det.edition == FILSYS_SVR2);
+        if (dfd >= 0)
+            close(dfd);
     }
     uint8_t sec[512];
     uint32_t st[16] = {0, 0, 20};

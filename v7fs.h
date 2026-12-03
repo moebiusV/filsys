@@ -91,6 +91,7 @@ enum {
 enum {
     V7_SYSV_MAGIC    = 0xfd187e20,
     V7_SYSV_MAGIC_OFF = 504,
+    V7_SYSV_MAGIC_OFF2 = 496,  /* 2-byte-aligned superblock (68k port) */
     V7_SYSV_TYPE_OFF  = 508,
     V7_SYSV_STATE_OFF = 500,          /* s_state (R4; s_fill[12] in R2/R3) */
     V7_SYSV_STATE_CLEAN = 0x7c269d38, /* FsOKAY: cleanly unmounted */
@@ -302,6 +303,11 @@ filsys_desc_t filsys_getformat(int edition);
  * (and, if given, check it against `arch`).  Sets fmt->bo; returns 0 or a
  * negative errno with *errmsg (if non-NULL) set to a static description.
  * `force` proceeds despite a magic that matches neither byte order. */
+/* Find a System V superblock's magic at 504 (4-byte-aligned fields) or 496
+ * (2-byte-aligned, the 68k port), in either byte order.  sb is the 512-byte
+ * superblock.  0 with *le and *pack4 set, or -1. */
+int sysv_layout(const uint8_t *sb, int *le, int *pack4);
+
 int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
                              uint64_t offset, const char *arch, int force,
                              const char **errmsg, filsys_edition_t *via);

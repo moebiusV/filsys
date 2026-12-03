@@ -346,19 +346,6 @@ int unixpc_phys_span(const filsys_edition_t *fs, uint64_t *off, uint64_t *len) {
     return 0;
 }
 
-void unixpc_pack_sysv(filsys_desc_t *d) {
-    /* R4 carries s_state where this packing puts s_type.  Only sysvr2. */
-    if (d->magic == 0xfd187e20u && d->dyn_bsize && !d->has_state) {
-        d->pack4 = 0;
-        d->has_dinfo = 1;
-        d->magic_off = 496;
-        /* Superblock s_nfree stays a uint16 at the packed offset.  Chain
-         * blocks on this disk store a 32-bit count and a 4-byte-aligned
-         * address list, which df_nfree_wid selects. */
-        d->df_nfree_wid = 4;
-    }
-}
-
 int unixpc_parse_spec(const char *spec, int *slice, int *slice_set,
                       const char **why) {
     *slice = 0;

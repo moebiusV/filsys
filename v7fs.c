@@ -885,32 +885,40 @@ static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io,
     return 1;
 }
 
+/* Find a System V superblock's magic (sb = the 512-byte superblock): at 504
+ * (4-byte-aligned fields: VAX, 3B2, i386) or at 496 (2-byte-aligned: the 68k
+ * port, AT&T UNIX PC / 3B1), little- or big-endian.  0 with *le and *pack4 set on a
+ * match, -1 on none. */
+int sysv_layout(const uint8_t *sb, int *le, int *pack4) {
+    static const int off[2] = { V7_SYSV_MAGIC_OFF, V7_SYSV_MAGIC_OFF2 };
+    for (int i = 0; i < 2; i++) {
+        *pack4 = i == 0;
+        if (bo_get32le(sb + off[i]) == V7_SYSV_MAGIC) { *le = 1; return 0; }
+        if (bo_get32be(sb + off[i]) == V7_SYSV_MAGIC) { *le = 0; return 0; }
+    }
+    return -1;
+}
+
 /* System V s5fs (magic 0xfd187e20): byte order from the magic, s_type names the
  * block size.  AFS signals itself with s_nfree == 0xffff. */
 static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
 {
     (void)bsize;
-    /* Flat sysvr2 is pack4 with the magic at 504.  A UNIX PC open clears
-     * pack4 and moves the magic to 496; the same helpers then name every
-     * other field, so the flat offsets do not move. */
-    int pack4 = fmt->desc.pack4;
-    int mag = fmt->desc.magic_off;
+    uint8_t sb[V7_MAXBSIZE];
+    if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
+        return 0;
+    /* The 32-bit ports align daddr_t/time_t to 4 bytes (magic at 504); the
+     * 68k port aligns them to 2 (magic at 496).  Where the magic sits names
+     * the packing, as its byte order names the CPU (see sysv_layout). */
+    int le, pack4;
+    if (sysv_layout(sb, &le, &pack4))
+        return 0;
+    int mag = pack4 ? V7_SYSV_MAGIC_OFF : V7_SYSV_MAGIC_OFF2;
     int fsize_off = sb_fsize_off(pack4);
     int nfree_off = sb_nfree_off(pack4);
     int free_off = sb_free_off(pack4);
     int ninode_off = sb_ninode_off(pack4, fmt->desc.nicfree);
-    /* Flat sysvr2 keeps df_nfree_wid 2 and a pack4 chain (array at 4), so
-     * this is still offset 4.  UNIX PC chain blocks are the same shape with
-     * a 32-bit count; df_nfree_wid 4 names that without moving the flat path. */
-    int chain_off = fmt->desc.df_nfree_wid == 4 ? 4 : fb_free_off(pack4);
-    uint8_t sb[V7_MAXBSIZE];
-    if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
-        return 0;
-    int le;
-    if (bo_get32le(sb + mag) == V7_SYSV_MAGIC)      le = 1;
-    else if (bo_get32be(sb + mag) == V7_SYSV_MAGIC) le = 0;
-    else return 0;
     res->conf = FILSYS_PROBE_MAGIC;   /* the magic word matched */
 
     uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
@@ -939,7 +947,7 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
     uint32_t s = 0;
     const char *why = NULL;
     if (probe_walk_chain(fmt, io, g32(sb + free_off), isz, fsz, base, bsz,
-                         fmt->desc.nicfree, 4, g16, g32, chain_off, &s, &why) < 0) {
+                         fmt->desc.nicfree, 4, g16, g32, 4, &s, &why) < 0) {
         res->class = probe_sysv_class(sb, g32); res->why = why;
         res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = bsz;
         return 2;
@@ -952,7 +960,7 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
     res->class = probe_sysv_class(sb, g32);
     res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = bsz;
     res->byteorder = le ? "le" : "be";
-    res->note = le ? "LE" : "BE";
+    res->note = pack4 ? (le ? "LE" : "BE") : (le ? "LE, 2-byte aligned" : "BE, 2-byte aligned");
     return 1;
 }
 

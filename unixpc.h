@@ -54,10 +54,6 @@ void unixpc_unbind(filsys_edition_t *fs);
 /* Physical byte span of a bound slice, one spare sector per track. */
 int unixpc_phys_span(const filsys_edition_t *fs, uint64_t *off, uint64_t *len);
 
-/* sysvr2 on this path: pack4 clear, s_dinfo present, magic at 496.
- * Other editions are left alone.  Does not consult arch=. */
-void unixpc_pack_sysv(filsys_desc_t *d);
-
 /* "unixpc" or "unixpc,slice=N".  *slice_set is 0 when slice is omitted. */
 int unixpc_parse_spec(const char *spec, int *slice, int *slice_set,
                       const char **why);

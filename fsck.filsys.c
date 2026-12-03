@@ -414,8 +414,6 @@ int main(int argc, char **argv)
      * freed here regardless of which geometry branch applied (the -g branch does
      * not own it).  Freeing NULL is a no-op for every other edition. */
     free(det_geom.byteorder);
-    if (unixpc)
-        unixpc_pack_sysv(&fs.desc);
     int rc = 0;
     if (unixpc) {
         fs.readonly = readonly;

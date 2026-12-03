@@ -124,8 +124,6 @@ int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
             desc.desc = filsys_getformat(f->edition);
             if (!desc.desc.ops)
                 continue;
-            if (via && via->disk_map)
-                unixpc_pack_sysv(&desc.desc);
             if ((pass == 0) != edition_is_strong(f))
                 continue;
             if (f->edition == FILSYS_PDP7) {

@@ -308,9 +308,6 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         if (rc)
             return rc;
     }
-    if (unixpc)
-        unixpc_pack_sysv(&fmt);
-
     filsys_t *fs = filsys_alloc(FILSYS_AL_MOUNT, sizeof(*fs), 1);
     if (!fs)
         return -ENOMEM;
