@@ -59,6 +59,17 @@ int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno) {
     return 0;
 }
 
+
+/* Copy the in-core free-block cache into a walker's local array of `cap`
+ * entries.  fs->fl.free holds only desc.nicfree entries (filsys_fl_alloc sizes
+ * it per edition), so copy those and zero the rest: a copy of the whole local
+ * array reads past the cache (50 entries for V7 against 946 for V9). */
+static void copy_cache(uint32_t *cur, size_t cap, const filsys_edition_t *fs) {
+    size_t n = fs->desc.nicfree < cap ? fs->desc.nicfree : cap;
+    memset(cur, 0, cap * sizeof *cur);
+    if (fs->fl.free && n)
+        memcpy(cur, fs->fl.free, n * sizeof *cur);
+}
 void v7fs_bfree(filsys_edition_t *fs, uint32_t bno) {
     if (bno < v7_data_first(fs) || bno >= fs->fsize)
         return;   /* badblock */
@@ -229,7 +240,7 @@ void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep
         return;
     uint16_t n = f->fl.nfree;
     uint32_t cur[V8_NICFREE_LARGE];   /* the V8-family cache holds up to 946 */
-    memcpy(cur, f->fl.free, sizeof(cur));
+    copy_cache(cur, V8_NICFREE_LARGE, f);
     uint32_t guard = 0;
     while (n > 0) {
         uint32_t bno = cur[--n];
@@ -284,7 +295,7 @@ void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep
 void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino) {
     uint32_t n = fs->fl.nfree;
     uint32_t cur[V8_NICFREE_LARGE];   /* the largest free-cache depth (V9) */
-    memcpy(cur, fs->fl.free, sizeof(cur));
+    copy_cache(cur, V8_NICFREE_LARGE, fs);
     uint32_t blocks = 0, guard = 0;
     while (n > 0) {
         uint32_t bno = cur[--n];
@@ -318,7 +329,7 @@ void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino) {
 void v6_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino) {
     uint32_t n = fs->fl.nfree;
     uint32_t cur[V6_NICFREE];
-    memcpy(cur, fs->fl.free, sizeof(cur));
+    copy_cache(cur, V6_NICFREE, fs);
     uint32_t blocks = 0, guard = 0;
     uint16_t (*get16)(const uint8_t *) = fs->desc.bo->get16;
     while (n > 0) {
