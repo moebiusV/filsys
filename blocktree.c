@@ -267,6 +267,20 @@ static uint32_t slot_span(const filsys_edition_t *fs, int level)
     return span;
 }
 
+/* Allocator state before reference, for an indirect block: a block allocated
+ * since the last flush is still listed free on disk, so the indirect block that
+ * names it must not reach disk first, or a crash between the two leaves the
+ * block both free and in use (and the next allocation hands it out again).
+ * write_inode keeps the same rule for the inode's own slots. */
+static int ind_write(filsys_edition_t *fs, uint32_t blk, const uint8_t *buf) {
+    if (fs->fl_dirty && fs->desc.alloc->sync) {
+        int rc = fs->desc.alloc->sync(fs);
+        if (rc)
+            return rc;
+    }
+    return fs->desc.ops->write_block(fs, blk, buf) ? -EIO : 0;
+}
+
 /* Generic indirect-chain walk: follow `slot` down `levels` levels of
  * indirection to the entry named by indices[0..levels-1] (top level first),
  * allocating indirect blocks and the final data block on `create`.  This is the
@@ -300,8 +314,8 @@ static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
                 if (rc)
                     return rc;   /* -EIO (barrier commit) or -ENOSPC */
                 ind_put(fs, buf, indices[L], next);
-                if (fs->desc.ops->write_block(fs, blk, buf))
-                    return -EIO;
+                if ((rc = ind_write(fs, blk, buf)) != 0)
+                    return rc;
                 filsys_instr_assign(ino, lbn, next, 1);   /* data block */
             }
             *out = next;
@@ -316,8 +330,8 @@ static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
             if (rc)
                 return rc;   /* -EIO (barrier commit) or -ENOSPC */
             ind_put(fs, buf, indices[L], next);
-            if (fs->desc.ops->write_block(fs, blk, buf))
-                return -EIO;
+            if ((rc = ind_write(fs, blk, buf)) != 0)
+                return rc;
             filsys_instr_assign(ino, lbn, next, 2);   /* indirect block */
         }
         blk = next;

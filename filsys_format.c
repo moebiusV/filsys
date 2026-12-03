@@ -260,12 +260,12 @@ filsys_desc_t filsys_getformat(int edition) {
     }
     case FILSYS_COHERENT: {
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
-        f.name = "coherent"; f.nicfree = V7_COH_NICFREE; f.interleave = 1;
+        f.name = "coherent"; f.ififo = V7_IFIFO; f.nicfree = V7_COH_NICFREE; f.interleave = 1;
         return f;
     }
     case FILSYS_XENIX: {
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
-        f.name = "xenix"; f.bsize = 1024; f.bo = &bo_le; f.nicfree = V7_XEN_NICFREE;
+        f.name = "xenix"; f.ififo = V7_IFIFO; f.bsize = 1024; f.bo = &bo_le; f.nicfree = V7_XEN_NICFREE;
         f.clean_off = 644;   /* s_clean (add-on/xx/sys/fs/xxfilsys.h) */
         f.nindir = 1024 / 4; f.magic = V7_XEN_MAGIC; f.magic_off = 0x3F8;
         return f;
@@ -284,7 +284,7 @@ filsys_desc_t filsys_getformat(int edition) {
          * The PDP-11 form is the same struct packed (V7 packing): -o arch=pdp11
          * clears pack4 and switches to middle-endian. */
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
-        f.name = "sysiii"; f.bo = &bo_le; f.pack4 = 1; f.has_dinfo = 1;
+        f.name = "sysiii"; f.ififo = V7_IFIFO; f.bo = &bo_le; f.pack4 = 1; f.has_dinfo = 1;
         return f;
     }
     case FILSYS_SVR2: {
@@ -295,7 +295,7 @@ filsys_desc_t filsys_getformat(int edition) {
          * (VAX/x86), overridden by -o arch=3b2 / -o arch=68k for the big-endian
          * ports. */
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
-        f.name = "sysvr2"; f.bo = &bo_le; f.pack4 = 1;
+        f.name = "sysvr2"; f.ififo = V7_IFIFO; f.bo = &bo_le; f.pack4 = 1;
         f.magic = V7_SYSV_MAGIC; f.magic_off = V7_SYSV_MAGIC_OFF; f.dyn_bsize = 1;
         f.has_dinfo = 1;
         /* struct fblk's df_nfree is an `int`: 4 bytes on every port with the
@@ -308,7 +308,7 @@ filsys_desc_t filsys_getformat(int edition) {
          * s_state field at offset 500 (R2/R3 leave that as s_fill[12]).  The
          * clean/dirty values are FsOKAY/FsACTIVE, written by super_write. */
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
-        f.name = "sysvr4"; f.bo = &bo_le;
+        f.name = "sysvr4"; f.ififo = V7_IFIFO; f.bo = &bo_le;
         f.pack4 = 1;
         f.magic = V7_SYSV_MAGIC; f.magic_off = V7_SYSV_MAGIC_OFF; f.dyn_bsize = 1;
         f.has_state = 1;

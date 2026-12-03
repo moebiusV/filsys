@@ -1,5 +1,57 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* blocktree.c (ind_write): flush the free list before writing an
+	indirect block that names a newly allocated block.
+	* v7fs.c (v7fs_open): V7, 32V and System III totals are counted, not
+	read from s_tfree/s_tinode.
+	* check.c: dcheck reports a directory unreachable from the root and a
+	name that appears twice in a directory.
+	* filsys.c (dir_lookup, filsys_write_ino, filsys_truncate_ino)
+	(filsys_unlink_in, filsys_rmdir_in, filsys_link_in, filsys_rename_in):
+	refuse what would damage the volume.
+	* filsys_path.c (filsys_rename, path_lookup, split_path): no
+	same-name shortcut before the lookup; a NULL path is ESTALE.
+	* fuse_core.c, fuse_core.h (fuse_op_chmod_ino, fuse_op_chown_ino)
+	(fuse_op_utimens_ino): new.
+	* fuseops.c: invalidate the other names of a changed hard-linked
+	file from a worker thread; chmod, chown, utimens by handle.
+	* fuseops_macos.c: chmod, chown, utimens by handle.
+	* test_matrix.c: append_indirect mutator, comparison_fix_tests.
+	* test.sh: a hard link sees the other name's write at once.
+	* filsys.c (filsys_link_in, filsys_mkdir_in, filsys_rmdir_in)
+	(filsys_rename_in): a link count goes up before the entry it
+	counts and down after it is gone.  (unlink_name): new; rename drops
+	a moved directory's old name through it.
+	* check.h, check.c: short_links; a count below its entries is class
+	D and printed "too low: unsafe".  The missing-blocks message names a
+	crash or failed write; quiet mode prints nothing.  Preen and -y
+	correct s_tfree and s_tinode.
+	* alloc_freelist.c (v7fs_ifree): count every freed inode.
+	* filsys_common.h, v7fs.h, filsys.c, filsys_format.c: ififo,
+	FILSYS_FT_FIFO; mknod makes FIFOs on System III/V, Xenix, Coherent.
+	* unixpc.c: the bad-block table holds 127; a full table ends it.
+	* label.c (filsys_label_pick): name the first slice's failure.
+	* test_matrix.c: link crash bound B; F8-F11 and OB-18 tests.
+	* docs/original-bugs.md, README.md: OB-17, OB-18; OB-13 corrected;
+	the write-ordering paragraph.
+	* docs/comparison.md: new, replacing docs/retro-fuse-comparison.md:
+	retro-fuse's four editions and FUSE-sysv against filsys.
+	* tests/comparison/retrofuse, tests/comparison/fusesysv: its drivers.
+	* NEWS: the above.
+
+2026-12-03  David Walther  <david@clearbrookdistillery.com>
+
+	* v7fs.c (probe_walk_chain), alloc_freelist.c (v7fs_bfree): a
+	Coherent chain ends with a 0-count block, as coh.386/fs2.c's bfree
+	writes it; probe accepts it and bfree writes it.
+	* findfs.filsys.c: probe the block where a found filesystem ends.
+	* v7fs.h (filsys_fits_image), v7fs.c: a filesystem may run up to 1/16
+	past the end of its image file; the missing part reads as zeros.
+	* test_matrix.c: real_image_detect_tests.
+	* filsys.5, NEWS: the above.
+
+2026-12-03  David Walther  <david@clearbrookdistillery.com>
+
 	* alloc_freelist.c, v7fs.h, v7fs.c: V7 and 32V free lists rebuilt in
 	icheck -s's order from s_m/s_n; s_m/s_n kept; 32V's s_tfree and
 	s_tinode written; the block icheck loses is freed.  The comment that

@@ -332,7 +332,13 @@ int main(int argc, char **argv) {
     for (uint32_t base512 = 0; base512 < nblocks; base512 += (uint32_t)stride) {
         uint64_t base = (uint64_t)base512 * BSIZE;
         if (base < skip_end) {
-            base512 = (uint32_t)(skip_end / BSIZE);
+            /* Jump to the end of the filesystem just found, so that the next
+             * one is probed where it starts: the loop's += stride comes after
+             * this, and a filesystem beginning right at the end of the last
+             * (System V R2's /usr after its root) was skipped by one block. */
+            uint32_t next = (uint32_t)((skip_end + BSIZE - 1) / BSIZE);
+            if (next > base512 + (uint32_t)stride)
+                base512 = next - (uint32_t)stride;
             continue;
         }
 

@@ -73,11 +73,14 @@ static void copy_cache(uint32_t *cur, size_t cap, const filsys_edition_t *fs) {
 void v7fs_bfree(filsys_edition_t *fs, uint32_t bno) {
     if (bno < v7_data_first(fs) || bno >= fs->fsize)
         return;   /* badblock */
-    if (fs->fl.nfree == 0) {
+    /* An empty list: the V7 family plants the 0 that ends the chain; Coherent's
+     * bfree instead makes the block itself the last chain block, with a count
+     * of 0, and counts it free (coh.386/fs2.c, bfree; balloc stops there). */
+    if (fs->fl.nfree == 0 && !fs->desc.interleave) {
         fs->fl.nfree = 1;
         fs->fl.free[0] = 0;
     }
-    if (fs->fl.nfree >= fs->desc.nicfree) {
+    if (fs->fl.nfree >= fs->desc.nicfree || fs->fl.nfree == 0) {
         uint8_t buf[V7_MAXBSIZE];
         memset(buf, 0, fs->desc.bsize);
         if (fs->desc.df_nfree_wid == 4)
@@ -146,11 +149,15 @@ int v7fs_ialloc(filsys_edition_t *fs, uint32_t *ino) {
 }
 
 void v7fs_ifree(filsys_edition_t *fs, uint32_t ino) {
-    if (fs->fl.ninode >= fs->desc.nicinod)
-        return;   /* kernel discards beyond the cache */
-    fs->fl.inode[fs->fl.ninode++] = (uint16_t)ino;
+    /* Counted whether or not the cache has room, as System V's ifree counts
+     * (s_tinode++ before the NICINOD test): the inode is free either way.
+     * Counting only cached ones left s_tinode short by one for every inode
+     * freed into a full cache. */
     fs->fl.tinode++;
     filsys_instr_ifree(ino);
+    if (fs->fl.ninode >= fs->desc.nicinod)
+        return;   /* the kernel forgets it; ialloc's scan finds it again */
+    fs->fl.inode[fs->fl.ninode++] = (uint16_t)ino;
 }
 
 /* Rebuild the free list from the block-usage map (icheck -s).  Returns the

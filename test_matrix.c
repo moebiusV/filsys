@@ -981,6 +981,19 @@ static void setup_file(filsys_t *fs) {   /* a 4096-byte (8-block) file exists */
     filsys_write(fs, "/f", buf, sizeof buf, 0);
 }
 static void setup_dir(filsys_t *fs) { filsys_mkdir(fs, "/d", 0755, 0, 0); }
+/* A file already past its direct blocks, so the append below allocates through
+ * an indirect block that is on disk (F1 of docs/comparison.md: the
+ * indirect block named a new block before the free list was flushed).  Written
+ * 512 bytes at a time up to 90000 bytes, or as far as the edition's file size
+ * allows (V1, PDP-7). */
+static void setup_bigfile(filsys_t *fs) {
+    uint8_t buf[512];
+    memset(buf, 'a', sizeof buf);
+    filsys_create(fs, "/f", 0644, 0, 0, NULL);
+    for (off_t off = 0; off < 90000; off += (off_t)sizeof buf)
+        if (filsys_write(fs, "/f", buf, sizeof buf, off) != (ssize_t)sizeof buf)
+            break;
+}
 
 static int op_create(filsys_t *fs)   { return filsys_create(fs, "/f", 0644, 0, 0, NULL); }
 static int op_mkdir(filsys_t *fs)    { return filsys_mkdir(fs, "/d", 0755, 0, 0); }
@@ -996,6 +1009,15 @@ static int op_rmdir(filsys_t *fs)    { return filsys_rmdir(fs, "/d"); }
 static int op_link(filsys_t *fs)     { return filsys_link(fs, "/f", "/g"); }
 static int op_symlink(filsys_t *fs)  { return filsys_symlink(fs, "/t", "/lnk"); }
 static int op_rename(filsys_t *fs)   { return filsys_rename(fs, "/f", "/g", 0, 0); }
+static int op_append(filsys_t *fs) {
+    uint8_t buf[2500];
+    memset(buf, 'c', sizeof buf);
+    filsys_inode_t ip;
+    uint32_t ino;
+    if (filsys_lookup(fs, "/f", &ino, &ip))
+        return -ENOENT;
+    return (int)filsys_write(fs, "/f", buf, sizeof buf, (off_t)ip.size);
+}
 
 /* rename with a replaced target, and a directory rename -- these exercise the
  * deferred-target-free and the parent-link/".." fixups that the plain
@@ -1118,10 +1140,11 @@ static void fault_test(void) {
         { "mkdir",    setup_none, op_mkdir,    FILSYS_CK_B },
         { "mknod",    setup_none, op_mknod,    FILSYS_CK_B },
         { "write",    setup_file, op_write,    FILSYS_CK_B },
+        { "append_indirect", setup_bigfile, op_append, FILSYS_CK_B },
         { "truncate", setup_file, op_truncate, FILSYS_CK_B },
         { "unlink",   setup_file, op_unlink,   FILSYS_CK_B },
         { "rmdir",    setup_dir,  op_rmdir,    FILSYS_CK_B },
-        { "link",     setup_file, op_link,     FILSYS_CK_C },
+        { "link",     setup_file, op_link,     FILSYS_CK_B },
         { "symlink",  setup_none, op_symlink,  FILSYS_CK_B },
         { "rename",   setup_file, op_rename,   FILSYS_CK_B },  /* rollback may orphan the source */
         { "rename_over",     setup_file2, op_rename_over,     FILSYS_CK_B },
@@ -1270,10 +1293,11 @@ static void crash_prefix_test(void) {
     static const mutator_t mut[] = {
         { "create",   setup_none, op_create,   FILSYS_CK_B },
         { "write",    setup_file, op_write,    FILSYS_CK_B },
+        { "append_indirect", setup_bigfile, op_append, FILSYS_CK_B },
         { "truncate", setup_file, op_truncate, FILSYS_CK_B },
         { "unlink",   setup_file, op_unlink,   FILSYS_CK_B },
         { "rmdir",    setup_dir,  op_rmdir,    FILSYS_CK_B },
-        { "link",     setup_file, op_link,     FILSYS_CK_C },
+        { "link",     setup_file, op_link,     FILSYS_CK_B },
         { "symlink",  setup_none, op_symlink,  FILSYS_CK_B },
         { "rename",   setup_file, op_rename,   FILSYS_CK_B },  /* rollback may orphan the source */
         { "rename_over",     setup_file2, op_rename_over,     FILSYS_CK_B },
@@ -2395,6 +2419,58 @@ static void unixpc_badblock_tests(void) {
     const char *img = "test_matrix_unixpc_bbt.img";
     uint8_t bbt[1024];
     {
+        /* F10: the 3.51 driver holds 127 entries (bb[1..127]).  A full first
+         * block linking to a second is not read further -- here the second is
+         * garbage, which reading it would refuse -- and the 127 stay in force,
+         * as the driver ignores its own overflow report. */
+        memset(bbt, 0, sizeof bbt);
+        bo_put16be(bbt + 4, 2);   /* next table block: logical block 2 */
+        for (int i = 0; i < 127; i++) {
+            uint8_t *c = bbt + (i + 1) * 8;
+            bo_put16be(c, (uint16_t)(1 + i % 60));   /* cylinder */
+            bo_put16be(c + 2, (uint16_t)(i / 60));   /* sector in cylinder */
+            bo_put16be(c + 4, (uint16_t)(i + 1));    /* alternate track */
+        }
+        bbt_checksum(bbt);
+        unlink(img);
+        int made = write_bbt_image(img, bbt, 70, 2) == 0;
+        filsys_edition_t e1 = {0};
+        e1.fd = made ? open(img, O_RDONLY) : -1;
+        e1.io = &filsys_io_file;
+        const char *w1 = NULL;
+        int b1 = e1.fd >= 0 ? unixpc_bind(&e1, 0, &w1) : -99;
+        if (b1) printf("# bind: %d %s\n", b1, w1 ? w1 : "");
+        ok("a full 127-entry bad-block table binds without reading on",
+           b1 == 0);
+        filsys_io_release(&e1);
+        if (e1.fd >= 0)
+            close(e1.fd);
+        unlink(img);
+    }
+    {
+        /* F11: with no slice named, a refused table is reported with its
+         * reason, not only as "no filesystem in any slice". */
+        memset(bbt, 0, sizeof bbt);
+        for (int i = 0; i < 2; i++) {   /* two bad sectors, one alternate */
+            uint8_t *c = bbt + (i + 1) * 8;
+            bo_put16be(c, 1);
+            bo_put16be(c + 2, (uint16_t)i);
+            bo_put16be(c + 4, 3);
+        }
+        bbt_checksum(bbt);
+        unlink(img);
+        int made = write_bbt_image(img, bbt, 70, 2) == 0;
+        int pfd = made ? open(img, O_RDONLY) : -1;
+        int sl = FILSYS_SLICE_NONE;
+        const char *pw = NULL;
+        int prc = pfd >= 0 ? filsys_label_pick(pfd, 0, &sl, &pw) : 0;
+        ok("an unbindable label says why, with no slice named",
+           prc < 0 && pw && strstr(pw, "share one alternate"));
+        if (pfd >= 0)
+            close(pfd);
+        unlink(img);
+    }
+    {
         /* A label with no bad-block table (length 0) binds, and no sector is
          * remapped. */
         memset(bbt, 0, sizeof bbt);
@@ -3298,6 +3374,305 @@ static void icheck_order_tests(void) {
        ick_check("v7", 1, "", 1501));
 }
 
+/* F2-F4 and F8-F9 of docs/comparison.md. */
+static int patch_dir_entry(const char *img, filsys_t *fs, const char *dir,
+                           const char *from, const char *to) {
+    /* Find the 16-byte entry named `from` in `dir`'s first block and rename it
+     * in place to `to`, or (to == NULL) clear its inode number: the damage the
+     * library itself now refuses to make. */
+    uint32_t dino;
+    filsys_inode_t dip;
+    if (filsys_lookup(fs, dir, &dino, &dip))
+        return -1;
+    uint64_t pa = 0, pl = 0;
+    int type = 0;
+    if (filsys_bmap_ino(fs, dino, 0, 512, &pa, &pl, &type) || !pa)
+        return -1;
+    int fd = open(img, O_RDWR);
+    if (fd < 0)
+        return -1;
+    uint8_t b[512];
+    int done = -1;
+    if (pread(fd, b, 512, (off_t)pa) == 512) {
+        for (int i = 0; i < 512; i += 16)
+            if ((b[i] | b[i + 1]) && !strncmp((char *)b + i + 2, from, 14)) {
+                if (to) {
+                    memset(b + i + 2, 0, 14);
+                    memcpy(b + i + 2, to, strlen(to));
+                } else {
+                    b[i] = b[i + 1] = 0;
+                }
+                done = pwrite(fd, b, 512, (off_t)pa) == 512 ? 0 : -1;
+                break;
+            }
+    }
+    close(fd);
+    return done;
+}
+
+static void comparison_fix_tests(void) {
+    char cmd[512], out[4096];
+    const char *img = "test_matrix_cmp.img";
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+
+    /* F2: V7's kernel never keeps s_tfree/s_tinode, so statfs counts. */
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 4000 >/dev/null 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    int wrote = 0;
+    int fd = open(img, O_RDWR);
+    if (fd >= 0) {   /* s_tfree at 418 (middle-endian), s_tinode at 422 */
+        uint8_t w[6] = { 0, 0, 0x34, 0x12, 0x99, 0x09 };
+        wrote = pwrite(fd, w, sizeof w, 512 + 418) == (ssize_t)sizeof w;
+        close(fd);
+    }
+    filsys_statfs_t st;
+    memset(&st, 0, sizeof st);
+    int sok = filsys_open_arch(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0 &&
+              filsys_statfs(fs, &st) == 0;
+    if (fs) { filsys_close(fs); fs = NULL; }
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    char want[64];
+    snprintf(want, sizeof want, "free blocks=%llu ", (unsigned long long)st.bfree);
+    ok("v7 statfs counts free blocks instead of trusting a stale s_tfree",
+       wrote && sok && st.bfree != 0x1234 && strstr(out, want) != NULL);
+
+    /* F8: s_tinode stays right when inodes are freed into a full cache. */
+    {
+        int tok = 1;
+        const char *eds[] = { "sysvr2", "sysvr4" };
+        for (int e = 0; e < 2; e++) {
+            unlink(img);
+            snprintf(cmd, sizeof cmd, "./mkfs.filsys -v %s %s 8000 >/dev/null 2>&1", eds[e], img);
+            tool_out(cmd, out, sizeof out);
+            if (filsys_open(&fs, filsys_edition_by_name(eds[e]), img, 0, 0, 0, 0, NULL) != 0) {
+                tok = 0;
+                continue;
+            }
+            char nm[32];
+            for (int i = 0; i < 160; i++) {
+                snprintf(nm, sizeof nm, "/f%d", i);
+                filsys_create(fs, nm, 0644, 0, 0, NULL);
+            }
+            for (int i = 0; i < 160; i++) {
+                snprintf(nm, sizeof nm, "/f%d", i);
+                filsys_unlink(fs, nm, 0);
+            }
+            filsys_close(fs);
+            fs = NULL;
+            snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v %s %s 2>&1", eds[e], img);
+            tool_out(cmd, out, sizeof out);
+            if (!strstr(out, "errors=0"))
+                tok = 0;
+        }
+        ok("s_tinode counts inodes freed into a full cache (sysvr2, sysvr4)", tok);
+    }
+    /* ... and preen corrects a wrong total, as System V fsck does */
+    {
+        unlink(img);
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v sysvr2 %s 8000 >/dev/null 2>&1", img);
+        tool_out(cmd, out, sizeof out);
+        int pfd = open(img, O_RDWR);
+        int pw = 0;
+        if (pfd >= 0) {   /* s_tinode at 436 (little-endian sysvr2) */
+            uint8_t w[2] = { 0x10, 0 };
+            pw = pwrite(pfd, w, 2, 512 + 436) == 2;
+            close(pfd);
+        }
+        snprintf(cmd, sizeof cmd, "./fsck.filsys -p -f -v sysvr2 %s 2>&1", img);
+        tool_out(cmd, out, sizeof out);
+        int said = strstr(out, "superblock totals corrected") != NULL;
+        snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v sysvr2 %s 2>&1", img);
+        tool_out(cmd, out, sizeof out);
+        ok("fsck -p corrects a wrong s_tinode", pw && said && strstr(out, "errors=0"));
+    }
+
+    /* F9: named pipes where the edition has the type, EPERM where it has not */
+    {
+        const char *eds[] = { "sysiii", "sysvr2", "sysvr4", "xenix", "coherent", "v7" };
+        int fok = 1;
+        for (int e = 0; e < 6; e++) {
+            unlink(img);
+            snprintf(cmd, sizeof cmd, "./mkfs.filsys -v %s %s 4000 >/dev/null 2>&1", eds[e], img);
+            tool_out(cmd, out, sizeof out);
+            if (filsys_open(&fs, filsys_edition_by_name(eds[e]), img, 0, 0, 0, 0, NULL) != 0) {
+                fok = 0;
+                continue;
+            }
+            int rc = filsys_mknod(fs, "/p", S_IFIFO | 0644, 0, 0, 0);
+            filsys_stat_t sb;
+            uint32_t pino = 0;
+            memset(&sb, 0, sizeof sb);
+            int isv7 = e == 5;
+            if (isv7)
+                fok &= rc == -EPERM;
+            else
+                fok &= rc == 0 && filsys_lookup(fs, "/p", &pino, NULL) == 0 &&
+                       filsys_stat_ino(fs, pino, &sb) == 0 && S_ISFIFO(sb.mode) &&
+                       filsys_unlink(fs, "/p", 0) == 0;
+            filsys_close(fs);
+            fs = NULL;
+            snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v %s %s 2>&1", eds[e], img);
+            tool_out(cmd, out, sizeof out);
+            fok &= strstr(out, "errors=0") != NULL;
+        }
+        ok("mkfifo on System III/V, Xenix and Coherent; EPERM on V7", fok);
+    }
+
+    /* F4: path calls refuse what would corrupt the volume. */
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 4000 >/dev/null 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        filsys_create(fs, "/a", 0644, 0, 0, NULL);
+        filsys_create(fs, "/b", 0644, 0, 0, NULL);
+        filsys_create(fs, "/f", 0644, 0, 0, NULL);
+        filsys_mkdir(fs, "/d", 0755, 0, 0);
+        ok("link onto an existing name is EEXIST", filsys_link(fs, "/a", "/b") == -EEXIST);
+        ok("rename into a regular file is ENOTDIR", filsys_rename(fs, "/a", "/f/x", 0, 0) == -ENOTDIR);
+        ok("rmdir of d/. is EINVAL", filsys_rmdir(fs, "/d/.") == -EINVAL);
+        ok("rename of d/. is EINVAL", filsys_rename(fs, "/d/.", "/e", 0, 0) == -EINVAL);
+        ok("truncate of a directory is EISDIR", filsys_truncate(fs, "/d", 0) == -EISDIR);
+        ok("write into a directory is EISDIR", filsys_write(fs, "/d", "x", 1, 0) == -EISDIR);
+        ok("unlink of a directory is EISDIR", filsys_unlink(fs, "/d", 0) == -EISDIR);
+        ok("rename of a missing name to itself is ENOENT", filsys_rename(fs, "/nx", "/nx", 0, 0) == -ENOENT);
+        ok("rename of a name to itself is a no-op", filsys_rename(fs, "/a", "/a", 0, 0) == 0);
+        /* the refusals above must not stop rename moving a directory, which
+         * drops the old name of a directory as unlink may not */
+        filsys_mkdir(fs, "/d/sub", 0755, 0, 0);
+        /* OB-18: 2.11BSD's rename leaves the parent one link high when it
+         * replaces a directory, and its rmdir then refuses the emptied
+         * parent; here the parent ends right and empties */
+        filsys_mkdir(fs, "/q", 0755, 0, 0);
+        filsys_mkdir(fs, "/q/x", 0755, 0, 0);
+        filsys_mkdir(fs, "/q/y", 0755, 0, 0);
+        ok("a directory renamed over an empty one leaves the parent's count right",
+           filsys_rename(fs, "/q/x", "/q/y", 0, 0) == 0 &&
+           filsys_rmdir(fs, "/q/y") == 0 && filsys_rmdir(fs, "/q") == 0);
+        ok("a directory still renames, across parents too",
+           filsys_rename(fs, "/d", "/e", 0, 0) == 0 &&
+           filsys_mkdir(fs, "/p", 0755, 0, 0) == 0 &&
+           filsys_rename(fs, "/e/sub", "/p/sub", 0, 0) == 0 &&
+           filsys_rmdir(fs, "/p/sub") == 0 && filsys_rmdir(fs, "/p") == 0);
+        filsys_close(fs);
+        fs = NULL;
+    }
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("after the refused calls the volume is clean", strstr(out, "errors=0") != NULL);
+
+    /* F3: two entries of one name in a directory (made by hand: "b" -> "a"). */
+    int patched = -1;
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        patched = patch_dir_entry(img, fs, "/", "b", "a");
+        filsys_close(fs);
+        fs = NULL;
+    }
+    tool_out(cmd, out, sizeof out);
+    ok("fsck reports a name that appears twice in a directory",
+       patched == 0 && strstr(out, "name \"a\" appears more than once"));
+
+    /* F3: a directory cut off from the root (its entry cleared by hand). */
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 4000 >/dev/null 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    patched = -1;
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        filsys_mkdir(fs, "/d", 0755, 0, 0);
+        filsys_mkdir(fs, "/d/s", 0755, 0, 0);
+        patched = patch_dir_entry(img, fs, "/", "d", NULL);
+        filsys_close(fs);
+        fs = NULL;
+    }
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck reports directories not reachable from the root",
+       patched == 0 && strstr(out, "is not reachable from the root"));
+    unlink(img);
+}
+
+/* Three finds from the real images in prebsd (2026-12-03). */
+static void real_image_detect_tests(void) {
+    char cmd[1024], out[8192];
+
+    /* Coherent ends its free chain with a block whose count is 0 (coh.386/fs2.c
+     * bfree); the probe refused that, so no Coherent 4.10 floppy was found.
+     * mkfs now writes the same end, the probe accepts it, and the allocator
+     * stops there: fill the disk, then fsck. */
+    const char *ci = "test_matrix_coh.img";
+    unlink(ci);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v coherent %s 2880 >/dev/null 2>&1 && ./findfs.filsys %s 2>&1", ci, ci);
+    tool_out(cmd, out, sizeof out);
+    ok("coherent: findfs finds a filesystem whose chain ends in a 0-count block",
+       strstr(out, "Coherent filesystem at block 0") != NULL);
+    int chain_end0 = 0;
+    int fd = open(ci, O_RDONLY);
+    if (fd >= 0) {
+        uint8_t b[512];
+        if (pread(fd, b, 512, 512) == 512) {
+            uint32_t head = (uint32_t)(b[8] | b[9] << 8) << 16 | (uint32_t)(b[10] | b[11] << 8);
+            for (int hops = 0; head && hops < 100; hops++) {
+                if (pread(fd, b, 512, (off_t)head * 512) != 512)
+                    break;
+                if ((b[0] | b[1] << 8) == 0) { chain_end0 = 1; break; }
+                head = (uint32_t)(b[2] | b[3] << 8) << 16 | (uint32_t)(b[4] | b[5] << 8);
+            }
+        }
+        close(fd);
+    }
+    ok("coherent: mkfs ends the chain as Coherent's bfree does", chain_end0);
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    int full = 0;
+    if (filsys_open_arch(&fs, FILSYS_COHERENT, ci, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        static char big[512 * 32];
+        memset(big, 'c', sizeof big);
+        uint32_t ino;
+        for (int i = 0; i < 400 && !full; i++) {
+            char nm[32];
+            snprintf(nm, sizeof nm, "/f%d", i);
+            if (filsys_create(fs, nm, 0644, 0, 0, &ino) != 0) { full = 1; break; }
+            if (filsys_write(fs, nm, big, sizeof big, 0) != (ssize_t)sizeof big) full = 1;
+        }
+        filsys_close(fs);
+    }
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", ci);
+    tool_out(cmd, out, sizeof out);
+    ok("coherent: filled to ENOSPC through the 0-count end, fsck clean",
+       full && strstr(out, "errors=0") && strstr(out, "dup=0"));
+    unlink(ci);
+
+    /* findfs jumped to the end of a filesystem it found and then stepped one
+     * block further, so a filesystem starting right there (System V R2's /usr
+     * after its root) was never probed. */
+    const char *a = "test_matrix_adj.img", *b2 = "test_matrix_adj2.img";
+    unlink(a); unlink(b2);
+    snprintf(cmd, sizeof cmd,
+             "./mkfs.filsys -v v7 %s 1000 >/dev/null 2>&1 && ./mkfs.filsys -v v7 %s 1000 >/dev/null 2>&1 && "
+             "cat %s >> %s && ./findfs.filsys %s 2>&1", a, b2, b2, a, a);
+    tool_out(cmd, out, sizeof out);
+    ok("findfs finds a filesystem that starts where the one before it ends",
+       strstr(out, "at block 0 ") && strstr(out, "at block 1000 "));
+    unlink(a); unlink(b2);
+
+    /* simh grows a disk file only as far as the guest wrote: a filesystem may
+     * run a few blocks past the end of its file.  Those read as zeros; a
+     * superblock claiming much more than the file is still refused. */
+    const char *s = "test_matrix_short.img";
+    unlink(s);
+    snprintf(cmd, sizeof cmd,
+             "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1 && truncate -s %d %s && ./fsck.filsys -n %s 2>&1",
+             s, 1999 * 512, s, s);
+    tool_out(cmd, out, sizeof out);
+    ok("a file one block short of its filesystem opens", strstr(out, "used blocks=") != NULL);
+    snprintf(cmd, sizeof cmd, "truncate -s %d %s && ./fsck.filsys -n -v v7 %s 2>&1", 1000 * 512, s, s);
+    tool_out(cmd, out, sizeof out);
+    ok("a file half the size of its filesystem is refused", strstr(out, "used blocks=") == NULL);
+    unlink(s);
+}
+
 static void mkfs_badblock_tests(void) {
     const char *img = "test_matrix_bad.img", *lst = "test_matrix_bad.lst";
     char cmd[512], out[4096];
@@ -3724,6 +4099,8 @@ static void label_kinds_tests(void) {
     label_protect_test();
     label_flat_fallback_test();
     icheck_order_tests();
+    real_image_detect_tests();
+    comparison_fix_tests();
     mkfs_badblock_tests();
     sysv_xenix_state_tests();
     fsck_badblock_tests();

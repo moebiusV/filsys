@@ -47,7 +47,8 @@ enum {
     FILSYS_FT_DIR,
     FILSYS_FT_CHR,
     FILSYS_FT_BLK,
-    FILSYS_FT_LNK
+    FILSYS_FT_LNK,
+    FILSYS_FT_FIFO
 };
 
 enum {
@@ -299,6 +300,17 @@ enum {
  * cannot overflow).  Every block access funnels through this, so a corrupt block
  * number read out of a superblock or inode cannot read or write past the image.
  * imgsize == 0 means the size is not yet known (mkfs/detect), and the check passes. */
+/* Does a filesystem ending at byte `end` fit an image file of `nbytes`?  A
+ * simulator grows a disk file only as far as the guest has written, so a file
+ * may stop a few blocks short of the filesystem in it (simh's RP06 under System
+ * V R2 /usr: six blocks).  Up to 1/16 of the filesystem may be missing; those
+ * blocks read as zeros, as they do in the simulator.  More than that is a
+ * corrupt s_fsize, refused so that it cannot make the checker allocate maps
+ * for a disk that is not there. */
+static inline int filsys_fits_image(uint64_t end, uint64_t nbytes) {
+    return end <= nbytes || end - nbytes <= end / 16;
+}
+
 static inline int filsys_check_range(const filsys_edition_t *fs, uint64_t off, uint64_t n) {
     if (fs->imgsize == 0)
         return 0;

@@ -40,6 +40,23 @@ these disks (the Linux driver, plan9port).
 - **Test:** "bad144: an unsorted table (which isbad() half misses) replaces
   every entry".
 
+<a id="ob-18"></a>
+### OB-18  rename over a directory leaves its parent one link high
+
+- **Original:** `rename()` in `sys/ufs_syscalls.c`, replacing an empty
+  directory, drops the replaced directory's link count to 0 and truncates
+  it, but never lowers its parent's count for the `..` that goes with it.
+  Across parents the moved directory's new `..` raises the parent by one
+  ("dp->i_nlink++"), so the parent ends one high either way.  4.4BSD's
+  `ufs_rename` has the missing decrement.
+- **Cost:** the parent's count stays one high, and 2.11's `rmdir`, which
+  requires `i_nlink == 2`, refuses the parent with ENOTEMPTY once it is
+  empty, until fsck corrects the count.
+- **filsys:** lowers the parent's count after the replaced directory is gone
+  (`filsys.c`, `filsys_rename_in`).
+- **Test:** "a directory renamed over an empty one leaves the parent's count
+  right", and the crash and fault mutator `rename_dir_over`.
+
 <a id="ob-2"></a>
 ### OB-2  The xp driver finds the bad-sector table through partition h
 
@@ -123,6 +140,28 @@ these disks (the Linux driver, plan9port).
   it took and leaves the inode as it was, and `filsys_close` never returns 0
   if any step failed.
 - **Test:** the fault-injection suites `fault_test` and `fault_mutator`.
+
+<a id="ob-17"></a>
+### OB-17  A failed inode read can wipe live inodes (V6, V7)
+
+- **Original:** `iget()` (`ken/iget.c` in V6, `sys/iget.c` in V7) takes a
+  free slot of the inode table without clearing it.  If the read of the
+  inode's block fails it calls `iput()`, which sees the link count the slot's
+  previous inode left: 0 for a slot never used or last held by a deleted
+  file.  `iput` then truncates, clears the mode, calls `ifree` on the live
+  inode's number and writes the slot back with `iupdat`.  V7's `iupdat`
+  rereads the block and writes only if that read succeeds; V6's `iupdat`
+  does not look at the error and writes the buffer back whatever it holds.
+- **Cost:** in V7 a transient read error (one that fails in `iget` and
+  succeeds in `iupdat`) overwrites a live inode with mode 0, link count 0
+  and no blocks: the file is gone and its blocks are lost.  In V6 one failed
+  read can overwrite the whole block of 16 inodes with whatever the buffer
+  held.
+- **filsys:** a failed inode read returns EIO and writes nothing
+  (`v7fs.c`, `v7fs_read_inode`; `alloc_freelist.c`, `v7fs_ialloc`: "read error,
+  not in use").
+- **Test:** the fault driver's `fail-read-N` cases, which fail every read of
+  every mutator in turn and require no aliasing and a recoverable image.
 
 <a id="ob-14"></a>
 ### OB-14  icheck -s writes s_tfree one too high
@@ -242,13 +281,17 @@ Each of these misleads the reader of the source; filsys follows the code.
   allows 255 bad blocks.  The driver (`io/gd.c`, `gdldbbtbl`) ignores the
   count and `nxtind` ("Ignore disk index"), reads cells until one of cylinder
   0 and sector 0, holds 128 cells to a block (1024 bytes of 8-byte cells), and
-  keeps at most `HDMAXBADBLK`, 128.
+  keeps at most 127 bad blocks: `szbb` is `HDMAXBADBLK`, 128, but it fills
+  `bb[1..127]` ("Do not use entry zero").  When those are full it reads no
+  more cells, reports "Bad block table overflow" if another table block
+  follows, and its caller ignores the report: the 127 stay in force.
 - **Cost:** a reader that trusts the count stops early or reads past the
   end; one that trusts `nxtind` refuses tables the machine used.  The code
   filsys took in did both, and refused an `nxtind` cycle the driver never
   sees.
 - **filsys:** reads the table as the driver does.  `unixpc.c`, `bbt_block`.
-- **Test:** "nxtind cycle is ignored, as the driver ignores nxtind".
+- **Test:** "nxtind cycle is ignored, as the driver ignores nxtind"; "a full
+  127-entry bad-block table binds without reading on".
 
 ## Kept on purpose
 

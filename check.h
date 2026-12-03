@@ -20,11 +20,15 @@ typedef struct {
     uint32_t inodes;         /* total inode slots */
     uint32_t used_inodes;    /* inodes with a non-zero mode */
     uint32_t orphaned;       /* allocated non-directory inodes with no dir entry */
+    uint32_t short_links;    /* non-directory inodes whose link count is below
+                              * the entries naming them: one unlink away from
+                              * freeing an inode another name still uses */
     uint32_t errors;         /* number of integrity problems found */
 } filsys_check_t;
 
 /* The failure class of a check report, from cleanest to most severe.  The
- * integrity contract is "never D": a block claimed twice (aliasing).  B is a
+ * integrity contract is "never D": a block claimed twice (aliasing), or a
+ * file whose link count is below its names (aliasing at the next unlink).  B is a
  * leak (a missing block, or an allocated-but-unreferenced inode -- the state
  * hard_remove's deferred free leaves on purpose, so it is a leak class, not an
  * error class); C is a recoverable inconsistency (link counts, superblock
@@ -39,7 +43,7 @@ typedef enum {
 /* Classify a check report by its worst finding.  The severity order (A < C < B
  * < D) matches the enum, so "class > whitelist" reads as "worse than allowed". */
 static inline filsys_fail_class_t filsys_classify(const filsys_check_t *rep) {
-    if (rep->dup_blocks > 0)
+    if (rep->dup_blocks > 0 || rep->short_links > 0)
         return FILSYS_CK_D;
     if (rep->missing_blocks > 0 || rep->orphaned > 0)
         return FILSYS_CK_B;

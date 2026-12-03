@@ -59,6 +59,8 @@ static mode_t mode_to_posix(const filsys_edition_t *f, const filsys_inode_t *ip)
         m |= S_IFLNK;
     else if (f->desc.ifsock && t == f->desc.ifsock)
         m |= S_IFSOCK;
+    else if (f->desc.ififo && t == f->desc.ififo)
+        m |= S_IFIFO;
     else
         m |= S_IFREG;   /* V6: regular file = type 0 */
     return m;
@@ -87,6 +89,7 @@ static uint32_t mode_to_disk(const filsys_edition_t *f, mode_t m, int type) {
     case FILSYS_FT_CHR: return base | f->desc.ifchr;
     case FILSYS_FT_BLK: return base | f->desc.ifblk;
     case FILSYS_FT_LNK: return base | f->desc.iflnk;
+    case FILSYS_FT_FIFO: return base | f->desc.ififo;
     default:            return f->desc.ifreg ? (base | f->desc.ifreg) : base;
     }
 }
@@ -143,6 +146,10 @@ static ssize_t file_write(filsys_t *fs, filsys_inode_t *ip, const uint8_t *buf, 
     return filsys_file_write(fs->fs, ip, buf, sz, off);
 }
 static int dir_lookup(filsys_t *fs, filsys_inode_t *ip, const char *name, uint32_t *ino) {
+    /* A file's data read as directory entries would hand back inode numbers
+     * from whatever bytes it holds. */
+    if (!mode_is_dir(fs->fs, ip))
+        return -ENOTDIR;
     return fs->dir->dir_lookup(fs->fs, ip, name, ino);
 }
 static int dir_add(filsys_t *fs, filsys_inode_t *ip, uint32_t ino, const char *name) {
@@ -614,6 +621,10 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
     if (rc) return rc;
     if (off < 0)
         return -EINVAL;
+    /* A directory's contents belong to the directory calls; bytes written into
+     * it would be read back as entries naming arbitrary inodes. */
+    if (mode_is_dir(fs->fs, &ip))
+        return -EISDIR;
     /* A write past the per-format file-size ceiling can never succeed; reject
      * it before the first block is allocated so there is nothing to unwind. */
     if ((uint64_t)off + (uint64_t)size > maxfile(fs))
@@ -823,8 +834,16 @@ int filsys_mkdir_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
     if (rc) return rc;
     rc = dir_add(fs, &nip, nino, ".");
     if (rc) goto fail;
+    /* The parent's count goes up before the new ".." that it counts is
+     * written, so a crash leaves it one high (fsck repairs), never short. */
+    ddir.nlink++;
+    rc = write_inode(fs, dir, &ddir);
+    if (rc) {
+        ddir.nlink--;   /* in core only: the bump did not persist */
+        goto fail;
+    }
     rc = dir_add(fs, &nip, dir, "..");
-    if (rc) goto fail;
+    if (rc) goto unbump;
     rc = dir_add(fs, &ddir, nino, name);
     if (rc) {
         /* The entry may have landed even though dir_add failed; withdraw it
@@ -832,27 +851,18 @@ int filsys_mkdir_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
          * withdrawn, the new directory stays live under that name (C). */
         if (withdraw_name(fs, dir, name, nino) != 0)
             return rc;
-        goto fail;
-    }
-    ddir.nlink++;
-    rc = write_inode(fs, dir, &ddir);
-    if (rc) {
-        /* rollback: the nlink bump didn't persist, but dir_remove rewrites the
-         * parent from the in-memory ddir (whose nlink is now bumped), so undo
-         * the bump first.  Check dir_remove's result: if the name cannot be
-         * withdrawn, the new directory is still reachable through it, and
-         * freeing the inode below would leave the parent pointing at a free
-         * inode -- a dangling entry a later ialloc could silently hand to an
-         * unrelated file (class C, "references free inode").  So leave the
-         * directory live and return: the leftover state is a parent link count
-         * one short (C, fsck repairs). */
-        ddir.nlink--;
-        rc = dir_remove(fs, &ddir, name);
-        if (rc)
-            return rc;
-        goto fail;
+        /* withdraw_name rewrote the parent from a fresh read; take it up again
+         * so the count we lower below is the one on disk */
+        if (read_inode(fs, dir, &ddir) != 0)
+            goto fail;   /* the parent stays one high (C) */
+        goto unbump;
     }
     return 0;
+unbump:
+    /* rollback: the new ".." (and name) are not in place, so lower the
+     * parent's count again; failing, it stays one high (C) */
+    ddir.nlink--;
+    (void)write_inode(fs, dir, &ddir);
 fail:
     /* rollback: the parent entry never landed (or its update failed).  Free the
      * new directory's "." and ".." blocks, then its inode, so it isn't orphaned.
@@ -885,15 +895,17 @@ int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
      * by the kernel at boot (u0.s), not created with mknod(2). */
     if (fs->ver == FILSYS_V1)
         return -EPERM;
-    /* A FIFO has no on-disk type in any of these editions (named pipes arrived
-     * in System III); reject it rather than deposit a bogus char device.  A
-     * regular file is accepted: OpenBSD's VFS routes O_CREAT through mknod(2)
-     * rather than a separate create callback, and Linux never does, so this is
-     * one behaviour for both platforms. */
+    /* A FIFO is made only where the edition has a type for it (IFIFO 010000:
+     * System III and V, Xenix, Coherent's IFPIPE); V7 and the BSDs have none,
+     * and a bogus char device would be worse than EPERM.  A regular file is
+     * accepted: OpenBSD's VFS routes O_CREAT through mknod(2) rather than a
+     * separate create callback, and Linux never does, so this is one behaviour
+     * for both platforms. */
     int ischr = (mode & S_IFMT) == S_IFCHR;
     int isblk = (mode & S_IFMT) == S_IFBLK;
     int isreg = (mode & S_IFMT) == S_IFREG;
-    if (!ischr && !isblk && !isreg)
+    int isfifo = (mode & S_IFMT) == S_IFIFO && fs->fs->desc.ififo;
+    if (!ischr && !isblk && !isreg && !isfifo)
         return -EPERM;
     if (isreg)
         return filsys_create_in(fs, dir, name, mode & 07777, uid, gid, NULL);
@@ -905,8 +917,9 @@ int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
     /* ---- validation/mutation line: no persistent write above ---- */
     uint32_t nino;
     filsys_inode_t nip;
-    rc = inode_create(fs, mode, uid, gid, isblk ? FILSYS_FT_BLK : FILSYS_FT_CHR,
-                      rdev, &nino, &nip);
+    rc = inode_create(fs, mode, uid, gid,
+                      isfifo ? FILSYS_FT_FIFO : isblk ? FILSYS_FT_BLK : FILSYS_FT_CHR,
+                      isfifo ? 0 : rdev, &nino, &nip);
     if (rc) return rc;
     rc = dir_add(fs, &ddir, nino, name);
     if (rc) {
@@ -919,7 +932,11 @@ int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
     return rc;
 }
 
-int filsys_unlink_in(filsys_t *fs, uint32_t dir, const char *name, int defer) {
+/* Drop one name.  The public unlink refuses a directory (rmdir keeps ".." and
+ * the link counts right); rename, which fixes those itself, drops a moved
+ * directory's old name through here with dirs_ok set. */
+static int unlink_name(filsys_t *fs, uint32_t dir, const char *name, int defer,
+                       int dirs_ok) {
     filsys_inode_t ddir;
     int rc = read_inode(fs, dir, &ddir);
     if (rc) return rc;
@@ -928,6 +945,8 @@ int filsys_unlink_in(filsys_t *fs, uint32_t dir, const char *name, int defer) {
     if (rc) return rc;
     filsys_inode_t ip;
     if (read_inode(fs, ino, &ip)) return -EIO;
+    if (!dirs_ok && mode_is_dir(fs->fs, &ip))
+        return -EISDIR;
     /* ---- validation/mutation line: no persistent write above ---- */
     rm_desc_t d;
     rc = remove_name(fs, &ddir, name, ino, &ip, defer, &d);
@@ -939,7 +958,17 @@ int filsys_unlink_in(filsys_t *fs, uint32_t dir, const char *name, int defer) {
     return write_inode(fs, ino, &ip);
 }
 
+int filsys_unlink_in(filsys_t *fs, uint32_t dir, const char *name, int defer) {
+    return unlink_name(fs, dir, name, defer, 0);
+}
+
 int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
+    /* rmdir("d/.") would free d while its parent still names it (POSIX: EINVAL);
+     * rmdir("d/..") would remove d's parent from under it. */
+    if (!strcmp(name, "."))
+        return -EINVAL;
+    if (!strcmp(name, ".."))
+        return -ENOTEMPTY;
     filsys_inode_t ddir;
     int rc = read_inode(fs, dir, &ddir);
     if (rc) return rc;
@@ -965,17 +994,18 @@ int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
         if (rc) return rc;
         return write_inode(fs, ino, &tip);
     }
-    /* Orphaned: removing it also drops the child's ".." from the parent. */
-    ddir.nlink--;
+    /* Orphaned: the name goes first, then the directory, whose ".." counted
+     * the parent; the parent's count drops last, so that a crash anywhere
+     * leaves it one high (fsck repairs), never short. */
     rc = dir_remove(fs, &ddir, name);
-    if (rc) {
-        /* rollback: the entry wasn't removed, so undo the in-memory decrement.
-         * This undo is a plain field write -- there is no persistent change to
-         * undo and no failure to represent. */
-        ddir.nlink++;
-        return rc;
+    if (rc) return rc;
+    rc = inode_destroy(fs, ino, &tip);   /* orphaned: truncate, clear, free */
+    if (rc) return rc;
+    if (read_inode(fs, dir, &ddir) == 0 && ddir.nlink > 1) {
+        ddir.nlink--;
+        rc = write_inode(fs, dir, &ddir);
     }
-    return inode_destroy(fs, ino, &tip);   /* orphaned: truncate, clear, free */
+    return rc;
 }
 
 /* Is `anc_ino` an ancestor of directory `dir_ino` (does dir_ino sit in
@@ -1010,6 +1040,10 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
     filsys_inode_t ddir;
     int rc = read_inode(fs, dir, &ddir);
     if (rc) return rc;
+    /* the parent is a directory and the name is free: a second entry of the
+     * same name would hide behind the first */
+    rc = preflight_create(fs, &ddir, name);
+    if (rc) return rc;
     filsys_inode_t ip;
     if (read_inode(fs, src_ino, &ip)) return -EIO;
     /* A directory may be hard-linked (V7 lets the superuser do it), but never
@@ -1019,19 +1053,25 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
         if (a == 1) return -EINVAL;   /* would form a cycle */
         if (a < 0) return a;          /* cannot verify: fail closed */
     }
-    rc = dir_add(fs, &ddir, src_ino, name);
-    if (rc) return rc;
+    /* ---- validation/mutation line: no persistent write above ---- */
+    /* The count goes up before the entry it counts is written, as V7's link()
+     * does (iupdat before wdir).  A crash between the two leaves the count one
+     * high, a leak fsck repairs; the other order left two names on a count of
+     * one, and unlinking either freed an inode the other still named. */
     ip.nlink++;
     filsys_instr_link(src_ino, ip.nlink - 1, ip.nlink);
     rc = write_inode(fs, src_ino, &ip);
+    if (rc)
+        return rc;
+    rc = dir_add(fs, &ddir, src_ino, name);
     if (rc) {
-        /* rollback: the link count didn't persist, so withdraw the name.  Check
-         * dir_remove's result and return it: if the withdrawal also fails, the
-         * name survives with a link count one short -- a C-class inconsistency
-         * fsck repairs, never aliasing. */
-        int rr = dir_remove(fs, &ddir, name);
-        if (rr)
-            return rr;
+        /* rollback: lower the count again, but only once the name is known
+         * not to have landed; otherwise the count stays high (C), never short. */
+        if (withdraw_name(fs, dir, name, src_ino) == 0) {
+            ip.nlink--;
+            filsys_instr_link(src_ino, ip.nlink + 1, ip.nlink);
+            (void)write_inode(fs, src_ino, &ip);   /* failing: one high (C) */
+        }
     }
     return rc;
 }
@@ -1045,7 +1085,10 @@ enum { FS_RENAME_NOREPLACE = 1 };
 int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
                      uint32_t tdir, const char *tname, unsigned int flags, int defer) {
     if (flags & ~FS_RENAME_NOREPLACE) return -EINVAL;   /* EXCHANGE/unknown unsupported */
-    if (sdir == tdir && !strcmp(sname, tname)) return 0;
+    /* "." and ".." name a directory's own links, which rename would break */
+    if (!strcmp(sname, ".") || !strcmp(sname, "..") ||
+        !strcmp(tname, ".") || !strcmp(tname, ".."))
+        return -EINVAL;
 
     filsys_inode_t sdirip;
     int rc = read_inode(fs, sdir, &sdirip);
@@ -1053,6 +1096,8 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
     uint32_t sino;
     rc = dir_lookup(fs, &sdirip, sname, &sino);
     if (rc) return rc;
+    /* a name renamed to itself is a no-op, but only once the name exists */
+    if (sdir == tdir && !strcmp(sname, tname)) return 0;
     filsys_inode_t sip;
     if (read_inode(fs, sino, &sip)) return -EIO;
 
@@ -1060,6 +1105,7 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
 
     filsys_inode_t tdirip;
     if (read_inode(fs, tdir, &tdirip)) return -EIO;
+    if (!mode_is_dir(fs->fs, &tdirip)) return -ENOTDIR;
 
     /* Every check that can fail without mutating goes here, before the first
      * persistent change: a directory must not be renamed into its own subtree
@@ -1139,9 +1185,9 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
         return rc;
     }
 
-    rc = filsys_unlink_in(fs, sdir, sname, 0);
+    rc = unlink_name(fs, sdir, sname, 0, 1);
     if (rc) {
-        filsys_unlink_in(fs, tdir, tname, 0);   /* rollback: withdraw the link just added */
+        unlink_name(fs, tdir, tname, 0, 1);   /* rollback: withdraw the link just added */
         if (had_target) {
             /* rollback: restore the removed target's name and inode (B/C). */
             dir_add(fs, &tdirip, tino, tname);
@@ -1159,32 +1205,15 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
          * (D) -- and unwinding them would itself be a multi-step best-effort
          * that can fail the same way.  The crash-prefix test confirms every
          * prefix here stays alias-free (dup==0) and salvage-recoverable. */
-        if (sdir != tdir) {
-            filsys_inode_t fddir;
-            if (read_inode(fs, sdir, &fddir) == 0) {
-                if (fddir.nlink > 1) fddir.nlink--;
-                rc = write_inode(fs, sdir, &fddir);
-                if (rc) return rc;
-            }
-            /* tdirip was read before filsys_link_in, which rewrote the target
-             * directory's inode (its size grew to hold the new entry).  Re-read
-             * it fresh so we bump nlink without clobbering that update. */
-            if (read_inode(fs, tdir, &tdirip) == 0) {
-                tdirip.nlink++;
-                rc = write_inode(fs, tdir, &tdirip);
-                if (rc) return rc;
-            }
-        }
-        /* Freeing a replaced directory target drops its ".." entry (which points
-         * at tdir), so tdir loses one reference.  In the same-parent case (sdir
-         * == tdir) this is tdir's only change; in the cross-parent case it nets
-         * against the moved directory's ".." bump above, leaving tdir unchanged. */
-        if (tisdir) {
-            if (read_inode(fs, tdir, &tdirip) == 0) {
-                if (tdirip.nlink > 1) tdirip.nlink--;
-                rc = write_inode(fs, tdir, &tdirip);
-                if (rc) return rc;
-            }
+        /* Counts go up before the ".." they count is written, and down only
+         * after it is gone, so every crash prefix leaves a count high (fsck
+         * repairs it), never short.  tdirip was read before filsys_link_in,
+         * which rewrote the target directory's inode (its size grew to hold
+         * the new entry): re-read it so the bump does not clobber that. */
+        if (sdir != tdir && read_inode(fs, tdir, &tdirip) == 0) {
+            tdirip.nlink++;
+            rc = write_inode(fs, tdir, &tdirip);
+            if (rc) return rc;
         }
         filsys_inode_t cip;
         if (read_inode(fs, sino, &cip) == 0) {
@@ -1192,6 +1221,14 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
             if (rc) return rc;
             rc = dir_add(fs, &cip, tdir, "..");
             if (rc) return rc;
+        }
+        if (sdir != tdir) {
+            filsys_inode_t fddir;
+            if (read_inode(fs, sdir, &fddir) == 0) {
+                if (fddir.nlink > 1) fddir.nlink--;
+                rc = write_inode(fs, sdir, &fddir);
+                if (rc) return rc;
+            }
         }
     }
 
@@ -1212,6 +1249,14 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
              * orphan -- a recoverable leak (B), not aliasing. */
             (void)inode_destroy(fs, tino, &tip_saved);
         }
+    }
+    /* A replaced directory's ".." counted tdir; with the directory gone (or
+     * orphaned, deferred) tdir loses that reference.  Lowered last, so that a
+     * crash before it leaves tdir one high, never short. */
+    if (tisdir && read_inode(fs, tdir, &tdirip) == 0 && tdirip.nlink > 1) {
+        tdirip.nlink--;
+        rc = write_inode(fs, tdir, &tdirip);
+        if (rc) return rc;
     }
     return 0;
 }
@@ -1270,6 +1315,8 @@ int filsys_truncate_ino(filsys_t *fs, uint32_t ino, off_t size) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
+    if (mode_is_dir(fs->fs, &ip))
+        return -EISDIR;   /* cutting a directory loses its entries' inodes */
     return truncate_inode(fs, ino, &ip, size);
 }
 

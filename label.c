@@ -551,7 +551,7 @@ int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
 }
 
 int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
-    static char msg[160];
+    static char msg[256];
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
     ed.fd = fd;
@@ -580,6 +580,8 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
         return mask;         /* a label, but damaged: say so, do not guess */
 
     int found = FILSYS_SLICE_NONE, n = 0;
+    int why_slice = -1;          /* the first slice that failed, and why: a */
+    const char *why_first = NULL;   /* refused bad-block table fails them all */
     char list[4 * FILSYS_NSLICE] = "";
     size_t len = 0;
     for (int s = 0; s < FILSYS_NSLICE; s++) {
@@ -587,8 +589,13 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
             continue;
         filsys_detect_t det;
         const char *w = NULL;
-        if (filsys_detect_slice(&det, fd, 0, 0, s, filter, &w) != 0)
+        if (filsys_detect_slice(&det, fd, 0, 0, s, filter, &w) != 0) {
+            if (w && !why_first) {
+                why_first = w;
+                why_slice = s;
+            }
             continue;
+        }
         found = s;
         n++;
         len += (size_t)snprintf(list + len, sizeof list - len, " %d", s);
@@ -608,7 +615,10 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
             filsys_detect(&det, fd, 0, size, filter, &w) == 0)
             return 0;
     }
-    if (n == 0)
+    if (n == 0 && why_first)
+        snprintf(msg, sizeof msg, "%s disk label, but no filesystem in any slice "
+                 "(slice %d: %s)", kind, why_slice, why_first);
+    else if (n == 0)
         snprintf(msg, sizeof msg, "%s disk label, but no filesystem in any slice", kind);
     else
         snprintf(msg, sizeof msg, "%s disk label with filesystems in slices%s; "

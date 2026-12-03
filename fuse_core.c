@@ -286,12 +286,10 @@ int fuse_op_truncate_ino(fuse_ctx_t *c, uint64_t fh, off_t size)
     return filsys_truncate_ino(c->fs, (uint32_t)fh, size);
 }
 
-int fuse_op_utimens(fuse_ctx_t *c, const char *path,
-                      const struct timespec tv[2])
+static const int64_t *utimes_of(const struct timespec tv[2], int64_t t[2])
 {
-    int64_t t[2];
     if (!tv)
-        return filsys_utimens(c->fs, path, NULL);
+        return NULL;
     for (int i = 0; i < 2; i++) {
         if (tv[i].tv_nsec == UTIME_NOW)
             t[i] = FILSYS_UTIME_NOW;
@@ -300,7 +298,32 @@ int fuse_op_utimens(fuse_ctx_t *c, const char *path,
         else
             t[i] = (int64_t)tv[i].tv_sec;
     }
-    return filsys_utimens(c->fs, path, t);
+    return t;
+}
+
+int fuse_op_utimens(fuse_ctx_t *c, const char *path,
+                      const struct timespec tv[2])
+{
+    int64_t t[2];
+    return filsys_utimens(c->fs, path, utimes_of(tv, t));
+}
+
+/* The same three through an open file's handle: an unlinked open file has no
+ * path (nullpath_ok), so fchmod, fchown and futimens reach it this way. */
+int fuse_op_chmod_ino(fuse_ctx_t *c, uint64_t fh, mode_t mode)
+{
+    return filsys_chmod_ino(c->fs, (uint32_t)fh, mode);
+}
+
+int fuse_op_chown_ino(fuse_ctx_t *c, uint64_t fh, uid_t uid, gid_t gid)
+{
+    return filsys_chown_ino(c->fs, (uint32_t)fh, uid, gid);
+}
+
+int fuse_op_utimens_ino(fuse_ctx_t *c, uint64_t fh, const struct timespec tv[2])
+{
+    int64_t t[2];
+    return filsys_utimens_ino(c->fs, (uint32_t)fh, utimes_of(tv, t));
 }
 
 int fuse_op_statfs(fuse_ctx_t *c, struct statvfs *st)

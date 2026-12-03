@@ -73,6 +73,41 @@ static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
     *cxp = cx;
 }
 
+/* A growable vector for the directory pass: grown by alloc-copy-free, as the
+ * engine's allocator has no realloc. */
+typedef struct { uint8_t *v; size_t n, cap, w; } gvec_t;
+
+static void *gvec_push(gvec_t *g) {
+    if (g->n == g->cap) {
+        size_t nc = g->cap ? g->cap * 2 : 64;
+        uint8_t *nv = filsys_alloc(FILSYS_AL_SCRATCH, nc * g->w, 0);
+        if (!nv)
+            return NULL;
+        if (g->v) {
+            memcpy(nv, g->v, g->n * g->w);
+            filsys_free(FILSYS_AL_SCRATCH, g->v, g->cap * g->w);
+        }
+        g->v = nv;
+        g->cap = nc;
+    }
+    return g->v + g->n++ * g->w;
+}
+
+static void gvec_free(gvec_t *g) {
+    if (g->v)
+        filsys_free(FILSYS_AL_SCRATCH, g->v, g->cap * g->w);
+    g->v = NULL;
+    g->n = g->cap = 0;
+}
+
+/* One directory entry name, NUL-padded to the longest any edition stores
+ * (2.11BSD's 63 characters), so that names compare with memcmp. */
+enum { CK_NAMEW = 64 };
+
+static int name_cmp(const void *a, const void *b) {
+    return memcmp(a, b, CK_NAMEW);
+}
+
 int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                         filsys_check_t *rep, int mode)
 {
@@ -189,10 +224,27 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                    rep->inodes - rep->used_inodes, fs->fl.tinode);
             rep->errors++;
         }
+        /* Repaired as System V fsck does ("FREE BLK COUNT WRONG IN SUPERBLK
+         * (SALVAGED)"): the walked counts are the truth.  Only when the free
+         * list itself is whole (nothing missing, nothing twice); otherwise -s
+         * rebuilds the list and the totals with it. */
+        if ((mode & (FILSYS_CK_PREEN | FILSYS_CK_YES)) && !fs->readonly &&
+            !rep->missing_blocks && !rep->dup_blocks &&
+            (rep->free_blocks != fs->fl.tfree ||
+             rep->inodes - rep->used_inodes != fs->fl.tinode)) {
+            fs->fl.tfree = rep->free_blocks;
+            fs->fl.tinode = rep->inodes - rep->used_inodes;
+            if (fs->desc.ops->mark_dirty && fs->desc.ops->mark_dirty(fs) == 0)
+                printf("superblock totals corrected\n");
+        }
     }
 
     /* 5. dcheck: directory link counts. */
     uint8_t *ecount = filsys_alloc(FILSYS_AL_SCRATCH, maxino + 1, 1);
+    /* edges: (directory, subdirectory) pairs, not counting "." and "..", for
+     * the reachability check below; names: one directory's names at a time. */
+    gvec_t edges = { NULL, 0, 0, 2 * sizeof(uint32_t) };
+    gvec_t names = { NULL, 0, 0, CK_NAMEW };
     if (ecount) {
         for (uint32_t ino = 1; ino <= maxino; ino++) {
             filsys_inode_t ip;
@@ -201,15 +253,29 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
             if (state[ino] != FILSYS_IN_IDIR)
                 continue;
             filsys_iter_state_t *it = NULL;
+            names.n = 0;
             if (check_iter_begin(fs, &ip, &it) == 0) {
                 uint32_t dno; const char *name; uint16_t namlen; uint64_t next;
                 int rc;
                 while ((rc = o->dir->dir_iter(it, &dno, &name, &namlen, &next)) == 1) {
-                    if (fmt->synth_dot && name[0] == '.' &&
-                        (namlen == 1 || (namlen == 2 && name[1] == '.')))
+                    int dot = name[0] == '.' &&
+                              (namlen == 1 || (namlen == 2 && name[1] == '.'));
+                    if (fmt->synth_dot && dot)
                         continue;   /* synthesized "." / ".." */
                     if (dno == 0)
                         continue;
+                    uint8_t *nm = gvec_push(&names);
+                    if (nm) {
+                        memset(nm, 0, CK_NAMEW);
+                        memcpy(nm, name, namlen < CK_NAMEW ? namlen : CK_NAMEW - 1);
+                    }
+                    if (!dot && dno <= maxino && state[dno] == FILSYS_IN_IDIR) {
+                        uint32_t *e = gvec_push(&edges);
+                        if (e) {
+                            e[0] = ino;
+                            e[1] = dno;
+                        }
+                    }
                     if (dno > maxino) {
                         printf("%u bad; %u/%.*s\n", dno, ino, (int)namlen, name);
                         rep->errors++;
@@ -232,6 +298,43 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                     rep->errors++;
                 }
                 filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + V7_MAXBSIZE);
+                /* The same name twice in one directory (System V fsck's
+                 * "DUPLICATE ENTRY"): lookup finds only the first. */
+                if (names.n > 1) {
+                    qsort(names.v, names.n, CK_NAMEW, name_cmp);
+                    for (size_t i = 1; i < names.n; i++)
+                        if (!name_cmp(names.v + (i - 1) * CK_NAMEW, names.v + i * CK_NAMEW)) {
+                            printf("dir %u: name \"%s\" appears more than once\n", ino,
+                                   (const char *)(names.v + i * CK_NAMEW));
+                            rep->errors++;
+                        }
+                }
+            }
+        }
+        /* Reachability (System V fsck's pass 3, "UNREF DIR"): every directory
+         * must be found from the root through names other than "." and "..".
+         * A directory renamed into its own subtree, for one, keeps all its link
+         * counts right and is still lost, with everything under it. */
+        if (state[fmt->rootino] == FILSYS_IN_IDIR) {
+            uint8_t *reach = filsys_alloc(FILSYS_AL_SCRATCH, maxino + 1, 1);
+            if (reach) {
+                reach[fmt->rootino] = 1;
+                for (int grew = 1; grew; ) {
+                    grew = 0;
+                    for (size_t i = 0; i < edges.n; i++) {
+                        const uint32_t *e = (const uint32_t *)(edges.v + i * edges.w);
+                        if (reach[e[0]] && !reach[e[1]]) {
+                            reach[e[1]] = 1;
+                            grew = 1;
+                        }
+                    }
+                }
+                for (uint32_t ino = 1; ino <= maxino; ino++)
+                    if (state[ino] == FILSYS_IN_IDIR && !reach[ino]) {
+                        printf("dir %u is not reachable from the root\n", ino);
+                        rep->errors++;
+                    }
+                filsys_free(FILSYS_AL_SCRATCH, reach, maxino + 1);
             }
         }
         for (uint32_t ino = 1; ino <= maxino; ino++) {
@@ -267,13 +370,18 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                 continue;   /* directory/device link counts are synthesized */
             if (fmt->synth_dot && ino == fmt->rootino)
                 continue;   /* root's own link is a synthesized mount point */
-            printf("%u entries=%d link=%d\n", ino, cnt, ip.nlink);
+            printf("%u entries=%d link=%d%s\n", ino, cnt, ip.nlink,
+                   cnt > ip.nlink && !fs_is_dir(fs, &ip) ? " (too low: unsafe)" : "");
+            if (cnt > ip.nlink && !fs_is_dir(fs, &ip))
+                rep->short_links++;
             rep->errors++;
         }
         if (mode & (FILSYS_CK_PREEN | FILSYS_CK_YES | FILSYS_CK_ASK))
             filsys_preen(fs, ecount, state, maxino, mode);
         filsys_free(FILSYS_AL_SCRATCH, ecount, maxino + 1);
     }
+    gvec_free(&edges);
+    gvec_free(&names);
 
     filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
     filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
@@ -283,11 +391,11 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         printf("used blocks=%u  free blocks=%u  missing=%u  dup=%u  inodes=%u/%u used  errors=%u\n",
                rep->used_blocks, rep->free_blocks, rep->missing_blocks,
                rep->dup_blocks, rep->used_inodes, rep->inodes, rep->errors);
-    if (rep->missing_blocks > 0)
-        printf("missing=%u: the free-block list is incomplete -- the dump(8)/restor(8) tape\n"
-               "signature (dump writes the i-list and data blocks but NOT the free list, so a\n"
-               "restored image comes up with s_tfree correct and its free-block chain short).\n"
-               "Rebuild the free list from the block map with `-s` (icheck -s).\n",
+    if (rep->missing_blocks > 0 && !(mode & FILSYS_CK_QUIET))
+        printf("missing=%u: blocks in neither a file nor the free list.  A crash or a\n"
+               "failed write leaves them (a leak, not damage), and so does a disk restored\n"
+               "by restor(8), which writes no free list.  `-s` (icheck -s) rebuilds the\n"
+               "free list from the block map.\n",
                rep->missing_blocks);
     return rep->errors ? -1 : 0;
 }

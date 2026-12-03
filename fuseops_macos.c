@@ -109,15 +109,17 @@ static int fuse_rename(const char *from, const char *to, unsigned int flags)
 
 static int fuse_chmod(const char *path, mode_t mode, struct fuse_file_info *fi)
 {
-    (void)fi;
     fuse_ctx_t c = fuse_ctx();
+    if (fi && fi->fh)
+        return fuse_op_chmod_ino(&c, fi->fh, mode);
     return fuse_op_chmod(&c, path, mode);
 }
 
 static int fuse_chown(const char *path, uid_t uid, gid_t gid, struct fuse_file_info *fi)
 {
-    (void)fi;
     fuse_ctx_t c = fuse_ctx();
+    if (fi && fi->fh)
+        return fuse_op_chown_ino(&c, fi->fh, uid, gid);
     return fuse_op_chown(&c, path, uid, gid);
 }
 
@@ -132,8 +134,9 @@ static int fuse_truncate(const char *path, off_t size, struct fuse_file_info *fi
 static int fuse_utimens(const char *path, const struct timespec tv[2],
                         struct fuse_file_info *fi)
 {
-    (void)fi;
     fuse_ctx_t c = fuse_ctx();
+    if (fi && fi->fh)
+        return fuse_op_utimens_ino(&c, fi->fh, tv);
     return fuse_op_utimens(&c, path, tv);
 }
 

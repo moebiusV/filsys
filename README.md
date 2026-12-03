@@ -233,7 +233,12 @@ out, with 32-bit fields aligned to 2 bytes (magic at 496, not 504); a flat
 image of that layout opens too.  `filsys.5` documents the label, with its
 sources.  Reading and writing are supported, and `mkfs.filsys -a 68k` writes
 the 2-byte-aligned layout.  The tests use disks built by the test
-suite; the contributor checked two real 3B1 disks (67 MB and 186 MB).
+suite.  Real media found and checked with no options (2026-12-03): the
+contributor's two disks (67 MB and 186 MB); the four hard disks prebsd boots
+(a 1024/8/17 disk from the Vintage Computer Federation and three 1400/16/17
+disks from Arnold Robbins); and the 3.51 install floppies 01 to 04 (05 to 12
+are cpio archives, not filesystems).  All are 1024-byte-block filesystems in
+the 2-byte-aligned layout, and fsck finds them clean.
 
 For the editions that carry a superblock magic word (`xenix`, `sysvr2`,
 `sysvr4`), the byte order is **detected from that magic**, so a big-endian
@@ -441,6 +446,7 @@ and V8-family codecs).
 | 32V | 512 | 64 B (8/block) | 13 × 24-bit (LE) | free list | 32-bit | 2 | inode 1 | 16 B |
 | System III | 512 | 64 B (8/block) | 13 × 24-bit (LE) | free list | 32-bit | 2 | inode 1 | 16 B |
 | System V | 512 / 1024 / 2048 / 4096 | 64 B (8/block) | 13 × 24-bit (LE) | free list | 32-bit | 2 | inode 1 | 16 B |
+| UNIX PC / 3B1 | 1024 (512 possible) | 64 B (16/block) | 13 × 24-bit (BE) | free list | 32-bit | 2 | inode 1 | 16 B |
 | Coherent | 512 | 64 B (8/block) | 13 × 24-bit (ME) | free list (interleaved) | 32-bit | 2 | inode 1 | 16 B |
 | Xenix (early) | 1024 | 64 B (16/block) | 13 × 24-bit (LE) | free list (100-entry) | 32-bit | 2 | inode 1 | 16 B |
 | 2.9BSD | 1024 | 64 B (16/block) | 7 × 24-bit (ME) | free list | 32-bit | 2 | inode 1 | 16 B |
@@ -848,11 +854,20 @@ against corrupting an image the emulator has open.
   never point to a structure before initialising it; never reuse a resource
   before nullifying every previous pointer to it (the aliasing invariant,
   `dup == 0`); never reset the last pointer to a live resource before setting a
-  new one.  `crash_prefix_test` proves them over a bounded domain: it learns a
+  new one.  For link counts that means the count goes up before the entry it
+  counts is written and down only after it is gone, so a crash leaves a count
+  too high (a leak fsck repairs), never too low (an inode one unlink away from
+  being freed under a live name; fsck reports it as "too low: unsafe").
+  `crash_prefix_test` checks the rules over a bounded domain: it learns a
   bounded op's write count `W`, then re-runs the op for every prefix `k = 0..W`,
   killing the process after `k` writes, and requires every image to be
-  alias-free and `fsck -s`-recoverable — complete over the operation, not a
-  sample of it.
+  alias-free, every link count at least its entries, and the image
+  `fsck -s`-recoverable — complete over each operation it covers, not a sample
+  of it.  It is only as complete as its list of operations: until 5.0 it had
+  no append to a file whose indirect block was already on disk, and that path
+  wrote the indirect block before the free list (fixed; `append_indirect`);
+  `link`'s count was written after its entry, which the check could not see
+  until it told a low count from a high one (fixed).
 - **`mkdir` is the one non-recoverable crash.**  `mkdir` is non-monotone: its
   inode and `.`/`..` land before the parent's entry (rule 1, correctly), so a
   crash between them orphans the new directory.  `fsck` cannot auto-repair an
@@ -901,6 +916,7 @@ system, source, the bug, what filsys does.  Each is written up, with its
 cost, the code and the test, in [docs/original-bugs.md](docs/original-bugs.md).
 
 - [OB-1](docs/original-bugs.md#ob-1) 2.11BSD `bad144(8)`, `isbad()`: an unsorted table leaves bad sectors unreplaced; filsys sorts it and replaces every one.
+- [OB-18](docs/original-bugs.md#ob-18) 2.11BSD `rename(2)`: replacing a directory leaves the parent one link high, and `rmdir` then refuses it; filsys lowers it.
 - [OB-2](docs/original-bugs.md#ob-2) 2.11BSD `xp.c`: reads the bad-sector table through partition `h`, wrong if `h` is not the whole drive; filsys reads it at its place on the disk.
 - [OB-3](docs/original-bugs.md#ob-3) UNIX PC 3.51 `gd.c`: a bad-block table chain that loops back hangs the open for ever; filsys refuses it.
 - [OB-4](docs/original-bugs.md#ob-4) UNIX PC 3.51 `gd.c`: two bad sectors may share one spare, each overwriting the other; filsys refuses it.
@@ -908,6 +924,7 @@ cost, the code and the test, in [docs/original-bugs.md](docs/original-bugs.md).
 - [OB-7](docs/original-bugs.md#ob-7) V7 `link(2)`: a directory can be linked into its own subtree, a cycle; filsys refuses that link or rename.
 - [OB-8](docs/original-bugs.md#ob-8) V7 `bwrite`/`writei`: a failed write is reported as done; filsys returns the error and unwinds.
 - [OB-9](docs/original-bugs.md#ob-9) 32V, System III: `s_tfree`/`s_tinode` go stale; filsys counts them afresh.
+- [OB-17](docs/original-bugs.md#ob-17) V6, V7 `iget`: a failed inode read frees the inode through a stale link count, and can overwrite it (V7) or its whole block (V6); filsys returns EIO and writes nothing.
 - [OB-14](docs/original-bugs.md#ob-14) V7, 32V `icheck -s`: counts the list's closing 0 as a free block, so `s_tfree` is one too high; filsys counts the blocks.
 - [OB-15](docs/original-bugs.md#ob-15) V7, 32V `icheck -s`: writes `s_tinode` as 0; filsys counts the free inodes.
 - [OB-16](docs/original-bugs.md#ob-16) V7, 32V `icheck -s`: never frees the last block when `s_fsize - 1` is a multiple of `s_n`; filsys frees it.
@@ -1145,8 +1162,10 @@ different architecture — one `filsys_desc_t` descriptor and a single
 `filsys_ops` vtable across fifteen editions, plus an in-process `fsck` — and
 wider coverage (PDP-7 through V10, 32V, Coherent, Xenix, System III/V), where
 retro-fuse ships four separate per-edition C APIs and no in-process checker.
-`docs/retro-fuse-comparison.md` grades retro-fuse's genuine V7 core against
-filsys's own test suite.
+`docs/comparison.md` runs retro-fuse's four editions and
+[FUSE-sysv](https://codefloe.com/mk2s/FUSE-sysv.git) (a UNIX PC System V
+driver in Zig) against filsys under the same crashes, faults, random
+operation sequences and real disks, and lists what filsys learned from them.
 
 Every format table in this document was read out of code, tape, or image that
 these people recovered or released; our project would not exist without their

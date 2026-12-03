@@ -151,6 +151,7 @@ typedef struct filsys_desc {
     uint8_t     noprobe;            /* 1 = findfs cannot detect this format yet (probe pending) */
     /* on-disk type field (V6/V7/BSD211 family); 0 for V1/PDP-7 */
     uint16_t    ifmt, ifdir, ifreg, ifchr, ifblk, iflnk, ifsock, ifmpc, ifmpb;
+    uint16_t    ififo;              /* named pipe: System III/V, Xenix, Coherent */
     /* mode conversion (NULL = derive from the constants above) */
     mode_t   (*to_posix_mode)(const struct filsys_edition *, const filsys_inode_t *);
     int      (*is_dir)(const struct filsys_edition *, const filsys_inode_t *);

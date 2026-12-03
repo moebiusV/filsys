@@ -142,6 +142,14 @@ superblock free list, the inode table, and the buffer cache, and editing the
 image behind it leaves those stale.
 .IR sync (8)
 inside the guest before halting flushes its buffers.
+.PP
+A simulator grows a disk file only as far as the guest has written to it, so
+the file can end before the last filesystem in it does (simh's RP06 under
+System V Release 2 stops six blocks short of
+.IR /usr ).
+filsys accepts a filesystem whose last sixteenth at most is missing from the
+file, and reads that part as zeros, as the simulator does; writing there
+extends the file.  A superblock claiming more is taken as damaged and refused.
 .SH EXAMPLES
 .RS
 .nf
@@ -434,7 +442,7 @@ and
 .I fblk
 differ in layout; every other structure differs from V7 only in byte order.
 .SS Coherent
-The Mark Williams Coherent filesystem is V7 with three changes, none of which
+The Mark Williams Coherent filesystem is V7 with four changes, none of which
 touches the inode or directory entry (they are byte-identical to V7).  The
 superblock keeps the 2-byte packing of V7 (not 32V's 4-byte alignment) but
 widens the free cache to 64 entries, so
@@ -472,6 +480,15 @@ It is applied only when building (mkfs) or rebuilding
 .RB ( fsck\ \-s )
 the free list; the free list and inode addresses store the resulting physical
 (interleaved) block numbers, so the read/write path needs no runtime mapping.
+.PP
+The free chain ends differently.  V7 ends it with a 0 in the first slot of
+the last list; Coherent's
+.I bfree
+(coh.386/fs2.c) puts a block freed into an empty list at the end of the chain
+with a count of 0, and counts that block free;
+.I balloc
+hands it out and then has nothing left.  filsys reads both ends and writes
+Coherent's.
 .SS Xenix
 SCO Xenix is V7-shaped at 1024-byte blocks with three differences: the byte
 order is little-endian throughout (like 32V), the superblock keeps the 2-byte

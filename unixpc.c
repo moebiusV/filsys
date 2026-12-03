@@ -19,7 +19,9 @@
 enum {
     UNIXPC_NEWPART = 0x08,
     UNIXPC_BBT_CELLS = 128,          /* 1024 / 8 */
-    UNIXPC_BBT_MAX = 128             /* HDMAXBADBLK: one block of entries */
+    /* HDMAXBADBLK is 128, but gdldbbtbl fills bb[] from j = 1 ("Do not use
+     * entry zero"), so the driver holds 127 bad blocks */
+    UNIXPC_BBT_MAX = 127
 };
 
 struct unixpc_bad {
@@ -204,6 +206,14 @@ static int bbt_block(struct unixpc_map *m, const uint8_t *blk, uint16_t *next_ou
     *end = 0;
     uint32_t ntracks = (uint32_t)m->vhb.cyls * m->vhb.heads;
     for (int i = 1; i < UNIXPC_BBT_CELLS; i++) {
+        /* The driver tests j < szbb before it looks at a cell: once 127 are
+         * held it reads no more, says "Bad block table overflow" if another
+         * block follows, and the caller ignores that ((void)gdldbbtbl): the
+         * 127 stay in force and the disk is used.  So does this. */
+        if (m->nbad == UNIXPC_BBT_MAX) {
+            *end = 1;
+            break;
+        }
         const uint8_t *p = blk + i * 8;
         uint16_t cyl = bo_get16be(p), bad = bo_get16be(p + 2), alt = bo_get16be(p + 4);
         if (cyl == 0 && bad == 0) {
@@ -229,12 +239,12 @@ static int bbt_block(struct unixpc_map *m, const uint8_t *blk, uint16_t *next_ou
         }
         if (dup)
             continue;
-        if (m->nbad == UNIXPC_BBT_MAX)
-            return fail(why, "bad block table overflow");
         m->bad[m->nbad].bad_lba = bad_lba;
         m->bad[m->nbad].alt_lba = alt_lba;
         m->nbad++;
     }
+    if (m->nbad == UNIXPC_BBT_MAX)
+        *end = 1;   /* full after this block: the driver reads no further */
     if (why)
         *why = NULL;
     return 0;

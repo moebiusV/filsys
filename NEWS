@@ -55,6 +55,64 @@ fillers moved to the FUSE frontend.
   `s_tfree`/`s_tinode`, which it used to leave stale, and avoids three bugs
   of `icheck -s` (OB-14 to OB-16).  `mkfs.filsys` writes V7's `s_m`/`s_n`
   defaults, 3 and 500, for V7 and 32V; it wrote 1 and 1.
+- Autodetection checked against every disk prebsd boots, which found three
+  faults.  Coherent ends its free chain with a block whose count is 0 (its
+  kernel's `bfree`, `coh.386/fs2.c`); filsys took that for damage, so none of
+  the four Coherent 4.10 floppies was found without `-v coherent`.  Now the
+  probe accepts it and filsys ends a Coherent chain the same way.  `findfs`
+  stepped one block past the end of a filesystem it had found, so System V
+  R2's `/usr`, which starts where its root ends, was never seen.  And a
+  filesystem that runs past the end of its image file, as simh leaves a
+  disk the guest never wrote to the end, was refused: up to 1/16 of it may
+  now be missing, and that part reads as zeros.
+- Six faults found by comparing filsys with retro-fuse and FUSE-sysv under
+  crashes, races and refused operations (docs/comparison.md):
+  - A crash while a file grew through an indirect block could leave a block
+    both in the file and on the free list: the indirect block was written
+    before the free list.  The free list is now flushed first, as it already
+    was before an inode write; the crash suite's new append_indirect mutator
+    shows the old order failing at 140 crash points and the new one at none.
+  - V7 statfs read s_tfree and s_tinode, which no V7 kernel keeps, so df on
+    a disk V7 had written showed stale totals; it counts them now.
+  - fsck reports a directory that cannot be reached from the root, and a name
+    that appears twice in one directory.
+  - The library refused too little: a link onto an existing name, a rename
+    into a regular file, rmdir or rename of "." or "..", and write, truncate
+    or unlink of a directory each damaged the volume; they now fail with
+    EEXIST, ENOTDIR, EINVAL, ENOTEMPTY or EISDIR.  A rename of a missing name
+    to itself is ENOENT.
+  - Under FUSE, a write, link, unlink, rename, chmod, chown, truncate or
+    utimens through one name of a hard-linked file left the other names'
+    cached attributes stale, so a read through another name stopped at the
+    old size.  mount.filsys now invalidates the other names (FUSE3).
+    chmod, chown and utimens on an open file go through its handle, so
+    fchmod of an unlinked open file works.
+  - Link counts were written after the entries they count, as no original
+    did: link wrote the new name first, so a crash between the two writes
+    left two names on a count of one, and unlinking either freed an inode
+    the other still named.  link, mkdir, rmdir and rename now raise a count
+    before its entry is written and lower it after the entry is gone, so a
+    crash leaves a count high (fsck repairs it), never low.  fsck marks a
+    low count "too low: unsafe", and the crash suite fails on one.
+  - fsck explained every leaked block as the mark of a dump/restor tape; it
+    now names a crash or a failed write as the usual cause.
+  - System V's s_tinode fell one short for every inode freed while the
+    free-inode cache was full (100 creates and unlinks made it 100 low).
+    System V counts every freed inode; so does filsys.  fsck -p and -y now
+    correct wrong s_tfree and s_tinode, as System V's fsck does.
+  - Named pipes on System III, System V, Xenix and Coherent: mkfifo makes
+    one (type 010000, Coherent's IFPIPE), and a FIFO another system wrote
+    is shown as a FIFO, not a regular file.  V7 and the BSDs still refuse.
+  - The UNIX PC bad-block table holds 127 entries, as the 3.51 driver does
+    (cell 0 is not used), not 128; a full table stops the load and the disk
+    is used, as the driver ignores its own overflow report.
+  - A label whose slices cannot be read now says why ("two bad blocks share
+    one alternate") with no slice named, not only "no filesystem in any
+    slice".
+- docs/original-bugs.md: OB-17, V6 and V7 iget, where a failed inode read
+  can wipe a live inode (V7) or its whole block (V6); OB-18, 2.11BSD rename
+  over a directory, which leaves the parent one link high.  OB-13 corrected:
+  the 3.51 driver holds 127 bad blocks, not 128.
 - docs/original-bugs.md, linked from the README: the bugs of the original
   sources that filsys does not have, one line each in the README.
 - The UNIX PC bad-block table is read as the 3.51 driver reads it: the

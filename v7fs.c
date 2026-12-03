@@ -143,15 +143,15 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
         ;   /* totals already read by v8_sb_decode */
     else if (fs->desc.isize_count)
         v6_count_free(fs, &fs->fl.tfree, &fs->fl.tinode);
-    else if (!fs->desc.pack4 || fs->desc.magic) {
+    else if ((!fs->desc.pack4 || fs->desc.magic) && !v7_icheck_edition(fs)) {
         int toff = sb_tfree_off(fs->desc.pack4, fs->desc.nicfree, fs->desc.has_dinfo);
         fs->fl.tfree  = fs->desc.bo->get32(sb + toff);
         fs->fl.tinode = fs->desc.bo->get16(sb + toff + 4);
     } else {
-        /* 32V and System III (pack4, no magic): the s_tfree/s_tinode words sit at
-         * the pack4 offset but are unmaintained on historical media, so recompute
-         * them from the free list and i-list -- exactly what the V6 branch above
-         * does for its layout. */
+        /* V7, 32V and System III: the s_tfree/s_tinode words are there but no
+         * kernel of theirs keeps them (only icheck -s and mkfs write them, OB-9),
+         * so statfs would report a stale total; recompute them from the free list
+         * and i-list -- exactly what the V6 branch above does for its layout. */
         v7_count_free(fs, &fs->fl.tfree, &fs->fl.tinode);
     }
     if (v7_icheck_edition(fs)) {
@@ -187,13 +187,14 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
     uint64_t rawsize = 0;
     int sized = filsys_dev_size(fs->fd, &rawsize) == 0;
     uint64_t limit = fs->io_state ? fs->imgsize : rawsize;
+    uint64_t end = fs->base + (uint64_t)fs->fsize * fs->desc.bsize;
     if (!sized ||
         fs->isize < (fs->desc.isize_count ? 1 : 2) ||
-        fs->base + (uint64_t)fs->fsize * fs->desc.bsize > limit ||
+        (fs->io_state ? end > limit : !filsys_fits_image(end, limit)) ||
         fs->fsize <= v7_data_first(fs))
         return open_fail(fs, -EINVAL);
     if (!fs->io_state)
-        fs->imgsize = rawsize;
+        fs->imgsize = end > rawsize ? end : rawsize;
     return 0;
 }
 
@@ -245,7 +246,16 @@ int v7fs_mark_clean(filsys_edition_t *fs) {
  * implementation without touching the format code. */
 static int io_file_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
     ssize_t r = pread(fs->fd, buf, n, off);
-    return r == (ssize_t)n ? 0 : -EIO;
+    if (r == (ssize_t)n)
+        return 0;
+    /* Past the end of a file that stops short of its filesystem (see
+     * filsys_fits_image): the blocks the simulator never wrote are zeros.
+     * filsys_check_range has already kept off within the filesystem. */
+    if (r >= 0) {
+        memset((uint8_t *)buf + r, 0, n - (size_t)r);
+        return 0;
+    }
+    return -EIO;
 }
 static int io_file_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
     ssize_t r = pwrite(fs->fd, buf, n, off);
@@ -615,6 +625,14 @@ static int probe_walk_chain(filsys_edition_t *fmt, const filsys_io_t *io,
             *why = "chain read error"; break;
         }
         uint32_t nfree = fb_free == 4 ? g32(buf + 0) : g16(buf + 0);
+        /* Coherent ends its chain with a block whose count is 0: its bfree
+         * writes the first block freed into an empty list that way, and
+         * balloc stops there (coh.386/fs2.c).  The V7 family ends with a 0
+         * entry instead, so a count of 0 is damage there. */
+        if (nfree == 0 && nicfree == V7_COH_NICFREE) {
+            (*segs)++;
+            break;
+        }
         if (nfree < 1 || nfree > (uint32_t)nicfree) { *why = "bad segment nfree"; break; }
         int bad = 0;
         next = 0;
@@ -883,7 +901,7 @@ static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io,
     if (nfree > fmt->desc.nicfree || ninode > V7_NICINOD)
         return 0;
     uint32_t fsz = fmt->desc.bo->get32(sb + sb_fsize_off(fmt->desc.pack4));
-    if (fsz <= isz || base + (uint64_t)fsz * bsize > nbytes)
+    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * bsize, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
         uint32_t fb = fmt->desc.bo->get32(sb + free_off + 4 * i);
@@ -967,7 +985,7 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
     if (nfree > fmt->desc.nicfree || ninode > V7_NICINOD)
         return 0;
     uint32_t fsz = g32(sb + fsize_off);
-    if (fsz <= isz || base + (uint64_t)fsz * bsz > nbytes)
+    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * bsz, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
         uint32_t fb = g32(sb + free_off + 4 * i);
@@ -1017,7 +1035,7 @@ static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io,
     uint16_t ninode = bo_get16le(sb + 0x198);
     if (isz < 3 || fsz <= isz || nfree > V7_XEN_NICFREE || ninode > V7_NICINOD)
         return 0;
-    if (base + (uint64_t)fsz * 1024 > nbytes)
+    if (!filsys_fits_image(base + (uint64_t)fsz * 1024, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
         uint32_t fb = bo_get32le(sb + 8 + 4 * i);
@@ -1061,7 +1079,7 @@ static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io,
     if (nfree > V7_NICFREE || ninode > V7_NICINOD)
         return 0;
     uint32_t fsz = bo_get32me(sb + 2);
-    if (fsz <= isz || base + (uint64_t)fsz * 1024 > nbytes)
+    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * 1024, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
         uint32_t fb = bo_get32me(sb + 8 + 4 * i);
@@ -1150,7 +1168,7 @@ static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
     uint16_t nfree = bo_get16le(sb + 4);
     uint16_t ninode = bo_get16le(sb + 206);
     if (fsz <= isz || nfree > V6_NICFREE || ninode > V6_NICINOD ||
-        base + (uint64_t)fsz * 512 > nbytes)
+        !filsys_fits_image(base + (uint64_t)fsz * 512, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
         uint16_t fb = bo_get16le(sb + 6 + 2 * i);

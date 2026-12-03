@@ -21,6 +21,8 @@
  * `name` hold the two halves (the name need only hold up to 63 bytes + NUL). */
 static int split_path(const char *path, char *dir, size_t dirsz,
                       char *name, size_t namesz) {
+    if (!path)
+        return -ESTALE;
     const char *slash = strrchr(path, '/');
     if (!slash)
         return -EINVAL;
@@ -45,6 +47,10 @@ static int split_path(const char *path, char *dir, size_t dirsz,
  * root via filsys_walk. */
 static int path_lookup(filsys_t *fs, const char *path, uint32_t *ino,
                        filsys_inode_t *ip) {
+    /* NULL: a FUSE request for a file that has no name any more (nullpath_ok);
+     * only an open handle can reach it */
+    if (!path)
+        return -ESTALE;
     if (path[0] != '/')
         return -EINVAL;
     uint32_t cur = filsys_rootino(fs);
@@ -182,12 +188,14 @@ int filsys_link(filsys_t *fs, const char *from, const char *to) {
 }
 
 int filsys_rename(filsys_t *fs, const char *from, const char *to, unsigned int flags, int defer) {
-    if (!strcmp(from, to))
-        return 0;
+    /* the same path twice is a no-op only if it exists: filsys_rename_in
+     * looks the name up first */
     char fdir[PATH_MAX], fname[64];
-    split_path(from, fdir, sizeof(fdir), fname, filsys_namemax(fs) + 1);
+    int rc = split_path(from, fdir, sizeof(fdir), fname, filsys_namemax(fs) + 1);
+    if (rc)
+        return rc;
     char tdir[PATH_MAX], tname[64];
-    int rc = split_path(to, tdir, sizeof(tdir), tname, filsys_namemax(fs) + 1);
+    rc = split_path(to, tdir, sizeof(tdir), tname, filsys_namemax(fs) + 1);
     if (rc)
         return rc;
     filsys_inode_t fddir;
