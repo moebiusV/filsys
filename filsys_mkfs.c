@@ -120,15 +120,37 @@ static void seed_root(filsys_edition_t *fs)
     fs->desc.ops->inode->write_inode(fs, fs->desc.rootino, &ip);
 }
 
-static uint32_t seed_v7(filsys_edition_t *fs)
+/* The bad blocks of this mkfs run (sorted, data area only) and, when they
+ * overflow the direct slots, the indirect block that lists the rest. */
+static uint32_t *mkfs_bad, mkfs_nbad, mkfs_badind;
+
+/* Inode 1, the bad-block file, as V7's mkfs and badsect leave it: a regular
+ * file owning the bad blocks, so no free list ever holds them. */
+static void seed_badino(filsys_edition_t *fs, uint32_t mode)
 {
     filsys_inode_t ip;
-
-    /* inode 1: the (empty) bad-block file, as V7's mkfs writes */
     memset(&ip, 0, sizeof ip);
-    ip.ino = 1;
-    ip.mode = fs->desc.ifreg;
-    fs->desc.ops->inode->write_inode(fs, 1, &ip);
+    ip.ino = fs->desc.badino;
+    ip.mode = mode;
+    ip.size = (uint64_t)mkfs_nbad * fs->desc.bsize;
+    uint32_t nd = fs->desc.ndaddr;
+    for (uint32_t i = 0; i < mkfs_nbad && i < nd; i++)
+        ip.addr[i] = mkfs_bad[i];
+    if (mkfs_nbad > nd) {
+        uint8_t ib[V7_MAXBSIZE];
+        memset(ib, 0, fs->desc.bsize);
+        for (uint32_t i = nd; i < mkfs_nbad; i++)
+            v7_ind_put(fs, ib, i - nd, mkfs_bad[i]);
+        fs->desc.ops->write_block(fs, mkfs_badind, ib);
+        ip.addr[nd] = mkfs_badind;
+    }
+    fs->desc.ops->inode->write_inode(fs, fs->desc.badino, &ip);
+}
+
+static uint32_t seed_v7(filsys_edition_t *fs)
+{
+    /* inode 1: the bad-block file, as V7's mkfs writes */
+    seed_badino(fs, fs->desc.ifreg);
 
     seed_root(fs);
     return 2;
@@ -174,11 +196,9 @@ static uint32_t seed_bsd211(filsys_edition_t *fs)
     filsys_inode_t ip;
     uint8_t lf[BSD211_BSIZE];
 
-    /* inode 1: reserved (empty regular file), as BSD's mkfs writes */
-    memset(&ip, 0, sizeof ip);
-    ip.ino = 1;
-    ip.mode = BSD211_IFREG;
-    fs->desc.ops->inode->write_inode(fs, 1, &ip);
+    /* inode 1: reserved (a regular file), as BSD's mkfs writes; it holds
+     * the bad blocks */
+    seed_badino(fs, BSD211_IFREG);
 
     /* lost+found (inode 3): two 512-byte directory blocks */
     uint32_t lfb;
@@ -289,6 +309,8 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
     uint8_t zb[V7_MAXBSIZE] = {0};
     for (uint32_t b = 2; b < v7_data_first(fs); b++)
         fs->desc.ops->write_block(fs, b, zb);
+    if (mkfs_nbad && v7_data_first(fs) + mkfs_nbad + 2 >= fs->desc.ops->data_end(fs))
+        return fail("%u bad blocks leave no room for the filesystem\n", mkfs_nbad);
 
     /* Build the free list by reusing the check driver's salvage op, which
      * applies the per-edition interleave (Coherent maptab / V6 stride / none)
@@ -297,6 +319,28 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
     uint8_t *bmap = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)(nblk + 7) / 8, 1);
     if (!bmap)
         return fail("out of memory\n");
+    /* The bad blocks, and the indirect block listing them, are used. */
+    uint32_t df = v7_data_first(fs);
+    if (mkfs_nbad > fs->desc.ndaddr) {
+        mkfs_badind = 0;
+        for (uint32_t b = df + nblk; b-- > df; ) {
+            uint32_t i = 0;
+            while (i < mkfs_nbad && mkfs_bad[i] != b)
+                i++;
+            if (i == mkfs_nbad) {
+                mkfs_badind = b;
+                break;
+            }
+        }
+        if (!mkfs_badind) {
+            filsys_free(FILSYS_AL_SCRATCH, bmap, (size_t)(nblk + 7) / 8);
+            return fail("no block left for the bad-block list\n");
+        }
+        bmap[(mkfs_badind - df) >> 3] |= (uint8_t)(1u << ((mkfs_badind - df) & 7));
+    }
+    for (uint32_t i = 0; i < mkfs_nbad; i++)
+        if (mkfs_bad[i] >= df && mkfs_bad[i] - df < nblk)
+            bmap[(mkfs_bad[i] - df) >> 3] |= (uint8_t)(1u << ((mkfs_bad[i] - df) & 7));
     filsys_chkctx_t cx;
     memset(&cx, 0, sizeof cx);
     cx.bmap = bmap;
@@ -565,6 +609,76 @@ static int mkfs_pdp7(filsys_edition_t *fs, const word_codec_t *word)
 static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
                     const filsys_mkfs_opts_t *opts, uint64_t *written);
 
+static int cmp_u32(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* The bad blocks: opts->bad, and with opts->scan every block of the volume
+ * that cannot be read (as mke2fs -c runs badblocks).  A bad block where the
+ * boot block, superblock or i-list must go is fatal, as it was to V7's mkfs;
+ * a data block goes into the bad-block inode.  Sets mkfs_bad/mkfs_nbad. */
+static int bad_list(filsys_edition_t *fs, const struct mkfs_fmt *hook,
+                    const filsys_mkfs_opts_t *opts)
+{
+    uint32_t blocks = opts->blocks;
+    uint32_t cap = opts->nbad + (opts->scan ? 64 : 0);
+    if (!opts->nbad && !opts->scan)
+        return 0;
+    if (!fs->desc.badino)
+        return fail("this edition has no bad-block inode for a bad-block list\n");
+    mkfs_bad = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)(cap ? cap : 1) * sizeof *mkfs_bad, 1);
+    if (!mkfs_bad)
+        return fail("out of memory\n");
+    mkfs_nbad = 0;
+    for (uint32_t i = 0; i < opts->nbad; i++)
+        mkfs_bad[mkfs_nbad++] = opts->bad[i];
+    if (opts->scan) {
+        uint8_t buf[V7_MAXBSIZE];
+        for (uint32_t b = 0; b < blocks; b++) {
+            if (fs->io->read(fs, buf, fs->desc.bsize,
+                             (off_t)b * fs->desc.bsize + (off_t)fs->base) == 0)
+                continue;
+            if (mkfs_nbad == cap) {
+                uint32_t *n = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)cap * 2 * sizeof *n, 1);
+                if (!n)
+                    return fail("out of memory\n");
+                memcpy(n, mkfs_bad, (size_t)cap * sizeof *n);
+                filsys_free(FILSYS_AL_SCRATCH, mkfs_bad, (size_t)cap * sizeof *n);
+                mkfs_bad = n;
+                cap *= 2;
+            }
+            mkfs_bad[mkfs_nbad++] = b;
+        }
+    }
+    qsort(mkfs_bad, mkfs_nbad, sizeof *mkfs_bad, cmp_u32);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < mkfs_nbad; i++)
+        if (n == 0 || mkfs_bad[n - 1] != mkfs_bad[i])
+            mkfs_bad[n++] = mkfs_bad[i];
+    mkfs_nbad = n;
+    /* where the data area starts: the i-list size the hook will choose */
+    uint32_t ipb = fs->desc.bsize / fs->desc.inode_size;
+    uint32_t saved = fs->isize;
+    fs->isize = hook->isize(blocks, ipb) & 0xFFFFu;
+    uint32_t df = v7_data_first(fs);
+    fs->isize = saved;
+    for (uint32_t i = 0; i < mkfs_nbad; i++) {
+        if (mkfs_bad[i] >= blocks)
+            return fail("bad block %u is past the end of the filesystem (%u blocks)\n",
+                        mkfs_bad[i], blocks);
+        if (mkfs_bad[i] < df)
+            return fail("bad block %u is in the boot block, superblock or i-list "
+                        "(blocks 0-%u): no filesystem can be made here\n",
+                        mkfs_bad[i], df - 1);
+    }
+    if (mkfs_nbad > fs->desc.ndaddr + fs->desc.nindir)
+        return fail("%u bad blocks: the bad-block inode holds at most %u\n",
+                    mkfs_nbad, fs->desc.ndaddr + fs->desc.nindir);
+    return 0;
+}
+
 /* Every failure, early or late, reports through *errmsg. */
 int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
                 const filsys_mkfs_opts_t *opts, uint64_t *written,
@@ -646,7 +760,13 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
             (uint64_t)opts->blocks * fs.desc.bsize > opts->via->imgsize)
             return fail("%u blocks do not fit in the slice (%llu bytes)\n",
                         opts->blocks, (unsigned long long)opts->via->imgsize);
-        rc = mkfs_common(&fs, hook, opts->blocks, opts->boot);
+        rc = bad_list(&fs, hook, opts);
+        if (rc == 0)
+            rc = mkfs_common(&fs, hook, opts->blocks, opts->boot);
+        filsys_free(FILSYS_AL_SCRATCH, mkfs_bad,
+                    (size_t)(mkfs_nbad ? mkfs_nbad : 1) * sizeof *mkfs_bad);
+        mkfs_bad = NULL;
+        mkfs_nbad = 0;
         *written = (uint64_t)fs.fsize * fs.desc.bsize;
     }
 

@@ -206,6 +206,10 @@ typedef struct {
     const filsys_geom_t *geom;  /* V8-family geometry, or NULL */
     uint16_t      m, n;      /* Coherent interleave (s_m/s_n) */
     const void   *boot;      /* boot block bytes (one block), or NULL */
+    const uint32_t *bad;     /* bad blocks (filesystem block numbers), put in
+                              * the bad-block inode and kept off the free list */
+    uint32_t      nbad;
+    int           scan;      /* read every block first; add the unreadable */
     const filsys_edition_t *via;  /* a bound slice (filsys_label_bind), or
                                    * NULL: its transport, fd and length are
                                    * used, and io/fd/base are ignored */

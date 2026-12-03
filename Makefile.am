@@ -67,7 +67,9 @@ findfs_filsys_SOURCES = findfs.filsys.c
 findfs_filsys_LDADD = libfilsys.a
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-mkfs_filsys_SOURCES = mkfs.filsys.c
+# the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;
+# hbnf is not needed to build: see make regen-parsers below)
+mkfs_filsys_SOURCES = mkfs.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
 mkfs_filsys_LDADD = libfilsys.a
 mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
@@ -77,7 +79,7 @@ fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
 
-EXTRA_DIST = test.sh fetch.sh VERSIONING.md ROADMAP.md \
+EXTRA_DIST = grammars/badblocks.hbnf tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	conformance/fuse-conformance.c conformance/fuse-conformance-fuse2.c \
 	conformance/conformance-client.c conformance/run.sh \
 	fuzz/filsys-fuzz.c
@@ -193,3 +195,9 @@ release-check: dist
 	  else echo "  FAIL  $$name (want $$want, got $$got)" >&2; fail=1; fi; \
 	done; \
 	[ $$fail = 0 ] && echo "release-check: OK" || { echo "release-check: MISMATCH" >&2; exit 1; }
+
+# Regenerate the parsers from their grammars (a maintainer's job, never part of `all`):
+#     make regen-parsers HBNF=/path/to/hbnf HBNF_TEMPLATES=/path/to/hbnf/templates
+regen-parsers:
+	HBNF='$(HBNF)' HBNF_TEMPLATES='$(HBNF_TEMPLATES)' '$(srcdir)/tools/regen-parsers.sh'
+.PHONY: regen-parsers

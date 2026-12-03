@@ -1,0 +1,105 @@
+; badblocks -- the bad-block list mkfs.filsys -l reads, as an hbnf grammar.
+;
+; This is the source of badblocks_list.c, which was generated from it by the hbnf parser
+; generator meta compiler (https://github.com/moebiusV/hbnf).  The package does not need hbnf to
+; be built: the generated file is committed.  Regenerate it with
+;
+;     make regen-parsers HBNF=/path/to/hbnf HBNF_TEMPLATES=/path/to/hbnf/templates
+;
+; which runs tools/regen-parsers.sh; in short
+;
+;     hbnf grammars/badblocks.hbnf --backend=c > badblocks_list.c
+;
+; and the runtime it links, hbnf's runtime/hbnf_conf.c and hbnf_conf.h, are copied unchanged.
+;
+; The format is the output of badblocks(8) (e2fsprogs), which mke2fs -l reads: block numbers in
+; decimal, one to a line (a statement ends at the end of its line); blank lines are skipped and
+; `#` starts a comment to the end of the line.  A number is a block of the filesystem, in its block size.  The
+; meaning is in mkfs.filsys(1), -l.
+
+language C
+prefix none
+statements
+keywords {
+}
+layout tailq
+whitespace ws
+{
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <sys/queue.h>
+#include "badblocks_list.h"
+#include "hbnf_conf.h"
+
+/* the list being filled in (badblocks_list_parse sets it) */
+static struct badblocks_list *list;
+}
+
+list  = | list block
+block = int
+
+; every number, in the order of the file
+action list {
+    long long v = (long long)n->block;
+    if (v < 0 || v > 0xffffffffLL) {
+        bind_error("a block number is 0 to 4294967295");
+        continue;
+    }
+    if (list->n == list->cap) {
+        size_t cap = list->cap ? 2 * list->cap : 64;
+        uint32_t *b = realloc(list->block, cap * sizeof *b);
+        if (b == NULL) {
+            bind_error("out of memory");
+            return;
+        }
+        list->block = b;
+        list->cap = cap;
+    }
+    list->block[list->n++] = (uint32_t)v;
+}
+
+; -- lexical rules (RFC 5234 appendix B.1 classes; obconf's comment and blank rules) --------
+
+DIGIT  = 0x30..0x39
+SP     = 0x20
+HTAB   = 0x09
+LF     = 0x0A
+CR     = 0x0D
+
+int = 1*DIGIT | "-" 1*DIGIT
+
+; `#` to the end of the line
+comment      = "#" *comment_char
+comment_char = 0x01..0x09 | 0x0B..0x10FFFF
+
+ws = SP | HTAB | CR | LF | comment
+
+{
+#define HBNF_CONF_RUN
+#include "hbnf_conf.h"
+
+static void badblocks_list_error(size_t line, const char *msg) {
+    size_t l, col, off;
+    int k = 0;
+    if (sscanf(msg, "%zu:%zu:%zu: %n", &l, &col, &off, &k) >= 3 && k > 0)
+        fprintf(stderr, "%s:%s\n", conf_file ? conf_file : "bad-block list", msg);
+    else if (line)
+        fprintf(stderr, "%s:%zu: %s\n", conf_file ? conf_file : "bad-block list", line, msg);
+    else
+        fprintf(stderr, "%s: %s\n", conf_file ? conf_file : "bad-block list", msg);
+}
+
+int badblocks_list_parse(const char *path, struct badblocks_list *l) {
+    memset(l, 0, sizeof *l);
+    list = l;
+    conf_error = badblocks_list_error;
+    return hbnf_conf_run(path) == -1 ? -1 : 0;
+}
+
+void badblocks_list_free(struct badblocks_list *l) {
+    free(l->block);
+    memset(l, 0, sizeof *l);
+}
+}

@@ -47,6 +47,7 @@
 #include "filsys_ops.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
+#include "badblocks_list.h"
 
 enum { A_MAGIC1 = 0407 };  /* V7 normal a.out magic (boot block) */
 
@@ -181,10 +182,12 @@ int main(int argc, char **argv)
     const char *geom_spec = NULL; /* -g: V8-family blocksize/freemap/byteorder */
     uint16_t m = 1, n = 1;        /* coherent interleave (s_m/s_n) */
     int slice = FILSYS_SLICE_NONE; /* -S: a slice of a labelled disk */
+    const char *badfile = NULL;   /* -l: a list of bad blocks */
+    int scan = 0;                 /* -c: read every block, add the unreadable */
     int off_set = 0;
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:l:c")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition("mkfs.filsys", optarg);
@@ -209,14 +212,16 @@ int main(int argc, char **argv)
         case 'a': arch = optarg; break;
         case 'B': user_bsize = (uint32_t)strtoul(optarg, NULL, 0); break;
         case 'g': geom_spec = optarg; break;
+        case 'l': badfile = optarg; break;
+        case 'c': scan = 1; break;
         default:
-            fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-b boot] [-m m] [-n n] image [blocks]\n"
+            fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", filsys_editions_usage());
             return 1;
         }
     }
     if (optind >= argc) {
-        fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-b boot] [-m m] [-n n] image [blocks]\n"
+        fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", filsys_editions_usage());
         return 1;
     }
@@ -225,6 +230,9 @@ int main(int argc, char **argv)
         return 1;
     }
     path = argv[optind];
+    struct badblocks_list bad = { NULL, 0, 0 };
+    if (badfile && badblocks_list_parse(badfile, &bad))
+        return 1;
     if (optind + 1 < argc)
         blocks = (uint32_t)strtoul(argv[optind + 1], NULL, 0);
 
@@ -283,6 +291,9 @@ int main(int argc, char **argv)
         sopts.m = m;
         sopts.n = n;
         sopts.via = &ed;
+        sopts.bad = bad.block;
+        sopts.nbad = (uint32_t)bad.n;
+        sopts.scan = scan;
         uint8_t sboot[V7_MAXBSIZE];
         if (bootfile) {
             read_boot(bootfile, sboot);
@@ -335,6 +346,9 @@ int main(int argc, char **argv)
     opts.m = m;
     opts.n = n;
     opts.boot = (bootfile ? boot : NULL);
+    opts.bad = bad.block;
+    opts.nbad = (uint32_t)bad.n;
+    opts.scan = scan;
 
     uint64_t written = 0;
     const char *err = NULL;
@@ -351,6 +365,7 @@ int main(int argc, char **argv)
             die("%s: ftruncate: %s\n", path, strerror(errno));
 
     close(fd);
+    badblocks_list_free(&bad);
     printf("%s: filesystem written\n", path);
     return 0;
 }

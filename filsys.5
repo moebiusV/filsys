@@ -566,6 +566,27 @@ comes up with a broken free list until
 .B "fsck.filsys \-s"
 is run; see
 .BR fsck.filsys (1).
+.SH BAD-BLOCK LIST
+The list
+.B mkfs.filsys \-l
+reads, which is what
+.BR badblocks (8)
+writes and
+.B mke2fs \-l
+reads: decimal block numbers, 0 to 4294967295, one to a line.  Blank lines
+are skipped, and
+.B #
+starts a comment to the end of its line.  A number is a block of the
+filesystem, counted in its block size from its first block.  The grammar,
+from which the parser is generated, is
+.I grammars/badblocks.hbnf
+in the source.
+.PP
+The bad-block file is inode 1 in every edition that has one (V7, 32V,
+Coherent, Xenix, 2.9BSD, 2.11BSD, System III and V): a regular file whose
+blocks are the bad ones, its first blocks in the direct slots and the rest
+in one single-indirect block.  It has no name.  Because the blocks belong
+to it, no free list holds them, and fsck counts them as in use.
 .SH DISK LABELS
 Most disks these tools read have no label: the partition table is compiled
 into the kernel, and

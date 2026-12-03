@@ -3150,6 +3150,105 @@ static void label_flat_fallback_test(void) {
     unlink(img);
 }
 
+/* mkfs -l and -c: bad blocks go into inode 1, never onto the free list. */
+static uint32_t scan_bad_a, scan_bad_b, scan_bsize;
+static int scan_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
+    uint64_t first = (uint64_t)off / scan_bsize, last = ((uint64_t)off + n - 1) / scan_bsize;
+    if ((first <= scan_bad_a && scan_bad_a <= last) || (first <= scan_bad_b && scan_bad_b <= last))
+        return -EIO;
+    return filsys_io_file.read(fs, buf, n, off);
+}
+static const filsys_io_t scan_io = { scan_read, NULL, NULL, NULL };
+
+static void mkfs_badblock_tests(void) {
+    const char *img = "test_matrix_bad.img", *lst = "test_matrix_bad.lst";
+    char cmd[512], out[4096];
+    FILE *f = fopen(lst, "w");
+    if (f) {
+        fputs("# from badblocks\n300\n301\n302\n\n400   # a comment\n300\n", f);
+        fclose(f);
+    }
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 -l %s %s 2000 2>&1; ./fsck.filsys -n -v v7 %s 2>&1", lst, img, img);
+    tool_out(cmd, out, sizeof out);
+    ok("mkfs -l: the list is read and the filesystem is clean", strstr(out, "errors=0") && strstr(out, "dup=0"));
+
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    filsys_stat_t st;
+    memset(&st, 0, sizeof st);
+    int filled = 0;
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        filsys_stat_ino(fs, 1, &st);
+        /* fill the disk: no data may land on a bad block (fsck below would see
+         * the block owned twice) */
+        static char big[512 * 64];
+        memset(big, 'x', sizeof big);
+        uint32_t ino;
+        for (int i = 0; i < 200; i++) {
+            char nm[32];
+            snprintf(nm, sizeof nm, "/fill%d", i);
+            if (filsys_create(fs, nm, 0644, 0, 0, &ino) != 0)
+                break;
+            if (filsys_write(fs, nm, big, sizeof big, 0) != (ssize_t)sizeof big)
+                break;
+            filled++;
+        }
+        filsys_close(fs);
+    }
+    ok("mkfs -l: inode 1 holds the 4 distinct blocks", st.size == 4 * 512);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("mkfs -l: a full disk never reuses a bad block", filled > 0 && strstr(out, "dup=0") && strstr(out, "errors=0"));
+
+    f = fopen(lst, "w");
+    if (f) { fputs("5\n", f); fclose(f); }
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 -l %s %s 2000 2>&1", lst, img);
+    tool_out(cmd, out, sizeof out);
+    ok("mkfs -l: a bad block in the i-list is refused", strstr(out, "i-list") != NULL);
+    f = fopen(lst, "w");
+    if (f) { fputs("300\nfoo\n", f); fclose(f); }
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 -l %s %s 2000 2>&1", lst, img);
+    tool_out(cmd, out, sizeof out);
+    ok("mkfs -l: a malformed list names its file and line", strstr(out, lst) && strstr(out, ":2"));
+    f = fopen(lst, "w");
+    if (f) { fputs("300\n", f); fclose(f); }
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v8 -l %s %s 2000 2>&1", lst, img);
+    tool_out(cmd, out, sizeof out);
+    ok("mkfs -l: an edition with no bad-block inode refuses it", strstr(out, "no bad-block inode") != NULL);
+
+    /* -c: a scan through a transport that cannot read two blocks */
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t o;
+    memset(&o, 0, sizeof o);
+    o.blocks = 2000;
+    o.scan = 1;
+    o.bsize = 0;
+    scan_bsize = 1024;
+    scan_bad_a = 700;
+    scan_bad_b = 1500;
+    uint64_t w = 0;
+    filsys_io_t io = scan_io;
+    io.write = filsys_io_file.write;
+    int made = fd >= 0 && ftruncate(fd, 2000 * 1024) == 0 &&
+               filsys_mkfs(FILSYS_BSD211, &io, fd, 0, &o, &w, &err) == 0;
+    if (fd >= 0)
+        close(fd);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v bsd211 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("mkfs -c: unreadable blocks found by the scan, filesystem clean",
+       made && strstr(out, "errors=0") && strstr(out, "dup=0"));
+    fs = NULL;
+    memset(&st, 0, sizeof st);
+    if (filsys_open_arch(&fs, FILSYS_BSD211, img, 1, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        filsys_stat_ino(fs, 1, &st);
+        filsys_close(fs);
+    }
+    ok("mkfs -c: inode 1 holds the two unreadable blocks", st.size == 2 * 1024);
+    unlink(img);
+    unlink(lst);
+}
+
 static void label_kinds_tests(void) {
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
               "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
@@ -3163,6 +3262,7 @@ static void label_kinds_tests(void) {
               "-t bsd211 -s 0:0:4000 -s 1:4000:", "-v bsd211", FILSYS_BSD211, 0);
     label_protect_test();
     label_flat_fallback_test();
+    mkfs_badblock_tests();
 }
 
 static void unixpc_tests(void) {

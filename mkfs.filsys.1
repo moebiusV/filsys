@@ -11,6 +11,9 @@ mkfs.filsys \- construct a Research Unix filesystem in a disk image
 |
 .B \-S
 .IR slice ]
+.RB [ \-l
+.IR badlist ]
+.RB [ \-c ]
 .RB [ \-b
 .IR boot ]
 .RB [ \-m
@@ -90,6 +93,35 @@ Required (there is no default).  A bare number
 Place the filesystem at
 .I block
 (512-byte blocks) within the image, instead of block 0.
+.TP
+.BI \-l " badlist"
+Read a list of bad blocks from
+.IR badlist :
+block numbers of the filesystem (in its block size), one to a line, as
+.BR badblocks (8)
+writes them; blank lines and
+.B #
+comments are skipped (the format is in
+.BR filsys (5),
+BAD-BLOCK LIST).  The blocks go into inode 1, the bad-block file, so that
+no free list ever holds them.  A bad block in the boot block, superblock or
+i-list is fatal, as it was to V7's
+.BR mkfs .
+Editions with no bad-block inode
+.RB ( v1 ,
+.BR v6 ,
+whose inode 1 is the root,
+.BR v8 ,
+.BR v9 ,
+.BR v10 ,
+.BR pdp7 )
+refuse it.
+.TP
+.B \-c
+Before making the filesystem, read every block of it and add those that
+cannot be read to the bad-block list, as
+.B mke2fs \-c
+does.  Worth doing on a real disk; an image file reads whole.
 .TP
 .BI \-S " slice"
 Make the filesystem in slice
