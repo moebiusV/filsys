@@ -2896,8 +2896,93 @@ static void unixpc_image_env(void) {
        filsys_open(&fs, FILSYS_SVR2, path, 1, 0, 0, 0, NULL) != 0);
 }
 
+/* A blank labelled disk: the volume home block in sector 0, no loader and no
+ * bad-block table, the rest zero.  starts[] are slice start tracks. */
+static int make_blank_unixpc(const char *path, uint16_t cyls, uint16_t heads,
+                             uint16_t psectrk, const uint32_t starts[16]) {
+    uint8_t sec[512];
+    vhb_build(sec, cyls, heads, psectrk, 1, starts, NULL);
+    memset(sec + 90, 0, 12);          /* no loader, no bad-block table */
+    vhb_finish(sec);
+    int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0)
+        return -1;
+    int rc = ftruncate(fd, (off_t)cyls * heads * psectrk * 512) == 0 &&
+             pwrite(fd, sec, 512, 0) == 512 ? 0 : -1;
+    close(fd);
+    return rc;
+}
+
+/* mkfs, fsck and a write, end to end, through a slice: what a UNIX PC user
+ * does with a fresh floppy or hard disk. */
+static void unixpc_mkfs_one(const char *what, const char *img, uint16_t cyls,
+                            uint16_t heads, uint16_t psectrk,
+                            const uint32_t starts[16], int slice) {
+    char cmd[512], out[4096], label[160];
+    unlink(img);
+    if (make_blank_unixpc(img, cyls, heads, psectrk, starts)) {
+        snprintf(label, sizeof label, "%s: blank label", what);
+        ok(label, 0);
+        return;
+    }
+    snprintf(cmd, sizeof cmd,
+             "./mkfs.filsys -v sysvr2 -a 3b1 -B 1024 -S %d %s 2>&1; echo rc=$?", slice, img);
+    tool_out(cmd, out, sizeof out);
+    snprintf(label, sizeof label, "%s: mkfs -a 3b1 -S %d", what, slice);
+    ok(label, strstr(out, "rc=0") != NULL);
+
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    char want[32];
+    snprintf(want, sizeof want, "(slice %d)", slice);
+    snprintf(label, sizeof label, "%s: fsck with no options finds slice %d, clean",
+             what, slice);
+    ok(label, strstr(out, want) && strstr(out, "errors=0"));
+
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    int wrote = 0;
+    if (filsys_open_disk(&fs, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                         1, &err, slice) == 0) {
+        uint32_t fino = 0;
+        static const char text[] = "written through the slice map\n";
+        wrote = filsys_create(fs, "/hello", 0644, 0, 0, &fino) == 0 &&
+                filsys_write(fs, "/hello", text, sizeof text - 1, 0) == (ssize_t)(sizeof text - 1);
+        filsys_close(fs);
+    }
+    snprintf(label, sizeof label, "%s: create and write a file in slice %d", what, slice);
+    ok(label, wrote);
+
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    snprintf(label, sizeof label, "%s: fsck still clean after the write", what);
+    ok(label, strstr(out, "errors=0") != NULL);
+
+    fs = NULL;
+    char back[64] = "";
+    if (filsys_open_disk(&fs, FILSYS_SVR2, img, 1, 0, 0, 0, NULL, NULL, 0, NULL,
+                         1, &err, slice) == 0) {
+        (void)filsys_read(fs, "/hello", back, sizeof back - 1, 0);
+        filsys_close(fs);
+    }
+    snprintf(label, sizeof label, "%s: the file reads back", what);
+    ok(label, strncmp(back, "written through the slice map", 29) == 0);
+    unlink(img);
+}
+
+static void unixpc_mkfs_tests(void) {
+    uint32_t fst[16] = {0};
+    fst[1] = 1;                       /* AT&T's floppy: slice 1 from track 1 */
+    unixpc_mkfs_one("floppy 40/2/8", "test_matrix_unixpc_fd.img", 40, 2, 8, fst, 1);
+    uint32_t hst[16] = {0};
+    hst[1] = 8;
+    hst[2] = 40;                      /* swap at 8, the filesystem from 40 */
+    unixpc_mkfs_one("disk 32/4/17", "test_matrix_unixpc_hd.img", 32, 4, 17, hst, 2);
+}
+
 static void unixpc_tests(void) {
     unixpc_header_tests();
+    unixpc_mkfs_tests();
     unixpc_badblock_tests();
     unixpc_fs_tests();
     unixpc_rw_tests();

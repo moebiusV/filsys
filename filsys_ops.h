@@ -179,6 +179,9 @@ typedef struct {
     const filsys_geom_t *geom;  /* V8-family geometry, or NULL */
     uint16_t      m, n;      /* Coherent interleave (s_m/s_n) */
     const void   *boot;      /* boot block bytes (one block), or NULL */
+    const filsys_edition_t *via;  /* a bound slice (filsys_label_bind), or
+                                   * NULL: its transport, fd and length are
+                                   * used, and io/fd/base are ignored */
 } filsys_mkfs_opts_t;
 
 /* Create a fresh filesystem at byte offset `base`, writing through the byte-

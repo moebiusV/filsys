@@ -578,6 +578,16 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
     fs.base = base;
     fs.m = opts->m;
     fs.n = opts->n;
+    if (opts->via) {
+        /* A slice of a labelled disk: write through its transport, at bytes
+         * of the slice.  V1 and the PDP-7 write their own way. */
+        if (edition == FILSYS_V1 || edition == FILSYS_PDP7)
+            return fail("this edition cannot be made in a slice\n");
+        fs.io = opts->via->io;
+        fs.fd = opts->via->fd;
+        fs.io_state = opts->via->io_state;
+        fs.base = 0;
+    }
 
     if (opts->arch) {
         const char *awhy = NULL;
@@ -621,6 +631,10 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
             (edition == FILSYS_BSD211) ? &bsd211_hook :
             (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) ? &v8_hook :
             &v7_hook;
+        if (opts->via && opts->bsize &&
+            (uint64_t)opts->blocks * opts->bsize > opts->via->imgsize)
+            return fail("%u blocks do not fit in the slice (%llu bytes)\n",
+                        opts->blocks, (unsigned long long)opts->via->imgsize);
         rc = mkfs_common(&fs, hook, opts->blocks, opts->boot);
         *written = (uint64_t)fs.fsize * fs.desc.bsize;
     }

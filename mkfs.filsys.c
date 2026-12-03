@@ -180,16 +180,28 @@ int main(int argc, char **argv)
     uint32_t user_bsize = 0;      /* -B: System V logical block size (512/1024/2048) */
     const char *geom_spec = NULL; /* -g: V8-family blocksize/freemap/byteorder */
     uint16_t m = 1, n = 1;        /* coherent interleave (s_m/s_n) */
+    int slice = FILSYS_SLICE_NONE; /* -S: a slice of a labelled disk */
+    int off_set = 0;
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition("mkfs.filsys", optarg);
             if (edition < 0)
                 return 1;
             break;
-        case 'o': offblock = strtoull(optarg, NULL, 0); break;
+        case 'o': offblock = strtoull(optarg, NULL, 0); off_set = 1; break;
+        case 'S': {
+            char *end = NULL;
+            long v = strtol(optarg, &end, 10);
+            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "mkfs.filsys: bad slice '%s'\n", optarg);
+                return 1;
+            }
+            slice = (int)v;
+            break;
+        }
         case 'b': bootfile = optarg; break;
         case 'm': m = (uint16_t)strtoul(optarg, NULL, 0); break;
         case 'n': n = (uint16_t)strtoul(optarg, NULL, 0); break;
@@ -198,13 +210,13 @@ int main(int argc, char **argv)
         case 'B': user_bsize = (uint32_t)strtoul(optarg, NULL, 0); break;
         case 'g': geom_spec = optarg; break;
         default:
-            fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block] [-P packing] [-a arch] [-B bsize] [-g geom] [-b boot] [-m m] [-n n] image [blocks]\n"
+            fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", filsys_editions_usage());
             return 1;
         }
     }
     if (optind >= argc) {
-        fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block] [-P packing] [-a arch] [-B bsize] [-g geom] [-b boot] [-m m] [-n n] image [blocks]\n"
+        fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", filsys_editions_usage());
         return 1;
     }
@@ -242,6 +254,52 @@ int main(int argc, char **argv)
     }
     uint32_t bsize = user_bsize ? user_bsize : fmt.bsize;
     uint64_t base = offblock * bsize;
+
+    /* A slice of a labelled disk (-S): the label says where it is and how
+     * long; the image is not grown, and the size defaults to the slice. */
+    if (slice != FILSYS_SLICE_NONE) {
+        if (off_set) {
+            fprintf(stderr, "mkfs.filsys: -S cannot be combined with -o\n");
+            return 1;
+        }
+        fd = open(path, O_RDWR);
+        if (fd < 0)
+            die("%s: %s\n", path, strerror(errno));
+        filsys_edition_t ed;
+        memset(&ed, 0, sizeof ed);
+        ed.fd = fd;
+        ed.io = &filsys_io_file;
+        const char *why = NULL;
+        if (filsys_label_bind(&ed, slice, &why))
+            die("%s: slice %d: %s\n", path, slice, why ? why : "cannot open");
+        if (blocks == 0)
+            blocks = (uint32_t)(ed.imgsize / bsize);
+        filsys_mkfs_opts_t sopts = {0};
+        sopts.blocks = blocks;
+        sopts.bsize = user_bsize ? user_bsize : bsize;
+        sopts.packing = packing;
+        sopts.arch = arch;
+        sopts.geom = (geom_spec ? &geom : NULL);
+        sopts.m = m;
+        sopts.n = n;
+        sopts.via = &ed;
+        uint8_t sboot[V7_MAXBSIZE];
+        if (bootfile) {
+            read_boot(bootfile, sboot);
+            sopts.boot = sboot;
+        }
+        uint64_t swritten = 0;
+        const char *err = NULL;
+        int rc = filsys_mkfs(edition, &filsys_io_file, fd, 0, &sopts, &swritten, &err);
+        filsys_io_release(&ed);
+        close(fd);
+        if (rc) {
+            fprintf(stderr, "mkfs.filsys: %s: %s", path, err ? err : "failed");
+            return 1;
+        }
+        printf("%s: filesystem written in slice %d\n", path, slice);
+        return 0;
+    }
 
     /* The word-addressed PDP-7 has a fixed RB09 geometry; blocks/bsize do not
      * apply.  Resolve the codec for the size computation. */
