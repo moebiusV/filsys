@@ -1181,6 +1181,26 @@ work.
 - Coherent source mirror (GitHub): <https://github.com/gspu/Coherent>
 - Ritchie's history: <https://www.bell-labs.com/usr/dmr/www/hist.html>
 
+## Contributing
+
+Contributions are welcome: code, disk images, sources and corrections alike.
+
+- **With a change:** fork the repository on GitHub, make your change on a
+  branch, and open a pull request against `main`.  Say what it does and how
+  you tested it.  `./configure && make && make check` should pass; a change to
+  how filsys writes should also pass the slow crash and fault suite
+  (`FILSYS_SLOW_TESTS=1 ./test_matrix`).  New behaviour wants a test in
+  `test_matrix.c`, and a new option or file format its man page.  Add a line to
+  `NEWS` and an entry to `ChangeLog`.
+- **Without code:** open an issue.  A bug report, a disk image filsys cannot
+  read, a citation for an on-disk format, or a description of a change you
+  have made elsewhere (issue #1, the UNIX PC disks, began that way) are all
+  useful.  A small or scrubbed image that shows the problem helps most.
+
+A pull request may be reshaped before it is merged, to fit what is already
+here; you stay its author, and `AUTHORS`, `NEWS` and the README credit you.
+Contributions are taken under the ISC licence below.
+
 ## License
 
 Everything in this repository — the library and tools (`pdp7fs.c`, `v1fs.c`,
