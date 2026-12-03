@@ -1,5 +1,7 @@
 2026-12-02  David Walther  <david@clearbrookdistillery.com>
 
+	* docs/original-bugs.md, README.md: bugs of the originals; the
+	README's s_state paragraph corrected (s_state is time-derived).
 	* unixpc.c, test_matrix.c, filsys.5: the bad-block table as
 	gd.c and gdhd.c read it; a looping chain refused.
 	* unixpc.c, unixpc.h, label.c, test_matrix.c, filsys.5: the volume

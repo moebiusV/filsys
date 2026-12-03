@@ -893,6 +893,22 @@ checker) through `test_matrix`; it depends on `all`, which also builds
 build the test binary directly — `make test_matrix && ./test_matrix` — which
 links only `libfilsys.a` (the FUSE-free core) and never touches `mount.filsys`.
 
+## Bugs of the originals
+
+Bugs found in the original sources that filsys does not have, one to a line:
+system, source, the bug, what filsys does.  Each is written up, with its
+cost, the code and the test, in [docs/original-bugs.md](docs/original-bugs.md).
+
+- [OB-1](docs/original-bugs.md#ob-1) 2.11BSD `bad144(8)`, `isbad()`: an unsorted table leaves bad sectors unreplaced; filsys sorts it and replaces every one.
+- [OB-2](docs/original-bugs.md#ob-2) 2.11BSD `xp.c`: reads the bad-sector table through partition `h`, wrong if `h` is not the whole drive; filsys reads it at its place on the disk.
+- [OB-3](docs/original-bugs.md#ob-3) UNIX PC 3.51 `gd.c`: a bad-block table chain that loops back hangs the open for ever; filsys refuses it.
+- [OB-4](docs/original-bugs.md#ob-4) UNIX PC 3.51 `gd.c`: two bad sectors may share one spare, each overwriting the other; filsys refuses it.
+- [OB-5](docs/original-bugs.md#ob-5) UNIX PC 3.51 `gd.c`: a bad sector may be replaced by a sector itself listed bad; filsys refuses it.
+- [OB-6](docs/original-bugs.md#ob-6) UNIX PC 3.51 `gdisk.h`: says the home block's checksum covers 512 bytes, the driver sums 1024; filsys sums 1024.
+- [OB-7](docs/original-bugs.md#ob-7) V7 `link(2)`: a directory can be linked into its own subtree, a cycle; filsys refuses that link or rename.
+- [OB-8](docs/original-bugs.md#ob-8) V7 `bwrite`/`writei`: a failed write is reported as done; filsys returns the error and unwinds.
+- [OB-9](docs/original-bugs.md#ob-9) 32V, System III: `s_tfree`/`s_tinode` go stale; filsys counts them afresh.
+
 ## Linux kernel support
 
 A short history of how the mainline kernel handled (and then stopped handling)
@@ -956,10 +972,10 @@ The detection story outlived the driver only partway.  libblkid still probes
 `sysv` and `xenix`, but there is no `v7` prober — same reason: nothing to match
 on.
 
-### System V: one s5fs layout, and three places the Linux header misleads
+### System V: one s5fs layout, and two places the Linux header misleads
 
 The obvious reference for the System V on-disk format is the kernel's own
-`include/linux/sysv_fs.h`, and it is wrong in three places — all three caught
+`include/linux/sysv_fs.h`, and it is wrong in two places — both caught
 only by checking against the AT&T sources (`filsys.h` in the 3B2/32000 System V
 R2 tree, `s5filsys.h` in the i386 R4 tree, both on archive.org) and by booting
 real media in SIMH.
@@ -975,10 +991,10 @@ real media in SIMH.
    `FsBAD` (bad root).  Clean is `FsOKAY = 0x7c269d38`; mounted/dirty is
    `FsACTIVE = 0x5e72d81a`.  They are constants.
 
-3. **`s_state` is not time-derived.**  The kernel compares `s_state` against
-   `0x7c269d38 - s_time` — a detection heuristic for telling a pre-1980 volume
-   from a later one, not a value any writer stores.  `s_state` is written as-is,
-   and it is an R4 field only (R2/R3 leave that word as `s_fill[12]`).
+`s_state` itself *is* time-derived, as the header has it: the SVR4 kernel
+(`s5vfsops.c`) marks a volume clean by storing `FsOKAY - s_time`, and a
+volume is clean when `s_state + s_time == FsOKAY`.  It is an R4 field only
+(R2/R3 leave that word as `s_fill[12]`).
 
 A fourth finding, this one about System III rather than the header: **System III
 is 32V-shaped, not V6 or V7**.  Its on-disk `s5fs` layout is 32V's — `daddr_t`/
