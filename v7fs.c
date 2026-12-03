@@ -12,7 +12,6 @@
 
 #include "v7fs.h"
 #include "filsys_ops.h"
-#include "unixpc.h"
 #include "instrument.h"
 
 #include <errno.h>
@@ -35,23 +34,23 @@ static int flush_fs(filsys_edition_t *fs) {
 
 /* ---- lifecycle --------------------------------------------------------- */
 
-/* Close the image and drop a UNIX PC map.  Safe when no map is bound. */
+/* Close the image and release a bound slice.  Safe when none is bound. */
 static int open_fail(filsys_edition_t *fs, int err) {
     if (fs->fd >= 0)
         close(fs->fd);
     fs->fd = -1;
-    unixpc_unbind(fs);
+    filsys_io_release(fs);
     return err;
 }
 
 int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
               const filsys_desc_t *proto, uint64_t offset) {
-    int bound = fs->disk_map != NULL;
+    int bound = fs->io_state != NULL;
     if (&fs->desc != proto)
         fs->desc = *proto;   /* copy the static descriptor fields */
     fs->readonly = readonly;
-    /* A UNIX PC map already speaks slice-relative offsets.  fs->base is 0 in
-     * that view; the slice origin lives inside the map. */
+    /* A bound slice (label.c) already speaks slice-relative offsets.  fs->base
+     * is 0 in that view; where the slice is on the disk lives in the map. */
     fs->base = bound ? 0 : offset;
     if (!bound) {
         fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
@@ -172,18 +171,18 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
      * holds, one with no data area, or an i-list too small to subtract 2 from
      * (`(isize - 2)` underflows when isize is 0 or 1, turning the inode walk
      * into a multi-gigabyte loop).  Without this, a corrupt image can make
-     * the checker (and directory readers) allocate gigabytes.  A UNIX PC map
-     * limits this to the slice's logical length, not the raw file: a corrupt
+     * the checker (and directory readers) allocate gigabytes.  In a bound
+     * slice the limit is the slice's length, not the raw file: a corrupt
      * s_fsize that merely fits in the file must still be rejected. */
     uint64_t rawsize = 0;
     int sized = filsys_dev_size(fs->fd, &rawsize) == 0;
-    uint64_t limit = fs->disk_map ? fs->imgsize : rawsize;
+    uint64_t limit = fs->io_state ? fs->imgsize : rawsize;
     if (!sized ||
         fs->isize < (fs->desc.isize_count ? 1 : 2) ||
         fs->base + (uint64_t)fs->fsize * fs->desc.bsize > limit ||
         fs->fsize <= v7_data_first(fs))
         return open_fail(fs, -EINVAL);
-    if (!fs->disk_map)
+    if (!fs->io_state)
         fs->imgsize = rawsize;
     return 0;
 }
@@ -203,7 +202,7 @@ int v7fs_close(filsys_edition_t *fs) {
         close(fs->fd);
         fs->fd = -1;
     }
-    unixpc_unbind(fs);
+    filsys_io_release(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->v8_bits, (size_t)(fs->v8_nbits + 7) / 8);
     fs->v8_bits = NULL;
     return rc;
@@ -242,7 +241,7 @@ static int io_file_write(filsys_edition_t *fs, const void *buf, size_t n, off_t 
     ssize_t r = pwrite(fs->fd, buf, n, off);
     return r == (ssize_t)n ? 0 : -EIO;
 }
-const filsys_io_t filsys_io_file = { io_file_read, io_file_write };
+const filsys_io_t filsys_io_file = { io_file_read, io_file_write, NULL, NULL };
 
 int v7fs_read_block(filsys_edition_t *fs, uint32_t bno, uint8_t *buf) {
     uint64_t off = fs->base + (uint64_t)bno * fs->desc.bsize;

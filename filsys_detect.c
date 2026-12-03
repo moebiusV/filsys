@@ -13,7 +13,6 @@
 
 #include "filsys.h"
 #include "filsys_ops.h"
-#include "unixpc.h"
 #include "v7fs.h"
 
 static int edition_is_strong(const filsys_format_t *f) {
@@ -126,11 +125,12 @@ int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
                 continue;
             if ((pass == 0) != edition_is_strong(f))
                 continue;
+            /* A bound slice opens only through the V7 family's open
+             * (filsys_open_disk): do not report an edition it cannot open. */
+            if (via && via->io_state && desc.desc.ops->open != v7fs_open)
+                continue;
             if (f->edition == FILSYS_PDP7) {
-                /* word-addressed: only a surface-0 image is reachable here.
-                 * A UNIX PC slice is not a PDP-7 platter. */
-                if (via && via->disk_map)
-                    continue;
+                /* word-addressed: only a surface-0 image is reachable here */
                 if (offset != 0)
                     continue;
                 desc.fd = use_fd;
@@ -149,7 +149,7 @@ int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
                     continue;
                 desc.fd = use_fd;
                 desc.io = io;
-                desc.disk_map = via ? via->disk_map : NULL;
+                desc.io_state = via ? via->io_state : NULL;
                 desc.imgsize = via ? via->imgsize : 0;
                 filsys_probe_t res;
                 memset(&res, 0, sizeof res);

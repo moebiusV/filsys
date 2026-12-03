@@ -781,7 +781,7 @@ static int fault_write(filsys_edition_t *fs, const void *buf, size_t n, off_t of
         return -EIO;
     return filsys_io_file.write(fs, buf, n, off);
 }
-static const filsys_io_t fault_io = { fault_read, fault_write };
+static const filsys_io_t fault_io = { fault_read, fault_write, NULL, NULL };
 
 /* st_blocks error channel: an unreadable indirect block must make
  * filsys_stat_ino fail with -EIO, not silently report st_blocks == 0.  Drive
@@ -1182,7 +1182,7 @@ static int crash_write(filsys_edition_t *fs, const void *buf, size_t n, off_t of
         longjmp(g_crash_jmp, 1);   /* crash: this write never lands */
     return filsys_io_file.write(fs, buf, n, off);
 }
-static const filsys_io_t crash_io = { crash_read, crash_write };
+static const filsys_io_t crash_io = { crash_read, crash_write, NULL, NULL };
 
 /* Closing after a crash must not flush: close clears s_fmod and re-writes the
  * superblock, which would stamp the in-memory (post-op) state over the crashed
@@ -1191,7 +1191,7 @@ static int discard_write(filsys_edition_t *fs, const void *buf, size_t n, off_t 
     (void)fs; (void)buf; (void)n; (void)off;
     return 0;
 }
-static const filsys_io_t discard_io = { crash_read, discard_write };
+static const filsys_io_t discard_io = { crash_read, discard_write, NULL, NULL };
 
 static void crash_mutator(const struct fmt *f, const mutator_t *mut) {
     char img[64], what[128];
@@ -2336,7 +2336,7 @@ static void unixpc_badblock_tests(void) {
     uint8_t got[512];
     ok("read of bad sector returns the spare",
        rc == 0 && ed.io->read(&ed, got, 512, 4 * 1024) == 0 && memcmp(got, spare, 512) == 0);
-    unixpc_unbind(&ed);
+    filsys_io_release(&ed);
     if (ed.fd >= 0)
         close(ed.fd);
 
@@ -2509,7 +2509,7 @@ static void unixpc_fs_tests(void) {
     unlink(img);
     const char *err = NULL;
     filsys_t *dummy = NULL;
-    ok("disk=unixpc rejects offset",
+    ok("slice= rejects offset",
        filsys_open_disk(&dummy, FILSYS_SVR2, img, 1, 512, 0, 0, NULL, NULL, 0, NULL,
                         0, &err, 2) == -EINVAL);
 
@@ -2563,7 +2563,7 @@ static void unixpc_fs_tests(void) {
     filsys_t *fs = NULL;
     int rc = filsys_open_disk(&fs, FILSYS_SVR2, img, 1, 0, 0, 0, NULL, NULL, 0, NULL,
                               0, &err, 2);
-    ok("open read-only through disk=unixpc", rc == 0 && fs);
+    ok("open read-only through slice 2", rc == 0 && fs);
     if (rc == 0) {
         filsys_inode_t ip;
         ok("root block sits past a spare",
@@ -2583,13 +2583,13 @@ static void unixpc_fs_tests(void) {
     ed.io = &filsys_io_file;
     ok("bound superblock uses packed offsets",
        unixpc_bind(&ed, 2, &why) == 0);
-    if (ed.disk_map) {
+    if (ed.io_state) {
         uint8_t sb[512];
         uint8_t raw[1024];
         int rd = ed.io->read(&ed, sb, 512, 512);
         uint16_t isize = bo_get16be(sb);
         uint64_t poff = 0, plen = 0;
-        unixpc_phys_span(&ed, &poff, &plen);
+        ed.io->span(&ed, &poff, &plen);
         ssize_t n = pread(ed.fd, raw, sizeof raw,
                           (off_t)(poff + 512 + (uint64_t)isize * 1024));
         ok("packed magic at 496, s_fsize at 2, s_type 2 at 500",
@@ -2597,19 +2597,34 @@ static void unixpc_fs_tests(void) {
            bo_get32be(sb + 2) == 80 && bo_get32be(sb + 500) == 2);
         ok("linear superblock-plus-isize offset lacks the names",
            n < 0 || !contains(raw, (size_t)n, "UNIX3.51"));
-        unixpc_unbind(&ed);
+        filsys_io_release(&ed);
     }
     if (ed.fd >= 0)
         close(ed.fd);
 
     char cmd[512], out[4096];
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v sysvr2 -d unixpc,slice=2 %s 2>&1", img);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v sysvr2 -S 2 %s 2>&1", img);
     tool_out(cmd, out, sizeof out);
     ok("fsck -n reports no errors", strstr(out, "errors=0") != NULL);
-    snprintf(cmd, sizeof cmd, "./findfs.filsys -d unixpc %s 2>&1", img);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
     tool_out(cmd, out, sizeof out);
-    ok("findfs -d unixpc prints sysvr2, disk=unixpc and the slice",
-       strstr(out, "sysvr2") && strstr(out, "disk=unixpc") && strstr(out, "slice=2"));
+    ok("fsck with no options finds slice 2 and reports no errors",
+       strstr(out, "(slice 2)") && strstr(out, "errors=0"));
+    snprintf(cmd, sizeof cmd, "./mount.filsys -c %s >/dev/null 2>&1; echo rc=$?", img);
+    tool_out(cmd, out, sizeof out);
+    ok("mount -c with no options finds slice 2", strstr(out, "rc=0") != NULL);
+    snprintf(cmd, sizeof cmd, "./mount.filsys -o slice=1 -c %s 2>&1; echo rc=$?", img);
+    tool_out(cmd, out, sizeof out);
+    ok("mount -c on an empty slice fails", strstr(out, "rc=0") == NULL);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -S 2 %s 2>&1; echo rc=$?", flat);
+    tool_out(cmd, out, sizeof out);
+    ok("fsck -S on an image with no label fails",
+       strstr(out, "no disk label") && strstr(out, "rc=0") == NULL);
+    snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("findfs reads the label and prints sysvr2 and slice=2",
+       strstr(out, "unixpc disk label") && strstr(out, "sysvr2") &&
+       strstr(out, "-o slice=2"));
     unlink(flat);
     unlink(img);
 }
@@ -2725,7 +2740,7 @@ static void unixpc_rw_tests(void) {
     memset(pat, 0x3c, sizeof pat);
     ok("bad-sector write is accepted",
        rc == 0 && ed.io->write(&ed, pat, 512, 0) == 0);
-    unixpc_unbind(&ed);
+    filsys_io_release(&ed);
     if (ed.fd >= 0) close(ed.fd);
     disk = open(img, O_RDONLY);
     uint8_t gotb[512], gota[512];

@@ -42,7 +42,6 @@
 #include "filsys_ops.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
-#include "unixpc.h"
 
 enum { BSIZE = 512 };
 
@@ -226,68 +225,47 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
     return 2;   /* V8 / V10 */
 }
 
-/* Scan the volume-home-block partitions.  No flat fallback: a slice that is
- * not a sysvr2 hit is not reported as one.  A near-miss stays a near-miss. */
-static int findfs_unixpc(const char *image, int only, int only_set, int verbose) {
+/* A labelled disk: report what each slice the label names holds, and the line
+ * that mounts it.  Returns -1 when the image has no label (scan it instead),
+ * else the exit status. */
+static int findfs_label(const char *image, int only, int filter, int verbose) {
     int fd = open(image, O_RDONLY);
     if (fd < 0) { perror(image); return 1; }
-    uint8_t sec[512];
-    if (read(fd, sec, sizeof sec) != (ssize_t)sizeof sec) {
-        fprintf(stderr, "findfs.filsys: %s: cannot read volume home block\n", image);
+    filsys_edition_t ed;
+    memset(&ed, 0, sizeof ed);
+    ed.fd = fd;
+    ed.io = &filsys_io_file;
+    const char *kind = NULL, *why = NULL;
+    int mask = filsys_label_slices(&ed, &kind, &why);
+    if (mask == -ENOENT && only == FILSYS_SLICE_NONE) {
+        close(fd);
+        return -1;
+    }
+    if (mask < 0) {
+        fprintf(stderr, "findfs.filsys: %s: %s\n", image,
+                mask == -ENOENT ? "-S given, but the image has no disk label"
+                                : why ? why : "bad disk label");
         close(fd);
         return 1;
     }
-    unixpc_vhb_t vhb;
-    const char *why = NULL;
-    if (unixpc_parse_vhb(sec, &vhb, &why)) {
-        fprintf(stderr, "findfs.filsys: %s: %s\n", image, why ? why : "not a UNIX PC volume");
-        close(fd);
-        return 1;
-    }
+    printf("%s disk label\n", kind);
     int found = 0;
-    int begin = only_set ? only : 0;
-    int end = only_set ? only + 1 : UNIXPC_NSLICE;
-    for (int s = begin; s < end; s++) {
-        uint32_t origin = 0, nblocks = 0;
-        int src = unixpc_slice(&vhb, s, &origin, &nblocks, &why);
-        if (src == -ENOENT)
+    for (int s = 0; s < FILSYS_NSLICE; s++) {
+        if (!(mask & (1 << s)) || (only != FILSYS_SLICE_NONE && s != only))
             continue;
-        if (src) {
+        filsys_detect_t det;
+        why = NULL;
+        if (filsys_detect_slice(&det, fd, 0, 0, s, filter, &why) != 0) {
             if (verbose)
-                printf("unixpc slice %d  REJECTED: %s\n", s, why ? why : "bad slice");
+                printf("slice %d  REJECTED: %s\n", s, why ? why : "no filesystem");
             continue;
         }
-        filsys_edition_t ed = {0};
-        ed.fd = fd;
-        ed.io = &filsys_io_file;
-        if (unixpc_bind(&ed, s, &why)) {
-            if (verbose)
-                printf("unixpc slice %d  REJECTED: %s\n", s, why ? why : "cannot bind");
-            continue;
-        }
-        filsys_edition_t st = {0};
-        st.desc = filsys_getformat(FILSYS_SVR2);
-        st.fd = fd;
-        st.io = ed.io;
-        st.disk_map = ed.disk_map;
-        st.imgsize = ed.imgsize;
-        filsys_probe_t res;
-        memset(&res, 0, sizeof res);
-        int r = st.desc.ops->probe(&st, ed.io, 0, 512, ed.imgsize, &res);
-        unixpc_unbind(&ed);
-        if (r == 1 && res.class && !strncmp(res.class, "sysvr2", 6)) {
-            printf("found a %s filesystem", res.class);
-            if (res.note && res.note[0])
-                printf(" (%s)", res.note);
-            printf(" at unixpc slice %d, isize=%u fsize=%u, chain ok (%u segs)\n",
-                   s, res.isize, res.fsize, res.segs);
-            printf("  mount.filsys -v sysvr2 -o disk=unixpc,slice=%d %s /mnt\n",
-                   s, image);
-            found++;
-        } else if (r == 2 && verbose) {
-            printf("unixpc slice %d  %s  REJECTED: %s\n", s,
-                   res.class ? res.class : "sysvr2", res.why ? res.why : "near-miss");
-        }
+        const char *name = filsys_getformat(det.edition).name;
+        printf("found a %s filesystem in slice %d", name, s);
+        if (det.byteorder)
+            printf(" (%s)", det.byteorder);
+        printf("\n  mount.filsys -v %s -o slice=%d %s /mnt\n", name, s, image);
+        found++;
     }
     close(fd);
     return found ? 0 : 1;
@@ -296,9 +274,9 @@ static int findfs_unixpc(const char *image, int only, int only_set, int verbose)
 int main(int argc, char **argv) {
     int stride = 1, backtrace = 0, edition_filter = -1, verbose = 0;
     const char *image = NULL;
-    const char *disk_spec = NULL;
+    int only = FILSYS_SLICE_NONE;
     int c;
-    while ((c = getopt(argc, argv, "v:s:iVd:")) != -1) {
+    while ((c = getopt(argc, argv, "v:s:iVS:")) != -1) {
         switch (c) {
         case 'v':
             edition_filter = filsys_parse_edition("findfs.filsys", optarg);
@@ -308,29 +286,33 @@ int main(int argc, char **argv) {
         case 's': stride = atoi(optarg); break;
         case 'i': backtrace = 1; break;
         case 'V': verbose = 1; break;
-        case 'd': disk_spec = optarg; break;
+        case 'S': {
+            char *end = NULL;
+            long v = strtol(optarg, &end, 10);
+            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "findfs.filsys: bad slice '%s'\n", optarg);
+                return 2;
+            }
+            only = (int)v;
+            break;
+        }
         default:
-            fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-d unixpc[,slice=N]] <image>\n"
+            fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] <image>\n"
                             "  editions: %s\n", filsys_editions_usage());
             return 2;
         }
     }
     if (optind >= argc || stride < 1) {
-        fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-d unixpc[,slice=N]] <image>\n"
+        fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] <image>\n"
                         "  editions: %s\n", filsys_editions_usage());
         return 2;
     }
     image = argv[optind];
 
-    if (disk_spec) {
-        int slice = 0, slice_set = 0;
-        const char *why = NULL;
-        if (unixpc_parse_spec(disk_spec, &slice, &slice_set, &why)) {
-            fprintf(stderr, "findfs.filsys: %s\n", why ? why : "bad -d");
-            return 2;
-        }
-        return findfs_unixpc(image, slice, slice_set, verbose);
-    }
+    int lrc = findfs_label(image, only,
+                           edition_filter < 0 ? FILSYS_UNIX : edition_filter, verbose);
+    if (lrc >= 0)
+        return lrc;
 
     int fd = open(image, O_RDONLY);
     if (fd < 0) { perror(image); return 1; }

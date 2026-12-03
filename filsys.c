@@ -16,7 +16,6 @@
 #include "v1fs.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
-#include "unixpc.h"
 #include "instrument.h"
 
 #include <errno.h>
@@ -215,11 +214,11 @@ int filsys_free_ino(filsys_t *fs, uint32_t ino) {
 static int lock_image(filsys_t *fs, const char *path, uint64_t offset) {
     uint64_t start = offset;
     uint64_t len = (uint64_t)fs->fs->fsize * fs->fs->desc.bsize;
-    /* A UNIX PC slice is longer than fsize*bsize by one spare sector per
-     * track.  Lock that physical span.  Another slice of the same disk does
-     * not overlap it. */
-    if (fs->fs->disk_map) {
-        if (unixpc_phys_span(fs->fs, &start, &len))
+    /* A slice of a labelled disk need not be contiguous on the image (the
+     * UNIX PC skips a spare sector per track): lock the physical span its
+     * transport covers.  Another slice of the same disk does not overlap it. */
+    if (fs->fs->io && fs->fs->io->span) {
+        if (fs->fs->io->span(fs->fs, &start, &len))
             return -EINVAL;
     }
     struct flock lk = { .l_type = F_WRLCK, .l_whence = SEEK_SET,
@@ -279,8 +278,8 @@ void filsys_fl_free(filsys_edition_t *fs) {
 
 static void open_discard(filsys_t *fs, const filsys_desc_t *fmt) {
     if (fs->fs) {
-        if (fs->fs->fd >= 0 && fs->fs->disk_map) {
-            unixpc_unbind(fs->fs);
+        if (fs->fs->io_state) {   /* a slice is bound: its fd is ours */
+            filsys_io_release(fs->fs);
             close(fs->fs->fd);
             fs->fs->fd = -1;
         }
@@ -294,15 +293,22 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg, int slice) {
-    int unixpc = slice >= 0;
-    if (unixpc && offset != 0) {
+    int sliced = slice != FILSYS_SLICE_NONE;
+    if (sliced && offset != 0) {
         if (errmsg)
-            *errmsg = "disk=unixpc cannot be combined with offset";
+            *errmsg = "slice= cannot be combined with offset=";
         return -EINVAL;
     }
     filsys_desc_t fmt = filsys_getformat(edition);
     if (!fmt.ops)
         return -EINVAL;
+    /* Only the V7 family's open reads through a transport bound before it;
+     * V1 and the PDP-7 open their own file. */
+    if (sliced && fmt.ops->open != v7fs_open) {
+        if (errmsg)
+            *errmsg = "this edition cannot be opened in a slice";
+        return -EINVAL;
+    }
     if (geom && (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10)) {
         int rc = filsys_apply_geom(&fmt, edition, geom, errmsg);
         if (rc)
@@ -330,8 +336,8 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         return rc;
     }
     /* Bind before the byte-order probe and the superblock read.  fsck does
-     * not come through here; it calls unixpc_bind on its own open path. */
-    if (unixpc) {
+     * not come through here; it binds on its own open path. */
+    if (sliced) {
         fs->fs->readonly = readonly;
         fs->fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
         if (fs->fs->fd < 0) {
@@ -340,7 +346,7 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
             return rc;
         }
         fs->fs->io = &filsys_io_file;
-        rc = unixpc_bind(fs->fs, slice, errmsg);
+        rc = filsys_label_bind(fs->fs, slice, errmsg);
         if (rc) {
             close(fs->fs->fd);
             fs->fs->fd = -1;
@@ -348,8 +354,8 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
             return rc;
         }
     }
-    rc = filsys_resolve_byteorder(&fmt, path, unixpc ? 0 : offset, arch, force,
-                                  errmsg, unixpc ? fs->fs : NULL);
+    rc = filsys_resolve_byteorder(&fmt, path, offset, arch, force,
+                                  errmsg, sliced ? fs->fs : NULL);
     if (rc) {
         open_discard(fs, &fmt);
         return rc;
@@ -362,9 +368,9 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         }
         fmt.word = wc;
     }
-    rc = fs->ops->open(fs->fs, path, readonly, &fmt, unixpc ? 0 : offset);
+    rc = fs->ops->open(fs->fs, path, readonly, &fmt, offset);
     if (rc) {
-        /* v7fs_open closes the fd and drops the map on failure. */
+        /* v7fs_open closes the fd and releases the slice on failure. */
         filsys_fl_free(fs->fs);
         filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt.state_size);
         filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
@@ -404,7 +410,7 @@ int filsys_open_arch(filsys_t **out, int edition, const char *path, int readonly
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg) {
     return filsys_open_disk(out, edition, path, readonly, offset, uid, gid,
-                            packing, arch, force, geom, no_lock, errmsg, -1);
+                            packing, arch, force, geom, no_lock, errmsg, FILSYS_SLICE_NONE);
 }
 
 int filsys_open(filsys_t **out, int edition, const char *path, int readonly,

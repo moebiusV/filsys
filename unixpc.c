@@ -55,8 +55,11 @@ static int fail(const char **why, const char *msg) {
 int unixpc_parse_vhb(const uint8_t sec[UNIXPC_SECTOR], unixpc_vhb_t *out,
                      const char **why) {
     memset(out, 0, sizeof *out);
-    if (bo_get32be(sec) != UNIXPC_MAGIC)
-        return fail(why, "not a UNIX PC volume");
+    if (bo_get32be(sec) != UNIXPC_MAGIC) {
+        if (why)
+            *why = "not a UNIX PC volume";
+        return -ENOENT;   /* no label of this kind: not an error */
+    }
     if (sum32(sec, UNIXPC_SECTOR) != 0xffffffffu)
         return fail(why, "bad volume home block checksum");
     out->cyls = bo_get16be(sec + 14);
@@ -292,12 +295,13 @@ int unixpc_bind(filsys_edition_t *fs, int slice, const char **why) {
     if (!m)
         return fail(why, "out of memory");
     m->inner = inner;
-    if (unixpc_parse_vhb(sec, &m->vhb, why)) {
+    int rc = unixpc_parse_vhb(sec, &m->vhb, why);
+    if (rc) {
         filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
-        return -EINVAL;
+        return rc;
     }
     uint32_t origin = 0, nblocks = 0;
-    int rc = unixpc_slice(&m->vhb, slice, &origin, &nblocks, why);
+    rc = unixpc_slice(&m->vhb, slice, &origin, &nblocks, why);
     if (rc) {
         filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
         return rc;
@@ -319,55 +323,9 @@ int unixpc_bind(filsys_edition_t *fs, int slice, const char **why) {
         filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
         return -EINVAL;
     }
-    fs->disk_map = m;
+    fs->io_state = m;
     fs->imgsize = m->logical_bytes;
     fs->io = &unixpc_io;
-    if (why)
-        *why = NULL;
-    return 0;
-}
-
-void unixpc_unbind(filsys_edition_t *fs) {
-    if (!fs || !fs->disk_map)
-        return;
-    struct unixpc_map *m = fs->disk_map;
-    if (fs->io == &unixpc_io && m->inner)
-        fs->io = m->inner;
-    filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
-    fs->disk_map = NULL;
-}
-
-int unixpc_phys_span(const filsys_edition_t *fs, uint64_t *off, uint64_t *len) {
-    if (!fs->disk_map)
-        return -EINVAL;
-    const struct unixpc_map *m = fs->disk_map;
-    *off = m->phys_off;
-    *len = m->phys_len;
-    return 0;
-}
-
-int unixpc_parse_spec(const char *spec, int *slice, int *slice_set,
-                      const char **why) {
-    *slice = 0;
-    *slice_set = 0;
-    if (strncmp(spec, "unixpc", 6) != 0 || (spec[6] != '\0' && spec[6] != ','))
-        return fail(why, "unknown disk type");
-    const char *p = spec + 6;
-    while (*p) {
-        if (*p != ',')
-            return fail(why, "bad unixpc disk option");
-        p++;
-        if (strncmp(p, "slice=", 6) != 0)
-            return fail(why, "bad unixpc disk option");
-        p += 6;
-        char *end = NULL;
-        long v = strtol(p, &end, 10);
-        if (end == p || (*end != '\0' && *end != ',') || v < 0 || v >= UNIXPC_NSLICE)
-            return fail(why, "bad unixpc slice");
-        *slice = (int)v;
-        *slice_set = 1;
-        p = end;
-    }
     if (why)
         *why = NULL;
     return 0;
@@ -390,7 +348,7 @@ static int remap_lba(const struct unixpc_map *m, uint32_t phys, uint32_t *out,
 /* off is a byte offset in the slice.  Split on 512-byte halves so one side
  * of a logical block can be remapped and the other not. */
 static int unixpc_xfer(filsys_edition_t *fs, void *buf, size_t n, off_t off, int write) {
-    struct unixpc_map *m = fs->disk_map;
+    struct unixpc_map *m = fs->io_state;
     if (!m || !m->inner)
         return -EIO;
     if (write && fs->readonly)
@@ -440,4 +398,45 @@ static int unixpc_write(filsys_edition_t *fs, const void *buf, size_t n, off_t o
     return unixpc_xfer(fs, (void *)buf, n, off, 1);
 }
 
-static const filsys_io_t unixpc_io = { unixpc_read, unixpc_write };
+/* Drop the map and put the inner transport back (filsys_io_release). */
+static void unixpc_release(filsys_edition_t *fs) {
+    struct unixpc_map *m = fs->io_state;
+    if (!m)
+        return;
+    if (fs->io == &unixpc_io && m->inner)
+        fs->io = m->inner;
+    filsys_free(FILSYS_AL_MOUNT, m, sizeof *m);
+    fs->io_state = NULL;
+}
+
+/* The physical span of the slice, one spare sector per track (image lock). */
+static int unixpc_span(const filsys_edition_t *fs, uint64_t *off, uint64_t *len) {
+    const struct unixpc_map *m = fs->io_state;
+    if (!m)
+        return -EINVAL;
+    *off = m->phys_off;
+    *len = m->phys_len;
+    return 0;
+}
+
+static const filsys_io_t unixpc_io = {
+    unixpc_read, unixpc_write, unixpc_release, unixpc_span
+};
+
+int unixpc_slices(filsys_edition_t *fs, const char **why) {
+    const filsys_io_t *io = fs->io ? fs->io : &filsys_io_file;
+    uint8_t sec[UNIXPC_SECTOR];
+    if (io->read(fs, sec, sizeof sec, 0))
+        return -ENOENT;   /* too short to hold a label */
+    unixpc_vhb_t v;
+    int rc = unixpc_parse_vhb(sec, &v, why);
+    if (rc)
+        return rc;
+    int mask = 0;
+    for (int i = 0; i < UNIXPC_NSLICE; i++) {
+        uint32_t origin, nblocks;
+        if (unixpc_slice(&v, i, &origin, &nblocks, NULL) == 0)
+            mask |= 1 << i;
+    }
+    return mask;
+}

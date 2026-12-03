@@ -120,20 +120,52 @@ int filsys_invariants(filsys_t *fs, filsys_check_t *rep);
 int filsys_fl_alloc(filsys_edition_t *fs, const filsys_desc_t *desc);
 void filsys_fl_free(filsys_edition_t *fs);
 
-/* Like filsys_open_arch, but slice >= 0 selects a UNIX PC partition.  slice
- * < 0 is the flat image filsys_open_arch opens.  disk=unixpc rejects a
- * non-zero offset.  Not part of filsys.h. */
+/* ---- disk labels (label.c) ----------------------------------------------- */
+
+/* A disk label at the start of an image names its slices (partitions).  Only
+ * the AT&T UNIX PC volume home block is known today; each further kind (a BSD
+ * disklabel, a PC MBR) is one more entry in label.c's table.  A slice is
+ * numbered as its label numbers it. */
+enum {
+    FILSYS_NSLICE     = 16,   /* most slices any known label has */
+    FILSYS_SLICE_NONE = -1    /* no slice: the flat image (or offset=) */
+};
+
+/* The slices of the label on fs->fd (read through fs->io), as a bit mask
+ * (bit N = slice N present); *kind names the label.  -ENOENT if the image has
+ * no label this library knows, -EINVAL (*why set) for a damaged one. */
+int filsys_label_slices(filsys_edition_t *fs, const char **kind, const char **why);
+
+/* Stack slice `slice`'s transport on fs->io (fs->fd already open).  After it,
+ * fs->io offsets are bytes of the slice and fs->imgsize is its length; undo
+ * with filsys_io_release.  -ENOENT: no label; else 0 or -errno with *why. */
+int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why);
+
+/* Choose the slice to use on the image open on fd.  *slice in: a slice the
+ * user named, or FILSYS_SLICE_NONE.  A named slice must exist.  With none
+ * named and a label present, every slice is probed for a filesystem of
+ * `filter` (FILSYS_UNIX = any): exactly one found is chosen; none or several
+ * is an error, and *why lists them.  No label leaves *slice NONE.  0 or -errno. */
+int filsys_label_pick(int fd, int filter, int *slice, const char **why);
+
+/* filsys_detect on `fd`, in slice `slice` of its label (>= 0) or at byte
+ * `offset` of the flat image (slice NONE).  size is the image's size. */
+int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
+                        uint64_t size, int slice, int filter, const char **why);
+
+/* Like filsys_detect, but reads through via->io when via is non-NULL (a bound
+ * slice; offset is then ignored and size is the slice's length). */
+int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
+                     uint64_t offset, uint64_t size, int filter,
+                     const char **why);
+
+/* filsys_open_arch on slice `slice` of a labelled disk (>= 0), or the flat
+ * image (FILSYS_SLICE_NONE).  A slice and a non-zero offset together are an
+ * error.  Not part of filsys.h. */
 int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg, int slice);
-
-/* Like filsys_detect.  via != NULL reads through via->io (a bound UNIX PC
- * slice); size is then the slice's logical length and offset is ignored.
- * The sysvr2 descriptor is packed (magic at 496) only in that case. */
-int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
-                     uint64_t offset, uint64_t size, int filter,
-                     const char **why);
 
 /* ---- image creation ------------------------------------------------------ */
 

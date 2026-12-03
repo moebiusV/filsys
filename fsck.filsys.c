@@ -51,7 +51,6 @@
 #include "v1fs.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
-#include "unixpc.h"
 
 /* Parse a -g geometry spec ("blocksize=4096,freemap=bitmap,byteorder=be") into a
  * filsys_geom_t.  Returns 0, or -1 with *errmsg set. */
@@ -106,11 +105,11 @@ int main(int argc, char **argv)
     const char *packing = NULL;   /* PDP-7 word container codec */
     const char *arch = NULL;      /* CPU arch: overrides the edition's byte order */
     const char *geom_spec = NULL; /* -g: V8-family blocksize/freemap/byteorder */
-    const char *disk_spec = NULL; /* -d unixpc[,slice=N] */
+    int slice = FILSYS_SLICE_NONE; /* -S: slice of a labelled disk */
     int off_set = 0;
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:d:srpfinN:C:yP:a:Fg:")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:S:srpfinN:C:yP:a:Fg:")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition("fsck.filsys", optarg);
@@ -121,9 +120,16 @@ int main(int argc, char **argv)
             offblock = strtoull(optarg, NULL, 0);
             off_set = 1;
             break;
-        case 'd':
-            disk_spec = optarg;
+        case 'S': {
+            char *end = NULL;
+            long v = strtol(optarg, &end, 10);
+            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "fsck.filsys: bad slice '%s'\n", optarg);
+                return 2;
+            }
+            slice = (int)v;
             break;
+        }
         case 's':
             salvage = 1;
             break;
@@ -164,7 +170,7 @@ int main(int argc, char **argv)
             break;
         default:
             fprintf(stderr,
-                "usage: fsck.filsys -v <edition> [-o block] [-d unixpc,slice=N] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] image\n"
+                "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] image\n"
                 "       fsck.filsys -v <edition> [-o block] -N ino image\n"
                 "       fsck.filsys -v <edition> [-o block] -C ino image\n"
                 "  editions: %s\n", filsys_editions_usage());
@@ -173,7 +179,7 @@ int main(int argc, char **argv)
     }
     if (optind >= argc) {
         fprintf(stderr,
-            "usage: fsck.filsys -v <edition> [-o block] [-d unixpc,slice=N] [-P packing] [-a arch] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] image\n"
+            "usage: fsck.filsys -v <edition> [-o block] [-S slice] [-P packing] [-a arch] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] image\n"
             "       fsck.filsys -v <edition> [-o block] -N ino image\n"
             "       fsck.filsys -v <edition> [-o block] -C ino image\n"
             "  editions: %s\n", filsys_editions_usage());
@@ -181,23 +187,28 @@ int main(int argc, char **argv)
     }
     path = argv[optind];
 
-    int unixpc = 0, slice = 0, slice_set = 0;
-    if (disk_spec) {
+    /* A disk label names the slices (label.c): check a named -S exists, or
+     * with none named find the one slice holding a filesystem.  -o means the
+     * flat image and skips the label. */
+    if (slice != FILSYS_SLICE_NONE && off_set) {
+        fprintf(stderr, "fsck.filsys: -S cannot be combined with -o\n");
+        return 2;
+    }
+    if (!off_set) {
+        int lfd = open(path, O_RDONLY);
+        if (lfd < 0) {
+            fprintf(stderr, "fsck.filsys: %s: %s\n", path, strerror(errno));
+            return 1;
+        }
         const char *why = NULL;
-        if (unixpc_parse_spec(disk_spec, &slice, &slice_set, &why)) {
-            fprintf(stderr, "fsck.filsys: %s\n", why ? why : "bad -d");
-            return 2;
-        }
-        unixpc = 1;
-        if (!slice_set) {
-            fprintf(stderr, "fsck.filsys: -d unixpc requires slice=N\n");
-            return 2;
-        }
-        if (off_set) {
-            fprintf(stderr, "fsck.filsys: -d unixpc cannot be combined with -o\n");
-            return 2;
+        int lrc = filsys_label_pick(lfd, edition, &slice, &why);
+        close(lfd);
+        if (lrc) {
+            fprintf(stderr, "fsck.filsys: %s: %s\n", path, why ? why : strerror(-lrc));
+            return 1;
         }
     }
+    int sliced = slice != FILSYS_SLICE_NONE;
 
     /* Autodetect: `-v unix` (or an omitted -v) and `-v v10` probe at byte
      * offblock * 512 (fsck's -o is a block number; 512 is the scanner's unit). */
@@ -217,19 +228,8 @@ int main(int argc, char **argv)
         }
         filsys_detect_t det;
         const char *why = NULL;
-        int drc;
-        if (unixpc) {
-            filsys_edition_t ed = {0};
-            ed.fd = dfd;
-            ed.io = &filsys_io_file;
-            drc = unixpc_bind(&ed, slice, &why);
-            if (drc == 0) {
-                drc = filsys_detect_io(&det, &ed, dfd, 0, ed.imgsize, edition, &why);
-                unixpc_unbind(&ed);
-            }
-        } else {
-            drc = filsys_detect(&det, dfd, offblock * 512, sz, edition, &why);
-        }
+        int drc = filsys_detect_slice(&det, dfd, offblock * 512, sz, slice,
+                                      edition, &why);
         close(dfd);
         if (drc != 0) {
             fprintf(stderr, "fsck.filsys: cannot determine filesystem edition for %s: %s\n",
@@ -251,19 +251,8 @@ int main(int argc, char **argv)
             if (filsys_dev_size(dfd, &sz) == 0) {
                 filsys_detect_t det;
                 const char *why = NULL;
-                int drc;
-                if (unixpc) {
-                    filsys_edition_t ed = {0};
-                    ed.fd = dfd;
-                    ed.io = &filsys_io_file;
-                    drc = unixpc_bind(&ed, slice, &why);
-                    if (drc == 0) {
-                        drc = filsys_detect_io(&det, &ed, dfd, 0, ed.imgsize, edition, &why);
-                        unixpc_unbind(&ed);
-                    }
-                } else {
-                    drc = filsys_detect(&det, dfd, offblock * 512, sz, edition, &why);
-                }
+                int drc = filsys_detect_slice(&det, dfd, offblock * 512, sz, slice,
+                                              edition, &why);
                 if (drc != 0)
                     fprintf(stderr, "fsck.filsys: warning: %s: %s\n", path,
                             why ? why : "no filesystem recognised");
@@ -288,14 +277,15 @@ int main(int argc, char **argv)
     if (ask)     mode |= FILSYS_CK_ASK;
 
     printf("%s:", path);
-    if (unixpc)
-        printf(" (unixpc slice %d)", slice);
+    if (sliced)
+        printf(" (slice %d)", slice);
     else if (offblock)
         printf(" (offset block %llu)", (unsigned long long)offblock);
     printf("\n");
 
-    if (unixpc && edition != FILSYS_SVR2) {
-        fprintf(stderr, "fsck.filsys: disk=unixpc is a sysvr2 filesystem\n");
+    /* V6, V1 and the PDP-7 open their own file below, past any slice. */
+    if (sliced && (edition == FILSYS_V6 || edition == FILSYS_V1 || edition == FILSYS_PDP7)) {
+        fprintf(stderr, "fsck.filsys: this edition cannot be checked in a slice\n");
         return 1;
     }
 
@@ -415,7 +405,7 @@ int main(int argc, char **argv)
      * not own it).  Freeing NULL is a no-op for every other edition. */
     free(det_geom.byteorder);
     int rc = 0;
-    if (unixpc) {
+    if (sliced) {
         fs.readonly = readonly;
         fs.fd = open(path, readonly ? O_RDONLY : O_RDWR);
         if (fs.fd < 0) {
@@ -423,7 +413,7 @@ int main(int argc, char **argv)
             return 1;
         }
         fs.io = &filsys_io_file;
-        rc = unixpc_bind(&fs, slice, &errmsg);
+        rc = filsys_label_bind(&fs, slice, &errmsg);
         if (rc) {
             close(fs.fd);
             fprintf(stderr, "fsck.filsys: %s: %s\n", path,
@@ -431,28 +421,26 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    rc = filsys_resolve_byteorder(&fs.desc, path, unixpc ? 0 : offblock * fs.desc.bsize,
-                                  arch, force_arch, &errmsg, unixpc ? &fs : NULL);
+    rc = filsys_resolve_byteorder(&fs.desc, path, offblock * fs.desc.bsize,
+                                  arch, force_arch, &errmsg, sliced ? &fs : NULL);
     if (rc < 0) {
-        if (unixpc) {
-            unixpc_unbind(&fs);
-            if (fs.fd >= 0)
-                close(fs.fd);
+        if (sliced) {
+            filsys_io_release(&fs);
+            close(fs.fd);
         }
         fprintf(stderr, "fsck.filsys: %s: %s\n", path,
                 errmsg ? errmsg : strerror(-rc));
         return 2;
     }
     if (filsys_fl_alloc(&fs, &fs.desc)) {
-        if (unixpc) {
-            unixpc_unbind(&fs);
-            if (fs.fd >= 0)
-                close(fs.fd);
+        if (sliced) {
+            filsys_io_release(&fs);
+            close(fs.fd);
         }
         fprintf(stderr, "%s: out of memory\n", path);
         return 2;
     }
-    rc = v7fs_open(&fs, path, readonly, &fs.desc, unixpc ? 0 : offblock * fs.desc.bsize);
+    rc = v7fs_open(&fs, path, readonly, &fs.desc, offblock * fs.desc.bsize);
     if (rc < 0) {
         filsys_fl_free(&fs);
         fprintf(stderr, "%s: %s\n", path, strerror(-rc));

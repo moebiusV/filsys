@@ -1,8 +1,8 @@
 /* unixpc.h - UNIX PC / 3B1 raw-disk map in front of an s5fs image.
  *
  * The volume home block, spare-sector logical map, and bad-block table live
- * here.  The filesystem behind the map is sysvr2; nothing in this header is
- * part of the installed filsys.h API.
+ * here, reached through label.c.  The filesystem behind the map is the 68k
+ * sysvr2; nothing in this header is part of the installed filsys.h API.
  *
  * SPDX-License-Identifier: ISC
  */
@@ -44,18 +44,12 @@ int unixpc_slice(const unixpc_vhb_t *v, int slice,
 int unixpc_map_block(const unixpc_vhb_t *v, uint32_t block,
                      uint32_t lba[2], const char **why);
 
-/* Read the label through fs->io (the inner transport) and install a slice
- * map as fs->io.  fs->fd is already open.  On success fs->imgsize is the
- * slice's logical byte length and fs->base stays the caller's problem
- * (v7fs_open sets it to 0).  The map owns nothing the caller opened. */
+/* The label.c entries for this label.  unixpc_slices: a mask of the present
+ * slices, -ENOENT when sector 0 is not a UNIX PC volume home block.
+ * unixpc_bind: read the label through fs->io (fs->fd open) and stack the
+ * slice map on it, fs->imgsize the slice's logical length; filsys_io_release
+ * undoes it.  Both read only through fs->io. */
+int unixpc_slices(filsys_edition_t *fs, const char **why);
 int unixpc_bind(filsys_edition_t *fs, int slice, const char **why);
-void unixpc_unbind(filsys_edition_t *fs);
-
-/* Physical byte span of a bound slice, one spare sector per track. */
-int unixpc_phys_span(const filsys_edition_t *fs, uint64_t *off, uint64_t *len);
-
-/* "unixpc" or "unixpc,slice=N".  *slice_set is 0 when slice is omitted. */
-int unixpc_parse_spec(const char *spec, int *slice, int *slice_set,
-                      const char **why);
 
 #endif /* UNIXPC_H */

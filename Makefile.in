@@ -186,7 +186,7 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-alloc_freelist.$(OBJEXT) \
 	libfilsys_a-alloc_v8bitmap.$(OBJEXT) \
 	libfilsys_a-filsys_alloc_user.$(OBJEXT) \
-	libfilsys_a-unixpc.$(OBJEXT)
+	libfilsys_a-label.$(OBJEXT) libfilsys_a-unixpc.$(OBJEXT)
 libfilsys_a_OBJECTS = $(am_libfilsys_a_OBJECTS)
 am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c
 am__dirstamp = $(am__leading_dot)dirstamp
@@ -281,6 +281,7 @@ am__depfiles_remade = ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po \
 	./$(DEPDIR)/libfilsys_a-filsys_names.Po \
 	./$(DEPDIR)/libfilsys_a-filsys_path.Po \
 	./$(DEPDIR)/libfilsys_a-instrument.Po \
+	./$(DEPDIR)/libfilsys_a-label.Po \
 	./$(DEPDIR)/libfilsys_a-pdp7fs.Po \
 	./$(DEPDIR)/libfilsys_a-unixpc.Po \
 	./$(DEPDIR)/libfilsys_a-v1fs.Po \
@@ -687,7 +688,7 @@ GZIP_ENV = --best -n
 # internal per-format layer and stays uninstalled.  filsys.pc lets a
 # consumer find both with a two-line PKG_CHECK_MODULES.
 lib_LIBRARIES = libfilsys.a
-libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c unixpc.c unixpc.h
+libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c unixpc.c unixpc.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
 filsysinclude_HEADERS = filsys.h filsys_engine.h
@@ -994,6 +995,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-filsys_names.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-filsys_path.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-instrument.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-label.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-pdp7fs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-unixpc.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-v1fs.Po@am__quote@ # am--include-marker
@@ -1283,6 +1285,20 @@ libfilsys_a-filsys_alloc_user.obj: filsys_alloc_user.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='filsys_alloc_user.c' object='libfilsys_a-filsys_alloc_user.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-filsys_alloc_user.obj `if test -f 'filsys_alloc_user.c'; then $(CYGPATH_W) 'filsys_alloc_user.c'; else $(CYGPATH_W) '$(srcdir)/filsys_alloc_user.c'; fi`
+
+libfilsys_a-label.o: label.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-label.o -MD -MP -MF $(DEPDIR)/libfilsys_a-label.Tpo -c -o libfilsys_a-label.o `test -f 'label.c' || echo '$(srcdir)/'`label.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-label.Tpo $(DEPDIR)/libfilsys_a-label.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='label.c' object='libfilsys_a-label.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-label.o `test -f 'label.c' || echo '$(srcdir)/'`label.c
+
+libfilsys_a-label.obj: label.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-label.obj -MD -MP -MF $(DEPDIR)/libfilsys_a-label.Tpo -c -o libfilsys_a-label.obj `if test -f 'label.c'; then $(CYGPATH_W) 'label.c'; else $(CYGPATH_W) '$(srcdir)/label.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-label.Tpo $(DEPDIR)/libfilsys_a-label.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='label.c' object='libfilsys_a-label.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-label.obj `if test -f 'label.c'; then $(CYGPATH_W) 'label.c'; else $(CYGPATH_W) '$(srcdir)/label.c'; fi`
 
 libfilsys_a-unixpc.o: unixpc.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-unixpc.o -MD -MP -MF $(DEPDIR)/libfilsys_a-unixpc.Tpo -c -o libfilsys_a-unixpc.o `test -f 'unixpc.c' || echo '$(srcdir)/'`unixpc.c
@@ -2120,6 +2136,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_names.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_path.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-instrument.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-label.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-pdp7fs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-unixpc.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-v1fs.Po
@@ -2201,6 +2218,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_names.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_path.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-instrument.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-label.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-pdp7fs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-unixpc.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-v1fs.Po

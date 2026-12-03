@@ -43,6 +43,12 @@ enum {
 typedef struct filsys_io {
     int (*read)(struct filsys_edition *fs, void *buf, size_t n, off_t off);
     int (*write)(struct filsys_edition *fs, const void *buf, size_t n, off_t off);
+    /* Optional, for a transport stacked on another (a slice of a labelled disk,
+     * label.c): `release` frees fs->io_state and puts the inner transport back;
+     * `span` gives the physical bytes of the image it covers, for the image
+     * lock.  NULL for a plain file. */
+    void (*release)(struct filsys_edition *fs);
+    int (*span)(const struct filsys_edition *fs, uint64_t *off, uint64_t *len);
 } filsys_io_t;
 
 extern const filsys_io_t filsys_io_file;
@@ -163,9 +169,10 @@ typedef struct filsys_edition {
     int        fd;             /* open disk image */
     int        readonly;
     const filsys_io_t *io;     /* raw byte-slice transport (default: filsys_io_file) */
-    void      *disk_map;       /* UNIX PC slice map (unixpc.c), or NULL.
-                                * When set, io offsets are slice-relative and
-                                * imgsize is the slice's logical byte length. */
+    void      *io_state;       /* state of a stacked transport (a disk-label
+                                * slice, label.c), or NULL.  When set, io
+                                * offsets are slice-relative and imgsize is
+                                * the slice's length. */
     uint64_t   base;           /* byte offset of this filesystem within the file */
     uint64_t   imgsize;        /* backing file size (0 = unknown: mkfs/detect) */
     /* in-core superblock (kept in sync with block 1) */
@@ -195,6 +202,13 @@ typedef struct filsys_edition {
     uint32_t  v8_nblks;        /* on-disk bitmap blocks (0 = in-superblock) */
     uint32_t  v8_blk_start;    /* first on-disk bitmap block (out-of-superblock) */
 } filsys_edition_t;
+
+/* Drop a stacked transport (a disk-label slice) if one is bound.  Safe to call
+ * on any edition, bound or not, any number of times. */
+static inline void filsys_io_release(filsys_edition_t *fs) {
+    if (fs && fs->io && fs->io->release)
+        fs->io->release(fs);
+}
 
 /* State of a directory iterator (filsys_dir_seek/next/release).  `buf` is the
  * chunk buffer (up to V7_MAXBSIZE); it is heap-owned and freed by release, so
