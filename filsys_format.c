@@ -266,6 +266,7 @@ filsys_desc_t filsys_getformat(int edition) {
     case FILSYS_XENIX: {
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
         f.name = "xenix"; f.bsize = 1024; f.bo = &bo_le; f.nicfree = V7_XEN_NICFREE;
+        f.clean_off = 644;   /* s_clean (add-on/xx/sys/fs/xxfilsys.h) */
         f.nindir = 1024 / 4; f.magic = V7_XEN_MAGIC; f.magic_off = 0x3F8;
         return f;
     }

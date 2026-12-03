@@ -3249,6 +3249,87 @@ static void mkfs_badblock_tests(void) {
     unlink(lst);
 }
 
+/* Make an image, create /n, return its inode number (0 on failure). */
+static uint32_t make_with_file(const char *ed, int edition, const char *img, const char *extra) {
+    char cmd[256], out[1024];
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v %s %s %s 2000 2>&1", ed, extra, img);
+    tool_out(cmd, out, sizeof out);
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    uint32_t ino = 0;
+    if (filsys_open_arch(&fs, edition, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        if (filsys_create(fs, "/n", 0644, 0, 0, &ino))
+            ino = 0;
+        filsys_close(fs);
+    }
+    return ino;
+}
+
+static void set_mode(const char *img, off_t ilist, uint32_t ino, uint16_t mode) {
+    int fd = open(img, O_RDWR);
+    uint8_t m[2] = { (uint8_t)mode, (uint8_t)(mode >> 8) };
+    if (fd >= 0) {
+        if (pwrite(fd, m, 2, ilist + (off_t)(ino - 1) * 64) != 2) {}
+        close(fd);
+    }
+}
+
+/* The clean marks as their kernels keep them, Xenix named files, and the
+ * 512-byte Xenix filsys cannot read. */
+static void sysv_xenix_state_tests(void) {
+    char cmd[256], out[4096];
+    const char *img = "test_matrix_state.img";
+    uint8_t sb[1024];
+
+    /* SVR4: clean is s_state + s_time == FsOKAY (s5vfsops.c), after mkfs and
+     * after a write. */
+    uint32_t ino = make_with_file("sysvr4", FILSYS_SVR4, img, "-B 1024");
+    int fd = open(img, O_RDONLY);
+    int r4 = ino && fd >= 0 && pread(fd, sb, 512, 512) == 512;
+    uint32_t st = bo_get32le(sb + 500), tm = bo_get32le(sb + 420);
+    if (fd >= 0) close(fd);
+    ok("sysvr4: a closed volume has s_state + s_time == FsOKAY",
+       r4 && st + tm == 0x7c269d38u && st != 0x7c269d38u);
+    snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("sysvr4: the kernel's clean mark is recognised as R4", strstr(out, "sysvr4") != NULL);
+
+    /* Xenix: s_clean 0106 when closed; IFNAM accepted */
+    ino = make_with_file("xenix", FILSYS_XENIX, img, "");
+    fd = open(img, O_RDONLY);
+    int xr = ino && fd >= 0 && pread(fd, sb, 1024, 1024) == 1024;
+    if (fd >= 0) close(fd);
+    ok("xenix: s_clean is 0106 after a clean close", xr && sb[644] == 0106);
+    set_mode(img, 2048, ino, 0050000 | 0644);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v xenix %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("xenix: a named file (IFNAM) is a known type", strstr(out, "errors=0") && !strstr(out, "unknown type"));
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v xenix %s 2>&1", img);
+    fd = open(img, O_RDWR);
+    uint8_t one[4] = { 1, 0, 0, 0 };
+    if (fd >= 0) {
+        if (pwrite(fd, one, 4, 1024 + 1020) != 4) {}
+        close(fd);
+    }
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    int rc = filsys_open_arch(&fs, FILSYS_XENIX, img, 1, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err);
+    if (rc == 0) filsys_close(fs);
+    ok("xenix: 512-byte blocks (s_type 1) are refused, not misread", rc != 0);
+    snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("xenix: findfs says why it cannot read 512-byte Xenix", strstr(out, "512-byte-block Xenix") != NULL);
+
+    /* V7: 050000 is no type of V7's; multiplexed files are */
+    ino = make_with_file("v7", FILSYS_V7, img, "");
+    set_mode(img, 1024, ino, 0050000 | 0644);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("v7: mode 050000 is an unknown type", strstr(out, "unknown type") != NULL);
+    unlink(img);
+}
+
 static void label_kinds_tests(void) {
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
               "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
@@ -3263,6 +3344,7 @@ static void label_kinds_tests(void) {
     label_protect_test();
     label_flat_fallback_test();
     mkfs_badblock_tests();
+    sysv_xenix_state_tests();
 }
 
 static void unixpc_tests(void) {

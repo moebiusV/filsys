@@ -79,6 +79,8 @@ enum {
     V7_IFMPC  = 0030000,
     V7_IFMPB  = 0070000,
     V7_IFIFO  = 0010000,   /* Coherent: pipe inode (V7 has no such type) */
+    V7_IFNAM  = 0050000,   /* Xenix special named file (semaphore, shared data;
+                            * the kind is in di_rdev), in Xenix and SVR4's s5 */
     V7_ISUID  = 0004000,
     V7_ISGID  = 0002000,
     V7_ISVTX  = 0001000,
@@ -100,8 +102,13 @@ enum {
     V7_SYSV_MAGIC_OFF2 = 496,  /* 2-byte-aligned superblock (68k port) */
     V7_SYSV_TYPE_OFF  = 508,
     V7_SYSV_STATE_OFF = 500,          /* s_state (R4; s_fill[12] in R2/R3) */
-    V7_SYSV_STATE_CLEAN = 0x7c269d38, /* FsOKAY: cleanly unmounted */
+    /* s_state as SVR4's s5vfsops.c keeps it: clean is s_state + s_time ==
+     * FsOKAY (the mark is tied to the last write); mounted read-write is
+     * FsACTIVE; FsBAD and FsBADBLK name damage. */
+    V7_SYSV_STATE_CLEAN = 0x7c269d38, /* FsOKAY, less s_time when stored */
     V7_SYSV_STATE_ACTIVE = 0x5e72d81a,/* FsACTIVE: mounted (dirty) */
+    V7_SYSV_STATE_BAD = (int)0xcb096f43,   /* FsBAD: bad root */
+    V7_SYSV_STATE_BADBLK = (int)0xbadbc14b,/* FsBADBLK: a bad block hit it */
     V7_SYSV_Fs1b      = 1,   /* 512-byte blocks */
     V7_SYSV_Fs2b      = 2,   /* 1024-byte blocks */
     V7_SYSV_Fs4b      = 3    /* 2048-byte blocks */

@@ -166,6 +166,12 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
          * with this edition. */
         return open_fail(fs, -EINVAL);
     }
+    /* Xenix's s_type (after the magic) may say 512-byte blocks.  SVR4's Xenix
+     * code reads 1024-byte blocks only and no source filsys has lays out the
+     * 512-byte kind, so it is refused rather than misread. */
+    if (fs->desc.magic == V7_XEN_MAGIC && !fs->desc.ignore_magic &&
+        fs->desc.bo->get32(sb + fs->desc.magic_off + 4) == 1)
+        return open_fail(fs, -ENOTSUP);
 
     /* Reject a superblock that claims more disk than the image file actually
      * holds, one with no data area, or an i-list too small to subtract 2 from
@@ -301,10 +307,13 @@ int v7fs_super_write(filsys_edition_t *fs) {
             put16(sb + sb_inode_off(fs->desc.pack4, fs->desc.nicfree) + 2 * i, fs->fl.inode[i]);
         uint32_t now = (uint32_t)time(NULL);
         put32(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree), now);  /* s_time */
+        if (fs->desc.clean_off)
+            sb[fs->desc.clean_off] = fs->fmod ? 0 : 0106;   /* Xenix s_clean */
         sb[sb_time_off(fs->desc.pack4, fs->desc.nicfree) - fs->desc.fmod_back] = (uint8_t)(fs->fmod != 0); /* s_fmod */
         if (fs->desc.has_state)
-            put32(sb + V7_SYSV_STATE_OFF,
-                  fs->fmod ? V7_SYSV_STATE_ACTIVE : V7_SYSV_STATE_CLEAN); /* s_state (R4 only) */
+            put32(sb + V7_SYSV_STATE_OFF,     /* s_state (R4 only), as s5vfsops.c */
+                  fs->fmod ? (uint32_t)V7_SYSV_STATE_ACTIVE
+                           : (uint32_t)V7_SYSV_STATE_CLEAN - now);
         if (!fs->desc.pack4 || fs->desc.magic) {
             int toff = sb_tfree_off(fs->desc.pack4, fs->desc.nicfree, fs->desc.has_dinfo);
             put32(sb + toff, fs->fl.tfree);        /* s_tfree */
@@ -494,14 +503,20 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
 
 /* Classify an inode's mode into a checker state (the low three type bits). */
 static uint8_t v7_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode) {
-    (void)fs; (void)ino;
+    (void)ino;
     if (mode == 0)
         return FILSYS_IN_UNALLOC;
     switch (mode & V7_IFMT) {
     case V7_IFDIR: return FILSYS_IN_IDIR;
     case V7_IFREG: case V8_IFLNK: return FILSYS_IN_IREG;
-    case V7_IFCHR: case V7_IFMPC: return FILSYS_IN_ICHR;
-    case V7_IFBLK: case V7_IFMPB: return FILSYS_IN_IBLK;
+    /* V7's multiplexed files were gone by System III; a System V or Xenix
+     * volume (one with a magic word) has none, but may hold Xenix named
+     * files, whose di_rdev holds their kind and no block. */
+    case V7_IFCHR: return FILSYS_IN_ICHR;
+    case V7_IFBLK: return FILSYS_IN_IBLK;
+    case V7_IFMPC: return fs->desc.magic ? FILSYS_IN_UNKNOWN : FILSYS_IN_ICHR;
+    case V7_IFMPB: return fs->desc.magic ? FILSYS_IN_UNKNOWN : FILSYS_IN_IBLK;
+    case V7_IFNAM: return fs->desc.magic ? FILSYS_IN_ICHR : FILSYS_IN_UNKNOWN;
     case V7_IFIFO: return FILSYS_IN_IPIPE;
     default: return FILSYS_IN_UNKNOWN;
     }
@@ -824,9 +839,15 @@ static int probe_bsd211_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
     return 0;
 }
 
+/* R4 is told from R2/R3 by s_state, which R2/R3 leave as fill: clean is
+ * s_state + s_time == FsOKAY, else FsACTIVE, FsBAD or FsBADBLK.  The literal
+ * FsOKAY is accepted too, as filsys wrote it before it followed the kernel. */
 static const char *probe_sysv_class(const uint8_t *b, uint32_t (*g32)(const uint8_t *)) {
     uint32_t st = g32(b + V7_SYSV_STATE_OFF);
-    return (st == V7_SYSV_STATE_CLEAN || st == V7_SYSV_STATE_ACTIVE)
+    uint32_t t = g32(b + sb_time_off(1, V7_NICFREE));
+    return (st + t == (uint32_t)V7_SYSV_STATE_CLEAN || st == (uint32_t)V7_SYSV_STATE_CLEAN ||
+            st == (uint32_t)V7_SYSV_STATE_ACTIVE || st == (uint32_t)V7_SYSV_STATE_BAD ||
+            st == (uint32_t)V7_SYSV_STATE_BADBLK)
                ? "sysvr4" : "sysvr2 or sysvr3";
 }
 
@@ -974,6 +995,12 @@ static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io,
     if (bo_get32le(sb + 0x3F8) != V7_XEN_MAGIC)
         return 0;
     res->conf = FILSYS_PROBE_MAGIC;   /* the magic word matched */
+    if (bo_get32le(sb + 0x3FC) == 1) {   /* s_type S_B512 */
+        res->class = "Xenix";
+        res->why = "512-byte-block Xenix (s_type 1) is not supported";
+        res->blocksize = 512;
+        return 2;
+    }
     uint16_t isz = bo_get16le(sb + 0);
     uint32_t fsz = bo_get32le(sb + 2);
     uint16_t nfree = bo_get16le(sb + 6);

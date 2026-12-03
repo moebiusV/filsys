@@ -487,6 +487,52 @@ sits at superblock offset 1016; it is validated at open to catch a volume named
 that is not actually Xenix, and is never used to autodetect the edition.  The
 inode and directory entry are byte-identical to V7 (10 direct + 3 indirect
 addresses, 24-bit packed block numbers, 14-character names).
+.PP
+Three things Xenix adds, from SVR4's Xenix support
+.RI ( add-on/xx :
+.IR sys/fs/xxfilsys.h ,
+.IR io/xxvfsops.c ,
+.IR cmd/fsck ).
+.I s_clean
+(superblock byte 644) is 0106 when the volume was closed cleanly and 0
+while it is being written; filsys keeps it so.
+.I s_type
+(after the magic, at 1020) is 2 for 1024-byte blocks or 1 for 512-byte
+blocks.  SVR4 reads 1024-byte blocks only, and no source at hand lays out
+the 512-byte kind, so filsys refuses a volume with
+.I s_type
+1 rather than misread it (findfs
+.B \-V
+names it).  A Xenix
+.I named file
+(IFNAM, mode 050000: a semaphore or shared-data segment, its kind in
+.IR di_rdev )
+holds no blocks and is a valid type; SVR4's own s5 filesystem defines it
+too.  Its fsck also names two Xenix superblock versions and converts
+between them; only the later one is described anywhere at hand, and it is
+the one filsys reads.
+.SS System V Release 4 state
+.I s_state
+(superblock offset 500, after
+.IR s_type )
+is what tells Release 4 from Releases 2 and 3, which leave the bytes as
+fill.  As SVR4's
+.I uts/i386/fs/s5/s5vfsops.c
+keeps it, a cleanly closed volume has
+.I s_state
++
+.I s_time
+= FsOKAY (0x7c269d38), which ties the mark to the time of the last write;
+a volume mounted read-write has FsACTIVE (0x5e72d81a), and FsBAD
+(0xcb096f43) and FsBADBLK (0xbadbc14b) name damage.  The kernel refuses a
+read-write mount of a volume that is neither clean nor freshly checked.
+filsys writes FsACTIVE while a volume is dirty and the kernel's clean mark
+when it closes it; it recognises all four states, and the bare FsOKAY that
+filsys wrote before it followed the kernel.
+.SS Multiplexed files
+V7's multiplexed character and block files (modes 030000 and 070000) were
+gone by System III.  On an edition with a magic word (Xenix, System V) those
+modes are not valid types.
 
 .SS 2.9BSD and 2.11BSD
 Both keep V7's free-list superblock and PDP-11 middle-endian byte order, at
@@ -502,7 +548,7 @@ blocks); it also adds symbolic links (IFLNK).
 .SS Reserved i-numbers
 .I V4, V5, V6:
 i-number 1 is the root directory; no bad-block file exists.
-.I V7, 32V:
+.I V7, 32V, and the editions after them that keep it:
 i-number 1 is the bad-block file: a regular file with
 .I nlink = 0
 (so it has no name) whose
@@ -511,7 +557,10 @@ entries are the bad block numbers themselves, marking them allocated so the
 allocator never hands them out.  Root moves to i-number 2.  The stock V7
 .I mkfs
 creates an empty bad-block file; the list is supplied by a site's own disk
-analysis.
+analysis
+.RB ( "mkfs.filsys \-l"
+or
+.BR \-c ).
 .SH TAPE DUMP AND RESTORE
 The Seventh Edition backs a filesystem up to magtape with a pair of
 commands,

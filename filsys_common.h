@@ -114,6 +114,9 @@ typedef struct filsys_desc {
     uint8_t     dyn_bsize;          /* block size comes from s_type (System V) */
     uint8_t     has_dinfo;          /* s_dinfo[4] sits before s_tfree (System III/V) */
     uint8_t     has_state;          /* s_state field present (SysV R4; R2/R3 leave s_fill[12]) */
+    uint16_t    clean_off;          /* superblock byte of a clean flag, 0106 when the
+                                     * volume was closed clean and 0 while it is
+                                     * being written (Xenix s_clean, 644); 0 = none */
     uint8_t     ignore_magic;       /* -F: open despite a magic that matches neither order */
     uint8_t     fmod_back;          /* s_fmod sits N bytes before s_time (V7 2, 2.11BSD 3) */
     uint8_t     has_fmod;           /* s_fmod is a reliable clean flag (V6/V7 family; not V1/PDP-7/2.11BSD) */
