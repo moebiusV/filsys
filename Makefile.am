@@ -33,7 +33,7 @@ lib_LIBRARIES = libfilsys.a
 libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
-filsysinclude_HEADERS = filsys.h
+filsysinclude_HEADERS = filsys.h filsys_engine.h
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = filsys.pc
 
