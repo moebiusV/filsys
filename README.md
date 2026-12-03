@@ -201,13 +201,24 @@ ran on many CPUs and left byte order to the architecture.  Recognised names:
 - big-endian: `3b2`, `3b20`, `we32000`, `68k`, `m68k`, `68000`, `sparc`, `mips`, `parisc`, `hppa`, `powerpc`, `ppc`
 - PDP-11 middle-endian: `pdp11`
 
-### Disk labels: the AT&T UNIX PC / 3B1
+### Disk labels
 
 Most disks filsys reads have no label: their partition table was compiled into
 the kernel, and `offset=` says where a filesystem starts.  A disk that carries
-a label is read through it.  One kind is known so far, the AT&T UNIX PC / 3B1
-(Motorola 68010, AT&T's SVR2-based UNIX System V 3.x) hard disk, contributed
-by Viz:
+a label is read through it.  Four kinds are known: the AT&T UNIX PC / 3B1
+volume home block, the 2.11BSD disklabel, the SVR4 i386 VTOC and the PC MBR.
+`disklabel.filsys` prints a label or writes one, and `mkfs.filsys -S N` makes
+a filesystem in a slice:
+
+```
+disklabel.filsys -t unixpc -g 40/2/8 -s 1:1t: floppy.img   # a UNIX PC floppy
+mkfs.filsys -v sysvr2 -a 3b1 -B 1024 -S 1 floppy.img
+fsck.filsys -n floppy.img                                  # finds slice 1
+disklabel.filsys floppy.img                                # prints the label
+```
+
+The UNIX PC / 3B1 (Motorola 68010, AT&T's SVR2-based UNIX System V 3.x) hard
+disk was contributed by Viz:
 
 ```
 findfs.filsys 3b1.hd                     # lists the slices and what they hold
@@ -215,13 +226,13 @@ mount.filsys 3b1.hd /mnt                 # mounts the one slice with a filesyste
 fsck.filsys -n -S 2 3b1.hd               # checks slice 2
 ```
 
-The volume home block in sector 0 gives the geometry and the slices; the last
-sector of each track is a spare, and a bad-block table sends bad sectors to
-those spares.  The filesystem in a slice is `sysvr2` as the 68k port lays it
+The volume home block in sector 0 gives the geometry and the slices; a track
+with an odd number of sectors (17 on the hard disk) keeps its last one as a
+spare, and a bad-block table sends bad sectors to those spares.  The filesystem in a slice is `sysvr2` as the 68k port lays it
 out, with 32-bit fields aligned to 2 bytes (magic at 496, not 504); a flat
 image of that layout opens too.  `filsys.5` documents the label, with its
-sources.  Reading and writing are supported; `mkfs.filsys` cannot yet write
-the 2-byte-aligned layout or a label.  The tests use disks built by the test
+sources.  Reading and writing are supported, and `mkfs.filsys -a 68k` writes
+the 2-byte-aligned layout.  The tests use disks built by the test
 suite; the contributor checked two real 3B1 disks (67 MB and 186 MB).
 
 For the editions that carry a superblock magic word (`xenix`, `sysvr2`,

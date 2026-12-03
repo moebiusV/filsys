@@ -7,7 +7,10 @@ mkfs.filsys \- construct a Research Unix filesystem in a disk image
 .RB [ \-v
 .IR <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd29|bsd211|sysiii|sysvr2|sysvr4> ]
 .RB [ \-o
-.IR block ]
+.I block
+|
+.B \-S
+.IR slice ]
 .RB [ \-b
 .IR boot ]
 .RB [ \-m
@@ -87,6 +90,20 @@ Required (there is no default).  A bare number
 Place the filesystem at
 .I block
 (512-byte blocks) within the image, instead of block 0.
+.TP
+.BI \-S " slice"
+Make the filesystem in slice
+.I slice
+of the disk label on
+.I image
+(see
+.BR disklabel.filsys (1)).
+The size defaults to the slice's, and the image is not grown.  Not with
+.BR \-o ,
+nor for
+.B v1
+or
+.BR pdp7 .
 .TP
 .BI \-P " packing"
 Select the PDP-7 word container codec (rb09, packed18 or rim) for the image
@@ -196,6 +213,7 @@ mkfs.filsys -v v7 image.dk 5000        # an explicit 5000-block filesystem
 mkfs.filsys -v sysvr2 -B 1024 image.dk # a 1K-block System V filesystem
 .fi
 .SH SEE ALSO
+.BR disklabel.filsys (1),
 .BR fsck.filsys (1),
 .BR findfs.filsys (1),
 .BR mount.filsys (1),

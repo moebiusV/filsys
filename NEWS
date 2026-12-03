@@ -30,8 +30,19 @@ fillers moved to the FUSE frontend.
   and the bad-block table.  This is the first entry of a disk-label layer:
   `slice=N` (mount `-o`, fsck and findfs `-S`) names a slice, and with
   neither `slice=` nor `offset=` the slice holding a filesystem is found.
+  A track keeps a spare sector only when its sector count is odd, so the
+  floppy (40/2/8) has none.
+- Disk labels also read: the PC MBR, the SVR4 i386 VTOC and the 2.11BSD
+  disklabel.  Writes through a slice never land on the label's sectors.
+- New program `disklabel.filsys` prints or writes a label of any of the
+  four kinds; `mkfs.filsys -S N` makes a filesystem in a slice.
 - `sysvr2` from the 68k port (32-bit fields aligned to 2 bytes, magic at
-  496) is recognised by where its magic is, on a flat image too.
+  496) is recognised by where its magic is, on a flat image too, and
+  `mkfs.filsys -a 68k` (or `3b1`, `unixpc`, `7300`) writes it.
+- Fix: 2.11BSD directories grew by the size of one entry, not by a
+  512-byte chunk, so after the first file was made the image was no longer
+  autodetected; entries now go into free slack as in the 2.11BSD kernel.
+- Fix: `filsys_mkfs` reported an early failure as a bare "failed".
 - Fix: `sysvr2`/`sysvr4` read a free-list chain block's count as 16 bits;
   it is an `int`, so a big-endian (3B2, 68k) chain read as empty.
 - Fix: the free-list walkers read past the per-edition free-block cache

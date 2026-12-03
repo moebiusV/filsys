@@ -1,5 +1,19 @@
 2026-12-02  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c, filsys_ops.h, disklabel.filsys.c, disklabel.filsys.1,
+	Makefile.am: the PC MBR, SVR4 i386 VTOC and 2.11BSD disklabel are
+	read, through one window transport that refuses writes onto the
+	label; filsys_label_read and filsys_label_write; disklabel.filsys
+	prints and writes all four kinds.  With no filesystem in any slice
+	the flat image is tried.
+	* mkfs.filsys.c, filsys_mkfs.c: -S N makes a filesystem in a slice
+	(filsys_mkfs_opts_t.via); every failure reaches *errmsg.
+	* filsys_names.c, filsys_format.c, v7fs.h: filsys_arch_align and
+	filsys_arch_layout: the 68k's 2-byte alignment belongs to the arch,
+	so mkfs -a 68k (3b1, unixpc, 7300, 68010) writes it.
+	* unixpc.c: a spare sector only on a track with an odd count.
+	* dir_bsd211.c: insert into a record's slack and grow by whole
+	512-byte chunks; a removed entry joins the record before it.
 	* unixpc.c, unixpc.h, test_matrix.c: AT&T UNIX PC / 3B1 hard disks:
 	the volume home block, slices, spare sector per track and bad-block
 	table, contributed by Viz (GitHub issue 1).  A table that shares one

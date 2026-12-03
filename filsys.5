@@ -571,8 +571,14 @@ Most disks these tools read have no label: the partition table is compiled
 into the kernel, and
 .I offset=
 says where a filesystem starts.  A disk that does carry a label is found by
-it, and its slices are numbered as the label numbers them.  One kind is
-known.
+it, and its slices are numbered as the label numbers them.  Four kinds are
+known, tried in this order: the UNIX PC volume home block, the 2.11BSD
+disklabel, the SVR4 VTOC and the PC MBR.  When no slice of a label holds a
+filesystem, the flat image is tried, since a filesystem's own boot block can
+look like an MBR.
+.BR disklabel.filsys (1)
+prints and writes all four.  Writes through a slice never land on the
+label's own sectors.
 .SS AT&T UNIX PC (3B1) volume home block
 Sector 0 of the disk, big-endian, 512-byte sectors:
 .PP
@@ -594,8 +600,10 @@ offset	size	field
 96	6	bad-block table: 32-bit block, 16-bit length (0 = none)
 .TE
 .PP
-The last sector of each track is a spare.  A 1024-byte logical block is two
-data sectors of one track, so a track of 17 sectors holds 8 blocks.  A
+A track with an odd number of sectors (17 on the hard disk) keeps its last
+sector as a spare; a track with an even number (8 on the floppy) has none.
+A 1024-byte logical block is two data sectors of one track, so a track of
+17 sectors holds 8 blocks and a track of 8 holds 4.  A
 slice runs from its start track to the next slice's start.  The bad-block
 table is a chain of 1024-byte blocks whose 32-bit words sum to 0xffffffff;
 each entry names a bad sector on a cylinder and the track on that cylinder
@@ -603,12 +611,21 @@ whose spare replaces it.  A table that sends two bad sectors to one spare,
 or replaces a sector with a bad one, is refused, and no write through a
 slice may land on sector 0 or on the table.
 .PP
+The floppy (40 cylinders, 2 heads, 8 sectors) has slice 1 from track 1,
+and track 0 holds only the label.
+.PP
 The filesystem in a slice is
 .B sysvr2
 as the 68k port lays it out: 32-bit fields aligned to 2 bytes, not 4, so the
 magic is at superblock offset 496 and
 .I s_type
-at 500, not 504 and 508.  Where the magic is found selects that layout, on a
+at 500, not 504 and 508.  This is the CPU's layout, not the disk's:
+.B mkfs.filsys \-a 68k
+(or
+.BR 3b1 ,
+.BR unixpc ,
+.BR 7300 )
+writes it, and where the magic is found selects it when reading, on a
 labelled disk or a flat image alike.  A free-list chain block's count
 .RI ( df_nfree )
 is a 32-bit
@@ -621,13 +638,88 @@ is
 .B struct vhb
 in AT&T System V Release 4's
 .I cmd/cpiopc/cpiopc.c
-(cpio for UNIX PC diskettes).  The partition and bad-block tables are as the
-UNIX PC disks read by the contributor of this code lay them out; no AT&T
-definition of them has been found.  The 2-byte-aligned superblock follows
+(cpio for UNIX PC diskettes), which also writes a floppy label: 40/2/8,
+flags 0x08, and a 1 in byte 33, which is slice 1's start track in the
+partition table at byte 26.  That label's checksum does not sum to \-1 over
+512 bytes: AT&T's tool puts four of its bytes at offset 780, outside the
+sector.  The partition and bad-block tables are otherwise as the UNIX PC
+disks read by the contributor of this code lay them out; no AT&T definition
+of them has been found.  The 2-byte-aligned superblock follows
 from laying out SVR4's
 .I uts/i386/sys/fs/s5filsys.h
 .B struct filsys
 with 2-byte alignment; no 68k header has been found.
+.SS 2.11BSD disklabel
+Sector 1, as the PDP-11 stores it (16-bit words little-endian, 32-bit
+words high half first):
+.I d_magic
+0x82564557 at 0 and again at 108,
+.I d_checksum
+at 112 (the 16-bit words of the label through its last partition XOR to 0),
+.I d_npartitions
+(at most 8) at 114, and from 120 the partitions, 12 bytes each:
+.I p_size
+and
+.I p_offset
+in sectors,
+.IR p_fsize ,
+.IR p_fstype ,
+.IR p_frag .
+Slices 0 to 7 are partitions
+.I a
+to
+.IR h .
+Partition
+.I a
+may start at sector 0; its filesystem's boot block then holds the label.
+Sources: 2.11BSD
+.I h/disklabel.h
+and
+.IR sys/ufs_disksubr.c .
+The 4.4BSD label, with the same magic but 16-byte partitions in the host's
+byte order, is not read.
+.SS SVR4 i386 VTOC
+An MBR (below) whose active partition of type 99 is the UNIX partition and
+slice 0.  Little-endian.  Its sector 29 holds
+.B pdinfo
+(sanity 0xCA5E600D at 4, cylinders, heads and sectors at 24, 28 and 32,
+sector size at 36,
+.I vtoc_ptr
+at 84,
+.I alt_ptr
+and
+.I alt_len
+at 92 and 96).  At
+.I vtoc_ptr
+bytes from the partition's start is the VTOC: sanity 0x600DDEEE at 0,
+.I v_nparts
+at 16, and from 60 sixteen partitions of 12 bytes,
+.IR p_tag ,
+.IR p_flag ,
+.I p_start
+and
+.IR p_size ,
+the start counted from the start of the disk.  The alternates table
+(sanity 0xdeadbeef) maps bad sectors and tracks to spares; it is not
+applied, so a disk with any alternates in use is refused.
+.B disklabel.filsys
+writes the VTOC after pdinfo in the same sector.
+Sources: SVR4
+.IR uts/i386/sys/vtoc.h ,
+.I alttbl.h
+and the hard-disk driver
+.IR io/hd.c ,
+which reads them in this order.
+.SS PC MBR
+Sector 0, little-endian: four 16-byte entries at byte 446 (boot flag, CHS
+start, system id, CHS end, 32-bit first sector, 32-bit sector count) and
+0xAA55 at 510.  Slices 1 to 4 are the entries, as
+.B fdisk
+numbers them.  An extended partition is not a slice; its logical partitions
+are not read.  A sector whose entries are not sane (a bad boot flag, an
+entry past the disk, entries that overlap) is no label.
+Source: SVR4
+.IR uts/i386/sys/fdisk.h .
 .SH SEE ALSO
 .BR findfs.filsys (1),
 .BR mkfs.filsys (1),
