@@ -8,8 +8,8 @@ fsck.filsys \- filesystem storage and directory consistency check
 .IR <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd29|bsd211|sysiii|sysvr2|sysvr4> ]
 .RB [ \-o
 .IR block ]
-.RB [ \-d
-.IR unixpc,slice= N ]
+.RB [ \-S
+.IR slice ]
 .RB [ \-s ]
 .RB [ \-r ]
 .RB [ \-p ]
@@ -154,18 +154,21 @@ Check the filesystem at
 .I block
 (512-byte blocks) within the image, instead of block 0.
 .TP
-.BI \-d " unixpc,slice= N"
+.BI \-S " slice"
 Check slice
-.I N
-of a raw UNIX PC (3B1) hard-disk image.  The edition is
-.BR sysvr2 ;
-the slice start comes from the volume home block.
-.B \-d
-together with the numeric
+.I slice
+of a disk that carries a disk label (see
+.BR filsys (5)).
+Without
+.B \-S
+or
+.BR \-o ,
+the slices of a labelled disk are probed and the one holding a filesystem
+is checked.
+.B \-S
+together with
 .B \-o
 is an error.
-.B \-a 68k
-is optional.
 .TP
 .BI \-P " packing"
 Select the PDP-7 word container codec: rb09 (the default simh 4-byte-slot

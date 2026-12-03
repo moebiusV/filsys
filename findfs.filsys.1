@@ -7,8 +7,8 @@ findfs.filsys \- locate filesystem superblocks (partitions) on a raw disk image
 .RB [ \-s
 .IR N ]
 .RB [ \-i ]
-.RB [ \-d
-.IR unixpc [,slice= N ]]
+.RB [ \-S
+.IR slice ]
 .I image
 .SH DESCRIPTION
 A Research Unix disk (V4 through Coherent) is a set of
@@ -59,18 +59,17 @@ positives a block-by-block scan of file data produces.
 .B \-i
 Also trace inode-table runs backwards to their superblocks.
 .TP
-.BI \-d " unixpc[,slice= N ]"
-Read the UNIX PC volume home block and probe each present slice (or only
-slice
-.IR N )
-through the spare-sector map.  A hit is a
-.B sysvr2
-filesystem.  The mount line uses
-.B disk=unixpc
-and
-.BR slice= N ,
-not a byte offset.  There is no flat fallback, and a near-miss is not
-reported as a hit.
+.BI \-S " slice"
+Report only slice
+.I slice
+of a labelled disk.
+.PP
+An image that carries a disk label (see
+.BR filsys (5))
+is not scanned: the label names its slices, and each is probed and reported
+with the
+.B slice=
+line that mounts it.
 .SH EXAMPLE
 .nf
 findfs.filsys -s 418 rp06-0.disk

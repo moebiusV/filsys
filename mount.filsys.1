@@ -136,25 +136,22 @@ is passed through to FUSE.  Without
 .BR offset= ,
 the filesystem at block 0 is mounted.
 .TP
-.BI \-o " disk=unixpc,slice= N"
+.BI \-o " slice= N"
 Mount slice
 .I N
-of a raw UNIX PC (3B1) hard-disk image.  The filesystem is
-.B sysvr2
-behind that disk's spare-sector map; the slice start comes from the volume
-home block in sector 0, not from
-.BR offset= .
-.B disk=unixpc
+of a disk that carries a disk label (today the AT&T UNIX PC / 3B1 volume
+home block; see
+.BR filsys (5)).
+Without
+.B slice=
+or
+.BR offset= ,
+the slices of a labelled disk are probed and the one holding a filesystem
+is mounted; when several do, they are listed and one must be named.
+.B slice=
 together with
 .B offset=
 is an error.
-.B arch=68k
-is optional: the superblock magic is big-endian, so the byte order is
-detected without it.
-.B arch=
-does not select the packed superblock;
-.B disk=unixpc
-does.
 .TP
 .BI \-o " arch= NAME"
 Override the byte order the format stores its multi-byte fields in.
@@ -226,7 +223,8 @@ Run the integrity check instead of mounting (see
 .nf
 mount.filsys -v v7 rp06-0.disk /mnt/v7
 mount.filsys -v v7 -o offset=9416704 rp06-0.disk /mnt/usr
-mount.filsys -v sysvr2 -o disk=unixpc,slice=2 -o arch=68k 3b1.hd /mnt
+mount.filsys 3b1.hd /mnt                     # UNIX PC disk: finds its slice
+mount.filsys -v sysvr2 -o slice=2 3b1.hd /mnt
 mount.filsys -v v6 v6root.dsk /mnt/v6        # V4/V5/V6 (identical on disk)
 mount.filsys -v vax32 32v-root.disk /mnt/32v
 mount.filsys -v v7 -c rp06-0.disk            # check instead of mounting

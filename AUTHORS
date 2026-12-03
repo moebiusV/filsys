@@ -1,5 +1,8 @@
 filsys was written by David Walther <david@clearbrookdistillery.com>.
 
+The AT&T UNIX PC / 3B1 disk support (unixpc.c, its tests and its first
+documentation) was contributed by Viz (visionik on GitHub).
+
 The on-disk filesystem layouts and the allocation algorithms (balloc/bfree/
 ialloc/ifree/itrunc) mirror the Research Unix kernel sources published by the
 Unix Heritage Society (TUHS); the Acknowledgments section of README.md credits

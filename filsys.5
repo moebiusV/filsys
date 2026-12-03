@@ -1,3 +1,4 @@
+'\" t
 .\" filsys.5 - part of filsys 4.1.2
 .TH FILSYS 5 "September 14, 2026" "filsys 4.1.2" "File Formats and Mounting"
 .SH NAME
@@ -94,19 +95,21 @@ point is writable).  Any other
 option is passed through to FUSE
 .RB ( allow_other ,
 \&...).
-.B disk=unixpc,slice=N
+.I slice=N
 mounts slice
 .I N
-of a raw UNIX PC (3B1) hard disk.  The bytes behind the spare-sector map are
-.B sysvr2
-with the packed superblock (magic at offset 496, not 504).  The slice start
-comes from the volume home block;
-.B disk=unixpc
+of a disk that carries a disk label (see
+.BR "DISK LABELS" ).
+Without
+.I slice=
+or
+.IR offset= ,
+a labelled disk's slices are probed and the one holding a filesystem is
+mounted.
+.I slice=
 together with
-.B offset=
+.I offset=
 is an error.
-.B arch=68k
-is optional and does not select that packing.
 .TP
 .B \-r
 Mount read-only.
@@ -563,33 +566,68 @@ comes up with a broken free list until
 .B "fsck.filsys \-s"
 is run; see
 .BR fsck.filsys (1).
-.SH NOTES
-.BR tmpfile (3)
-does not work on a filsys mount under Linux.  With
-.I hard_remove
-the kernel answers
-.BR fstat (2)
-on an unlinked-but-still-open descriptor with
-.B ESTALE
-before
-.B getattr
-is ever dispatched, so nothing filsys does can route it;
-.BR tmpfile (3)
-depends on exactly that sequence (unlink at open, then work through the
-descriptor) and fails.
-.BR ftruncate (2)
-on the same descriptor does work \-\- the FUSE3
-.B truncate
-callback carries
-.IR fi\->fh ,
-which reaches the inode without the (now gone) name \-\- and
-.B fstat
-succeeds again once
-.B ftruncate
-has refreshed the inode.  This is exercised by
-.B test_fuse_unlink_open
-under
-.BR test.sh .
+.SH DISK LABELS
+Most disks these tools read have no label: the partition table is compiled
+into the kernel, and
+.I offset=
+says where a filesystem starts.  A disk that does carry a label is found by
+it, and its slices are numbered as the label numbers them.  One kind is
+known.
+.SS AT&T UNIX PC (3B1) volume home block
+Sector 0 of the disk, big-endian, 512-byte sectors:
+.PP
+.TS
+l l l.
+offset	size	field
+0	4	magic 0x55515651 ("UQVQ")
+4	4	checksum: the sector's 32-bit words sum to \-1
+8	6	name
+14	2	cylinders
+16	2	heads
+18	2	sectors per track (physical)
+20	2	sectors per cylinder (= heads \(mu sectors per track)
+22	1	flags; 0x08 = new-style partition table
+24	2	sector size (512)
+26	64	16 partition starts: 32-bit track numbers (new style),
+		or a 16-bit track and a 16-bit block count (old style)
+90	6	loader: 32-bit block, 16-bit length
+96	6	bad-block table: 32-bit block, 16-bit length (0 = none)
+.TE
+.PP
+The last sector of each track is a spare.  A 1024-byte logical block is two
+data sectors of one track, so a track of 17 sectors holds 8 blocks.  A
+slice runs from its start track to the next slice's start.  The bad-block
+table is a chain of 1024-byte blocks whose 32-bit words sum to 0xffffffff;
+each entry names a bad sector on a cylinder and the track on that cylinder
+whose spare replaces it.  A table that sends two bad sectors to one spare,
+or replaces a sector with a bad one, is refused, and no write through a
+slice may land on sector 0 or on the table.
+.PP
+The filesystem in a slice is
+.B sysvr2
+as the 68k port lays it out: 32-bit fields aligned to 2 bytes, not 4, so the
+magic is at superblock offset 496 and
+.I s_type
+at 500, not 504 and 508.  Where the magic is found selects that layout, on a
+labelled disk or a flat image alike.  A free-list chain block's count
+.RI ( df_nfree )
+is a 32-bit
+.IR int ,
+as on every System V port with the magic.
+.PP
+Sources: the header through
+.I sectorsz
+is
+.B struct vhb
+in AT&T System V Release 4's
+.I cmd/cpiopc/cpiopc.c
+(cpio for UNIX PC diskettes).  The partition and bad-block tables are as the
+UNIX PC disks read by the contributor of this code lay them out; no AT&T
+definition of them has been found.  The 2-byte-aligned superblock follows
+from laying out SVR4's
+.I uts/i386/sys/fs/s5filsys.h
+.B struct filsys
+with 2-byte alignment; no 68k header has been found.
 .SH SEE ALSO
 .BR findfs.filsys (1),
 .BR mkfs.filsys (1),
@@ -687,3 +725,30 @@ Their work lives at:
 .IP \(bu 3n
 .I https://www.tuhs.org/
 (The Unix Heritage Society).
+.SH NOTES
+.BR tmpfile (3)
+does not work on a filsys mount under Linux.  With
+.I hard_remove
+the kernel answers
+.BR fstat (2)
+on an unlinked-but-still-open descriptor with
+.B ESTALE
+before
+.B getattr
+is ever dispatched, so nothing filsys does can route it;
+.BR tmpfile (3)
+depends on exactly that sequence (unlink at open, then work through the
+descriptor) and fails.
+.BR ftruncate (2)
+on the same descriptor does work \-\- the FUSE3
+.B truncate
+callback carries
+.IR fi\->fh ,
+which reaches the inode without the (now gone) name \-\- and
+.B fstat
+succeeds again once
+.B ftruncate
+has refreshed the inode.  This is exercised by
+.B test_fuse_unlink_open
+under
+.BR test.sh .

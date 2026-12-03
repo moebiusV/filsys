@@ -171,13 +171,14 @@ not a fallback.  `mkfs.filsys` has nothing to detect and still requires `-v`.
 | `-v bsd29`| 2.9BSD format (V7 inode, 1 KB blocks, 4+3 addresses) |
 | `-v bsd211`| 2.11BSD format (32-bit inode, variable 63-char dirs) |
 | `-v sysiii`| System III format (32V's on-disk layout; PDP-11 packed form via `-a pdp11`) |
-| `-v sysvr2`| System V Release 2/3 (s5fs: 4-byte-aligned fields + magic; byte order from `arch=`) |
+| `-v sysvr2`| System V Release 2/3 (s5fs: 4-byte-aligned fields + magic, or 2-byte-aligned on the 68k port; both found from the magic) |
 | `-v sysvr4`| System V Release 4 (same layout + an `s_state` clean/dirty word) |
 | `-v v8` | Eighth Edition (V7 inode, rearranged superblock; 1 KB free list or 4 KB bitmap) |
 | `-v v9` | Ninth Edition (Sun-3 port: 8 KB blocks, big-endian; free list or bitmap) |
 | `-v v10`| Tenth Edition (V8 + the out-of-superblock bitmap at 4 KB) |
 | `-v unix`| autodetect any edition (the default when `-v` is omitted) |
 | `-o offset=N` | mount a filesystem at byte offset N (a partition) |
+| `-o slice=N` | mount slice N of a disk with a disk label (found by itself when only one slice holds a filesystem) |
 | `-o arch=NAME` | override the byte order (System V on a non-default CPU) |
 | `-o blocksize=N` | V8-family block size (1024/4096; 8192 for v9) |
 | `-o freemap=LIST` | V8-family free space: `list` or `bitmap` (implied by block size for v8/v10) |
@@ -199,6 +200,29 @@ ran on many CPUs and left byte order to the architecture.  Recognised names:
 - little-endian: `vax`, `x86`, `386`, `i386`, `ns32k`, `ns32000`, `i860`, `clipper`
 - big-endian: `3b2`, `3b20`, `we32000`, `68k`, `m68k`, `68000`, `sparc`, `mips`, `parisc`, `hppa`, `powerpc`, `ppc`
 - PDP-11 middle-endian: `pdp11`
+
+### Disk labels: the AT&T UNIX PC / 3B1
+
+Most disks filsys reads have no label: their partition table was compiled into
+the kernel, and `offset=` says where a filesystem starts.  A disk that carries
+a label is read through it.  One kind is known so far, the AT&T UNIX PC / 3B1
+(Motorola 68010, AT&T's SVR2-based UNIX System V 3.x) hard disk, contributed
+by Viz:
+
+```
+findfs.filsys 3b1.hd                     # lists the slices and what they hold
+mount.filsys 3b1.hd /mnt                 # mounts the one slice with a filesystem
+fsck.filsys -n -S 2 3b1.hd               # checks slice 2
+```
+
+The volume home block in sector 0 gives the geometry and the slices; the last
+sector of each track is a spare, and a bad-block table sends bad sectors to
+those spares.  The filesystem in a slice is `sysvr2` as the 68k port lays it
+out, with 32-bit fields aligned to 2 bytes (magic at 496, not 504); a flat
+image of that layout opens too.  `filsys.5` documents the label, with its
+sources.  Reading and writing are supported; `mkfs.filsys` cannot yet write
+the 2-byte-aligned layout or a label.  The tests use disks built by the test
+suite; the contributor checked two real 3B1 disks (67 MB and 186 MB).
 
 For the editions that carry a superblock magic word (`xenix`, `sysvr2`,
 `sysvr4`), the byte order is **detected from that magic**, so a big-endian

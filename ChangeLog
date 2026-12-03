@@ -1,3 +1,30 @@
+2026-12-02  David Walther  <david@clearbrookdistillery.com>
+
+	* unixpc.c, unixpc.h, test_matrix.c: AT&T UNIX PC / 3B1 hard disks:
+	the volume home block, slices, spare sector per track and bad-block
+	table, contributed by Viz (GitHub issue 1).  A table that shares one
+	alternate between two bad sectors is refused; no write through a
+	slice may land on the label or the table; a disk with no table is
+	accepted.
+	* label.c, filsys_ops.h, filsys_common.h, filsys.c, filsys_detect.c:
+	a disk-label layer.  filsys_io_t gains optional release and span
+	hooks; edition.io_state holds a stacked transport.  filsys_label_pick
+	chooses the slice holding a filesystem; filsys_detect_slice and
+	filsys_open_disk open one.
+	* mount.filsys.c, fsck.filsys.c, findfs.filsys.c: slice=N (mount -o,
+	fsck and findfs -S); a labelled disk's slice is found when none is
+	named; findfs reads the label before scanning.
+	* v7fs.c, v7fs.h, filsys_format.c: sysv_layout finds the System V
+	magic at 504 or 496 (the 68k port's 2-byte alignment) and sets
+	pack4; filsys_resolve_byteorder does the same through read_magic.
+	sysvr2 and sysvr4 read the free-list chain count as 32 bits
+	(df_nfree is an int).
+	* alloc_freelist.c: copy_cache: the free-list walkers copied 946
+	entries out of the per-edition cache of 50.
+	* fuzz/filsys-fuzz.c: fuzz the disk labels and the slice they pick.
+	* filsys.5, mount.filsys.1, fsck.filsys.1, findfs.filsys.1, NEWS,
+	README.md, AUTHORS: document the above.
+
 2026-09-14  David Walther  <david@clearbrookdistillery.com>
 
 	* fsck.filsys.c: free the byteorder strdup made by the -v unix/-v v10
