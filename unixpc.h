@@ -21,6 +21,8 @@ typedef struct unixpc_vhb {
     int      newstyle;                 /* flag byte has NEWPARTTAB (0x08) */
     uint32_t tracks;                   /* cyls * heads */
     uint32_t blocks_per_track;
+    uint8_t  spare;                    /* 1: the last sector of a track is a
+                                        * spare (odd psectrk); 0: none */
     uint32_t part_start[UNIXPC_NSLICE]; /* track number (0 = absent, except slice 0) */
     uint16_t part_count[UNIXPC_NSLICE]; /* old-style logical block count */
     uint32_t loader_blk;

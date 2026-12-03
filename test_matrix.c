@@ -2256,6 +2256,30 @@ static void unixpc_header_tests(void) {
     ok("32/4/17 is not special-cased",
        v.cyls == 32 && v.heads == 4 && v.psectrk == 17 && v.blocks_per_track == 8);
 
+    /* The UNIX PC floppy, as AT&T's SVR4 cpiopc.c (upchead) labels it: 40
+     * cylinders, 2 heads, 8 sectors a track, new-style table, slice 1 from
+     * track 1.  An even sector count has no spare: all 8 sectors are data,
+     * 4 blocks a track. */
+    {
+        uint32_t fst[16] = {0};
+        fst[1] = 1;
+        vhb_build(sec, 40, 2, 8, 1, fst, NULL);
+        uint32_t fo = 0, fn = 0, flba[2] = {0, 0};
+        ok("floppy 40/2/8 label parses, no spare, 4 blocks a track",
+           unixpc_parse_vhb(sec, &v, &why) == 0 && v.spare == 0 &&
+           v.blocks_per_track == 4);
+        ok("floppy slice 1 is tracks 1..79 (316 blocks)",
+           unixpc_slice(&v, 1, &fo, &fn, &why) == 0 && fo == 4 && fn == 316);
+        ok("floppy: a track's last block uses its last sector (6, 7)",
+           unixpc_map_block(&v, 3, flba, &why) == 0 && flba[0] == 6 && flba[1] == 7);
+        uint32_t hst[16] = {0};
+        vhb_build(sec, 32, 4, 17, 1, hst, NULL);
+        ok("Winchester 17 sectors: a spare, so 8 blocks and sector 16 unused",
+           unixpc_parse_vhb(sec, &v, &why) == 0 && v.spare == 1 &&
+           v.blocks_per_track == 8 &&
+           unixpc_map_block(&v, 7, flba, &why) == 0 && flba[1] == 15);
+    }
+
     /* The 67 MB label's geometry and slice starts, built the same way. */
     st[0] = 0; st[1] = 8; st[2] = 633;
     vhb_build(sec, 1024, 8, 17, 1, st, NULL);

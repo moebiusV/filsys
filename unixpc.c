@@ -84,10 +84,13 @@ int unixpc_parse_vhb(const uint8_t sec[UNIXPC_SECTOR], unixpc_vhb_t *out,
     /* Sector numbers below are 32-bit (track * psectrk + sector).  They
      * cannot wrap: cyls and pseccyl (= heads * psectrk, checked above) are
      * 16-bit, so the disk has at most 65535 * 65535 < 2^32 sectors. */
-    /* Even sector count per track, in 1024-byte blocks.  The odd sector is
-     * the spare and is not part of the logical map. */
+    /* A 1024-byte block is two sectors of one track.  A track with an odd
+     * sector count (17 on the Winchester) keeps its last sector as a spare,
+     * an alternate for a bad one; an even count (8 on the floppy) has no
+     * spare and every sector holds data. */
+    out->spare = (uint8_t)(out->psectrk & 1);
     out->blocks_per_track =
-        (uint32_t)(out->psectrk - (out->psectrk & 1)) * out->sectorsz / 1024;
+        (uint32_t)(out->psectrk - out->spare) * out->sectorsz / 1024;
     if (out->blocks_per_track == 0)
         return fail(why, "logical blocks per track is zero");
     for (int i = 0; i < UNIXPC_NSLICE; i++) {
@@ -166,7 +169,8 @@ int unixpc_map_block(const unixpc_vhb_t *v, uint32_t block,
     uint32_t first = track * v->psectrk + index * 2;
     uint32_t sec0 = index * 2;
     uint32_t sec1 = sec0 + 1;
-    if (sec0 >= (uint32_t)(v->psectrk - 1) || sec1 >= (uint32_t)(v->psectrk - 1))
+    if (sec0 >= (uint32_t)(v->psectrk - v->spare) ||
+        sec1 >= (uint32_t)(v->psectrk - v->spare))
         return fail(why, "logical block maps onto the spare sector");
     uint32_t nsec = v->tracks * v->psectrk;
     if (first + 1 >= nsec)
@@ -195,6 +199,8 @@ static int bbt_block(struct unixpc_map *m, const uint8_t *blk, int last,
         return fail(why, "bad block table continues past its length");
     if (count >= UNIXPC_BBT_CELLS)
         return fail(why, "bad block table index leaves the table");
+    if (count && !m->vhb.spare)
+        return fail(why, "bad blocks listed on a disk with no spare sectors");
     if (m->nbad + count > UNIXPC_BBT_MAX)
         return fail(why, "bad block table index leaves the table");
 
@@ -393,7 +399,8 @@ static int unixpc_xfer(filsys_edition_t *fs, void *buf, size_t n, off_t off, int
         if (remap_lba(m, phys, &phys, &is_alt))
             return -EIO;
         /* A spare is written only when it is the alternate for this half. */
-        if ((phys % m->vhb.psectrk) == (uint32_t)(m->vhb.psectrk - 1) && !is_alt)
+        if (m->vhb.spare && !is_alt &&
+            (phys % m->vhb.psectrk) == (uint32_t)(m->vhb.psectrk - 1))
             return -EIO;
         if (write) {
             for (int i = 0; i < m->nmeta; i++)
