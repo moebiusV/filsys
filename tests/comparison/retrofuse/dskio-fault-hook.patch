@@ -1,0 +1,47 @@
+--- src/dskio.c.orig
++++ src/dskio.c
+@@ -35,8 +35,24 @@
+ #include <sys/disk.h>
+ #endif
+ 
++#include <stdio.h>
+ #include "dskio.h"
+ 
++
++/* ---- fault hook (comparison harness; not part of upstream retro-fuse) ----
++ * mode 0: none.  mode 1: fail the n-th dsk_write (1-based) with -EIO.
++ * mode 2: fail the n-th dsk_read with -EIO.  mode 3: _exit(77) on the
++ * (n+1)-th dsk_write, so exactly n writes reach the image (crash prefix).
++ * mode 4: fail every dsk_write from the n-th on (a dead disk). */
++static int dsk_fault_mode = 0;
++static long dsk_fault_n = 0;
++long dsk_nwrites = 0, dsk_nreads = 0, dsk_faults_hit = 0;
++void dsk_fault_arm(int mode, long n)
++{
++    dsk_fault_mode = mode; dsk_fault_n = n;
++    dsk_nwrites = 0; dsk_nreads = 0; dsk_faults_hit = 0;
++}
++
+ static int dsk_fd = -1;
+ static off_t dsk_size = -1;     /* size of disk, in 512-byte blocks */
+ static off_t dsk_start = -1;    /* logical start of disk, in bytes */
+@@ -163,6 +179,8 @@
+     off_t blkoff = dsk_start + blkno * DSK_BLKSIZE;
+     if (count < 0 || blkoff < dsk_start || (blkoff + count) > dsk_end)
+         return 0;
++    dsk_nreads++;
++    if (dsk_fault_mode == 2 && dsk_nreads == dsk_fault_n) { dsk_faults_hit++; fprintf(stderr, "dskfault read blk %lld count %d\n", (long long)blkno, count); return -EIO; }
+     ssize_t res = pread(dsk_fd, buf, count, blkoff);
+     if (res < 0)
+         return -errno;
+@@ -176,6 +194,10 @@
+     off_t blkoff = dsk_start + blkno * DSK_BLKSIZE;
+     if (count < 0 || blkoff < dsk_start || (blkoff + count) > dsk_end)
+         return 0;
++    dsk_nwrites++;
++    if (dsk_fault_mode == 1 && dsk_nwrites == dsk_fault_n) { dsk_faults_hit++; fprintf(stderr, "dskfault write blk %lld count %d\n", (long long)blkno, count); return -EIO; }
++    if (dsk_fault_mode == 4 && dsk_nwrites >= dsk_fault_n) { dsk_faults_hit++; return -EIO; }
++    if (dsk_fault_mode == 3 && dsk_nwrites > dsk_fault_n) _exit(77);
+     ssize_t res = pwrite(dsk_fd, buf, count, blkoff);
+     if (res < 0)
+         return -errno;
