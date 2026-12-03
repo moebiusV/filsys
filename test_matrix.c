@@ -20,6 +20,7 @@
 #include "filsys_ops.h"
 #include "pdp7fs.h"
 #include "unixpc.h"
+#include "unixpc_iv.h"
 #include "instrument.h"
 #include <errno.h>
 #include <stdio.h>
@@ -3102,8 +3103,10 @@ static void unixpc_mkfs_one(const char *what, const char *img, uint16_t cyls,
     ok(label, strstr(out, "rc=0") != NULL);
 
     /* the 3B1's mkfs -a defaults (its mkfsdflt and mkfs.c): s_dinfo[0], the
-     * gap, 1; s_dinfo[1], the cylinder, (sectors per track, even) * heads; one
-     * inode for every four 1K blocks.  The 68k superblock: s_time at 414. */
+     * gap, 1, or 2 on a floppy; s_dinfo[1], the cylinder, (sectors per track,
+     * even) * heads; one inode for every four 1K blocks.  The 68k superblock:
+     * s_time at 414. */
+    uint16_t gap = unixpc_floppy_geometry(cyls, heads, psectrk) ? 2 : 1;
     {
         filsys_edition_t ed = {0};
         const char *bwhy = NULL;
@@ -3113,9 +3116,9 @@ static void unixpc_mkfs_one(const char *what, const char *img, uint16_t cyls,
         int got = ed.fd >= 0 && filsys_label_bind(&ed, slice, &bwhy) == 0 &&
                   ed.io->read(&ed, sb, 512, 512) == 0;
         uint32_t fsize = got ? bo_get32be(sb + 2) : 0;
-        snprintf(label, sizeof label, "%s: s_dinfo is the 3B1's (1, %u), inodes fsize/4",
-                 what, (unsigned)((psectrk & ~1u) * heads));
-        ok(label, got && bo_get16be(sb + 418) == 1 &&
+        snprintf(label, sizeof label, "%s: s_dinfo is the 3B1's (%u, %u), inodes fsize/4",
+                 what, gap, (unsigned)((psectrk & ~1u) * heads));
+        ok(label, got && bo_get16be(sb + 418) == gap &&
                   bo_get16be(sb + 420) == (uint16_t)((psectrk & ~1u) * heads) &&
                   bo_get16be(sb + 0) == fsize / 64 + 2);
         filsys_io_release(&ed);
@@ -3170,6 +3173,133 @@ static void unixpc_mkfs_tests(void) {
     hst[1] = 8;
     hst[2] = 40;                      /* swap at 8, the filesystem from 40 */
     unixpc_mkfs_one("disk 32/4/17", "test_matrix_unixpc_hd.img", 32, 4, 17, hst, 2);
+}
+
+/* UNIX PC floppies, made as iv(1M) and fdfmt make them: a description of
+ * type FD (usr/lib/iv FDnl, FD10nl, FD18nl, FD19nl) gives 40 cylinders, one or
+ * two heads, 8 or 10 sectors, the name "Floppy", no density flag, and slice 1
+ * from track 1; fdfmt then runs mkfs on slice 1, which takes a gap of 2.  So
+ * disklabel.filsys -t unixpc with a floppy's geometry and no slice, then
+ * mkfs -S 1; the floppy is then found and checked with no options. */
+static void unixpc_floppy_tests(void) {
+    static const struct { uint16_t heads, sects; } fd[] = { {2, 8}, {2, 10}, {1, 8}, {1, 10} };
+    const char *img = "test_matrix_unixpc_fdiv.img";
+    char cmd[512], out[4096], what[160];
+    for (size_t k = 0; k < sizeof fd / sizeof fd[0]; k++) {
+        uint32_t secs = 40u * fd[k].heads * fd[k].sects;
+        unlink(img);
+        int fdi = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        int sized = fdi >= 0 && ftruncate(fdi, (off_t)secs * 512) == 0;
+        if (fdi >= 0)
+            close(fdi);
+        snprintf(cmd, sizeof cmd,
+                 "./disklabel.filsys -t unixpc -g 40/%u/%u %s >/dev/null 2>&1 && "
+                 "./mkfs.filsys -v sysvr2 -a 68k -B 1024 -S 1 %s >/dev/null 2>&1; echo rc=$?",
+                 fd[k].heads, fd[k].sects, img, img);
+        tool_out(cmd, out, sizeof out);
+        int made = sized && strstr(out, "rc=0") != NULL;
+
+        uint8_t vhb[1024], sb[512];
+        fdi = open(img, O_RDONLY);
+        int rd = fdi >= 0 && pread(fdi, vhb, sizeof vhb, 0) == (ssize_t)sizeof vhb &&
+                 pread(fdi, sb, sizeof sb, (off_t)fd[k].sects * 512 + 512) == (ssize_t)sizeof sb;
+        filsys_label_t lab;
+        const char *why = NULL;
+        int isfd = fdi >= 0 && filsys_label_read(fdi, &lab, &why) == 0 && lab.floppy;
+        if (fdi >= 0)
+            close(fdi);
+        uint32_t blocks = (40u * fd[k].heads - 1) * fd[k].sects / 2;   /* track 1 on, 1K */
+        snprintf(what, sizeof what, "floppy 40/%u/%u: iv's label (Floppy, no density "
+                 "flag, slice 1 from track 1) and mkfs -S 1 (gap 2, %u blocks)",
+                 fd[k].heads, fd[k].sects, blocks);
+        ok(what, made && rd && isfd && !memcmp(vhb + 8, "Floppy", 6) && vhb[22] == 0x08 &&
+                 bo_get32be(vhb + 30) == 1 && bo_get32be(vhb + 34) == 0 &&
+                 bo_get32be(sb + 496) == 0xfd187e20u && bo_get32be(sb + 2) == blocks &&
+                 bo_get16be(sb + 418) == 2 && bo_get16be(sb + 420) == fd[k].sects * fd[k].heads);
+
+        snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1; ./fsck.filsys -n %s 2>&1", img, img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "floppy 40/%u/%u: found and checked with no options",
+                 fd[k].heads, fd[k].sects);
+        ok(what, strstr(out, "unixpc disk label (floppy)") && strstr(out, "slice 1") &&
+                 strstr(out, "(slice 1)") && strstr(out, "errors=0"));
+    }
+    /* Every description iv ships, by disklabel.filsys -d: the home block iv
+     * writes (its name, NEWPARTTAB and the density flags, an empty bad-block
+     * table at block 1 on a 17-sector disk) read back as that description
+     * or its twin; and on the floppies and one Winchester, mkfs -S in the
+     * last slice and fsck with no options. */
+    for (int i = 0; i < (int)(sizeof unixpc_iv / sizeof unixpc_iv[0]); i++) {
+        const unixpc_iv_t *d = &unixpc_iv[i];
+        int last = d->start[2] ? 3 : d->start[1] ? 2 : 1;
+        int full = d->floppy || !strcmp(d->desc, "miniscribe3212");
+        unlink(img);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys -d %s %s 2>&1 | tail -1", d->desc, img);
+        tool_out(cmd, out, sizeof out);
+        uint8_t vhb[1024], bbt[1024];
+        int fdi = open(img, O_RDONLY);
+        int rd = fdi >= 0 && pread(fdi, vhb, sizeof vhb, 0) == (ssize_t)sizeof vhb &&
+                 pread(fdi, bbt, sizeof bbt, 1024) == (ssize_t)sizeof bbt;
+        struct stat st;
+        int sized = fdi >= 0 && fstat(fdi, &st) == 0 &&
+                    st.st_size == (off_t)d->cyls * d->heads * d->sects * 512;
+        if (fdi >= 0)
+            close(fdi);
+        const unixpc_iv_t *twin = NULL;
+        for (int k = 0; k < (int)(sizeof unixpc_iv / sizeof unixpc_iv[0]); k++) {
+            char want[64];
+            snprintf(want, sizeof want, "-d %s ", unixpc_iv[k].desc);
+            if (strstr(out, want))
+                twin = &unixpc_iv[k];
+        }
+        int bbt_ok = d->bbt ? bo_get32be(vhb + 96) == 1 && bo_get16be(vhb + 100) == 1 &&
+                              bo_get32be(bbt) == 0xffffffffu && bo_get32be(bbt + 8) == 0
+                            : bo_get16be(vhb + 100) == 0;
+        snprintf(what, sizeof what, "iv %s: -d writes its home block and reads back as it", d->desc);
+        ok(what, rd && sized && !memcmp(vhb + 8, d->name, strlen(d->name)) &&
+                 vhb[22] == (0x08 | d->flags) && bo_get16be(vhb + 14) == d->cyls &&
+                 bo_get32be(vhb + 30) == d->start[0] && bo_get32be(vhb + 34) == d->start[1] &&
+                 bbt_ok && twin && twin->cyls == d->cyls && twin->heads == d->heads &&
+                 twin->sects == d->sects && !strcmp(twin->name, d->name) &&
+                 !memcmp(twin->start, d->start, sizeof d->start) && twin->bbt == d->bbt);
+        if (!full)
+            continue;
+        snprintf(cmd, sizeof cmd,
+                 "./mkfs.filsys -v sysvr2 -a 68k -B 1024 -S %d %s >/dev/null 2>&1 && "
+                 "./fsck.filsys -n %s 2>&1; echo rc=$?", last, img, img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "iv %s: mkfs -S %d, fsck with no options clean", d->desc, last);
+        ok(what, strstr(out, "errors=0") && strstr(out, "rc=0"));
+    }
+    unlink(img);
+
+    /* a Winchester is not a floppy */
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t unixpc -g 32/4/17 -s 1:8t %s 2>&1", img);
+    unlink(img);
+    int fdi = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (fdi >= 0) {
+        if (ftruncate(fdi, 32L * 4 * 17 * 512) != 0) { close(fdi); fdi = -1; }
+        else close(fdi);
+    }
+    tool_out(cmd, out, sizeof out);
+    fdi = open(img, O_RDONLY);
+    filsys_label_t lab;
+    const char *why = NULL;
+    uint8_t vhb[16];
+    ok("a 17-sector Winchester label is not a floppy, not named Floppy, and has iv's "
+       "empty bad-block table at block 1",
+       fdi >= 0 && filsys_label_read(fdi, &lab, &why) == 0 && !lab.floppy &&
+       pread(fdi, vhb, sizeof vhb, 0) == (ssize_t)sizeof vhb && memcmp(vhb + 8, "Floppy", 6) &&
+       bo_get32be(vhb) == UNIXPC_MAGIC);
+    uint8_t h[1024], b[8];
+    ok("  ... the table: one block at block 1, checksum word -1, no cells",
+       fdi >= 0 && pread(fdi, h, sizeof h, 0) == (ssize_t)sizeof h &&
+       pread(fdi, b, sizeof b, 1024) == (ssize_t)sizeof b &&
+       bo_get32be(h + 96) == 1 && bo_get16be(h + 100) == 1 &&
+       bo_get32be(b) == 0xffffffffu && bo_get32be(b + 4) == 0);
+    if (fdi >= 0)
+        close(fdi);
+    unlink(img);
 }
 
 /* disklabel.filsys, mkfs -S, fsck with no options, a file written and read
@@ -4290,6 +4420,7 @@ static void unixpc_tests(void) {
     label_kinds_tests();
     unixpc_badblock_tests();
     unixpc_fs_tests();
+    unixpc_floppy_tests();
     unixpc_rw_tests();
     unixpc_image_env();
 }

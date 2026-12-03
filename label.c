@@ -22,6 +22,7 @@
 #include "filsys_ops.h"
 #include "byteorder.h"
 #include "unixpc.h"
+#include "unixpc_iv.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -643,6 +644,22 @@ static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
     t->cyls = v.cyls;
     t->heads = v.heads;
     t->sects = v.psectrk;
+    t->floppy = v.floppy;
+    /* The label iv writes from a description, exactly: name, geometry,
+     * flags, bad-block table and slices (the first that fits: FDnl and
+     * FD28nl are one description under two names). */
+    for (size_t i = 0; i < sizeof unixpc_iv / sizeof unixpc_iv[0] && !t->iv; i++) {
+        const unixpc_iv_t *d = &unixpc_iv[i];
+        char name[7] = { 0 };
+        memcpy(name, sec + 8, 6);
+        int same = !strcmp(name, d->name) && v.cyls == d->cyls && v.heads == d->heads &&
+                   v.psectrk == d->sects && v.flags == (0x08 | d->flags) &&
+                   sec[23] == d->step && v.bbt_len == d->bbt && (!d->bbt || v.bbt_blk == 1);
+        for (int s = 1; s < UNIXPC_NSLICE && same; s++)
+            same = v.part_start[s] == (s <= 3 ? d->start[s - 1] : 0);
+        if (same)
+            t->iv = (int)i + 1;
+    }
     for (int i = 0; i < UNIXPC_NSLICE; i++) {
         uint32_t origin, nblocks;
         if (unixpc_slice(&v, i, &origin, &nblocks, NULL))
@@ -714,9 +731,45 @@ static void read0(int fd, uint8_t sec[SECT]) {
         memset(sec, 0, SECT);
 }
 
+int filsys_label_iv(const char *desc, filsys_label_t *t, const char **why) {
+    for (size_t i = 0; i < sizeof unixpc_iv / sizeof unixpc_iv[0]; i++) {
+        const unixpc_iv_t *d = &unixpc_iv[i];
+        if (strcmp(desc, d->desc))
+            continue;
+        memset(t, 0, sizeof *t);
+        t->cyls = d->cyls;
+        t->heads = d->heads;
+        t->sects = d->sects;
+        t->floppy = d->floppy;
+        t->iv = (int)i + 1;
+        for (int s = 0; s < 3 && d->start[s]; s++) {
+            t->mask |= 1 << (s + 1);
+            t->start[s + 1] = (uint64_t)d->start[s] * d->sects;
+        }
+        return 0;
+    }
+    return lfail(why, "no such iv description (disklabel.filsys -d list)", -ENOENT);
+}
+
+const char *filsys_label_iv_name(const filsys_label_t *t) {
+    return t->iv > 0 && (size_t)t->iv <= sizeof unixpc_iv / sizeof unixpc_iv[0]
+           ? unixpc_iv[t->iv - 1].desc : NULL;
+}
+
+void filsys_label_iv_list(FILE *f) {
+    for (size_t i = 0; i < sizeof unixpc_iv / sizeof unixpc_iv[0]; i++) {
+        const unixpc_iv_t *d = &unixpc_iv[i];
+        fprintf(f, "%-15s %-8s %4u/%u/%-2u %s%s%s\n", d->desc, d->floppy ? "floppy" : "disk",
+                d->cyls, d->heads, d->sects, d->name,
+                *d->loader ? ", loader " : "", d->loader);
+    }
+}
+
 static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
     static char msg[96];
     uint32_t spt = t->sects;
+    const unixpc_iv_t *iv = t->iv > 0 && (size_t)t->iv <= sizeof unixpc_iv / sizeof unixpc_iv[0]
+                            ? &unixpc_iv[t->iv - 1] : NULL;
     if (!t->cyls || !t->heads || spt < 2 || t->cyls > 65535 || t->heads > 65535 ||
         (uint64_t)t->heads * spt > 65535)
         return lfail(why, "the UNIX PC label needs a geometry (-g cyls/heads/sectors)",
@@ -724,6 +777,14 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
     uint64_t tracks = (uint64_t)t->cyls * t->heads;
     if (tracks * spt > disk)
         return lfail(why, "the disk is smaller than its geometry", -EINVAL);
+    int floppy = iv ? iv->floppy : unixpc_floppy_geometry(t->cyls, t->heads, spt);
+    /* A floppy with no slice given gets iv's FDnl table: slice 1, the
+     * filesystem, from track 1 to the end. */
+    if (floppy && !(t->mask & ~1)) {
+        t->mask |= 2;
+        t->start[1] = spt;
+        t->size[1] = 0;
+    }
     t->mask |= 1;               /* slice 0, the whole disk, is always there */
     t->start[0] = 0;
     t->size[0] = tracks * spt;
@@ -737,12 +798,25 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
     if (pread(fd, sec + SECT, SECT, SECT) < 0)
         return lfail(why, "cannot read sector 1", -EIO);
     bo_put32be(sec, UNIXPC_MAGIC);
-    memcpy(sec + 8, "filsys", 6);
+    /* iv names a disk after its description: every floppy description
+     * (type FD) says "Floppy" and single density, so no density flag. */
+    if (iv)
+        memcpy(sec + 8, iv->name, strlen(iv->name));
+    else
+        memcpy(sec + 8, floppy ? "Floppy" : "filsys", 6);
     bo_put16be(sec + 14, (uint16_t)t->cyls);
     bo_put16be(sec + 16, (uint16_t)t->heads);
     bo_put16be(sec + 18, (uint16_t)spt);
     bo_put16be(sec + 20, (uint16_t)(t->heads * spt));
-    sec[22] = 0x08;            /* new-style table: start tracks */
+    sec[22] = (uint8_t)(0x08 | (iv ? iv->flags : 0));   /* new-style table: start tracks */
+    sec[23] = iv ? iv->step : 0;
+    /* iv will not make a disk with an odd sector count (a spare in every
+     * track) without a bad-block table; it puts it at logical block 1. */
+    uint8_t bbt = iv ? iv->bbt : (uint8_t)(spt & 1);
+    if (bbt) {
+        bo_put32be(sec + 96, 1);
+        bo_put16be(sec + 100, bbt);
+    }
     bo_put16be(sec + 24, SECT);
     for (int i = 1; i < UNIXPC_NSLICE; i++) {
         if (!(t->mask & (1 << i)))
@@ -763,6 +837,16 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
     for (int i = 0; i < UNIXPC_VHB; i += 4)
         sum += bo_get32be(sec + i);
     bo_put32be(sec + 4, 0xffffffffu - sum);
+    /* An empty table (iv's initBBT): no cells, the checksum word -1.
+     * Logical block 1 is sectors 2 and 3 of track 0. */
+    if (bbt) {
+        uint8_t b[UNIXPC_VHB];
+        memset(b, 0, sizeof b);
+        bo_put32be(b, 0xffffffffu);
+        for (uint8_t i = 0; i < bbt; i++)
+            if ((rc = wr(fd, b, sizeof b, (uint64_t)(1 + i) * UNIXPC_VHB)))
+                return rc;
+    }
     return wr(fd, sec, UNIXPC_VHB, 0);
 }
 

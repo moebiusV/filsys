@@ -126,7 +126,18 @@ fillers moved to the FUSE frontend.
   with "Default free list spacing assumed", and allocation ran down from the
   end.  mkfs makes one inode for every four blocks, as System V's did.  On
   a UNIX PC disk, mkfs -S takes the 3B1's own defaults from the label: a gap
-  of 1 and the cylinder's data sectors.
+  of 1, 2 on a floppy, and the cylinder's data sectors.
+- UNIX PC floppies and iv: disklabel.filsys -d NAME writes the label the
+  3B1's iv -i writes from one of its disk descriptions (FDnl, FD10nl and the
+  other fdfmt floppies, seagate4051, miniscribe3212 and the other drives of
+  the 3.51 release, built in; -d list names them), and disklabel.filsys
+  prints -d NAME to write a label again when it is one of them.  A floppy
+  is known from its label (named Floppy, a density flag, or a floppy's
+  geometry) and marked "(floppy)" by disklabel.filsys and findfs.filsys.
+  disklabel.filsys -t unixpc names a floppy Floppy and gives it slice 1
+  from track 1 when no slice is given, and writes an empty bad-block table
+  on a disk with spare sectors, as iv does; the loader area iv reserves is
+  left empty.
 - README: a Contributing section (fork and open a pull request, or open an
   issue).
 - The comparison drivers (tests/comparison/) read their operation scripts

@@ -248,7 +248,10 @@ static int findfs_label(const char *image, int only, int filter, int verbose) {
         close(fd);
         return 1;
     }
-    printf("%s disk label\n", kind);
+    filsys_label_t lab;
+    const char *lwhy = NULL;
+    int floppy = filsys_label_read(fd, &lab, &lwhy) == 0 && lab.floppy;
+    printf("%s disk label%s\n", kind, floppy ? " (floppy)" : "");
     int found = 0;
     for (int s = 0; s < FILSYS_NSLICE; s++) {
         if (!(mask & (1 << s)) || (only != FILSYS_SLICE_NONE && s != only))

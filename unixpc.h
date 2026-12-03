@@ -24,6 +24,7 @@ typedef struct unixpc_vhb {
     uint32_t blocks_per_track;
     uint8_t  spare;                    /* 1: the last sector of a track is a
                                         * spare (odd psectrk); 0: none */
+    uint8_t  floppy;                   /* 1: a floppy (unixpc_floppy) */
     uint32_t part_start[UNIXPC_NSLICE]; /* track number (0 = absent, except slice 0) */
     uint16_t part_count[UNIXPC_NSLICE]; /* old-style logical block count */
     uint32_t loader_blk;
@@ -31,6 +32,15 @@ typedef struct unixpc_vhb {
     uint32_t bbt_blk;
     uint16_t bbt_len;
 } unixpc_vhb_t;
+
+/* The floppy: iv(1M) initializes one from a type FD description (usr/lib/iv
+ * FDnl, FD10nl, FD18nl ...): 40 cylinders, 1 or 2 heads, 8 or 10 sectors,
+ * named "Floppy", and only a floppy may have the density flags.  A home block
+ * is a floppy's if it is named so, has a density flag, or has a floppy's
+ * geometry: an even sector count (no spare, no bad-block table), at most two
+ * heads and 80 cylinders, which no Winchester description has (17 sectors). */
+enum { UNIXPC_FPDENSITY = 0x01, UNIXPC_FPMIXDENS = 0x02 };
+int unixpc_floppy_geometry(uint32_t cyls, uint32_t heads, uint32_t psectrk);
 
 /* Parse a 512-byte volume home block.  Geometry comes only from the label.
  * *why is a static string on failure. */

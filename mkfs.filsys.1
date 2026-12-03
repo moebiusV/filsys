@@ -189,10 +189,12 @@ had them.  With
 on a UNIX PC disk they default to what the 3B1's own
 .B "mkfs \-a"
 takes from the label: a gap of 1 and the data sectors of one cylinder
-(sectors per track, rounded down to even, times heads).  The 3B1 uses a gap of
-2 on a floppy, which an image cannot tell from a hard disk: give
-.B \-m 2
-there.
+(sectors per track, rounded down to even, times heads), and a gap of 2 on a
+floppy.  The 3B1 knows a floppy by its device name; on an image it is known
+by its label (named
+.BR Floppy ,
+a density flag, or a floppy's geometry: see
+.BR filsys (5)).
 .IP
 Ignored for every other edition.
 .TP

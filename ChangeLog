@@ -1,5 +1,24 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* unixpc_iv.h: new, the 3.51 iv disk descriptions as a table.
+	* unixpc.h, unixpc.c (unixpc_floppy_geometry): new.
+	(unixpc_parse_vhb): set floppy.
+	* filsys_ops.h (filsys_label_t): floppy and iv.
+	* label.c (filsys_label_iv, filsys_label_iv_name)
+	(filsys_label_iv_list): new.
+	(unixpc_table): the floppy mark and the description the label is.
+	(write_unixpc): a description's name, flags, step rate and bad-block
+	table; a floppy named Floppy, with slice 1 from track 1 by default; an
+	empty bad-block table on a disk with spare sectors.
+	* disklabel.filsys.c (main): -d.  (print_label): the floppy mark, and
+	-d in the command that writes the label again.
+	* findfs.filsys.c (findfs_label): the floppy mark.
+	* mkfs.filsys.c (main): a gap of 2 on a UNIX PC floppy.
+	* test_matrix.c (unixpc_floppy_tests): new.  (unixpc_mkfs_one): the
+	floppy gap.
+	* Makefile.am, Makefile.in: unixpc_iv.h.
+	* disklabel.filsys.1, mkfs.filsys.1, filsys.5: document them.
+
 	* v7fs.h (sysv_dinfo_edition): new.
 	* v7fs.c (v7fs_open, v7fs_super_write): keep s_dinfo[0..1] in m and n.
 	* alloc_freelist.c (sysv_fsck_order): new, System V fsck -s's order.

@@ -5,6 +5,7 @@
  * Usage:
  *     disklabel.filsys image
  *     disklabel.filsys -t kind [-g cyls/heads/sectors] -s slice:start[:size[:type]]... image
+ *     disklabel.filsys -d description image
  *
  * With no -t it prints the label the library finds (the kinds of label.c)
  * and the command that would write it again.  With -t it writes a label of
@@ -13,7 +14,9 @@
  * -g).  An empty size runs the slice to the next one or to the end of the
  * disk.  A missing image is created at the size of its geometry, and one
  * smaller than its geometry is grown.  The label is the whole job: mkfs.filsys
- * -S then makes a filesystem in a slice.
+ * -S then makes a filesystem in a slice.  -d writes the UNIX PC label its
+ * iv(1M) would from one of its disk descriptions (unixpc_iv.h); -d list
+ * names them.
  */
 #include <config.h>
 #include <stdio.h>
@@ -32,6 +35,7 @@ static const char usage[] =
     "usage: disklabel.filsys image\n"
     "       disklabel.filsys -t unixpc|mbr|vtoc|bsd211 [-g cyls/heads/sectors]\n"
     "                        -s slice:start[:size[:type]] ... image\n"
+    "       disklabel.filsys -d iv-description image   (-d list: the descriptions)\n"
     "  start and size are sectors, or tracks (12t) or cylinders (3c)\n";
 
 static int bad(const char *what, const char *arg) {
@@ -117,7 +121,7 @@ static int print_label(const char *path) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, why ? why : "no disk label");
         return 1;
     }
-    printf("%s: %s disk label", path, t.kind);
+    printf("%s: %s disk label%s", path, t.kind, t.floppy ? " (floppy)" : "");
     if (t.cyls || t.heads || t.sects)
         printf(", geometry %u/%u/%u", t.cyls, t.heads, t.sects);
     printf("\nslice       start        size  type\n");
@@ -133,6 +137,10 @@ static int print_label(const char *path) {
     /* The command that writes it again.  The UNIX PC's slice 0 is the
      * whole disk, implied; its slices have no type. */
     int unixpc = !strcmp(t.kind, "unixpc");
+    if (filsys_label_iv_name(&t)) {
+        printf("  disklabel.filsys -d %s %s\n", filsys_label_iv_name(&t), path);
+        return 0;
+    }
     printf("  disklabel.filsys -t %s", t.kind);
     if (t.cyls && t.heads && t.sects)
         printf(" -g %u/%u/%u", t.cyls, t.heads, t.sects);
@@ -156,8 +164,12 @@ int main(int argc, char **argv) {
     int nslices = 0;
     int c;
 
-    while ((c = getopt(argc, argv, "t:g:s:")) != -1) {
+    const char *desc = NULL;
+    while ((c = getopt(argc, argv, "t:g:s:d:")) != -1) {
         switch (c) {
+        case 'd':
+            desc = optarg;
+            break;
         case 't':
             kind = optarg;
             break;
@@ -186,11 +198,27 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    if (desc && !strcmp(desc, "list") && optind == argc) {
+        filsys_label_iv_list(stdout);
+        return 0;
+    }
     if (optind + 1 != argc) {
         fputs(usage, stderr);
         return 1;
     }
     const char *path = argv[optind];
+    if (desc) {
+        const char *why = NULL;
+        if ((kind && strcmp(kind, "unixpc")) || nslices || spec.cyls) {
+            fprintf(stderr, "disklabel.filsys: -d gives the whole label: no -g, -s or other -t\n");
+            return 1;
+        }
+        if (filsys_label_iv(desc, &spec, &why)) {
+            fprintf(stderr, "disklabel.filsys: %s: %s\n", desc, why);
+            return 1;
+        }
+        kind = "unixpc";
+    }
     if (!kind) {
         if (nslices || spec.cyls) {
             fprintf(stderr, "disklabel.filsys: -s and -g need -t to write a label\n");

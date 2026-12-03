@@ -680,7 +680,10 @@ offset	size	field
 16	2	heads
 18	2	sectors per track (physical)
 20	2	sectors per cylinder (= heads \(mu sectors per track)
-22	1	flags; 0x08 = new-style partition table
+22	1	flags: 0x01 double density, 0x02 cylinder 0
+		single density (both floppies only), 0x04 HiTech
+		drive, 0x08 new-style partition table
+23	1	step rate
 24	2	sector size (512)
 26	64	16 partition starts: 32-bit track numbers (new style),
 		or a 16-bit track and a 16-bit block count (old style)
@@ -718,7 +721,20 @@ on the table.
 The floppy (40 cylinders, 2 heads, 8 sectors as
 .I cpiopc
 writes it, 10 on the 3.51 install floppies) has slice 1 from track 1, and
-track 0 holds only the label.
+track 0 holds only the label.  The 3B1 tells a floppy from a hard disk by
+its device; in an image, filsys takes a home block to be a floppy's if its
+name is
+.BR Floppy ,
+if it has a density flag (which
+.B iv
+refuses on a hard disk), or if its geometry is a floppy's: an even number of
+sectors per track, at most 2 heads and at most 80 cylinders.  Every hard
+disk
+.B iv
+describes has 17 sectors, a spare in each track, and so a bad-block table;
+no floppy has a spare.  A floppy matters to
+.B mkfs
+alone, whose free-list gap is 2 on a floppy.
 .PP
 The filesystem in a slice is
 .B sysvr2
@@ -767,7 +783,18 @@ says the checksum covers 512 bytes, but the driver
 .RI ( io/gd.c ,
 .IR gdcsum (buf,\ 256))
 sums 256 words, the whole 1024-byte block, and so do the 3.51 install
-floppies.  A hard disk whose second sector is zero passes either way; a
+floppies.  The names, the flags and when they are set, the empty bad-block
+table (zeros with the checksum word \-1) and the disks' and floppies'
+geometries and slices are
+.BR iv 's,
+.I cmd/iv/init.c
+and
+.IR bbt.c ,
+and its descriptions in
+.I cmd/iv/lib
+(those
+.B disklabel.filsys \-d
+writes).  A hard disk whose second sector is zero passes either way; a
 floppy written by
 .I cpiopc
 passes only the driver's.  The 2-byte-aligned superblock follows

@@ -15,6 +15,13 @@ disklabel.filsys \- print or write the disk label of a disk image
 .IR slice : start [: size [: type ]]
 \&...
 .I image
+.br
+.B disklabel.filsys
+.B \-d
+.I description
+.I image
+.br
+.B disklabel.filsys \-d list
 .SH DESCRIPTION
 A disk label in the first sectors of a disk divides it into
 .IR slices .
@@ -38,8 +45,15 @@ its kind, the geometry it records, each slice's first sector, length (in
 512-byte sectors) and type, the bad sectors its table replaces (the 2.11BSD
 DEC STD 144 table, the SVR4 alternates; see
 .BR filsys (5)),
-and the command that would write it again.  Writing a label writes no
-bad-sector table.
+and the command that would write it again: for a UNIX PC label that is
+exactly the one an
+.B iv
+description gives, that is
+.B \-d
+with the description's name.  A UNIX PC floppy is marked
+.RB ( floppy ).
+Writing a label writes no bad sectors: the only bad-sector table it writes
+is the empty one a UNIX PC disk with spare sectors must have.
 .PP
 With
 .BR \-t ,
@@ -62,7 +76,20 @@ sector 0.  Needs
 .BR \-g .
 Slices 1 to 15 start on a track after track 0, and each runs to the next
 slice or the end of the disk, so a size, if given, must agree.  Slice 0
-starts at track 0 and is always present.  No bad-block table is written.
+starts at track 0 and is always present.  On a disk with an odd number of
+sectors per track (a spare in each), an empty one-block bad-block table is
+written at logical block 1, since the 3B1's
+.B iv
+makes no such disk without one.  A floppy geometry (an even number of
+sectors, at most 2 heads and 80 cylinders: no 3B1 hard disk has one) is
+named
+.BR Floppy ,
+as
+.B iv
+names it, and given no slice it gets
+.BR iv 's
+floppy table: slice 1 from track 1 to the end.  Any other disk is named
+.BR filsys .
 .TP
 .B mbr
 The PC master boot record (fdisk table).  Slices 1 to 4 are its four
@@ -90,6 +117,38 @@ the type is the fstype (default 5, the 2.11BSD filesystem).
 .BI \-t " kind"
 Write a label of this kind.
 .TP
+.BI \-d " description"
+Write the UNIX PC label that the 3B1's
+.B iv \-i
+writes from one of the disk descriptions in its
+.IR /usr/lib/iv :
+the geometry, the name, the slices, the flags and the bad-block table.
+.B fdfmt
+formats floppies with the
+.B FD
+descriptions, for instance
+.B FDnl
+(40/2/8, slice 1 from track 1) or
+.B FD10nl
+(40/2/10); the hard disks are named for the drive, for instance
+.B seagate4051
+or
+.BR miniscribe3212 .
+.B \-d list
+lists them all.  The descriptions are those of the 3.51 release, built in.
+The
+.B sl
+and
+.B vl
+floppies and every hard disk reserve the tracks before slice 1 for a
+loader;
+.B disklabel.filsys
+does not write a loader and leaves that space empty.  No
+.BR \-g ,
+.B \-s
+or other
+.BR \-t .
+.TP
 .BI \-g " cyls" / heads / sectors
 The disk's geometry, recorded in the label, and the size of an image it
 creates.
@@ -109,8 +168,26 @@ An empty
 .I size
 runs the slice to the start of the next one or the end of the disk.
 .SH EXAMPLES
-A UNIX PC hard disk with swap in slice 1 and a filesystem in slice 2, then
-the filesystem:
+A UNIX PC floppy as
+.B fdfmt.nl
+makes it
+.RB ( iv
+and then
+.BR mkfs ),
+and a Seagate ST4051 as the 3B1 initializes it, with swap in slice 1 and the
+filesystem in slice 2:
+.PP
+.nf
+.RS
+disklabel.filsys \-d FDnl floppy.img
+mkfs.filsys \-v sysvr2 \-a 3b1 \-B 1024 \-S 1 floppy.img
+disklabel.filsys \-d seagate4051 disk.img
+mkfs.filsys \-v sysvr2 \-a 3b1 \-B 1024 \-S 2 disk.img
+.RE
+.fi
+.PP
+A UNIX PC hard disk of any geometry with swap in slice 1 and a filesystem in
+slice 2, then the filesystem:
 .PP
 .nf
 .RS
@@ -122,7 +199,8 @@ fsck.filsys \-n disk.img
 .PP
 A UNIX PC floppy, as AT&T's
 .B cpio
-labels one:
+labels one (the same as
+.BR "\-d FDnl" ):
 .PP
 .nf
 .RS

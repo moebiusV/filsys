@@ -150,6 +150,8 @@ typedef struct filsys_label {
     uint64_t    prot_start[4], prot_len[4];
     int         nremap, remap_mask;
     struct { uint32_t bad, len, alt; } remap[FILSYS_NREMAP];
+    int         floppy;                  /* unixpc: the home block is a floppy's */
+    int         iv;                      /* unixpc: 1 + an iv description's index, 0 none */
 } filsys_label_t;
 
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
@@ -161,6 +163,17 @@ int filsys_label_read(int fd, filsys_label_t *out, const char **why);
  * slice's start or the end of the disk.  The slices are checked against the
  * disk and the kind's rules before anything is written; the boot code in
  * sector 0 is kept.  0, or -errno with *why. */
+/* The UNIX PC's iv(1M) description `desc` (FDnl, seagate4051 ...: unixpc_iv.h)
+ * into *spec: its geometry and slices, and spec->iv, which gives the writer
+ * its name, flags and bad-block table.  0, or -ENOENT with *why. */
+int filsys_label_iv(const char *desc, filsys_label_t *spec, const char **why);
+
+/* The name of spec->iv's description, or NULL. */
+const char *filsys_label_iv_name(const filsys_label_t *spec);
+
+/* The names of the iv descriptions, one to a line, on f. */
+void filsys_label_iv_list(FILE *f);
+
 int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
                        const char **why);
 
