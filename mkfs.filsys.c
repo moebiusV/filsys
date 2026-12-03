@@ -276,7 +276,7 @@ int main(int argc, char **argv)
             blocks = (uint32_t)(ed.imgsize / bsize);
         filsys_mkfs_opts_t sopts = {0};
         sopts.blocks = blocks;
-        sopts.bsize = user_bsize ? user_bsize : bsize;
+        sopts.bsize = user_bsize;
         sopts.packing = packing;
         sopts.arch = arch;
         sopts.geom = (geom_spec ? &geom : NULL);

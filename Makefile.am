@@ -15,9 +15,9 @@ dist-hook:
 # mount.filsys is a mount(8) helper (`mount -t filsys`), so it lives in sbindir;
 # the disk utilities are ordinary user commands.  mount.filsys is the only
 # FUSE-dependent program, so it is conditional: without a FUSE backend the
-# FUSE-free core (libfilsys.a, mkfs, fsck, findfs, test_matrix) still builds and
+# FUSE-free core (libfilsys.a, mkfs, fsck, findfs, disklabel, test_matrix) still builds and
 # `make check` works.
-bin_PROGRAMS = findfs.filsys mkfs.filsys fsck.filsys
+bin_PROGRAMS = findfs.filsys mkfs.filsys fsck.filsys disklabel.filsys
 if HAVE_FUSE
 sbin_PROGRAMS = mount.filsys
 endif
@@ -60,6 +60,9 @@ mount_filsys_CPPFLAGS = $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # No -lpthread is needed.
 mount_filsys_LDADD = $(FUSE_LIBS) libfilsys.a
 
+disklabel_filsys_SOURCES = disklabel.filsys.c
+disklabel_filsys_LDADD = libfilsys.a
+
 findfs_filsys_SOURCES = findfs.filsys.c
 findfs_filsys_LDADD = libfilsys.a
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
@@ -72,7 +75,7 @@ fsck_filsys_SOURCES = fsck.filsys.c
 fsck_filsys_LDADD = libfilsys.a
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-dist_man_MANS = filsys.5 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
+dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
 
 EXTRA_DIST = test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	conformance/fuse-conformance.c conformance/fuse-conformance-fuse2.c \

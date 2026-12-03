@@ -131,6 +131,33 @@ enum {
     FILSYS_SLICE_NONE = -1    /* no slice: the flat image (or offset=) */
 };
 
+/* A disk label as a table: the kind, the geometry it records (0 where it
+ * records none), and each slice's first sector and length in 512-byte
+ * sectors of the disk, with its type (the MBR's system id, the VTOC's tag,
+ * the 2.11BSD fstype; 0 for the UNIX PC, which has none).  prot_* are the
+ * sectors holding the label and its tables, which no slice may write. */
+typedef struct filsys_label {
+    const char *kind;
+    uint32_t    cyls, heads, sects;
+    int         mask;                    /* bit N: slice N present */
+    uint64_t    start[FILSYS_NSLICE], size[FILSYS_NSLICE];
+    uint16_t    type[FILSYS_NSLICE];
+    int         nprot;
+    uint64_t    prot_start[4], prot_len[4];
+} filsys_label_t;
+
+/* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
+int filsys_label_read(int fd, filsys_label_t *out, const char **why);
+
+/* Write a label of kind `kind` ("unixpc", "mbr", "vtoc" or "bsd211") on fd
+ * from *spec: its geometry (needed by unixpc, recorded by the others), mask,
+ * start and type of each slice; a size of 0 runs the slice to the next
+ * slice's start or the end of the disk.  The slices are checked against the
+ * disk and the kind's rules before anything is written; the boot code in
+ * sector 0 is kept.  0, or -errno with *why. */
+int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
+                       const char **why);
+
 /* The slices of the label on fs->fd (read through fs->io), as a bit mask
  * (bit N = slice N present); *kind names the label.  -ENOENT if the image has
  * no label this library knows, -EINVAL (*why set) for a damaged one. */

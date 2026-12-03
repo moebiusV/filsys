@@ -562,14 +562,25 @@ static int mkfs_pdp7(filsys_edition_t *fs, const word_codec_t *word)
 
 /* ---- dispatcher ----------------------------------------------------------- */
 
+static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
+                    const filsys_mkfs_opts_t *opts, uint64_t *written);
+
+/* Every failure, early or late, reports through *errmsg. */
 int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
                 const filsys_mkfs_opts_t *opts, uint64_t *written,
                 const char **errmsg)
 {
     mkfs_errbuf[0] = '\0';
     *written = 0;
+    int rc = mkfs_run(edition, io, fd, base, opts, written);
     if (errmsg)
-        *errmsg = NULL;
+        *errmsg = rc ? mkfs_errbuf : NULL;
+    return rc;
+}
+
+static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
+                    const filsys_mkfs_opts_t *opts, uint64_t *written)
+{
 
     filsys_edition_t fs = {0};
     fs.desc = filsys_getformat(edition);
@@ -631,8 +642,8 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
             (edition == FILSYS_BSD211) ? &bsd211_hook :
             (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) ? &v8_hook :
             &v7_hook;
-        if (opts->via && opts->bsize &&
-            (uint64_t)opts->blocks * opts->bsize > opts->via->imgsize)
+        if (opts->via &&
+            (uint64_t)opts->blocks * fs.desc.bsize > opts->via->imgsize)
             return fail("%u blocks do not fit in the slice (%llu bytes)\n",
                         opts->blocks, (unsigned long long)opts->via->imgsize);
         rc = mkfs_common(&fs, hook, opts->blocks, opts->boot);
@@ -645,7 +656,5 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
     filsys_free(FILSYS_AL_MOUNT, fs.v8_bits, (size_t)(fs.v8_nbits + 7) / 8);
     filsys_fl_free(&fs);
 
-    if (rc)
-        *errmsg = mkfs_errbuf;
     return rc;
 }

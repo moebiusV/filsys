@@ -95,7 +95,7 @@ NORMAL_UNINSTALL = :
 PRE_UNINSTALL = :
 POST_UNINSTALL = :
 bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
-	fsck.filsys$(EXEEXT)
+	fsck.filsys$(EXEEXT) disklabel.filsys$(EXEEXT)
 @HAVE_FUSE_TRUE@sbin_PROGRAMS = mount.filsys$(EXEEXT)
 TESTS = test_matrix$(EXEEXT) $(am__append_1) $(am__EXEEXT_2)
 check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) $(am__EXEEXT_2)
@@ -188,6 +188,9 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-filsys_alloc_user.$(OBJEXT) \
 	libfilsys_a-label.$(OBJEXT) libfilsys_a-unixpc.$(OBJEXT)
 libfilsys_a_OBJECTS = $(am_libfilsys_a_OBJECTS)
+am_disklabel_filsys_OBJECTS = disklabel.filsys.$(OBJEXT)
+disklabel_filsys_OBJECTS = $(am_disklabel_filsys_OBJECTS)
+disklabel_filsys_DEPENDENCIES = libfilsys.a
 am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c
 am__dirstamp = $(am__leading_dot)dirstamp
 @ENABLE_FUZZING_TRUE@am_filsys_fuzz_OBJECTS =  \
@@ -264,7 +267,8 @@ am__v_at_1 =
 DEFAULT_INCLUDES = -I.@am__isrc@
 depcomp = $(SHELL) $(top_srcdir)/build-aux/depcomp
 am__maybe_remake_depfiles = depfiles
-am__depfiles_remade = ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po \
+am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
+	./$(DEPDIR)/findfs_filsys-findfs.filsys.Po \
 	./$(DEPDIR)/fsck_filsys-fsck.filsys.Po \
 	./$(DEPDIR)/libfilsys_a-alloc_freelist.Po \
 	./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po \
@@ -314,14 +318,15 @@ AM_V_CCLD = $(am__v_CCLD_@AM_V@)
 am__v_CCLD_ = $(am__v_CCLD_@AM_DEFAULT_V@)
 am__v_CCLD_0 = @echo "  CCLD    " $@;
 am__v_CCLD_1 = 
-SOURCES = $(libfilsys_a_SOURCES) $(filsys_fuzz_SOURCES) \
-	$(findfs_filsys_SOURCES) $(fsck_filsys_SOURCES) \
-	$(mkfs_filsys_SOURCES) $(mount_filsys_SOURCES) \
-	$(test_fuse_unlink_open_SOURCES) $(test_matrix_SOURCES) \
-	$(test_oracle_SOURCES)
-DIST_SOURCES = $(libfilsys_a_SOURCES) $(am__filsys_fuzz_SOURCES_DIST) \
-	$(findfs_filsys_SOURCES) $(fsck_filsys_SOURCES) \
-	$(mkfs_filsys_SOURCES) $(am__mount_filsys_SOURCES_DIST) \
+SOURCES = $(libfilsys_a_SOURCES) $(disklabel_filsys_SOURCES) \
+	$(filsys_fuzz_SOURCES) $(findfs_filsys_SOURCES) \
+	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
+	$(mount_filsys_SOURCES) $(test_fuse_unlink_open_SOURCES) \
+	$(test_matrix_SOURCES) $(test_oracle_SOURCES)
+DIST_SOURCES = $(libfilsys_a_SOURCES) $(disklabel_filsys_SOURCES) \
+	$(am__filsys_fuzz_SOURCES_DIST) $(findfs_filsys_SOURCES) \
+	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
+	$(am__mount_filsys_SOURCES_DIST) \
 	$(am__test_fuse_unlink_open_SOURCES_DIST) \
 	$(test_matrix_SOURCES) $(am__test_oracle_SOURCES_DIST)
 am__can_run_installinfo = \
@@ -711,6 +716,8 @@ mount_filsys_CPPFLAGS = $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
 mount_filsys_LDADD = $(FUSE_LIBS) libfilsys.a
+disklabel_filsys_SOURCES = disklabel.filsys.c
+disklabel_filsys_LDADD = libfilsys.a
 findfs_filsys_SOURCES = findfs.filsys.c
 findfs_filsys_LDADD = libfilsys.a
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
@@ -720,7 +727,7 @@ mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 fsck_filsys_SOURCES = fsck.filsys.c
 fsck_filsys_LDADD = libfilsys.a
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
-dist_man_MANS = filsys.5 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
+dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
 EXTRA_DIST = test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	conformance/fuse-conformance.c conformance/fuse-conformance-fuse2.c \
 	conformance/conformance-client.c conformance/run.sh \
@@ -930,6 +937,10 @@ libfilsys.a: $(libfilsys_a_OBJECTS) $(libfilsys_a_DEPENDENCIES) $(EXTRA_libfilsy
 	$(AM_V_at)-rm -f libfilsys.a
 	$(AM_V_AR)$(libfilsys_a_AR) libfilsys.a $(libfilsys_a_OBJECTS) $(libfilsys_a_LIBADD)
 	$(AM_V_at)$(libfilsys_a_RANLIB) libfilsys.a
+
+disklabel.filsys$(EXEEXT): $(disklabel_filsys_OBJECTS) $(disklabel_filsys_DEPENDENCIES) $(EXTRA_disklabel_filsys_DEPENDENCIES) 
+	@rm -f disklabel.filsys$(EXEEXT)
+	$(AM_V_CCLD)$(LINK) $(disklabel_filsys_OBJECTS) $(disklabel_filsys_LDADD) $(LIBS)
 fuzz/$(am__dirstamp):
 	@$(MKDIR_P) fuzz
 	@: >>fuzz/$(am__dirstamp)
@@ -978,6 +989,7 @@ mostlyclean-compile:
 distclean-compile:
 	-rm -f *.tab.c
 
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/disklabel.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/findfs_filsys-findfs.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-fsck.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-alloc_freelist.Po@am__quote@ # am--include-marker
@@ -2119,6 +2131,7 @@ clean-am: clean-binPROGRAMS clean-checkPROGRAMS clean-generic \
 
 distclean: distclean-am
 	-rm -f $(am__CONFIG_DISTCLEAN_FILES)
+	-rm -f ./$(DEPDIR)/disklabel.filsys.Po
 	-rm -f ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_freelist.Po
@@ -2201,6 +2214,7 @@ installcheck-am:
 maintainer-clean: maintainer-clean-am
 	-rm -f $(am__CONFIG_DISTCLEAN_FILES)
 	-rm -rf $(top_srcdir)/autom4te.cache
+	-rm -f ./$(DEPDIR)/disklabel.filsys.Po
 	-rm -f ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_freelist.Po

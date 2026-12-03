@@ -1,0 +1,145 @@
+.\" disklabel.filsys.1 - part of filsys 4.1.2
+.TH DISKLABEL.FILSYS 1 "December 2, 2026" "filsys 4.1.2" "File Format and Disk Utilities"
+.SH NAME
+disklabel.filsys \- print or write the disk label of a disk image
+.SH SYNOPSIS
+.B disklabel.filsys
+.I image
+.br
+.B disklabel.filsys
+.B \-t
+.I kind
+.RB [ \-g
+.IR cyls / heads / sectors ]
+.B \-s
+.IR slice : start [: size [: type ]]
+\&...
+.I image
+.SH DESCRIPTION
+A disk label in the first sectors of a disk divides it into
+.IR slices .
+.B mount.filsys
+.RB ( "\-o slice=" \fIN\fR),
+.BR fsck.filsys ,
+.B findfs.filsys
+and
+.B mkfs.filsys
+.RB ( \-S
+.IR N )
+read a filesystem in one slice, and with no slice named they look in every
+slice for one.
+.PP
+With no
+.BR \-t ,
+.B disklabel.filsys
+prints the label on
+.IR image :
+its kind, the geometry it records, each slice's first sector, length (in
+512-byte sectors) and type, and the command that would write it again.
+.PP
+With
+.BR \-t ,
+it writes a label of
+.I kind
+on
+.IR image ,
+then prints it.  The slices are checked against the disk and the rules of
+the kind before anything is written.  The boot code in sector 0 is kept.  A
+missing image is created at the size of its geometry, and one smaller than
+its geometry is grown.  Writing a label does not make filesystems; use
+.B mkfs.filsys \-S
+.I N
+for each slice.
+.SH KINDS
+.TP
+.B unixpc
+The volume home block of the AT&T UNIX PC (3B1, 7300), big-endian, in
+sector 0.  Needs
+.BR \-g .
+Slices 1 to 15 start on a track after track 0, and each runs to the next
+slice or the end of the disk, so a size, if given, must agree.  Slice 0
+starts at track 0 and is always present.  No bad-block table is written.
+.TP
+.B mbr
+The PC master boot record (fdisk table).  Slices 1 to 4 are its four
+entries; the type is the system id (default 99, UNIX System V).
+.TP
+.B vtoc
+The System V Release 4 (i386) volume table of contents: an MBR with one
+active UNIX partition, which is slice 0, with pdinfo and the VTOC in its
+sector 29.  Slices 1 to 15 lie inside slice 0, their starts counted from
+the start of the disk.  Slice 0 defaults to the second track (sector 1
+without
+.BR \-g )
+through the end of the disk.  The type is the VTOC tag (default 5, the whole
+partition, for slice 0 and 4 for the others).
+.TP
+.B bsd211
+The 2.11BSD disklabel, as a PDP-11 stores it, in sector 1.  Slices 0 to 7
+are partitions
+.I a
+to
+.IR h ;
+the type is the fstype (default 5, the 2.11BSD filesystem).
+.SH OPTIONS
+.TP
+.BI \-t " kind"
+Write a label of this kind.
+.TP
+.BI \-g " cyls" / heads / sectors
+The disk's geometry, recorded in the label, and the size of an image it
+creates.
+.TP
+.BI \-s " slice" : start [: size [: type ]]
+One slice.
+.I start
+and
+.I size
+are 512-byte sectors, or tracks with a
+.B t
+suffix, or cylinders with a
+.B c
+suffix (both need
+.BR \-g ).
+An empty
+.I size
+runs the slice to the start of the next one or the end of the disk.
+.SH EXAMPLES
+A UNIX PC hard disk with swap in slice 1 and a filesystem in slice 2, then
+the filesystem:
+.PP
+.nf
+.RS
+disklabel.filsys \-t unixpc \-g 1400/16/17 \-s 1:1t:500t \-s 2:501t: disk.img
+mkfs.filsys \-v sysvr2 \-a 3b1 \-B 1024 \-S 2 disk.img
+fsck.filsys \-n disk.img
+.RE
+.fi
+.PP
+A UNIX PC floppy, as AT&T's
+.B cpio
+labels one:
+.PP
+.nf
+.RS
+disklabel.filsys \-t unixpc \-g 40/2/8 \-s 1:1t: floppy.img
+.RE
+.fi
+.PP
+A 2.11BSD disk with
+.I a
+from sector 0:
+.PP
+.nf
+.RS
+disklabel.filsys \-t bsd211 \-s 0:0:20000 \-s 1:20000: disk.img
+.RE
+.fi
+.SH SEE ALSO
+.BR filsys (5),
+.BR mkfs.filsys (1),
+.BR fsck.filsys (1),
+.BR findfs.filsys (1),
+.BR mount.filsys (1)
+.SH AUTHOR
+David Walther.

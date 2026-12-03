@@ -2980,9 +2980,191 @@ static void unixpc_mkfs_tests(void) {
     unixpc_mkfs_one("disk 32/4/17", "test_matrix_unixpc_hd.img", 32, 4, 17, hst, 2);
 }
 
+/* disklabel.filsys, mkfs -S, fsck with no options, a file written and read
+ * back through the slice, and the label intact after it all: one kind of
+ * label end to end. */
+static void label_e2e(const char *what, const char *img, uint64_t bytes,
+                      const char *label_args, const char *mkfs_args,
+                      int edition, int slice) {
+    char cmd[512], out[4096], name[160], want[32];
+    unlink(img);
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    int made = fd >= 0 && ftruncate(fd, (off_t)bytes) == 0;
+    if (fd >= 0)
+        close(fd);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys %s %s 2>&1; echo rc=$?", label_args, img);
+    tool_out(cmd, out, sizeof out);
+    snprintf(name, sizeof name, "%s: disklabel.filsys writes the label", what);
+    ok(name, made && strstr(out, "rc=0") != NULL);
+
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys %s -S %d %s 2>&1; echo rc=$?", mkfs_args, slice, img);
+    tool_out(cmd, out, sizeof out);
+    snprintf(name, sizeof name, "%s: mkfs -S %d", what, slice);
+    ok(name, strstr(out, "rc=0") != NULL);
+
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    snprintf(want, sizeof want, "(slice %d)", slice);
+    snprintf(name, sizeof name, "%s: fsck with no options finds slice %d, clean", what, slice);
+    ok(name, strstr(out, want) && strstr(out, "errors=0"));
+
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    int wrote = 0;
+    static const char text[] = "through the label\n";
+    if (filsys_open_disk(&fs, edition, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                         1, &err, slice) == 0) {
+        uint32_t ino = 0;
+        wrote = filsys_create(fs, "/f", 0644, 0, 0, &ino) == 0 &&
+                filsys_write(fs, "/f", text, sizeof text - 1, 0) == (ssize_t)(sizeof text - 1);
+        filsys_close(fs);
+    }
+    char back[64] = "";
+    fs = NULL;
+    if (filsys_open_disk(&fs, edition, img, 1, 0, 0, 0, NULL, NULL, 0, NULL,
+                         1, &err, slice) == 0) {
+        (void)filsys_read(fs, "/f", back, sizeof back - 1, 0);
+        filsys_close(fs);
+    }
+    snprintf(name, sizeof name, "%s: a file written in slice %d reads back", what, slice);
+    ok(name, wrote && !strcmp(back, text));
+
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys %s 2>&1; ./fsck.filsys -n %s 2>&1", img, img);
+    tool_out(cmd, out, sizeof out);
+    snprintf(name, sizeof name, "%s: the label and the filesystem survive", what);
+    ok(name, strstr(out, "disk label") && strstr(out, "errors=0"));
+    unlink(img);
+}
+
+/* Writes through a slice never land on its label's sectors. */
+static void label_protect_test(void) {
+    const char *img = "test_matrix_bsdlabel.img";
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_label_t spec;
+    memset(&spec, 0, sizeof spec);
+    spec.mask = 3;
+    spec.start[0] = 0;  spec.size[0] = 100;
+    spec.start[1] = 100;
+    const char *why = NULL;
+    int rc = fd >= 0 && ftruncate(fd, 200 * 512) == 0
+             ? filsys_label_write(fd, "bsd211", &spec, &why) : -1;
+    ok("bsd211 label written by the library", rc == 0);
+    filsys_label_t rd;
+    ok("bsd211 label reads back: a 0..100, b 100..200",
+       rc == 0 && filsys_label_read(fd, &rd, &why) == 0 && !strcmp(rd.kind, "bsd211") &&
+       rd.mask == 3 && rd.size[0] == 100 && rd.start[1] == 100 && rd.size[1] == 100);
+    filsys_edition_t ed;
+    memset(&ed, 0, sizeof ed);
+    ed.fd = fd;
+    ed.io = &filsys_io_file;
+    uint8_t z[512] = {0};
+    int bound = fd >= 0 && filsys_label_bind(&ed, 0, &why) == 0;
+    ok("a write over the label sector is refused",
+       bound && ed.io->write(&ed, z, 512, 512) == -EROFS);
+    ok("a write beside it lands", bound && ed.io->write(&ed, z, 512, 1024) == 0);
+    ok("a write past the slice is refused", bound && ed.io->write(&ed, z, 512, 100 * 512) != 0);
+    filsys_io_release(&ed);
+    ok("the label survives", filsys_label_read(fd, &rd, &why) == 0);
+
+    spec.start[1] = 150;  spec.size[1] = 100;
+    ok("a slice past the disk is refused before writing",
+       filsys_label_write(fd, "mbr", &spec, &why) != 0);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
+/* A flat image whose block 0 is a PC boot sector (0xAA55, an entry that
+ * looks sane) is still read flat when no slice holds a filesystem. */
+static void label_flat_fallback_test(void) {
+    const char *img = "test_matrix_bootsec.img";
+    char cmd[256], out[2048];
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    int fd = open(img, O_RDWR);
+    uint8_t sec[512] = {0};
+    sec[446 + 4] = 0x0b;                 /* a FAT32 entry: 10..19 */
+    sec[446 + 8] = 10;
+    sec[446 + 12] = 10;
+    sec[510] = 0x55;
+    sec[511] = 0xaa;
+    int put = fd >= 0 && pwrite(fd, sec, 512, 0) == 512;
+    if (fd >= 0)
+        close(fd);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("a boot sector that looks like an MBR: the flat filesystem is still found",
+       put && strstr(out, "errors=0") && !strstr(out, "slice"));
+    unlink(img);
+}
+
+/* 2.11BSD directories hold whole 512-byte chunks: entries go into the slack
+ * of existing records, the directory grows a chunk at a time, and a removed
+ * entry joins the record before it.  The image stays autodetected. */
+static void bsd211_dir_chunk_test(void) {
+    const char *img = "test_matrix_bsddir.img";
+    char cmd[256], out[4096], nm[32];
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v bsd211 %s 2000 >/dev/null 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    int made = 0, aligned = 1;
+    filsys_stat_t st;
+    uint64_t full = 0;
+    if (filsys_open_disk(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                         1, &err, FILSYS_SLICE_NONE) == 0) {
+        uint32_t ino;
+        for (int i = 0; i < 80; i++) {
+            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
+            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
+            if (filsys_stat_ino(fs, 2, &st) || st.size % 512)
+                aligned = 0;
+        }
+        full = st.size;
+        for (int i = 0; i < 80; i += 2) {
+            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
+            made += filsys_unlink(fs, nm, 0) == 0;
+        }
+        for (int i = 0; i < 20; i++) {
+            snprintf(nm, sizeof nm, "/again-%02d", i);
+            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
+        }
+        filsys_stat_ino(fs, 2, &st);
+        filsys_close(fs);
+    }
+    ok("bsd211: 80 creates, 40 removes, 20 creates", made == 140);
+    ok("bsd211: the root grows by whole 512-byte chunks", aligned && st.size % 512 == 0);
+    ok("bsd211: new entries fill the freed slack (the root does not grow)",
+       full > 512 && st.size == full);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    ok("bsd211: autodetected and clean after it all",
+       strstr(out, "errors=0") && !strstr(out, "cannot determine"));
+    unlink(img);
+}
+
+static void label_kinds_tests(void) {
+    label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
+              "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
+              FILSYS_SVR2, 1);
+    label_e2e("mbr", "test_matrix_l_mbr.img", 4 << 20,
+              "-t mbr -s 1:63:2000 -s 2:2063:", "-v v7", FILSYS_V7, 2);
+    label_e2e("vtoc", "test_matrix_l_vtoc.img", 4 << 20,
+              "-t vtoc -g 128/4/16 -s 1:64:2000 -s 2:2064:",
+              "-v sysvr4 -a i386 -B 1024", FILSYS_SVR4, 2);
+    label_e2e("bsd211", "test_matrix_l_bsd.img", 4 << 20,
+              "-t bsd211 -s 0:0:4000 -s 1:4000:", "-v bsd211", FILSYS_BSD211, 0);
+    label_protect_test();
+    label_flat_fallback_test();
+    bsd211_dir_chunk_test();
+}
+
 static void unixpc_tests(void) {
     unixpc_header_tests();
     unixpc_mkfs_tests();
+    label_kinds_tests();
     unixpc_badblock_tests();
     unixpc_fs_tests();
     unixpc_rw_tests();
