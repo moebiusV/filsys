@@ -5,7 +5,10 @@
  * ROOT is a directory: a filsys FUSE mount (mount.filsys), or a plain host directory used as
  * the POSIX reference.  Script paths are taken relative to ROOT.  The output is rfdrv's: "op N
  * TEXT = RESULT" for each operation, then "dump" and one line per entry (PATH TYPE PERM NLINK
- * SIZE HASH), sorted by name, directories followed into.  An entry it cannot lstat prints as
+ * SIZE HASH), sorted by name, directories followed into.  A directory the script left
+ * without read or search permission for its owner is given them while it is dumped and
+ * then put back, and a file without read permission is given it while it is hashed, so the
+ * dump sees what root would.  An entry it still cannot lstat prints as
  * "PATH ? 0 0 0 lstat:ERRNO", a directory it cannot open as PATH followed by a slash and a
  * star, then "? 0 0 0 opendir:ERRNO"
  * (rfposix.py stopped with a traceback).  hash is rfdrv's alone (ENOSYS here).
@@ -129,10 +132,20 @@ static void dump(const char *rel)
 {
 	char dir[4096];
 	at(rel, dir, sizeof dir);
+	/* A script may leave a directory its owner cannot read or search (chmod 600 or 300).
+	 * Give the owner rwx for the time of the dump and put the mode back after, so that
+	 * the tree is seen whole as an ordinary user and the dump still prints the mode the
+	 * script left.  Only the change time differs, which the dump does not print. */
+	struct stat ds;
+	int restore = 0;
+	if (lstat(dir, &ds) == 0 && (ds.st_mode & 0700) != 0700) {
+		if (chmod(dir, (ds.st_mode & 07777) | 0700) == 0)
+			restore = 1;
+	}
 	DIR *d = opendir(dir);
-	if (!d) {   /* shown, not skipped: a directory without r or x permission */
+	if (!d) {   /* shown, not skipped: we could not give ourselves the permission */
 		printf("%s/* ? 0 0 0 opendir:%s\n", rel, ename(errno));
-		return;
+		goto out;
 	}
 	char **v = NULL;
 	size_t n = 0, cap = 0;
@@ -165,6 +178,8 @@ static void dump(const char *rel)
 		char t = 'p';
 		if (S_ISREG(st.st_mode)) {
 			t = 'f';
+			/* the same for a file its owner cannot read: lend u+r, put the mode back */
+			int lent = (st.st_mode & 0400) == 0 && chmod(full, (st.st_mode & 07777) | 0400) == 0;
 			int fd = open(full, O_RDONLY);
 			if (fd < 0) {
 				snprintf(h, sizeof h, "open:%s", ename(errno));
@@ -177,6 +192,8 @@ static void dump(const char *rel)
 				close(fd);
 				snprintf(h, sizeof h, "%016llx", (unsigned long long)hv);
 			}
+			if (lent && chmod(full, st.st_mode & 07777) != 0)
+				fprintf(stderr, "rfposix: cannot restore the mode of %s: %s\n", full, strerror(errno));
 		} else if (S_ISDIR(st.st_mode)) {
 			t = 'd';
 		} else if (S_ISLNK(st.st_mode)) {
@@ -197,6 +214,9 @@ static void dump(const char *rel)
 		free(v[k]);
 	}
 	free(v);
+out:
+	if (restore && chmod(dir, ds.st_mode & 07777) != 0)
+		fprintf(stderr, "rfposix: cannot restore the mode of %s: %s\n", dir, strerror(errno));
 }
 
 int main(int argc, char **argv)

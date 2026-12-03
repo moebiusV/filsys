@@ -131,7 +131,11 @@ is f, d, l, c, b or p;
 the FNV\-1a\-64 of a file's data or a symlink's target, else \-.
 In its dump,
 .B rfposix
-prints an entry it cannot
+gives a directory the owner's read, write and search permission while it lists it,
+then puts the mode back, so that a directory a script made unreadable is still
+dumped whole, and gives a file the owner's read permission while it hashes it;
+the mode printed is the one the script left.
+An entry it still cannot
 .BR lstat (2)
 as
 .IP
