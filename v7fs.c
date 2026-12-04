@@ -249,7 +249,7 @@ int v7fs_mark_clean(filsys_edition_t *fs) {
  * access routes through fs->io so a test can swap in a fault-injecting
  * implementation without touching the format code. */
 static int io_file_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
-    ssize_t r = pread(fs->fd, buf, n, off);
+    ssize_t r = filsys_pread(fs->fd, buf, n, (uint64_t)off);
     if (r == (ssize_t)n)
         return 0;
     /* Past the end of a file that stops short of its filesystem (see
@@ -262,7 +262,7 @@ static int io_file_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
     return -EIO;
 }
 static int io_file_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
-    ssize_t r = pwrite(fs->fd, buf, n, off);
+    ssize_t r = filsys_pwrite(fs->fd, buf, n, (uint64_t)off);
     return r == (ssize_t)n ? 0 : -EIO;
 }
 const filsys_io_t filsys_io_file = { io_file_read, io_file_write, NULL, NULL };

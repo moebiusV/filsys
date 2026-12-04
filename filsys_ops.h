@@ -168,6 +168,19 @@ typedef struct filsys_label {
  * looked for in each other's MBR partitions too.  NULL: the kind is found.
  * An unknown name is -EINVAL. */
 
+/* The sector size of the disk under fd (512 for a file).  0, or -1 when a
+ * device does not say (*sect is then 512). */
+int filsys_dev_sector(int fd, uint32_t *sect);
+
+/* pread/pwrite that a raw disk device accepts: the direct call, and when it
+ * is refused (EINVAL), the same through whole sectors (filsys_dev.c). */
+ssize_t filsys_pread(int fd, void *buf, size_t n, uint64_t off);
+ssize_t filsys_pwrite(int fd, const void *buf, size_t n, uint64_t off);
+
+/* The same, always through whole sectors of `ss` bytes (tested on files). */
+ssize_t filsys_pread_sect(int fd, void *buf, size_t n, uint64_t off, uint32_t ss);
+ssize_t filsys_pwrite_sect(int fd, const void *buf, size_t n, uint64_t off, uint32_t ss);
+
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
 int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char **why);
 

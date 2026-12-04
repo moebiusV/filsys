@@ -1,0 +1,210 @@
+/* Copyright (C) 2026 David Walther */
+/* SPDX-License-Identifier: ISC */
+/* filsys_dev.c - the disk under an image: its size, its sector size, and
+ * positional I/O that a raw disk device accepts.
+ *
+ * A regular file is any size and takes I/O at any byte.  A Linux block
+ * device reports its size by lseek and buffers I/O at any byte too.  The
+ * raw disks of the BSDs, macOS and illumos (character devices) report no
+ * size by lseek and refuse I/O that is not whole sectors at a sector
+ * boundary (EINVAL); their size and sector size come from each system's
+ * own ioctl, and filsys_pread/filsys_pwrite go through whole sectors when
+ * the direct call is refused.  The system tests below are the only
+ * conditional code; each names its source header.
+ */
+#include <config.h>
+#include "filsys.h"
+#include "filsys_ops.h"
+
+#include <errno.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#if defined(__linux__)
+#include <linux/fs.h>            /* BLKGETSIZE64, BLKSSZGET */
+#elif defined(__FreeBSD__) || defined(__MidnightBSD__)
+#include <sys/disk.h>            /* DIOCGMEDIASIZE, DIOCGSECTORSIZE */
+#elif defined(__DragonFly__)
+#include <sys/diskslice.h>       /* DIOCGPART: struct partinfo */
+#elif defined(__NetBSD__)
+#include <sys/dkio.h>            /* DIOCGMEDIASIZE, DIOCGSECTORSIZE */
+#elif defined(__OpenBSD__)
+#include <sys/disklabel.h>       /* DIOCGDINFO, DL_GETPSIZE, DISKPART */
+#include <sys/dkio.h>
+#elif defined(__APPLE__)
+#include <sys/disk.h>            /* DKIOCGETBLOCKCOUNT, DKIOCGETBLOCKSIZE */
+#elif defined(__sun)
+#include <sys/dkio.h>            /* DKIOCGMEDIAINFO: struct dk_minfo */
+#endif
+
+/* The system's own answer for a device: 0 with *size (bytes) and *sect, or
+ * -1 when it has none (a regular file, or an ioctl the device refuses). */
+static int dev_query(int fd, uint64_t *size, uint32_t *sect) {
+#if defined(__linux__)
+    uint64_t b = 0;
+    int s = 0;
+    if (ioctl(fd, BLKGETSIZE64, &b) || ioctl(fd, BLKSSZGET, &s) || s <= 0)
+        return -1;
+    *size = b;
+    *sect = (uint32_t)s;
+    return 0;
+#elif defined(__FreeBSD__) || defined(__MidnightBSD__) || defined(__NetBSD__)
+    off_t b = 0;
+    u_int s = 0;
+    if (ioctl(fd, DIOCGMEDIASIZE, &b) || ioctl(fd, DIOCGSECTORSIZE, &s) || !s)
+        return -1;
+    *size = (uint64_t)b;
+    *sect = s;
+    return 0;
+#elif defined(__DragonFly__)
+    struct partinfo p;
+    if (ioctl(fd, DIOCGPART, &p) || !p.media_blksize)
+        return -1;
+    *size = (uint64_t)p.media_size;
+    *sect = p.media_blksize;
+    return 0;
+#elif defined(__OpenBSD__)
+    struct disklabel dl;
+    struct stat st;
+    if (fstat(fd, &st) || ioctl(fd, DIOCGDINFO, &dl) || !dl.d_secsize)
+        return -1;
+    *size = (uint64_t)DL_GETPSIZE(&dl.d_partitions[DISKPART(st.st_rdev)]) * dl.d_secsize;
+    *sect = dl.d_secsize;
+    return 0;
+#elif defined(__APPLE__)
+    uint64_t n = 0;
+    uint32_t s = 0;
+    if (ioctl(fd, DKIOCGETBLOCKCOUNT, &n) || ioctl(fd, DKIOCGETBLOCKSIZE, &s) || !s)
+        return -1;
+    *size = n * s;
+    *sect = s;
+    return 0;
+#elif defined(__sun)
+    struct dk_minfo m;
+    if (ioctl(fd, DKIOCGMEDIAINFO, &m) || !m.dki_lbsize)
+        return -1;
+    *size = (uint64_t)m.dki_capacity * m.dki_lbsize;
+    *sect = m.dki_lbsize;
+    return 0;
+#else
+    (void)fd;
+    (void)size;
+    (void)sect;
+    return -1;
+#endif
+}
+
+int filsys_dev_size(int fd, uint64_t *sz) {
+    struct stat st;
+    uint32_t s;
+    if (fstat(fd, &st) != 0)
+        return -1;
+    if (S_ISREG(st.st_mode)) {
+        *sz = (uint64_t)st.st_size;
+        return 0;
+    }
+    if ((S_ISBLK(st.st_mode) || S_ISCHR(st.st_mode)) && dev_query(fd, sz, &s) == 0)
+        return 0;
+    off_t end = lseek(fd, 0, SEEK_END);
+    if (end < 0)
+        return -1;
+    *sz = (uint64_t)end;
+    return 0;
+}
+
+int filsys_dev_sector(int fd, uint32_t *sect) {
+    struct stat st;
+    uint64_t size;
+    *sect = 512;
+    if (fstat(fd, &st) != 0)
+        return -1;
+    if (!S_ISBLK(st.st_mode) && !S_ISCHR(st.st_mode))
+        return 0;
+    return dev_query(fd, &size, sect) == 0 ? 0 : -1;
+}
+
+/* Through whole sectors of `ss` bytes: a bounce of BOUNCE bytes at a time,
+ * read whole, patched and written back whole for a write.  Returns the bytes
+ * done (short only at the end of the device for a read), or -1 with errno. */
+enum { BOUNCE = 16384 };
+
+ssize_t filsys_pread_sect(int fd, void *buf, size_t n, uint64_t off, uint32_t ss) {
+    uint8_t b[BOUNCE];
+    size_t done = 0;
+    if (!ss || ss > BOUNCE || BOUNCE % ss) {
+        errno = EINVAL;
+        return -1;
+    }
+    while (done < n) {
+        uint64_t at = off + done;
+        uint64_t start = at / ss * ss;
+        size_t skip = (size_t)(at - start);
+        size_t want = skip + (n - done);
+        size_t len = want > BOUNCE ? BOUNCE : (want + ss - 1) / ss * ss;
+        ssize_t r = pread(fd, b, len, (off_t)start);
+        if (r < 0)
+            return done ? (ssize_t)done : -1;
+        if ((size_t)r <= skip)
+            break;                      /* the end of the device */
+        size_t got = (size_t)r - skip;
+        if (got > n - done)
+            got = n - done;
+        memcpy((uint8_t *)buf + done, b + skip, got);
+        done += got;
+        if ((size_t)r < len)
+            break;
+    }
+    return (ssize_t)done;
+}
+
+ssize_t filsys_pwrite_sect(int fd, const void *buf, size_t n, uint64_t off, uint32_t ss) {
+    uint8_t b[BOUNCE];
+    size_t done = 0;
+    if (!ss || ss > BOUNCE || BOUNCE % ss) {
+        errno = EINVAL;
+        return -1;
+    }
+    while (done < n) {
+        uint64_t at = off + done;
+        uint64_t start = at / ss * ss;
+        size_t skip = (size_t)(at - start);
+        size_t want = skip + (n - done);
+        size_t len = want > BOUNCE ? BOUNCE : (want + ss - 1) / ss * ss;
+        size_t put = len - skip < n - done ? len - skip : n - done;
+        /* The sectors the write covers only in part are read first. */
+        if (skip || put < len - skip) {
+            ssize_t r = pread(fd, b, len, (off_t)start);
+            if (r < 0)
+                return done ? (ssize_t)done : -1;
+            if ((size_t)r < len)
+                memset(b + r, 0, len - (size_t)r);
+        }
+        memcpy(b + skip, (const uint8_t *)buf + done, put);
+        ssize_t w = pwrite(fd, b, len, (off_t)start);
+        if (w != (ssize_t)len)
+            return done ? (ssize_t)done : -1;
+        done += put;
+    }
+    return (ssize_t)done;
+}
+
+/* The direct call first: it is all a file or a Linux block device needs.
+ * Refused (EINVAL, which pread gives a raw disk for a part of a sector),
+ * the same I/O again through whole sectors. */
+ssize_t filsys_pread(int fd, void *buf, size_t n, uint64_t off) {
+    ssize_t r = pread(fd, buf, n, (off_t)off);
+    uint32_t ss;
+    if (r >= 0 || errno != EINVAL || filsys_dev_sector(fd, &ss))
+        return r;
+    return filsys_pread_sect(fd, buf, n, off, ss);
+}
+
+ssize_t filsys_pwrite(int fd, const void *buf, size_t n, uint64_t off) {
+    ssize_t r = pwrite(fd, buf, n, (off_t)off);
+    uint32_t ss;
+    if (r >= 0 || errno != EINVAL || filsys_dev_sector(fd, &ss))
+        return r;
+    return filsys_pwrite_sect(fd, buf, n, off, ss);
+}

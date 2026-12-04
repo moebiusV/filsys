@@ -477,7 +477,7 @@ static int read_magic(const char *path, filsys_edition_t *via, off_t off,
             if (errmsg) *errmsg = msgbuf;
             return -e;
         }
-        ssize_t n = pread(fd, m, 4, off);
+        ssize_t n = filsys_pread(fd, m, 4, (uint64_t)off);
         close(fd);
         if (n == 4)
             return 0;

@@ -207,7 +207,10 @@ Most disks filsys reads have no label: their partition table was compiled into
 the kernel, and `offset=` says where a filesystem starts.  A disk that carries
 a label is read through it.  The kind of label is found by itself, and can
 always be named instead (`-L kind`, or `mount.filsys -o label=kind`; `none`
-for no label), which overrides autodetection.
+for no label), which overrides autodetection.  The image may be a disk
+itself: its size comes from its system (Linux, the BSDs, macOS, illumos),
+and a raw disk that takes only whole sectors is read and written in whole
+sectors.
 These kinds are known: the AT&T UNIX PC / 3B1 volume home block, the Sun SMI
 label, the 2.11BSD disklabel, the SVR4 i386 VTOC, the Solaris x86 VTOC, the
 FreeBSD, OpenBSD and NetBSD disklabels in their MBR partitions, DragonFly's

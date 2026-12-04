@@ -15,6 +15,12 @@ filsys 4.3.0 (unreleased)
   (with -S), and mount.filsys -o label=.  Only that kind is read; a BSD
   named is looked for in the other BSDs' MBR partitions too (an old NetBSD
   disk in 0xA5 read as netbsd); none ignores the label.
+- A disk device as the image: its size comes from the system's own ioctl
+  on Linux, FreeBSD, MidnightBSD, NetBSD, DragonFly, OpenBSD, macOS and
+  illumos (lseek, which they answer with 0 for a raw disk, was all there
+  was), and I/O that a raw disk refuses for not being whole sectors is done
+  again through whole sectors.  filsys_dev_size is a library function now,
+  not inline in filsys.h.
 - Over a label of the same kind every field the command does not
   give is kept, and a new nested label goes into the MBR partition of its
   kind already on the disk, keeping the other entries.

@@ -4916,6 +4916,67 @@ static void label_family_tests(void) {
     }
 }
 
+/* filsys_dev.c's whole-sector I/O, which a raw disk on the BSDs, macOS
+ * and illumos needs, checked on files against plain pread/pwrite: random
+ * pieces at random bytes, for sectors of 512, 2048 (a CD) and 4096, across
+ * the bounce buffer's edge and past the end. */
+static void sector_io_tests(void) {
+    static const uint32_t ss[] = { 512, 2048, 4096 };
+    const char *a = "test_matrix_sio_a.img", *b = "test_matrix_sio_b.img";
+    enum { LEN = 49 * 4096 };          /* whole sectors, as a disk is */
+    static uint8_t buf[LEN], got[LEN + 4096], want[LEN + 4096];
+    uint32_t seed = 12345;
+    for (size_t k = 0; k < sizeof ss / sizeof ss[0]; k++) {
+        int fa = open(a, O_RDWR | O_CREAT | O_TRUNC, 0644);
+        int fb = open(b, O_RDWR | O_CREAT | O_TRUNC, 0644);
+        int good = fa >= 0 && fb >= 0;
+        for (size_t i = 0; i < LEN; i++)
+            buf[i] = (uint8_t)(i * 7 + k);
+        good = good && pwrite(fa, buf, LEN, 0) == LEN && pwrite(fb, buf, LEN, 0) == LEN;
+        for (int it = 0; good && it < 400; it++) {
+            seed = seed * 1103515245u + 12345u;
+            uint64_t off = (seed >> 8) % LEN;
+            seed = seed * 1103515245u + 12345u;
+            size_t n = 1 + (seed >> 8) % (it % 10 == 0 ? 40000 : 3000);
+            if (off + n > LEN)                  /* writes stay inside the file */
+                n = LEN - off;
+            for (size_t i = 0; i < n; i++)
+                got[i] = (uint8_t)(seed + i);
+            good = pwrite(fa, got, n, (off_t)off) == (ssize_t)n &&
+                   filsys_pwrite_sect(fb, got, n, off, ss[k]) == (ssize_t)n;
+            /* a read that may run past the end */
+            seed = seed * 1103515245u + 12345u;
+            off = (seed >> 8) % (LEN + 100);
+            n = 1 + (seed >> 4) % 20000;
+            ssize_t ra = pread(fa, want, n, (off_t)off);
+            ssize_t rb = filsys_pread_sect(fb, got, n, off, ss[k]);
+            good = good && ra == rb && (ra <= 0 || !memcmp(want, got, (size_t)ra));
+        }
+        struct stat sa, sb;
+        good = good && !fstat(fa, &sa) && !fstat(fb, &sb) && sa.st_size == sb.st_size &&
+               pread(fa, want, LEN, 0) == LEN && pread(fb, got, LEN, 0) == LEN &&
+               !memcmp(want, got, LEN);
+        if (fa >= 0)
+            close(fa);
+        if (fb >= 0)
+            close(fb);
+        char what[96];
+        snprintf(what, sizeof what, "whole-sector I/O of %u bytes = plain pread/pwrite", ss[k]);
+        ok(what, good);
+    }
+    unlink(a);
+    unlink(b);
+    uint64_t sz = 0;
+    uint32_t sect = 0;
+    int fd = open("test_matrix_sio_c.img", O_RDWR | O_CREAT | O_TRUNC, 0644);
+    ok("filsys_dev_size and filsys_dev_sector on a file",
+       fd >= 0 && ftruncate(fd, 123456) == 0 && filsys_dev_size(fd, &sz) == 0 &&
+       sz == 123456 && filsys_dev_sector(fd, &sect) == 0 && sect == 512);
+    if (fd >= 0)
+        close(fd);
+    unlink("test_matrix_sio_c.img");
+}
+
 static void label_kinds_tests(void) {
     label_family_tests();
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
@@ -4945,6 +5006,7 @@ static void unixpc_tests(void) {
     unixpc_header_tests();
     unixpc_mkfs_tests();
     label_kinds_tests();
+    sector_io_tests();
     unixpc_badblock_tests();
     unixpc_fs_tests();
     unixpc_floppy_tests();

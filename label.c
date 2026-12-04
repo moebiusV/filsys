@@ -1136,12 +1136,12 @@ static int resolve(filsys_label_t *t, uint64_t disk, int nslice, const char **wh
 }
 
 static int wr(int fd, const void *buf, size_t n, uint64_t off) {
-    return pwrite(fd, buf, n, (off_t)off) == (ssize_t)n ? 0 : -EIO;
+    return filsys_pwrite(fd, buf, n, off) == (ssize_t)n ? 0 : -EIO;
 }
 
 /* Sector 0 as it is (its boot code kept), or zeros past the end. */
 static void read0(int fd, uint8_t sec[SECT]) {
-    if (pread(fd, sec, SECT, 0) != (ssize_t)SECT)
+    if (filsys_pread(fd, sec, SECT, 0) != (ssize_t)SECT)
         memset(sec, 0, SECT);
 }
 
@@ -1226,7 +1226,7 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
      * (cpio's fields, on a floppy) is kept and counted in the checksum. */
     uint8_t sec[UNIXPC_VHB];
     memset(sec, 0, sizeof sec);
-    if (pread(fd, sec + SECT, SECT, SECT) < 0)
+    if (filsys_pread(fd, sec + SECT, SECT, SECT) < 0)
         return lfail(why, "cannot read sector 1", -EIO);
     bo_put32be(sec, UNIXPC_MAGIC);
     /* iv names a disk after its description: every floppy description
@@ -1442,7 +1442,7 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
      * the skews and the rest (52 to 107).  Else they are zero and the type
      * name is "filsys". */
     uint8_t l[SECT];
-    if (pread(fd, l, SECT, SECT) != (ssize_t)SECT || bo_get32me(l) != 0x82564557u ||
+    if (filsys_pread(fd, l, SECT, SECT) != (ssize_t)SECT || bo_get32me(l) != 0x82564557u ||
         bo_get32me(l + 108) != 0x82564557u) {
         memset(l, 0, sizeof l);
         memcpy(l + 6, "filsys", 6);        /* d_typename */
@@ -1605,7 +1605,7 @@ static int write_smi(int fd, filsys_label_t *t, uint64_t disk, const char **why)
         if ((t->mask & (1 << i)) && t->start[i] % spc)
             return lfail(why, "a Sun slice starts on a cylinder (-s N:Nc:...)", -EINVAL);
     uint8_t l[SECT];
-    int keep = have && pread(fd, l, SECT, 0) == (ssize_t)SECT;
+    int keep = have && filsys_pread(fd, l, SECT, 0) == (ssize_t)SECT;
     if (!keep) {
         memset(l, 0, sizeof l);
         snprintf((char *)l, 128, "filsys cyl %u alt 0 hd %u sec %u", t->cyls, t->heads,
@@ -1679,7 +1679,7 @@ static int write_solaris(int fd, filsys_label_t *t, uint64_t disk, const char **
             return lfail(why, "a Solaris slice lies outside slice 2, its fdisk partition",
                          -EINVAL);
     uint8_t l[SECT];
-    int keep = have && old.base == base && pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
+    int keep = have && old.base == base && filsys_pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
     if (!keep) {
         memset(l, 0, sizeof l);
         bo_put32le(l + 12, 0x600DDEEEu);   /* v_sanity */
@@ -1830,7 +1830,7 @@ static int write_bsd_mbr(int fd, filsys_label_t *t, uint64_t disk, const char *k
     if ((rc = resolve(t, disk, BSD_MAXPART, why)))
         return rc;
     uint8_t l[SECT];
-    int keep = have && old.base == base && pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
+    int keep = have && old.base == base && filsys_pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
     /* FreeBSD: the offsets count from c's, which an old label may have put at
      * 0 or at the slice; a new one puts it at 0. */
     uint64_t sub = 0;
@@ -1872,7 +1872,7 @@ static int write_bsd(int fd, filsys_label_t *t, uint64_t disk, const char **why)
         return rc;
     uint8_t l[148 + 16 * BSD_MAXPART];
     size_t room = sizeof l;
-    int keep = have && pread(fd, l, room, (off_t)at) == (ssize_t)room;
+    int keep = have && filsys_pread(fd, l, room, at) == (ssize_t)room;
     uint64_t unit = (uint64_t)t->cyls * t->heads * t->sects;
     if ((rc = bsd44_fill(l, big, keep, &old, t, 0, 8, 0, unit ? unit : disk, why)))
         return rc;
@@ -1915,7 +1915,7 @@ static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char 
     }
     uint8_t l[DL64_LEN];
     int keep = have && old.base == base &&
-               pread(fd, l, sizeof l, (off_t)(base * SECT)) == (ssize_t)sizeof l;
+               filsys_pread(fd, l, sizeof l, base * SECT) == (ssize_t)sizeof l;
     if (!keep) {
         memset(l + 512, 0, sizeof l - 512);
         bo_put32le(l + 520, 4096);                       /* d_align */

@@ -1,5 +1,15 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_dev.c: new: filsys_dev_size, filsys_dev_sector from each
+	system's ioctl; filsys_pread, filsys_pwrite, which redo through whole
+	sectors what a raw disk refuses.
+	* filsys.h (filsys_dev_size): declared, no longer inline.
+	* filsys_ops.h: the rest.  Makefile.am: filsys_dev.c.
+	* v7fs.c (io_file_read, io_file_write), label.c, filsys_format.c,
+	findfs.filsys.c: through filsys_pread and filsys_pwrite.
+	* test_matrix.c (sector_io_tests): new.
+	* README.md, NEWS: say so.
+
 	* label.c (named_kind, bsd_named): the kind of label can be named,
 	overriding autodetection; "none" is no label.  (find_kind)
 	(filsys_label_read, filsys_label_pick, filsys_detect_slice): take it.

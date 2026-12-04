@@ -394,7 +394,7 @@ int main(int argc, char **argv) {
         /* inode-table backtrace: is block base+2 the first i-list block of a
          * filesystem whose (damaged) superblock sits at base+1? */
         if (backtrace && base + 2 * (uint64_t)BSIZE <= sz &&
-            pread(fd, sb_buf, BSIZE, (off_t)(base + 2 * BSIZE)) == BSIZE &&
+            filsys_pread(fd, sb_buf, BSIZE, base + 2 * BSIZE) == BSIZE &&
             inode_block(sb_buf)) {
             filsys_probe_t res;
             memset(&res, 0, sizeof res);
