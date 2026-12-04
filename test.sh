@@ -88,21 +88,12 @@ case $? in
     *) echo "  FAIL: ftruncate on unlinked-open fd"; exit 1 ;;
 esac
 
-# Two names of one file: the path API gives each its own kernel node, so a
-# cached size would stop a read through the other name short (F5 of
-# docs/comparison.md); mount.filsys invalidates the other names on a change.
+# Two names of one file: a cached size would stop a read through the other
+# name short (F5 of docs/comparison.md).  The low-level adapter gives both
+# names one kernel node; the path adapter invalidates the other names on a
+# change.  FreeBSD makes the link at all only with the low-level adapter.
 printf 'abcdef' > "$MNT/tmp/hl_x"
-if ! ln "$MNT/tmp/hl_x" "$MNT/tmp/hl_y"; then
-    # FreeBSD's fusefs wants a LINK reply to carry the target's own node id,
-    # and libfuse's path API gives the new name a node of its own ("Server
-    # assigned wrong inode for a hard link"): no hard link there until
-    # mount.filsys uses the low-level API (README, Platform support).
-    if [ "$(uname -s)" = FreeBSD ]; then
-        echo "  skip: hard links (FreeBSD fusefs and libfuse's path API)"
-    else
-        echo "  FAIL: ln"; exit 1
-    fi
-else
+ln "$MNT/tmp/hl_x" "$MNT/tmp/hl_y" || { echo "  FAIL: ln"; exit 1; }
 ls -l "$MNT/tmp/hl_y" >/dev/null        # stat it: its size is cached (stat -c is GNU's)
 dd if=/dev/zero bs=70000 count=1 2>/dev/null >> "$MNT/tmp/hl_x"   # head -c is not in OpenBSD
 if [ "$(wc -c < "$MNT/tmp/hl_y")" -eq 70006 ] &&
@@ -111,7 +102,19 @@ if [ "$(wc -c < "$MNT/tmp/hl_y")" -eq 70006 ] &&
 else
     echo "  FAIL: a hard link shows a stale size"; exit 1
 fi
+# The link count through the other names, at once: a third name in another
+# directory, then one removed.
+mkdir "$MNT/tmp/hl_d"
+ln "$MNT/tmp/hl_x" "$MNT/tmp/hl_d/hl_z" || { echo "  FAIL: ln into another directory"; exit 1; }
+ls -l "$MNT/tmp/hl_y" >/dev/null
+rm -f "$MNT/tmp/hl_d/hl_z"
+if [ "$(ls -l "$MNT/tmp/hl_y" | awk '{print $2}')" -eq 2 ] &&
+   [ "$(ls -l "$MNT/tmp/hl_x" | awk '{print $2}')" -eq 2 ]; then
+    echo "  ok: a hard link's count is right through every name at once"
+else
+    echo "  FAIL: a hard link shows a stale link count"; exit 1
 fi
+rmdir "$MNT/tmp/hl_d"
 rm -f "$MNT/tmp/hl_x" "$MNT/tmp/hl_y"
 
 fs_umount "$MNT"; sleep 1

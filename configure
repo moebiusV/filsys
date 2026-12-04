@@ -657,6 +657,8 @@ ENABLE_IMAGE_TESTS_TRUE
 FUSE_CPPFLAGS
 FUSE_LIBS
 FUSE_CFLAGS
+HAVE_FUSE_LL_FALSE
+HAVE_FUSE_LL_TRUE
 HAVE_FUSE_DARWIN_FALSE
 HAVE_FUSE_DARWIN_TRUE
 HAVE_FUSE2_FALSE
@@ -6145,6 +6147,59 @@ else
 fi
 
 
+# libfuse 3's low-level API (fuse_lowlevel.h) gives the kernel one node per
+# inode, so the names of a hard link share it: FreeBSD's fusefs needs that to
+# make a link at all, and no other name goes stale (F5 of docs/comparison.md).
+# NetBSD's librefuse and OpenBSD's libfuse 2.6 have no such API, and macFUSE
+# keeps its own adapter; they stay on the path API (fuseops*.c).
+have_fuse_ll=no
+if test "x$have_fuse3" = xyes && test "x$have_refuse" = xno &&
+       test "x$have_fuse_darwin" = xno
+then :
+
+    save_CPPFLAGS=$CPPFLAGS
+    save_LIBS=$LIBS
+    CPPFLAGS="$FUSE_CPPFLAGS $FUSE_CFLAGS $CPPFLAGS"
+    LIBS="$FUSE_LIBS $LIBS"
+    cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+#include <fuse_lowlevel.h>
+int
+main (void)
+{
+struct fuse_args a = FUSE_ARGS_INIT(0, 0);
+             struct fuse_lowlevel_ops o = {0};
+             return fuse_session_new(&a, &o, sizeof o, 0) != 0;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_link "$LINENO"
+then :
+  have_fuse_ll=yes
+else case e in #(
+  e) have_fuse_ll=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam \
+    conftest$ac_exeext conftest.$ac_ext
+    CPPFLAGS=$save_CPPFLAGS
+    LIBS=$save_LIBS
+
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for libfuse's low-level API" >&5
+printf %s "checking for libfuse's low-level API... " >&6; }
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $have_fuse_ll" >&5
+printf "%s\n" "$have_fuse_ll" >&6; }
+ if test "x$have_fuse_ll" = xyes; then
+  HAVE_FUSE_LL_TRUE=
+  HAVE_FUSE_LL_FALSE='#'
+else
+  HAVE_FUSE_LL_TRUE='#'
+  HAVE_FUSE_LL_FALSE=
+fi
+
+
 
 
 
@@ -6647,6 +6702,10 @@ Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${HAVE_FUSE_DARWIN_TRUE}" && test -z "${HAVE_FUSE_DARWIN_FALSE}"; then
   as_fn_error $? "conditional \"HAVE_FUSE_DARWIN\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${HAVE_FUSE_LL_TRUE}" && test -z "${HAVE_FUSE_LL_FALSE}"; then
+  as_fn_error $? "conditional \"HAVE_FUSE_LL\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${ENABLE_IMAGE_TESTS_TRUE}" && test -z "${ENABLE_IMAGE_TESTS_FALSE}"; then

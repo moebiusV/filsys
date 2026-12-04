@@ -60,8 +60,10 @@ int fuse_open_release(fuse_mount_t *m, uint32_t ino) {
          * a half-truncated inode nothing can find. */
         int rc = 0;
         filsys_inode_t ip;
-        if (filsys_read_inode(m->fs, ino, &ip) == 0 && ip.nlink <= 0)
+        if (filsys_read_inode(m->fs, ino, &ip) == 0 && ip.nlink <= 0) {
             rc = filsys_free_ino(m->fs, ino);
+            fuse_gen_bump(m, ino);
+        }
         if (rc == 0) {
             m->open[i] = m->open[m->nopen - 1];
             m->nopen--;
@@ -83,6 +85,28 @@ void fuse_open_drain(fuse_mount_t *m) {
     free(m->open);
     m->open = NULL;
     m->nopen = m->nopen_cap = 0;
+    free(m->gen);
+    m->gen = NULL;
+    m->ngen = 0;
+}
+
+uint32_t fuse_gen(const fuse_mount_t *m, uint32_t ino) {
+    return ino < m->ngen ? m->gen[ino] : 0;
+}
+
+void fuse_gen_bump(fuse_mount_t *m, uint32_t ino) {
+    if (ino >= m->ngen) {
+        uint32_t n = m->ngen ? m->ngen : 64;
+        while (n <= ino)
+            n *= 2;
+        uint32_t *g = realloc(m->gen, (size_t)n * sizeof *g);
+        if (!g)
+            return;   /* the number keeps its generation: only a stale cache */
+        memset(g + m->ngen, 0, (size_t)(n - m->ngen) * sizeof *g);
+        m->gen = g;
+        m->ngen = n;
+    }
+    m->gen[ino]++;
 }
 
 /* Fill a POSIX struct stat from the engine's plain-integer attributes. */
@@ -343,41 +367,14 @@ int fuse_op_statfs(fuse_ctx_t *c, struct statvfs *st)
     return 0;
 }
 
+static int access_ip(fuse_ctx_t *c, const filsys_inode_t *ip, int mask);
+
 int fuse_op_access(fuse_ctx_t *c, const char *path, int mask)
 {
-    filsys_t *k = c->fs;
     filsys_inode_t ip;
     uint32_t ino;
-    int rc = filsys_lookup(k, path, &ino, &ip);
-    if (rc)
-        return rc;
-    if ((mask & W_OK) && filsys_is_readonly(k))
-        return -EROFS;
-    /* Check the same POSIX mode stat() reports, not the raw on-disk word: V1
-     * and PDP-7 lay their permission bits out differently (V1's owner-read is
-     * 010, not 0400), so shifting ip.mode made access() contradict stat(). */
-    struct stat st;
-    rc = fill_stat(k, &ip, &st);
-    if (rc)
-        return rc;
-    mode_t pm = st.st_mode;
-    /* The whole image is reported as owned by the mounting user (fill_stat
-     * st_uid/st_gid), so compare against that, not the on-disk V7 uids. */
-    int bits;
-    if (c->uid == 0) {
-        /* root: R/W always allowed; X_OK needs at least one exec bit set */
-        return (mask & X_OK) && !(pm & 0111) ? -EACCES : 0;
-    }
-    if (c->uid == filsys_uid(k))
-        bits = (pm >> 6) & 7;               /* owner */
-    else if (c->gid == filsys_gid(k))
-        bits = (pm >> 3) & 7;               /* group (primary gid only) */
-    else
-        bits = pm & 7;                      /* other */
-    if ((mask & R_OK) && !(bits & 4)) return -EACCES;
-    if ((mask & W_OK) && !(bits & 2)) return -EACCES;
-    if ((mask & X_OK) && !(bits & 1)) return -EACCES;
-    return 0;
+    int rc = filsys_lookup(c->fs, path, &ino, &ip);
+    return rc ? rc : access_ip(c, &ip, mask);
 }
 
 int fuse_op_flush(fuse_ctx_t *c)
@@ -395,4 +392,211 @@ int fuse_op_fsync(fuse_ctx_t *c)
 int fuse_op_release(fuse_ctx_t *c, uint64_t fh)
 {
     return fuse_open_release(c->mount, (uint32_t)fh);
+}
+
+/* ---- node-anchored bodies ------------------------------------------------ */
+
+int fuse_op_lookup(fuse_ctx_t *c, uint32_t dir, const char *name, struct stat *st)
+{
+    uint32_t ino;
+    int rc = filsys_walk(c->fs, dir, name, &ino);
+    if (rc)
+        return rc;
+    return fill_stat_ino(c->fs, ino, st);
+}
+
+int fuse_op_open_ino(fuse_ctx_t *c, uint32_t ino, int flags)
+{
+    filsys_inode_t ip;
+    int rc = filsys_read_inode(c->fs, ino, &ip);
+    if (rc)
+        return rc;
+    if (filsys_is_dir(c->fs, &ip))
+        return -EISDIR;
+    if ((flags & O_ACCMODE) != O_RDONLY && filsys_is_readonly(c->fs))
+        return -EROFS;
+    /* libfuse 3 asks the kernel for atomic O_TRUNC, which then sends the
+     * truncation with the open, not as a setattr of its own. */
+    if ((flags & O_TRUNC) && (flags & O_ACCMODE) != O_RDONLY) {
+        rc = filsys_truncate_ino(c->fs, ino, 0);
+        if (rc)
+            return rc;
+    }
+    return fuse_open_track(c->mount, ino);
+}
+
+int fuse_op_readdir_ino(fuse_ctx_t *c, uint32_t ino, uint64_t off,
+                        fuse_emit_t emit, void *arg)
+{
+    filsys_iter_t it;
+    int rc = filsys_dir_seek(c->fs, ino, off, &it);
+    if (rc)
+        return rc;
+    uint32_t eino;
+    const char *name;
+    uint16_t namlen;
+    uint64_t next_off;
+    while ((rc = filsys_dir_next(&it, &eino, &name, &namlen, &next_off)) == 1) {
+        struct stat st;
+        if (fill_stat_ino(c->fs, eino, &st))
+            memset(&st, 0, sizeof(st));
+        char namebuf[64];
+        memcpy(namebuf, name, namlen);
+        namebuf[namlen] = 0;
+        if (emit(arg, namebuf, &st, next_off))
+            break;
+    }
+    filsys_dir_release(&it);
+    return rc < 0 ? rc : 0;
+}
+
+int fuse_op_readlink_ino(fuse_ctx_t *c, uint32_t ino, char *buf, size_t size)
+{
+    if (size == 0)
+        return -EINVAL;
+    ssize_t n = filsys_readlink_ino(c->fs, ino, buf, size - 1);
+    if (n < 0)
+        return (int)n;
+    buf[n] = '\0';
+    return 0;
+}
+
+/* The permission test of access(2), on an inode. */
+static int access_ip(fuse_ctx_t *c, const filsys_inode_t *ip, int mask)
+{
+    filsys_t *k = c->fs;
+    if ((mask & W_OK) && filsys_is_readonly(k))
+        return -EROFS;
+    /* Check the same POSIX mode stat() reports, not the raw on-disk word: V1
+     * and PDP-7 lay their permission bits out differently (V1's owner-read is
+     * 010, not 0400), so shifting ip.mode made access() contradict stat().
+     * The image is reported as owned by the mounting user (fill_stat), so the
+     * caller is compared against that, not the on-disk uids. */
+    struct stat st;
+    int rc = fill_stat(k, ip, &st);
+    if (rc)
+        return rc;
+    mode_t pm = st.st_mode;
+    int bits;
+    if (c->uid == 0)   /* root: R/W always; X_OK needs an exec bit */
+        return (mask & X_OK) && !(pm & 0111) ? -EACCES : 0;
+    if (c->uid == filsys_uid(k))
+        bits = (pm >> 6) & 7;               /* owner */
+    else if (c->gid == filsys_gid(k))
+        bits = (pm >> 3) & 7;               /* group (primary gid only) */
+    else
+        bits = pm & 7;                      /* other */
+    if ((mask & R_OK) && !(bits & 4)) return -EACCES;
+    if ((mask & W_OK) && !(bits & 2)) return -EACCES;
+    if ((mask & X_OK) && !(bits & 1)) return -EACCES;
+    return 0;
+}
+
+int fuse_op_access_ino(fuse_ctx_t *c, uint32_t ino, int mask)
+{
+    filsys_inode_t ip;
+    int rc = filsys_read_inode(c->fs, ino, &ip);
+    return rc ? rc : access_ip(c, &ip, mask);
+}
+
+/* The entry for `name` in `dir`, just made. */
+static int entry_of(fuse_ctx_t *c, uint32_t dir, const char *name, struct stat *st)
+{
+    return fuse_op_lookup(c, dir, name, st);
+}
+
+int fuse_op_create_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
+                      struct stat *st)
+{
+    uint32_t ino;
+    int rc = filsys_create_in(c->fs, dir, name, mode, c->uid, c->gid, &ino);
+    if (rc)
+        return rc;
+    rc = fill_stat_ino(c->fs, ino, st);
+    if (rc)
+        return rc;
+    return fuse_open_track(c->mount, ino);   /* create is an open too */
+}
+
+int fuse_op_mkdir_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
+                     struct stat *st)
+{
+    int rc = filsys_mkdir_in(c->fs, dir, name, mode, c->uid, c->gid);
+    return rc ? rc : entry_of(c, dir, name, st);
+}
+
+int fuse_op_mknod_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
+                     dev_t rdev, struct stat *st)
+{
+    if (major(rdev) > 255 || minor(rdev) > 255)   /* as fuse_op_mknod */
+        return -EINVAL;
+    uint32_t packed = (uint32_t)((major(rdev) << 8) | minor(rdev));
+    int rc = filsys_mknod_in(c->fs, dir, name, mode, packed, c->uid, c->gid);
+    return rc ? rc : entry_of(c, dir, name, st);
+}
+
+int fuse_op_symlink_in(fuse_ctx_t *c, const char *target, uint32_t dir,
+                       const char *name, struct stat *st)
+{
+    int rc = filsys_symlink_in(c->fs, target, dir, name);
+    return rc ? rc : entry_of(c, dir, name, st);
+}
+
+int fuse_op_link_in(fuse_ctx_t *c, uint32_t ino, uint32_t dir, const char *name,
+                    struct stat *st)
+{
+    int rc = filsys_link_in(c->fs, ino, dir, name);
+    return rc ? rc : fill_stat_ino(c->fs, ino, st);   /* the same inode: one node */
+}
+
+/* Is this name of `ino` its last?  Read before the unlink or rename: if it
+ * is and the inode is not open, the engine frees it, and its number may be
+ * handed out again (a new generation). */
+static int last_name(fuse_ctx_t *c, uint32_t ino)
+{
+    filsys_inode_t ip;
+    return filsys_read_inode(c->fs, ino, &ip) == 0 &&
+           (ip.nlink <= 1 || filsys_is_dir(c->fs, &ip));
+}
+
+int fuse_op_unlink_in(fuse_ctx_t *c, uint32_t dir, const char *name)
+{
+    uint32_t ino;
+    int rc = filsys_walk(c->fs, dir, name, &ino);
+    if (rc)
+        return rc;
+    int defer = fuse_open_refs(c->mount, ino) > 0;   /* hard_remove */
+    int last = last_name(c, ino);
+    rc = filsys_unlink_in(c->fs, dir, name, defer);
+    if (rc == 0 && last && !defer)
+        fuse_gen_bump(c->mount, ino);
+    return rc;
+}
+
+int fuse_op_rmdir_in(fuse_ctx_t *c, uint32_t dir, const char *name)
+{
+    uint32_t ino;
+    int rc = filsys_walk(c->fs, dir, name, &ino);
+    if (rc)
+        return rc;
+    rc = filsys_rmdir_in(c->fs, dir, name);
+    if (rc == 0)
+        fuse_gen_bump(c->mount, ino);
+    return rc;
+}
+
+int fuse_op_rename_in(fuse_ctx_t *c, uint32_t sdir, const char *sname,
+                      uint32_t tdir, const char *tname, unsigned int flags)
+{
+    uint32_t sino, tino;
+    int rc = filsys_walk(c->fs, sdir, sname, &sino);
+    if (rc)
+        return rc;
+    int replaces = filsys_walk(c->fs, tdir, tname, &tino) == 0 && tino != sino;
+    int defer = replaces && fuse_open_refs(c->mount, tino) > 0;
+    int last = replaces && last_name(c, tino);
+    rc = filsys_rename_in(c->fs, sdir, sname, tdir, tname, flags, defer);
+    if (rc == 0 && last && !defer)
+        fuse_gen_bump(c->mount, tino);
+    return rc;
 }

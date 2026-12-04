@@ -1,9 +1,10 @@
-/* fuse_core.h - the FUSE-free callback bodies shared by the FUSE3 and FUSE2
- * adapters.
+/* fuse_core.h - the FUSE-free callback bodies shared by the FUSE adapters.
  *
- * Nothing here includes <fuse.h>; the adapters (fuseops.c for FUSE3,
- * fuseops_openbsd.c for OpenBSD's base-libfuse 2.6) translate their own
- * callback signatures onto these.  Ownership of new inodes is the *requesting*
+ * Nothing here includes <fuse.h>; the adapters (fuseops_ll.c for libfuse 3's
+ * low-level API, fuseops.c for the FUSE3 path API, fuseops_macos.c for
+ * macFUSE, fuseops_openbsd.c for OpenBSD's base-libfuse 2.6) translate their
+ * own callback signatures onto these: the path adapters onto the path bodies,
+ * the low-level one onto the node-anchored bodies.  Ownership of new inodes is the *requesting*
  * process, carried in fuse_ctx_t and filled by the adapter (from
  * fuse_get_context() where that exists, else geteuid()/getegid()), so the core
  * never depends on fuse_context_t. */
@@ -28,6 +29,10 @@ typedef struct {
     filsys_t    *fs;
     fuse_open_t *open;
     int          nopen, nopen_cap;
+    /* The low-level adapter's generation of each inode number, bumped when
+     * the number is freed, so a reused number is a new kernel node. */
+    uint32_t    *gen;
+    uint32_t     ngen;
 } fuse_mount_t;
 
 typedef struct {
@@ -85,6 +90,35 @@ int fuse_op_flush(fuse_ctx_t *c);
 int fuse_op_fsync(fuse_ctx_t *c);
 int fuse_op_release(fuse_ctx_t *c, uint64_t fh);
 
+/* ---- node-anchored bodies (the low-level adapter, fuseops_ll.c) --------
+ *
+ * The kernel names a file by its inode, a new name by (directory inode,
+ * component).  Each body that makes or finds a name returns the inode's
+ * number and stat in *st, the entry the reply carries. */
+int fuse_op_lookup(fuse_ctx_t *c, uint32_t dir, const char *name, struct stat *st);
+int fuse_op_open_ino(fuse_ctx_t *c, uint32_t ino, int flags);
+int fuse_op_readdir_ino(fuse_ctx_t *c, uint32_t ino, uint64_t off,
+                        fuse_emit_t emit, void *arg);
+int fuse_op_readlink_ino(fuse_ctx_t *c, uint32_t ino, char *buf, size_t size);
+int fuse_op_access_ino(fuse_ctx_t *c, uint32_t ino, int mask);
+int fuse_op_create_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
+                      struct stat *st);
+int fuse_op_mkdir_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
+                     struct stat *st);
+int fuse_op_mknod_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
+                     dev_t rdev, struct stat *st);
+int fuse_op_symlink_in(fuse_ctx_t *c, const char *target, uint32_t dir,
+                       const char *name, struct stat *st);
+int fuse_op_link_in(fuse_ctx_t *c, uint32_t ino, uint32_t dir, const char *name,
+                    struct stat *st);
+int fuse_op_unlink_in(fuse_ctx_t *c, uint32_t dir, const char *name);
+int fuse_op_rmdir_in(fuse_ctx_t *c, uint32_t dir, const char *name);
+int fuse_op_rename_in(fuse_ctx_t *c, uint32_t sdir, const char *sname,
+                      uint32_t tdir, const char *tname, unsigned int flags);
+/* The generation of inode number ino, and the step that makes it new. */
+uint32_t fuse_gen(const fuse_mount_t *m, uint32_t ino);
+void fuse_gen_bump(fuse_mount_t *m, uint32_t ino);
+
 /* Mount options collected by main() and handed to the adapter's fuse_run().
  * Nothing FUSE-typed leaks into the shared main(). */
 typedef struct {
@@ -95,9 +129,9 @@ typedef struct {
     const char *fuse_opts;   /* the -o payload (allow_other,ro,default_permissions) */
 } fuse_mount_opts_t;
 
-/* Build the FUSE args, inject version-specific mount options, and run
- * fuse_main.  Defined by the selected adapter (fuseops.c for FUSE3,
- * fuseops_openbsd.c for OpenBSD's base-libfuse 2.6). */
+/* Build the FUSE args, inject version-specific mount options, and serve the
+ * mount (fuse_main, or a low-level session).  Defined by the selected
+ * adapter. */
 int fuse_run(fuse_ctx_t *ctx, const fuse_mount_opts_t *opts);
 
 #endif /* FUSE_CORE_H */

@@ -65,21 +65,19 @@ passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
 fired at close) runs on a real kernel — but no live image has been mounted on
 that platform in CI yet.
 
-On FreeBSD a hard link cannot be made through a mount (`ln` gives EIO,
-"Server assigned wrong inode for a hard link"): FreeBSD's fusefs wants the
-LINK reply to carry the target's own node id, and libfuse's path API, which
-mount.filsys uses, gives the new name a node of its own.  The other
-platforms take it.  It needs mount.filsys on libfuse's low-level API
-(details tbd); `test.sh` skips the check there.
-
 Windows is supported through WSL2, which runs a real Linux kernel and so takes
 the Linux fuse3 path.  macOS builds against macFUSE's fuse3 (via the
 `fuseops_macos.c` adapter) and runs `make check` in CI, but a live mount needs
 macFUSE's kernel extension, which requires a System Settings approval and
 reboot that no CI runner can grant — so macOS mounts are a local-only step.
 
-Exactly one FUSE adapter is compiled per platform.  `fuseops.c` is the plain
-FUSE3 adapter and serves Linux, the BSDs, and GhostBSD; `fuseops_macos.c` is
+Exactly one FUSE adapter is compiled per platform.  `fuseops_ll.c` uses
+libfuse 3's low-level API, where the kernel's node is the inode, so the names
+of a hard link share one node; configure picks it wherever libfuse 3 has that
+API (Linux and the FreeBSD family).  FreeBSD's fusefs cannot make a hard
+link without it ("Server assigned wrong inode for a hard link").
+`fuseops.c` is the FUSE3 path-API adapter, kept for NetBSD's librefuse,
+which has no low-level API; `fuseops_macos.c` is
 macFUSE's fuse3, whose darwin attribute types differ from Linux's; and
 `fuseops_openbsd.c` is the FUSE2 adapter, serving OpenBSD's base libfuse 2.6,
 **illumos** (libfuse 2.7 — illumos has no fuse3), and legacy macFUSE 4.x /
@@ -837,8 +835,9 @@ against corrupting an image the emulator has open.
 - `check.h` / `check.c`: the shared integrity-check driver.
 - `byteorder.h` / `byteorder.c`: the byte-order ops (`bo_le`/`bo_be`/`bo_me`).
 - `fuse_core.c` / `fuse_core.h`: the FUSE-free core callbacks.
-- `fuseops.c` / `fuseops_macos.c` / `fuseops_openbsd.c`: the FUSE3 / macFUSE /
-  OpenBSD-libfuse adapters (one is compiled per platform).
+- `fuseops_ll.c` / `fuseops.c` / `fuseops_macos.c` / `fuseops_openbsd.c`: the
+  libfuse 3 low-level / FUSE3 path / macFUSE / OpenBSD-libfuse adapters (one
+  is compiled per platform).
 - `mount.filsys.c`: FUSE callbacks + the `-v` edition selector.
 - `findfs.filsys.c`: locate filesystem superblocks (partitions) on a raw image.
 - `mkfs.filsys.c`: create a filesystem of any edition in an image.
@@ -1235,7 +1234,7 @@ Contributions are taken under the ISC licence below.
 Everything in this repository — the library and tools (`pdp7fs.c`, `v1fs.c`,
 `v7fs.c`, `filsys.c`, `filsys_format.c`, `filsys_names.c`, `blocktree.c`,
 `byteorder.c`, `check.c`, `fuse_core.c`, `mount.filsys.c`, `findfs.filsys.c`,
-`mkfs.filsys.c`, `fsck.filsys.c`, the FUSE adapters `fuseops.c` /
+`mkfs.filsys.c`, `fsck.filsys.c`, the FUSE adapters `fuseops_ll.c` / `fuseops.c` /
 `fuseops_macos.c` / `fuseops_openbsd.c`, the test drivers `test_matrix.c` /
 `test_oracle.c`, their headers, and the manpages) — is licensed under the
 **ISC license**: Copyright (c) 2026 David Walther.  The text is in

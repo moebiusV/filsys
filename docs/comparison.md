@@ -808,6 +808,13 @@ There are two fixes:
 retro-fuse uses the same high-level FUSE 2 interface, so it is probably the
 same.  That was not run, because its FUSE build was not possible.
 
+Fixed in filsys first by the first fix, for the names the adapter has seen
+(fuse_invalidate_path from a thread of its own, in `fuseops.c`), and then, in
+4.3.0, at the root on Linux and the FreeBSD family: `fuseops_ll.c` uses
+libfuse 3's low-level API, where the kernel's node is the inode, so every
+name of a file is one node and nothing is left stale.  NetBSD (librefuse),
+OpenBSD (libfuse 2.6) and macOS keep the path adapters.
+
 ### F6. Link counts are written after the entries they count
 
 ```

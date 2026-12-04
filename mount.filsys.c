@@ -4,9 +4,10 @@
  * filesystem, selecting the on-disk edition at run time.
  *
  * This file is main(): argument parsing, image opening, and the integrity
- * check, shared by both FUSE adapters.  The callback bodies live in the
- * FUSE-free fuse_core.c; the adapters (fuseops.c for FUSE3, fuseops_openbsd.c
- * for OpenBSD's base-libfuse 2.6) translate their callback signatures onto it.
+ * check, shared by every FUSE adapter.  The callback bodies live in the
+ * FUSE-free fuse_core.c; the adapters (fuseops_ll.c for libfuse 3's low-level
+ * API, fuseops.c for the FUSE3 path API, fuseops_macos.c for macFUSE,
+ * fuseops_openbsd.c for FUSE2) translate their callbacks onto it.
  *
  * One binary, every edition we care about (canonical -v names):
  *

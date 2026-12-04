@@ -169,6 +169,31 @@ AS_IF([test "x$have_fuse3" = xyes], [
     CPPFLAGS=$save_CPPFLAGS
 ])
 AM_CONDITIONAL([HAVE_FUSE_DARWIN], [test "x$have_fuse_darwin" = xyes])
+
+# libfuse 3's low-level API (fuse_lowlevel.h) gives the kernel one node per
+# inode, so the names of a hard link share it: FreeBSD's fusefs needs that to
+# make a link at all, and no other name goes stale (F5 of docs/comparison.md).
+# NetBSD's librefuse and OpenBSD's libfuse 2.6 have no such API, and macFUSE
+# keeps its own adapter; they stay on the path API (fuseops*.c).
+have_fuse_ll=no
+AS_IF([test "x$have_fuse3" = xyes && test "x$have_refuse" = xno &&
+       test "x$have_fuse_darwin" = xno], [
+    save_CPPFLAGS=$CPPFLAGS
+    save_LIBS=$LIBS
+    CPPFLAGS="$FUSE_CPPFLAGS $FUSE_CFLAGS $CPPFLAGS"
+    LIBS="$FUSE_LIBS $LIBS"
+    AC_LINK_IFELSE(
+        [AC_LANG_PROGRAM([#include <fuse_lowlevel.h>],
+            [struct fuse_args a = FUSE_ARGS_INIT(0, 0);
+             struct fuse_lowlevel_ops o = {0};
+             return fuse_session_new(&a, &o, sizeof o, 0) != 0;])],
+        [have_fuse_ll=yes], [have_fuse_ll=no])
+    CPPFLAGS=$save_CPPFLAGS
+    LIBS=$save_LIBS
+])
+AC_MSG_CHECKING([for libfuse's low-level API])
+AC_MSG_RESULT([$have_fuse_ll])
+AM_CONDITIONAL([HAVE_FUSE_LL], [test "x$have_fuse_ll" = xyes])
 AC_SUBST([FUSE_CFLAGS])
 AC_SUBST([FUSE_LIBS])
 AC_SUBST([FUSE_CPPFLAGS])

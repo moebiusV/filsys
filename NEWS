@@ -1,6 +1,16 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- mount.filsys uses libfuse 3's low-level API wherever libfuse 3 has it
+  (Linux and the FreeBSD family; new adapter fuseops_ll.c).  The kernel's
+  node is the inode, so every name of a hard link is one node: FreeBSD can
+  now make a hard link through a mount (it refused with "Server assigned
+  wrong inode for a hard link"), and no name of a file shows a stale size or
+  link count (F5 of docs/comparison.md) without the path adapter's
+  invalidation thread.  NetBSD (librefuse), OpenBSD (libfuse 2.6) and macOS
+  keep the path adapters.  Under the low-level API, -o takes only the
+  options of a FUSE session and mount, not the path API's own (use_ino,
+  kernel_cache, attr_timeout=, ...).
 - disklabel.filsys and the label layer read and write every common UNIX disk
   label, each found by itself: the Sun SMI label (SPARC), the
   Solaris and illumos x86 VTOC in its fdisk partition (0xBF, or 0x82 when a

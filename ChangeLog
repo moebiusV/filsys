@@ -1,3 +1,19 @@
+2026-12-04  David Walther  <david@clearbrookdistillery.com>
+
+	* fuseops_ll.c: new: the adapter for libfuse 3's low-level API.  The
+	kernel's node id is the inode number (swapped with node 1 for the
+	root), with a generation per number, bumped when it is freed.
+	* fuse_core.c, fuse_core.h: the node-anchored bodies it uses
+	(lookup, open_ino with O_TRUNC, readdir_ino, readlink_ino,
+	access_ino, the _in forms of create, mkdir, mknod, symlink, link,
+	unlink, rmdir and rename) and the generation table; fuse_op_access
+	shares the permission test.
+	* configure.ac, Makefile.am: choose fuseops_ll.c when fuse_lowlevel.h
+	links, outside librefuse and macFUSE.
+	* test.sh: the hard-link check runs on FreeBSD again; a link into
+	another directory and the link count through every name.
+	* README.md, mount.filsys.1, docs/comparison.md (F5), NEWS.
+
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
 	* test_matrix.c (files_same): compare in C, not cmp(1), which
