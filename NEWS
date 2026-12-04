@@ -1,6 +1,12 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- A write whose offset plus length passes 2^64 is refused (EFBIG): the
+  ceiling check added them, the sum wrapped on 64-bit hosts and the write
+  went ahead, reading far past the caller's buffer.  The test of it wrote
+  SIZE_MAX bytes at offset 0, which on a 32-bit host is exactly V8's
+  ceiling and in bounds; it writes at offset 1 now, out of bounds on every
+  host (the m68k CI job crashed there).
 - mount.filsys uses libfuse 3's low-level API wherever libfuse 3 has it
   (Linux and the FreeBSD family; new adapter fuseops_ll.c).  The kernel's
   node is the inode, so every name of a hard link is one node: FreeBSD can

@@ -627,8 +627,11 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
     if (mode_is_dir(fs->fs, &ip))
         return -EISDIR;
     /* A write past the per-format file-size ceiling can never succeed; reject
-     * it before the first block is allocated so there is nothing to unwind. */
-    if ((uint64_t)off + (uint64_t)size > maxfile(fs))
+     * it before the first block is allocated so there is nothing to unwind.
+     * Compared without the sum, which a size near SIZE_MAX wraps on a 64-bit
+     * host (off + size past 2^64 came out small and passed). */
+    uint64_t lim = maxfile(fs);
+    if ((uint64_t)size > lim || (uint64_t)off > lim - (uint64_t)size)
         return -EFBIG;
 
     uint32_t oldsize = ip.size;

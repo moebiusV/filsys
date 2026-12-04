@@ -315,8 +315,12 @@ static void run(const struct fmt *f) {
         char one = 'x';
         filsys_create(fs, "/big", 0644, 0, 0, NULL);
         ok("write off=-1 EINVAL", filsys_write(fs, "/big", &one, 1, -1) == -EINVAL);
+        /* At offset 1, not 0: on a 32-bit host SIZE_MAX is V8's whole
+         * 32-bit ceiling, so a write of it at 0 is in bounds (and reads 4 GiB
+         * from `one`).  At 1 it passes the ceiling on every host, and the
+         * sum wraps both a uint32_t and, on 64-bit hosts, a uint64_t. */
         ok("write size=SIZE_MAX EFBIG",
-           filsys_write(fs, "/big", &one, (size_t)-1, 0) == -EFBIG);
+           filsys_write(fs, "/big", &one, (size_t)-1, 1) == -EFBIG);
         ok("write straddles ceiling EFBIG",
            f->maxfile > 0 &&
            filsys_write(fs, "/big", &one, 2, (off_t)(f->maxfile - 1)) == -EFBIG);

@@ -1,5 +1,11 @@
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.c (filsys_write_ino): the ceiling check without the sum
+	off + size, which wrapped on 64-bit hosts.
+	* test_matrix.c: "write size=SIZE_MAX EFBIG" at offset 1: at 0 it
+	is in bounds on a 32-bit host for V8 (ceiling 2^32-1), and crashed
+	the m68k job reading 4 GiB from a byte.
+
 	* fuseops_ll.c: new: the adapter for libfuse 3's low-level API.  The
 	kernel's node id is the inode number (swapped with node 1 for the
 	root), with a generation per number, bumped when it is freed.
