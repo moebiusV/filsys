@@ -49,7 +49,9 @@ its kind, the geometry it records, each slice's first sector, length (in
 512-byte sectors) and type, the bad sectors its table replaces (the 2.11BSD
 DEC STD 144 table, the SVR4 alternates; see
 .BR filsys (5)),
-and the UNIX PC loader area, and the command that would write it again (without
+and the UNIX PC loader area, where the label lies when its kind does not fix
+it (the MBR partition holding it; for a bare 4.4BSD label its sector, byte
+and byte order), and the command that would write it again (without
 the boot code): for a UNIX PC label that is
 exactly the one an
 .B iv
@@ -81,6 +83,17 @@ sectors as
 .I N
 for each slice.
 .SH KINDS
+The kind of a label on a disk is found, never named: each is recognised by
+its magic numbers and checksum, and the labels that live inside an MBR
+partition by that partition's system id.  The kinds are tried in the order
+below.  Every
+.I start
+is a sector of the disk, whatever the label stores (cylinders, sectors of
+its MBR partition, or bytes); the writer converts.  Over a label of the same
+kind already on the disk, every field the command does not give (the drive's
+names and data, a partition's fragment size, where the label lies and its
+byte order, the MBR entry and its boot code) is kept, so the command
+printed for a disk writes that disk back byte for byte.
 .TP
 .B unixpc
 The volume home block of the AT&T UNIX PC (3B1, 7300), big-endian, in
@@ -104,9 +117,14 @@ floppy table: slice 1 from track 1 to the end.  Any other disk is named
 .BR WINCHE ,
 as the 3B1's Diagnostic Disk names the hard disks it initializes.
 .TP
-.B mbr
-The PC master boot record (fdisk table).  Slices 1 to 4 are its four
-entries; the type is the system id (default 99, UNIX System V).
+.B smi
+The Sun label of SPARC machines (SunOS, Solaris, and the BSDs on SPARC),
+big-endian, in sector 0.  Needs
+.BR \-g .
+Slices 0 to 7 start on whole cylinders
+.RB ( "\-s 0:4c:" ...).
+A new label gets slice 2, the whole disk (tag 5, the backup slice).  The type
+is the VTOC tag (default 4).
 .TP
 .B vtoc
 The System V Release 4 (i386) volume table of contents: an MBR with one
@@ -118,6 +136,55 @@ without
 through the end of the disk.  The type is the VTOC tag (default 5, the whole
 partition, for slice 0 and 4 for the others).
 .TP
+.B solaris
+The Solaris (and illumos) x86 VTOC: an MBR with one active partition of
+system id 0xBF (0x82, the old id, is read too when it holds a VTOC: Linux
+swap uses the same id), with the VTOC in its sector 1.  Slices 0 to 15 lie
+inside slice 2, which is the whole partition; without slice 2 the partition
+runs from the second track (sector 63 without
+.BR \-g )
+to the end of the disk.  The type is the VTOC tag (default 4, 5 for slice 2).
+.TP
+.B freebsd
+The FreeBSD disklabel, in sector 1 of an MBR partition of system id 0xA5.
+Slices 0 to 7 are partitions
+.I a
+to
+.IR h .
+Slice 2,
+.IR c ,
+is the MBR partition, as above when not given.  The type is the fstype
+(default 7, 4.2BSD; 0 for
+.IR c ).
+.TP
+.B dragonfly
+DragonFly BSD's disklabel64, at byte 512 of an MBR partition of system id
+0x6C (or 0xA5), with a CRC-32.  Slices 0 to 15, in bytes of the partition on
+the disk but given here in sectors like every kind.
+.TP
+.B openbsd
+The OpenBSD disklabel (48-bit), in sector 1 of an MBR partition of system id
+0xA6.  Slices 0 to 15;
+.I c
+is the whole disk.
+.TP
+.B netbsd
+The NetBSD disklabel, in sector 1 of an MBR partition of system id 0xA9.
+Slices 0 to 15;
+.I c
+is the NetBSD partition and
+.I d
+the whole disk.
+.TP
+.B bsd
+The 4.4BSD disklabel on a disk with no MBR: 386BSD, a FreeBSD
+"dangerously dedicated" disk, an OpenBSD or NetBSD floppy, and the label of
+the VAX, hp300, pmax and Alpha (OSF/1) ports.  It is looked for in the first
+16 sectors, in either byte order.  A new one is little-endian in sector 1,
+with
+.I c
+the whole disk; over an old one, its place and byte order are kept.
+.TP
 .B bsd211
 The 2.11BSD disklabel, as a PDP-11 stores it, in sector 1.  Slices 0 to 7
 are partitions
@@ -125,6 +192,11 @@ are partitions
 to
 .IR h ;
 the type is the fstype (default 5, the 2.11BSD filesystem).
+.TP
+.B mbr
+The PC master boot record (fdisk table), when no label of the kinds above is
+in it.  Slices 1 to 4 are its four entries; the type is the system id
+(default 99, UNIX System V).
 .SH OPTIONS
 .TP
 .BI \-t " kind"
@@ -186,13 +258,17 @@ writes
 It must end before the first slice.  The UNIX PC's boot ROM reads it and
 runs it.
 .TP
-.BR mbr ", " vtoc
+.BR mbr ", " vtoc ", " solaris ", " freebsd ", " dragonfly ", " openbsd ", " netbsd
 The code of sector 0, at most 446 bytes, or a whole 512-byte boot sector
 ending in 0x55AA, of which only the code is used: the partition table is
 the label's.
 .TP
-.B bsd211
-Sector 0, at most 512 bytes, before the label in sector 1.
+.B smi
+Sectors 1 to 15, at most 7680 bytes: the SPARC boot block.
+.TP
+.BR bsd211 ", " bsd
+Sector 0, at most 512 bytes, before the label in sector 1 (refused for a
+4.4BSD label that lies in sector 0 itself).
 .RE
 .IP
 This is the disk's boot code.  A filesystem's own boot block, block 0 of the
@@ -219,7 +295,7 @@ One slice.
 .I start
 and
 .I size
-are 512-byte sectors, or tracks with a
+are 512-byte sectors of the disk, or tracks with a
 .B t
 suffix, or cylinders with a
 .B c
@@ -276,6 +352,19 @@ from sector 0:
 .nf
 .RS
 disklabel.filsys \-t bsd211 \-s 0:0:20000 \-s 1:20000: disk.img
+.RE
+.fi
+.PP
+A disk for OpenBSD (an MBR partition from sector 63, the label in it, and
+.I a
+and
+.IR b ),
+and a SPARC disk with a slice of 100 cylinders:
+.PP
+.nf
+.RS
+disklabel.filsys \-t openbsd \-s 0:128:2000000 \-s 1:2000128: disk.img
+disklabel.filsys \-t smi \-g 1000/16/63 \-s 0:1c:100c \-s 1:101c: sun.img
 .RE
 .fi
 .SH SEE ALSO

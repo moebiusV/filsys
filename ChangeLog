@@ -1,5 +1,24 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c (smi_table, solaris_table, bsd44_parse, bsd_in_mbr)
+	(freebsd_table, openbsd_table, netbsd_table, bsd_table)
+	(dragonfly_table, mbr_find, crc32_iso): new kinds: the Sun SMI label,
+	the Solaris x86 VTOC, the 4.4BSD disklabel in FreeBSD's, OpenBSD's and
+	NetBSD's MBR partitions and bare, DragonFly's disklabel64.
+	(write_smi, write_solaris, write_bsd_mbr, write_bsd, write_dragonfly)
+	(bsd44_fill, host_part, mbr_put, existing): write them, keeping what
+	an old label of the kind holds.
+	(filsys_label_pick): a slice enclosing another found at its start is
+	dropped.
+	(kinds): the order of detection.
+	* filsys_ops.h (FILSYS_NSLICE): 22.  (filsys_label_t): big, at, base,
+	basesize.
+	* disklabel.filsys.c: the new kinds; where a label lies.
+	* fuzz/filsys-fuzz.c (label_fixups): every label's checksum.
+	* configure.ac: fuzzer-no-link in the sanitizer recipe.
+	* test_matrix.c (label_family_tests): new.
+	* disklabel.filsys.1, filsys.5, README.md, NEWS: document them.
+
 	* README.md (Acknowledgments): credit Viz (visionik) for the UNIX PC
 	support.
 

@@ -10,7 +10,8 @@
  *
  * With no -t it prints the label the library finds (the kinds of label.c)
  * and the command that would write it again.  With -t it writes a label of
- * that kind (unixpc, mbr, vtoc, bsd211).  start and size are 512-byte
+ * that kind (unixpc, smi, bsd211, vtoc, solaris, freebsd, dragonfly, openbsd,
+ * netbsd, bsd, mbr).  start and size are 512-byte
  * sectors, or tracks with a `t` suffix, or cylinders with `c` (both need
  * -g).  An empty size runs the slice to the next one or to the end of the
  * disk.  A missing image is created at the size of its geometry; for the
@@ -34,11 +35,12 @@
 
 static const char usage[] =
     "usage: disklabel.filsys image\n"
-    "       disklabel.filsys -t unixpc|mbr|vtoc|bsd211 [-g cyls/heads/sectors]\n"
+    "       disklabel.filsys -t kind [-g cyls/heads/sectors]\n"
     "                        -s slice:start[:size[:type]] ... image\n"
     "       disklabel.filsys -d iv-description image   (-d list: the descriptions)\n"
     "  -b bootfile with -t or -d: boot code, where the kind of label keeps it\n"
-    "  start and size are sectors, or tracks (12t) or cylinders (3c)\n";
+    "  start and size are sectors of the disk, or tracks (12t) or cylinders (3c)\n"
+    "  kinds: unixpc smi bsd211 vtoc solaris freebsd dragonfly openbsd netbsd bsd mbr\n";
 
 static int bad(const char *what, const char *arg) {
     fprintf(stderr, "disklabel.filsys: bad %s '%s'\n", what, arg);
@@ -127,6 +129,13 @@ static int print_label(const char *path) {
     if (t.cyls || t.heads || t.sects)
         printf(", geometry %u/%u/%u", t.cyls, t.heads, t.sects);
     printf("\n");
+    /* Where it lies, when that is not fixed by its kind. */
+    if (t.base)
+        printf("in the MBR partition from sector %llu, %llu sectors\n",
+               (unsigned long long)t.base, (unsigned long long)t.basesize);
+    if (!strcmp(t.kind, "bsd"))
+        printf("at sector %llu byte %llu, %s-endian\n", (unsigned long long)(t.at / 512),
+               (unsigned long long)(t.at % 512), t.big ? "big" : "little");
     if (t.bootlen)
         printf("loader: %u blocks from logical block %u\n", t.bootlen / 1024, t.bootat);
     printf("slice       start        size  type\n");

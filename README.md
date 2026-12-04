@@ -205,10 +205,20 @@ ran on many CPUs and left byte order to the architecture.  Recognised names:
 
 Most disks filsys reads have no label: their partition table was compiled into
 the kernel, and `offset=` says where a filesystem starts.  A disk that carries
-a label is read through it.  Four kinds are known: the AT&T UNIX PC / 3B1
-volume home block, the 2.11BSD disklabel, the SVR4 i386 VTOC and the PC MBR.
-`disklabel.filsys` prints a label or writes one, and `mkfs.filsys -S N` makes
-a filesystem in a slice:
+a label is read through it, and the kind of label is found, never named.
+These kinds are known: the AT&T UNIX PC / 3B1 volume home block, the Sun SMI
+label, the 2.11BSD disklabel, the SVR4 i386 VTOC, the Solaris x86 VTOC, the
+FreeBSD, OpenBSD and NetBSD disklabels in their MBR partitions, DragonFly's
+disklabel64, the 4.4BSD disklabel on a disk with no MBR (in either byte order,
+wherever its port puts it), and the PC MBR.  `disklabel.filsys` prints a label
+or writes one, and `mkfs.filsys -S N` makes a filesystem in a slice.  It is a
+label tool in its own right: a FreeBSD, OpenBSD, NetBSD, DragonFly or Sun
+disk holds UFS or HAMMER, which filsys does not read, but its label is read
+and written all the same.  The labels of real install images (OpenBSD 7.7
+amd64, i386 and sparc64; NetBSD 11.1 amd64 and sparc; FreeBSD 14.5 i386;
+DragonFly 6.4.2) are found with no options, their slice `a` holds a UFS
+superblock where the label says, and the command `disklabel.filsys` prints
+for each writes it back byte for byte.
 
 ```
 disklabel.filsys -t unixpc -g 40/2/8 -s 1:1t: floppy.img   # a UNIX PC floppy

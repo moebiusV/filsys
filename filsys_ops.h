@@ -123,11 +123,12 @@ void filsys_fl_free(filsys_edition_t *fs);
 /* ---- disk labels (label.c) ----------------------------------------------- */
 
 /* A disk label at the start of an image names its slices (partitions).  Each
- * kind (the UNIX PC volume home block, the 2.11BSD disklabel, the SVR4 VTOC,
- * the PC MBR) is one entry in label.c's table.  A slice is numbered as its
- * label numbers it. */
+ * kind (the UNIX PC volume home block, the Sun SMI label, the 2.11BSD
+ * disklabel, the SVR4 and Solaris x86 VTOCs, the FreeBSD, OpenBSD, NetBSD and
+ * 4.4BSD disklabels, DragonFly's disklabel64, the PC MBR) is one entry in
+ * label.c's table.  A slice is numbered as its label numbers it. */
 enum {
-    FILSYS_NSLICE     = 16,   /* most slices any known label has */
+    FILSYS_NSLICE     = 22,   /* most slices any known label has (NetBSD's) */
     FILSYS_SLICE_NONE = -1,   /* no slice: the flat image (or offset=) */
     FILSYS_NREMAP     = 506   /* most bad-sector replacements: SVR4's 253 + 253 */
 };
@@ -152,6 +153,9 @@ typedef struct filsys_label {
     struct { uint32_t bad, len, alt; } remap[FILSYS_NREMAP];
     int         floppy;                  /* unixpc: the home block is a floppy's */
     int         iv;                      /* unixpc: 1 + an iv description's index, 0 none */
+    int         big;                     /* read: the label is big-endian */
+    uint64_t    at;                      /* read: the label's first byte on the disk */
+    uint64_t    base, basesize;          /* read: the MBR partition holding it (sectors), or 0 */
     const uint8_t *boot;                 /* boot code to write, or NULL (filsys_label_write) */
     uint32_t    bootlen;                 /* its length; read: the UNIX PC loader area's */
     uint32_t    bootat;                  /* read: the UNIX PC loader's first logical block */
@@ -160,7 +164,8 @@ typedef struct filsys_label {
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
 int filsys_label_read(int fd, filsys_label_t *out, const char **why);
 
-/* Write a label of kind `kind` ("unixpc", "mbr", "vtoc" or "bsd211") on fd
+/* Write a label of kind `kind` (unixpc, smi, bsd211, vtoc, solaris, freebsd,
+ * dragonfly, openbsd, netbsd, bsd or mbr) on fd
  * from *spec: its geometry (needed by unixpc, recorded by the others), mask,
  * start and type of each slice; a size of 0 runs the slice to the next
  * slice's start or the end of the disk.  The slices are checked against the

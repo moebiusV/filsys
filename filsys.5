@@ -658,13 +658,20 @@ Most disks these tools read have no label: the partition table is compiled
 into the kernel, and
 .I offset=
 says where a filesystem starts.  A disk that does carry a label is found by
-it, and its slices are numbered as the label numbers them.  Four kinds are
-known, tried in this order: the UNIX PC volume home block, the 2.11BSD
-disklabel, the SVR4 VTOC and the PC MBR.  When no slice of a label holds a
-filesystem, the flat image is tried, since a filesystem's own boot block can
-look like an MBR.
+it, and its slices are numbered as the label numbers them.  These kinds are
+known, tried in this order: the UNIX PC volume home block, the Sun SMI
+label, the 2.11BSD disklabel, the SVR4 VTOC, the Solaris x86 VTOC, the
+FreeBSD disklabel, DragonFly's disklabel64, the OpenBSD and NetBSD
+disklabels, the 4.4BSD disklabel on a disk with no MBR, and the PC MBR.
+Each is recognised by its magic numbers and checksum, and those inside an
+MBR partition by that partition's system id as well; none is named by the
+user.  When no slice of a label holds a filesystem, the flat image is
+tried, since a filesystem's own boot block can look like an MBR.  When two
+slices hold the same filesystem because one starts where the other does and
+encloses it (a BSD raw partition, a VTOC backup slice), the smaller is
+taken.
 .BR disklabel.filsys (1)
-prints and writes all four.  Writes through a slice never land on the
+prints and writes all of them.  Writes through a slice never land on the
 label's own sectors.
 .SS AT&T UNIX PC (3B1) volume home block
 Logical block 0 of the disk: its first 1024 bytes, sectors 0 and 1,
@@ -874,8 +881,8 @@ and
 .I hk
 drivers, and
 .BR bad144 (8).
-The 4.4BSD label, with the same magic but 16-byte partitions in the host's
-byte order, is not read.
+The 4.4BSD label (below) has the same magic but 32-bit fields and 16-byte
+partitions; the PDP-11 layout matches it in neither byte order.
 .SS SVR4 i386 VTOC
 An MBR (below) whose active partition of type 99 is the UNIX partition and
 slice 0.  Little-endian.  Its sector 29 holds
@@ -937,13 +944,189 @@ Sources: SVR4
 and the hard-disk driver
 .IR io/hd.c ,
 which reads them in this order.
+.SS Sun SMI label
+Sector 0, big-endian: the magic 0xDABE at 508, and the 256 16-bit words of
+the sector XOR to 0 (the checksum at 510).  At 0, 128 bytes of text; at 128
+the SVR4 VTOC part
+.RI ( v_version
+1 at 128,
+.I v_nparts
+at 140, for each of 8 slices
+.I p_tag
+and
+.I p_flag
+from 142,
+.I v_sanity
+0x600DDEEE at 188); at 420 to 443
+.IR rpm ,
+.IR pcyl ,
+.IR apc ,
+two obsolete words,
+.IR intrlv ,
+.IR ncyl ,
+.IR acyl ,
+.IR nhead ,
+.IR nsect ,
+two obsolete words; and at 444 eight maps of {start cylinder, sectors}.
+Slice
+.IR i 's
+first sector is its start cylinder \(mu
+.I nhead
+\(mu
+.IR nsect .
+A SunOS 4 label has no VTOC part (its sanity word is 0): its slices are read
+the same way and have no tags.  Slice 2 is by custom the whole disk (tag 5).
+Sources: illumos
+.I uts/common/sys/dklabel.h
+.RI ( _SUNOS_VTOC_8 )
+and
+.IR uts/common/sys/vtoc.h ;
+Linux
+.I block/partitions/sun.c
+agrees.
+.SS Solaris x86 VTOC
+An MBR partition of system id 0xBF, or 0x82 (Solaris's old id, which Linux
+also gives its swap: only a VTOC with its sanity word makes it Solaris),
+holds the label in its sector 1, little-endian:
+.I v_sanity
+0x600DDEEE at 12,
+.I v_version
+1 at 16,
+.I v_sectorsz
+(512) at 28,
+.I v_nparts
+at 30, and from 72 16 slices of 12 bytes
+.RI { p_tag ,
+.IR p_flag ,
+.IR p_start ,
+.IR p_size },
+.I p_start
+counted from the MBR partition; then the geometry at 456 to 475
+.RI ( pcyl ,
+.IR ncyl ,
+.IR acyl ,
+.IR bcyl ,
+.IR nhead ,
+.IR nsect ),
+and the magic 0xDABE and the XOR checksum at 508 and 510 as on SPARC.
+Slice 2 is the whole MBR partition.  Sources: illumos
+.I uts/common/sys/dklabel.h
+.RI ( _SUNOS_VTOC_16 )
+and
+.IR uts/common/sys/dktp/fdisk.h ;
+Linux
+.I block/partitions/msdos.c
+.RI ( parse_solaris_x86 )
+agrees.
+.SS 4.4BSD disklabel: FreeBSD, OpenBSD, NetBSD and bare
+.B struct disklabel
+of 4.4BSD-Lite2, in its machine's byte order:
+.I d_magic
+0x82564557 at 0 and
+.I d_magic2
+at 132,
+.I d_checksum
+at 136 (the 16-bit words through the last partition XOR to 0),
+.I d_npartitions
+at 138 (at most 22, NetBSD's limit),
+.I d_secsize
+(512) at 40,
+.IR d_nsectors ,
+.IR d_ntracks ,
+.IR d_ncylinders ,
+.I d_secpercyl
+and
+.I d_secperunit
+from 44, and from 148 partitions of 16 bytes:
+.IR p_size ,
+.IR p_offset ,
+.IR p_fsize ,
+.IR p_fstype ,
+.IR p_frag ,
+.IR p_cpg .
+OpenBSD's
+.I d_version
+1 (at 114) makes sizes and offsets 48-bit: the
+.I p_fsize
+word becomes
+.I p_offseth
+and
+.IR p_sizeh ,
+and
+.I d_secperunith
+is at 112.
+.PP
+On a PC the label is in sector 1 of an MBR partition: system id 0xA5 for
+FreeBSD, whose offsets count from partition
+.IR c 's
+(the partition itself, at 0 or at its own first sector), 0xA6 for OpenBSD
+and 0xA9 for NetBSD, whose offsets are sectors of the disk.  On a disk with
+no MBR (386BSD, a FreeBSD "dangerously dedicated" disk, an OpenBSD or
+NetBSD floppy, the VAX, hp300, pmax and Alpha ports) it is looked for in
+the first 16 sectors at every 4-byte boundary in both byte orders, as
+NetBSD's
+.I readdisklabel
+looks: sector 1 on the PC, byte 64 of sector 0 on the VAX and the Alpha.
+Both magics with a bad checksum are a damaged label; one magic alone (a
+constant in boot code) is not a label.  An old NetBSD or 386BSD disk in
+partition 0xA5 is read as FreeBSD's, which gives the same sectors, since its
+.I c
+starts at the partition.  Sources: 4.4BSD-Lite2
+.IR sys/sys/disklabel.h ;
+FreeBSD
+.I sys/sys/disklabel.h
+and
+.IR sys/geom/part/g_part_bsd.c ;
+NetBSD
+.IR sys/sys/disklabel.h ,
+.I sys/arch/i386/include/disklabel.h
+and
+.IR sys/sys/bootblock.h ;
+OpenBSD
+.I sys/sys/disklabel.h
+and
+.IR sys/kern/subr_disk.c .
+.SS DragonFly disklabel64
+At byte 512 of an MBR partition of system id 0x6C (DragonFly's), or 0xA5
+(shared with FreeBSD), or of a disk with no MBR, little-endian:
+.I d_magic
+0xc4464c59,
+.I d_crc
+at 516 (the CRC-32 of ISO 3309, as
+.IR crc32 (),
+of the label from
+.I d_magic
+through the last partition with
+.I d_crc
+taken as 0),
+.I d_align
+at 520,
+.I d_npartitions
+(at most 16) at 524, a UUID,
+.IR d_total_size ,
+.IR d_bbase ,
+.IR d_pbase ,
+.IR d_pstop ,
+.I d_abase
+(64-bit, bytes) from 544, and from 712 partitions of 64 bytes:
+.I p_boffset
+and
+.I p_bsize
+(64-bit, in bytes from the start of the MBR partition),
+.IR p_fstype ,
+reserved words and two UUIDs.  Sources: DragonFly
+.IR sys/sys/disklabel64.h ,
+.I sys/kern/subr_disklabel64.c
+and
+.IR sys/libkern/crc32.c .
 .SS PC MBR
 Sector 0, little-endian: four 16-byte entries at byte 446 (boot flag, CHS
 start, system id, CHS end, 32-bit first sector, 32-bit sector count) and
 0xAA55 at 510.  Slices 1 to 4 are the entries, as
 .B fdisk
-numbers them.  An extended partition is not a slice; its logical partitions
-are not read.  A sector whose entries are not sane (a bad boot flag, an
+numbers them.  This is the kind when no label of the kinds above lies in
+its partitions.  An extended partition is not a slice; its logical
+partitions are not read.  A sector whose entries are not sane (a bad boot flag, an
 entry past the disk, entries that overlap) is no label.
 Source: SVR4
 .IR uts/i386/sys/fdisk.h .

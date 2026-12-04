@@ -4598,7 +4598,247 @@ static void label_remap_tests(void) {
     unlink(img);
 }
 
+/* The kind filsys_label_read finds on img ("" if none). */
+static const char *label_kind_of(const char *img, filsys_label_t *t) {
+    static filsys_label_t mine;
+    if (!t)
+        t = &mine;
+    int fd = open(img, O_RDONLY);
+    const char *why = NULL;
+    int rc = fd >= 0 ? filsys_label_read(fd, t, &why) : -1;
+    if (fd >= 0)
+        close(fd);
+    return rc == 0 && t->kind ? t->kind : "";
+}
+
+/* Running the command disklabel.filsys prints for img gives img back byte
+ * for byte. */
+static int label_reprint_same(const char *img) {
+    char cmd[1024], out[4096];
+    snprintf(cmd, sizeof cmd, "cp %s %s.orig && ./disklabel.filsys %s | tail -1", img, img, img);
+    tool_out(cmd, out, sizeof out);
+    char *p = strstr(out, "disklabel.filsys -");
+    if (!p)
+        return 0;
+    char *nl = strchr(p, '\n');
+    if (nl)
+        *nl = '\0';
+    snprintf(cmd, sizeof cmd, "./%s >/dev/null 2>&1 && cmp -s %s %s.orig; echo rc=$?; rm -f %s.orig",
+             p, img, img, img);
+    tool_out(cmd, out, sizeof out);
+    return strstr(out, "rc=0") != NULL;
+}
+
+/* A blank image of `bytes` with the label `args` written on it. */
+static int label_blank(const char *img, uint64_t bytes, const char *args) {
+    char cmd[512], out[2048];
+    unlink(img);
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    int made = fd >= 0 && ftruncate(fd, (off_t)bytes) == 0;
+    if (fd >= 0)
+        close(fd);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys %s %s 2>&1; echo rc=$?", args, img);
+    tool_out(cmd, out, sizeof out);
+    return made && strstr(out, "rc=0") != NULL;
+}
+
+/* The label `args` written over what img already holds. */
+static int label_blank_keep(const char *img, const char *args) {
+    char cmd[512], out[2048];
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys %s %s 2>&1; echo rc=$?", args, img);
+    tool_out(cmd, out, sizeof out);
+    return strstr(out, "rc=0") != NULL;
+}
+
+/* Flip one byte at off: the label's checksum (or CRC) must catch it. */
+static int label_corrupt_refused(const char *img, uint64_t off) {
+    int fd = open(img, O_RDWR);
+    uint8_t b;
+    int good = fd >= 0 && pread(fd, &b, 1, (off_t)off) == 1;
+    b ^= 0x40;
+    good = good && pwrite(fd, &b, 1, (off_t)off) == 1;
+    filsys_label_t t;
+    const char *why = NULL;
+    good = good && filsys_label_read(fd, &t, &why) == -EINVAL && why;
+    if (fd >= 0)
+        close(fd);
+    return good;
+}
+
+/* The Sun SMI label, the Solaris x86 VTOC, the 4.4BSD disklabel bare and in
+ * the FreeBSD, OpenBSD and NetBSD MBR partitions, and DragonFly's
+ * disklabel64: each written from nothing, found with no kind named, used
+ * for a filesystem, written again to the same bytes, and refused when its
+ * checksum is wrong. */
+static void label_family_tests(void) {
+    static const struct {
+        const char *kind, *args;
+        int slice;
+        uint64_t sum;            /* a byte the label's checksum covers */
+    } k[] = {
+        { "smi",       "-t smi -g 256/2/32 -s 0:4c:4096 -s 1:200c:", 0, 444 },
+        { "solaris",   "-t solaris -g 256/2/32 -s 0:200:4096 -s 1:5000:", 0, 33 * 512 + 76 },
+        { "bsd",       "-t bsd -s 0:64:8000 -s 1:8064:", 0, 512 + 148 },
+        { "freebsd",   "-t freebsd -s 0:100:6000 -s 1:7000:", 1, 64 * 512 + 148 },
+        { "openbsd",   "-t openbsd -s 0:128:8000 -s 4:8128:", 4, 64 * 512 + 148 },
+        { "netbsd",    "-t netbsd -s 0:128:8000 -s 4:8128:", 0, 64 * 512 + 148 },
+        { "dragonfly", "-t dragonfly -s 0:256:8000 -s 1:8256:", 1, 64 * 512 + 712 },
+    };
+    char what[96], img[96];
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        snprintf(what, sizeof what, "%s label", k[i].kind);
+        snprintf(img, sizeof img, "test_matrix_lf_%s.img", k[i].kind);
+        label_e2e(what, img, 8 << 20, k[i].args, "-v v7", FILSYS_V7, k[i].slice);
+        int made = label_blank(img, 8 << 20, k[i].args);
+        snprintf(what, sizeof what, "%s label: found with no kind named", k[i].kind);
+        ok(what, made && !strcmp(label_kind_of(img, NULL), k[i].kind));
+        snprintf(what, sizeof what, "%s label: its printed command writes it again, "
+                 "byte for byte", k[i].kind);
+        ok(what, made && label_reprint_same(img));
+        snprintf(what, sizeof what, "%s label: a damaged one is refused", k[i].kind);
+        ok(what, made && label_corrupt_refused(img, k[i].sum));
+        unlink(img);
+    }
+
+    /* A slice and the raw partition holding it from the same sector: the
+     * filesystem is found once, in the slice. */
+    const char *img2 = "test_matrix_lf_raw.img";
+    char cmd[512], out[2048];
+    int good = label_blank(img2, 8 << 20, "-t bsd -s 0:16:8000 -s 2:16:16368");
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 -S 0 %s >/dev/null 2>&1 && "
+             "./fsck.filsys -n %s 2>&1", img2, img2);
+    tool_out(cmd, out, sizeof out);
+    ok("bsd label: a filesystem in a and in the raw c at one start is found in a",
+       good && strstr(out, "(slice 0)") && strstr(out, "errors=0"));
+
+    /* A big-endian 4.4BSD label in sector 0 at byte 64, as on the VAX and
+     * the Alpha (by hand: no writer makes one new): found, and written
+     * again where it lies, in its byte order. */
+    good = label_blank(img2, 4 << 20, "-t mbr -s 1:63:100");   /* any bytes in sector 0 */
+    int fd = open(img2, O_RDWR);
+    uint8_t l[512];
+    memset(l, 0, sizeof l);
+    bo_put32be(l, 0x82564557u);
+    bo_put32be(l + 132, 0x82564557u);
+    bo_put32be(l + 40, 512);
+    bo_put32be(l + 44, 32);
+    bo_put32be(l + 48, 4);
+    bo_put32be(l + 52, 64);
+    bo_put32be(l + 56, 128);
+    bo_put32be(l + 60, 8192);
+    bo_put16be(l + 138, 3);
+    bo_put32be(l + 148, 4000);          /* a: 4000 at 100 */
+    bo_put32be(l + 152, 100);
+    l[160] = 7;
+    bo_put32be(l + 180, 8192);          /* c: the disk */
+    uint16_t x = 0;
+    for (int i = 0; i < 148 + 48; i += 2)
+        x ^= bo_get16be(l + i);
+    bo_put16be(l + 136, x);
+    uint8_t zero[512];
+    memset(zero, 0, sizeof zero);
+    good = good && fd >= 0 && pwrite(fd, zero, 512, 0) == 512 &&
+           pwrite(fd, l, 196, 64) == 196;
+    if (fd >= 0)
+        close(fd);
+    filsys_label_t t;
+    good = good && !strcmp(label_kind_of(img2, &t), "bsd") && t.big && t.at == 64 &&
+           t.mask == 5 && t.start[0] == 100 && t.size[0] == 4000 && t.sects == 32;
+    ok("bsd label: big-endian, in sector 0 at byte 64 (VAX, Alpha)", good);
+    ok("bsd label: the VAX-placed big-endian label is written again byte for byte",
+       good && label_reprint_same(img2));
+    unlink(img2);
+
+    /* OpenBSD's 48-bit sizes: p_sizeh is the high 16 bits. */
+    good = label_blank(img2, 8 << 20, "-t openbsd -s 0:128:8000");
+    fd = open(img2, O_RDWR);
+    good = good && fd >= 0 && pread(fd, l, 512, 64 * 512) == 512;
+    if (good) {
+        bo_put16le(l + 148 + 10, 1);
+        bo_put16le(l + 136, 0);
+        x = 0;
+        for (int i = 0; i < 148 + 16 * bo_get16le(l + 138); i += 2)
+            x ^= bo_get16le(l + i);
+        bo_put16le(l + 136, x);
+        good = pwrite(fd, l, 512, 64 * 512) == 512;
+    }
+    if (fd >= 0)
+        close(fd);
+    good = good && !strcmp(label_kind_of(img2, &t), "openbsd") &&
+           t.size[0] == (1ull << 32) + 8000;
+    ok("openbsd label: a 48-bit partition size", good);
+    unlink(img2);
+
+    /* A new label goes into the MBR partition of its kind already on the
+     * disk, and the disk's other entries stay (OpenBSD's miniroot: an EFI
+     * partition at 64, the OpenBSD one at 1024, the label zeroed). */
+    good = label_blank(img2, 8 << 20, "-t mbr -s 1:64:960:0xEF -s 4:1024::0xA6");
+    good = good && label_blank_keep(img2, "-t openbsd -s 0:1024:8000");
+    good = good && !strcmp(label_kind_of(img2, &t), "openbsd") && t.base == 1024;
+    fd = open(img2, O_RDONLY);
+    good = good && fd >= 0 && pread(fd, l, 512, 0) == 512 && l[446 + 4] == 0xEF &&
+           bo_get32le(l + 446 + 8) == 64 && l[446 + 48 + 4] == 0xA6;
+    if (fd >= 0)
+        close(fd);
+    ok("openbsd label: written into the disk's 0xA6 partition, the EFI entry kept", good);
+    unlink(img2);
+
+    /* MBR id 0x82 is Linux swap as well as old Solaris: without a sane
+     * VTOC in it, the disk is a plain MBR. */
+    good = label_blank(img2, 4 << 20, "-t mbr -s 1:63:2000:0x82");
+    ok("mbr id 0x82 with no VTOC is a plain MBR, not Solaris",
+       good && !strcmp(label_kind_of(img2, NULL), "mbr"));
+    unlink(img2);
+
+    /* Real disks, when FILSYS_LABEL_IMAGES names a directory holding them
+     * (prebsd/images/labels): each label is found with no kind named, its
+     * slice a holds a UFS superblock where the label says, and its printed
+     * command writes it again byte for byte (on a copy). */
+    const char *dir = getenv("FILSYS_LABEL_IMAGES");
+    if (!dir)
+        return;
+    static const struct {
+        const char *file, *kind;
+        uint64_t a, sb;          /* slice a's sector; the superblock's byte in it */
+        uint32_t magic;
+    } r[] = {
+        { "openbsd77-amd64/miniroot77.img", "openbsd", 1024, 8192 + 1372, 0x011954 },
+        { "openbsd77-i386/floppy77.img", "bsd", 0, 8192 + 1372, 0x011954 },
+        { "openbsd77-sparc64/miniroot77.img", "smi", 0, 8192 + 1372, 0x54190100 },
+        { "netbsd111-sparc/boot.fs", "smi", 0, 8192 + 1372, 0x54190100 },
+        { "netbsd111-amd64/NetBSD-11.1-amd64-bios-install.img", "netbsd", 2048, 8192 + 1372,
+          0x19012038 },
+        { "freebsd145-i386/FreeBSD-14.5-RELEASE-i386-mini-memstick.img", "freebsd", 17,
+          65536 + 1372, 0x19540119 },
+        { "dragonfly642/dfly-x86_64-6.4.2_REL.img", "dragonfly", 260096, 8192 + 1372,
+          0x011954 },
+    };
+    for (size_t i = 0; i < sizeof r / sizeof r[0]; i++) {
+        char path[1024], copy[] = "test_matrix_lf_real.img";
+        snprintf(path, sizeof path, "%s/%s", dir, r[i].file);
+        if (access(path, R_OK))
+            continue;
+        snprintf(what, sizeof what, "real %s: the %s label, slice a's superblock", r[i].file,
+                 r[i].kind);
+        uint8_t m[4];
+        fd = open(path, O_RDONLY);
+        good = !strcmp(label_kind_of(path, &t), r[i].kind) && (t.mask & 1) &&
+               t.start[0] == r[i].a && fd >= 0 &&
+               pread(fd, m, 4, (off_t)(r[i].a * 512 + r[i].sb)) == 4 &&
+               bo_get32le(m) == r[i].magic;
+        if (fd >= 0)
+            close(fd);
+        ok(what, good);
+        snprintf(cmd, sizeof cmd, "cp --reflink=auto %s %s", path, copy);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "real %s: written again byte for byte", r[i].file);
+        ok(what, label_reprint_same(copy));
+        unlink(copy);
+    }
+}
+
 static void label_kinds_tests(void) {
+    label_family_tests();
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
               "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
               FILSYS_SVR2, 1);

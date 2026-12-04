@@ -1,3 +1,32 @@
+filsys 4.3.0 (unreleased)
+=========================
+
+- disklabel.filsys and the label layer read and write every common UNIX disk
+  label, each found with no kind named: the Sun SMI label (SPARC), the
+  Solaris and illumos x86 VTOC in its fdisk partition (0xBF, or 0x82 when a
+  VTOC is in it), the FreeBSD (0xA5), OpenBSD (0xA6, 48-bit) and NetBSD
+  (0xA9) disklabels in their MBR partitions, DragonFly's disklabel64 (0x6C,
+  CRC-32), and the 4.4BSD disklabel on a disk with no MBR, found anywhere in
+  the first 16 sectors in either byte order (386BSD, dedicated FreeBSD
+  disks, BSD floppies, the VAX, hp300, pmax and Alpha ports).  Up to 22
+  slices.  Over a label of the same kind every field the command does not
+  give is kept, and a new nested label goes into the MBR partition of its
+  kind already on the disk, keeping the other entries.
+- Proven on real install images (OpenBSD 7.7 amd64, i386 and sparc64;
+  NetBSD 11.1 amd64 and sparc; FreeBSD 14.5 i386; DragonFly 6.4.2): each
+  label is found with no options, its slice a holds a UFS superblock where
+  the label says, and the command disklabel.filsys prints writes the image
+  back byte for byte (test_matrix, FILSYS_LABEL_IMAGES).  OpenBSD's amd64
+  miniroot, its label zeroed and written new by disklabel.filsys, boots in
+  qemu to the installer.  No Solaris x86 disk was at hand: that kind is
+  tested on disks filsys makes.
+- A slice that encloses another found at the same start (a BSD raw
+  partition, a VTOC backup slice) no longer makes autodetection ask which:
+  the smaller slice is taken.
+- The fuzz harness fixes up every label's checksum, so the new parsers are
+  fuzzed; the configure comment's whole-sanitizer recipe adds
+  fuzzer-no-link, without which the library had no coverage.
+
 filsys 4.2.0 (2026-12-03)
 =========================
 

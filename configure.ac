@@ -250,9 +250,12 @@ AS_IF([test "x$enable_instrumentation" = xyes],
 # main); it is a development/corpus tool, not a shipped program, so it is off
 # by default.  libFuzzer is clang-only; refuse the flag without clang rather
 # than fail at compile time.  The *library* should be built with the address/
-# undefined sanitizers too (via CFLAGS), so a whole-sanitizer build is:
-#   ./configure CC=clang CFLAGS="-O1 -g -fsanitize=address,undefined" \
-#               --enable-fuzzing && make filsys-fuzz
+# undefined sanitizers and libFuzzer's coverage too (via CFLAGS; without
+# fuzzer-no-link the fuzzer sees no edges inside the library), so a
+# whole-sanitizer build is:
+#   ./configure CC=clang \
+#     CFLAGS="-O1 -g -fsanitize=fuzzer-no-link,address,undefined" \
+#     --enable-fuzzing && make filsys-fuzz
 # ---------------------------------------------------------------------------
 AC_ARG_ENABLE([fuzzing],
     [AS_HELP_STRING([--enable-fuzzing],
