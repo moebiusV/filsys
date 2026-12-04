@@ -1,5 +1,17 @@
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
+	* configure.ac: --with-fuse-api=auto|lowlevel|path.  macFUSE's
+	low-level API is probed with FUSE_DARWIN_ENABLE_EXTENSIONS=0 (a plain
+	struct stat setattr) and, when found, compiled that way.
+	* Makefile.am: the low-level adapter before macFUSE's path adapter.
+	* fuseops_ll.c (ll_setattr): times through st_atime and st_mtime,
+	which macOS has (it has no st_atim).
+	* fuse_core.c (rename_flags): Darwin's RENAME_EXCL as the engine's
+	no-replace flag.
+	* fuseops_macos.c, fuse_core.h: comments.
+	* .github/workflows/macos.yml: build both macOS adapters.
+	* README.md, mount.filsys.1, NEWS.
+
 	* filsys_detect.c (filsys_detect_io): a PDP-7 match on surface 1
 	does not name the disk at offset 0.
 	* pdp7fs.c (p7_probe_surface): the root inode is checked in full

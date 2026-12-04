@@ -280,6 +280,21 @@ int fuse_op_link(fuse_ctx_t *c, const char *from, const char *to)
     return filsys_link(c->fs, from, to);
 }
 
+/* The rename flags as the engine takes them: Linux's values, where
+ * RENAME_NOREPLACE is 1 and RENAME_EXCHANGE 2.  macFUSE passes Darwin's
+ * renamex_np flags, where the no-replace flag is RENAME_EXCL, 4 (RENAME_SWAP
+ * is 2, as RENAME_EXCHANGE): left as it was, a no-replace rename on a Mac
+ * failed EINVAL. */
+static unsigned int rename_flags(unsigned int flags)
+{
+#ifdef __APPLE__
+    enum { DARWIN_RENAME_EXCL = 4, ENGINE_NOREPLACE = 1 };
+    if (flags & DARWIN_RENAME_EXCL)
+        flags = (flags & ~(unsigned int)DARWIN_RENAME_EXCL) | ENGINE_NOREPLACE;
+#endif
+    return flags;
+}
+
 int fuse_op_rename(fuse_ctx_t *c, const char *from, const char *to,
                      unsigned int flags)
 {
@@ -287,7 +302,7 @@ int fuse_op_rename(fuse_ctx_t *c, const char *from, const char *to,
     uint32_t tino;
     int defer = filsys_lookup(c->fs, to, &tino, NULL) == 0 &&
                 fuse_open_refs(c->mount, tino) > 0;
-    return filsys_rename(c->fs, from, to, flags, defer);
+    return filsys_rename(c->fs, from, to, rename_flags(flags), defer);
 }
 
 int fuse_op_chmod(fuse_ctx_t *c, const char *path, mode_t mode)
@@ -595,7 +610,7 @@ int fuse_op_rename_in(fuse_ctx_t *c, uint32_t sdir, const char *sname,
     int replaces = filsys_walk(c->fs, tdir, tname, &tino) == 0 && tino != sino;
     int defer = replaces && fuse_open_refs(c->mount, tino) > 0;
     int last = replaces && last_name(c, tino);
-    rc = filsys_rename_in(c->fs, sdir, sname, tdir, tname, flags, defer);
+    rc = filsys_rename_in(c->fs, sdir, sname, tdir, tname, rename_flags(flags), defer);
     if (rc == 0 && last && !defer)
         fuse_gen_bump(c->mount, tino);
     return rc;

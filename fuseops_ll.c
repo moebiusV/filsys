@@ -13,6 +13,12 @@
  * is its inode number: a bijection with no table.  An inode number freed and
  * handed out again is a new node by its generation (fuse_gen, fuse_core.c).
  *
+ * macFUSE has the same API.  configure compiles this file there with
+ * FUSE_DARWIN_ENABLE_EXTENSIONS=0, which makes macFUSE take the plain libfuse
+ * types (struct stat, fuse_entry_param, statvfs) in place of its Darwin ones,
+ * so nothing here is macOS's own.  It has been built against macFUSE but not
+ * yet mounted on a Mac; --with-fuse-api=path keeps the older fuseops_macos.c.
+ *
  * The loop runs single-threaded, as the path adapters do: the engine's
  * superblock is shared state.  The hard_remove open table of fuse_core.c is
  * used as by the path adapters: an inode unlinked while open is freed on its
@@ -191,16 +197,16 @@ static void ll_setattr(fuse_req_t req, fuse_ino_t node, struct stat *attr,
         rc = fuse_op_truncate_ino(&c, ino, attr->st_size);
     if (!rc && (to_set & (FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_MTIME |
                           FUSE_SET_ATTR_ATIME_NOW | FUSE_SET_ATTR_MTIME_NOW))) {
+        /* Whole seconds, which is all the editions store, read through
+         * st_atime and st_mtime: those name the seconds on every system
+         * (macOS has st_atimespec, not st_atim). */
         struct timespec tv[2];
-        tv[0].tv_sec = tv[1].tv_sec = 0;
+        tv[0].tv_sec = to_set & FUSE_SET_ATTR_ATIME ? attr->st_atime : 0;
+        tv[1].tv_sec = to_set & FUSE_SET_ATTR_MTIME ? attr->st_mtime : 0;
         tv[0].tv_nsec = to_set & FUSE_SET_ATTR_ATIME_NOW ? UTIME_NOW
                       : to_set & FUSE_SET_ATTR_ATIME ? 0 : UTIME_OMIT;
         tv[1].tv_nsec = to_set & FUSE_SET_ATTR_MTIME_NOW ? UTIME_NOW
                       : to_set & FUSE_SET_ATTR_MTIME ? 0 : UTIME_OMIT;
-        if ((to_set & FUSE_SET_ATTR_ATIME) && !(to_set & FUSE_SET_ATTR_ATIME_NOW))
-            tv[0] = attr->st_atim;
-        if ((to_set & FUSE_SET_ATTR_MTIME) && !(to_set & FUSE_SET_ATTR_MTIME_NOW))
-            tv[1] = attr->st_mtim;
         rc = fuse_op_utimens_ino(&c, ino, tv);
     }
     if (rc)

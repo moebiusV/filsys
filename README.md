@@ -66,19 +66,24 @@ fired at close) runs on a real kernel — but no live image has been mounted on
 that platform in CI yet.
 
 Windows is supported through WSL2, which runs a real Linux kernel and so takes
-the Linux fuse3 path.  macOS builds against macFUSE's fuse3 (via the
-`fuseops_macos.c` adapter) and runs `make check` in CI, but a live mount needs
+the Linux fuse3 path.  macOS builds against macFUSE's fuse3 and runs `make
+check` in CI, with both the low-level adapter and the older
+`fuseops_macos.c`, but a live mount needs
 macFUSE's kernel extension, which requires a System Settings approval and
 reboot that no CI runner can grant — so macOS mounts are a local-only step.
 
 Exactly one FUSE adapter is compiled per platform.  `fuseops_ll.c` uses
 libfuse 3's low-level API, where the kernel's node is the inode, so the names
 of a hard link share one node; configure picks it wherever libfuse 3 has that
-API (Linux and the FreeBSD family).  FreeBSD's fusefs cannot make a hard
-link without it ("Server assigned wrong inode for a hard link").
+API (Linux, the FreeBSD family and macFUSE, where it is compiled with
+`FUSE_DARWIN_ENABLE_EXTENSIONS=0` so macFUSE takes the plain libfuse types).
+FreeBSD's fusefs cannot make a hard link without it ("Server assigned wrong
+inode for a hard link").  On macOS it has been built but not yet mounted:
+until a mount on a Mac has passed `test.sh`, `./configure
+--with-fuse-api=path` builds the older `fuseops_macos.c`, which has.
 `fuseops.c` is the FUSE3 path-API adapter, kept for NetBSD's librefuse,
 which has no low-level API; `fuseops_macos.c` is
-macFUSE's fuse3, whose darwin attribute types differ from Linux's; and
+macFUSE's path API, whose darwin attribute types differ from Linux's; and
 `fuseops_openbsd.c` is the FUSE2 adapter, serving OpenBSD's base libfuse 2.6,
 **illumos** (libfuse 2.7 — illumos has no fuse3), and legacy macFUSE 4.x /
 FUSE-T.  The Linux port additionally builds against a six-distro container
@@ -117,7 +122,12 @@ one.
 filesystems" below); they need no extra dependencies beyond a C compiler.
 
 `./configure --with-fuse=auto|fuse3|fuse2` selects the API level; `auto` (the
-default) picks fuse3 where present and falls back to fuse2.  If you can't
+default) picks fuse3 where present and falls back to fuse2.
+`--with-fuse-api=auto|lowlevel|path` selects which libfuse 3 API
+mount.filsys is written to: `auto` (the default) takes the low-level API
+where it is found, `path` the path API's adapters (`fuseops.c`, or
+`fuseops_macos.c` on macOS), and `lowlevel` fails if the low-level API is
+missing.  If you can't
 install the dev package (no root/sysadmin), `./fetch.sh` downloads and extracts
 the libfuse3 headers and static archive into a local `fuselib/` (gitignored,
 never committed) and the build links against that fallback.

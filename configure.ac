@@ -173,18 +173,40 @@ AM_CONDITIONAL([HAVE_FUSE_DARWIN], [test "x$have_fuse_darwin" = xyes])
 # libfuse 3's low-level API (fuse_lowlevel.h) gives the kernel one node per
 # inode, so the names of a hard link share it: FreeBSD's fusefs needs that to
 # make a link at all, and no other name goes stale (F5 of docs/comparison.md).
-# NetBSD's librefuse and OpenBSD's libfuse 2.6 have no such API, and macFUSE
-# keeps its own adapter; they stay on the path API (fuseops*.c).
+# macFUSE has it too, and with FUSE_DARWIN_ENABLE_EXTENSIONS=0 it takes the
+# plain libfuse types (struct stat, fuse_entry_param, statvfs), so the same
+# adapter serves it.  NetBSD's librefuse, OpenBSD's libfuse 2.6 and FUSE-T
+# have no such API and stay on the path API (fuseops*.c).
+#
+# --with-fuse-api=auto|lowlevel|path: auto takes the low-level API where it
+# is found; path keeps the path adapters (on macOS the older fuseops_macos.c,
+# which has been mounted; the low-level one has not been mounted on macOS
+# yet); lowlevel fails if the API is missing.
+AC_ARG_WITH([fuse-api],
+    [AS_HELP_STRING([--with-fuse-api=auto|lowlevel|path],
+                    [libfuse API mount.filsys uses (default: auto)])],
+    [with_fuse_api=$withval], [with_fuse_api=auto])
+AS_CASE([$with_fuse_api], [auto|lowlevel|path], [],
+    [AC_MSG_ERROR([--with-fuse-api must be auto, lowlevel or path])])
 have_fuse_ll=no
+fuse_ll_cppflags=""
+AS_IF([test "x$have_fuse_darwin" = xyes],
+    [fuse_ll_cppflags="-DFUSE_DARWIN_ENABLE_EXTENSIONS=0"])
 AS_IF([test "x$have_fuse3" = xyes && test "x$have_refuse" = xno &&
-       test "x$have_fuse_darwin" = xno], [
+       test "x$with_fuse_api" != xpath], [
     save_CPPFLAGS=$CPPFLAGS
     save_LIBS=$LIBS
-    CPPFLAGS="$FUSE_CPPFLAGS $FUSE_CFLAGS $CPPFLAGS"
+    CPPFLAGS="$FUSE_CPPFLAGS $fuse_ll_cppflags $FUSE_CFLAGS $CPPFLAGS"
     LIBS="$FUSE_LIBS $LIBS"
+    # setattr must take a plain struct stat: on macFUSE that proves the
+    # extensions are off, and an older macFUSE without the switch fails here.
     AC_LINK_IFELSE(
         [AC_LANG_PROGRAM([#include <fuse_lowlevel.h>],
-            [struct fuse_args a = FUSE_ARGS_INIT(0, 0);
+            [_Static_assert(_Generic(((struct fuse_lowlevel_ops *)0)->setattr,
+                 void (*)(fuse_req_t, fuse_ino_t, struct stat *, int,
+                          struct fuse_file_info *): 1, default: 0),
+                 "plain setattr");
+             struct fuse_args a = FUSE_ARGS_INIT(0, 0);
              struct fuse_lowlevel_ops o = {0};
              return fuse_session_new(&a, &o, sizeof o, 0) != 0;])],
         [have_fuse_ll=yes], [have_fuse_ll=no])
@@ -193,6 +215,10 @@ AS_IF([test "x$have_fuse3" = xyes && test "x$have_refuse" = xno &&
 ])
 AC_MSG_CHECKING([for libfuse's low-level API])
 AC_MSG_RESULT([$have_fuse_ll])
+AS_IF([test "x$with_fuse_api" = xlowlevel && test "x$have_fuse_ll" = xno],
+    [AC_MSG_ERROR([--with-fuse-api=lowlevel: libfuse 3's low-level API was not found])])
+AS_IF([test "x$have_fuse_ll" = xyes],
+    [FUSE_CPPFLAGS="$FUSE_CPPFLAGS $fuse_ll_cppflags"])
 AM_CONDITIONAL([HAVE_FUSE_LL], [test "x$have_fuse_ll" = xyes])
 AC_SUBST([FUSE_CFLAGS])
 AC_SUBST([FUSE_LIBS])

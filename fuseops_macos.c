@@ -1,4 +1,8 @@
-/* fuseops_macos.c - the FUSE3 adapter for macFUSE (>= 5.2).
+/* fuseops_macos.c - the FUSE3 path-API adapter for macFUSE (>= 5.2).
+ *
+ * macFUSE now builds fuseops_ll.c, the low-level adapter, by default.  This
+ * one is kept (./configure --with-fuse-api=path) until the low-level adapter
+ * has been mounted on a Mac and passed test.sh; this one has been.
  *
  * macFUSE's libfuse3 API is NOT Linux/BSD fuse3: its getattr/readdir carry a
  * macFUSE-specific `struct fuse_darwin_attr` (a superset of struct stat with

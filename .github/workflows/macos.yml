@@ -1,11 +1,14 @@
 name: macos
 
 # Runs on a native runner (there is no macos-vm action).  Uses macFUSE (fuse3),
-# the documented macOS backend, compiled against the fuseops_macos.c adapter
-# that bridges macFUSE's darwin attr types (struct fuse_darwin_attr / struct
-# statfs) onto the shared FUSE-free core.  The kext cannot be loaded headlessly
-# on a runner (it needs a System Settings approval + reboot), so the job proves
-# the build and the FUSE-free core; a live mount is a local-only step.
+# the documented macOS backend, built twice: with the low-level adapter
+# (fuseops_ll.c, macFUSE's plain types), the default, and with
+# --with-fuse-api=path, the older fuseops_macos.c that bridges macFUSE's
+# darwin attr types (struct fuse_darwin_attr / struct statfs), kept until the
+# low-level one has been mounted on a Mac.  The kext cannot be loaded
+# headlessly on a runner (it needs a System Settings approval + reboot), so
+# the job proves the builds and the FUSE-free core; a live mount is a
+# local-only step.
 
 on:
   push:
@@ -21,8 +24,14 @@ jobs:
           eval "$(brew shellenv)"
           brew install pkg-config
           brew install --cask macfuse
-          ./configure --with-fuse=fuse3
+          # The older path adapter first: it must keep building.
+          ./configure --with-fuse=fuse3 --with-fuse-api=path
           make
+          test -f mount_filsys-fuseops_macos.o
+          make distclean
+          ./configure --with-fuse=fuse3 --with-fuse-api=lowlevel
+          make
+          test -f mount_filsys-fuseops_ll.o
           # `make check` here runs only test_matrix (no --enable-image-tests, so
           # test.sh is not in TESTS and test.sh.log is never written).  The
           # default `bash -e` shell would let the trailing `cat test.sh.log ...`

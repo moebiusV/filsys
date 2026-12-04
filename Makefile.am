@@ -40,17 +40,18 @@ pkgconfig_DATA = filsys.pc
 # mount.filsys is a mount(8) helper (`mount -t filsys`), so it lives in sbindir.
 # The callback bodies are FUSE-free (fuse_core.c); exactly one adapter is
 # compiled: fuseops_openbsd.c (--with-fuse=fuse2: OpenBSD base-libfuse 2.6),
-# fuseops_macos.c (macFUSE's fuse3, whose darwin attr types differ from Linux),
-# fuseops_ll.c (libfuse 3's low-level API: Linux and the FreeBSD family), or
-# fuseops.c (the FUSE3 path API: NetBSD's librefuse).
+# fuseops_ll.c (libfuse 3's low-level API: Linux, the FreeBSD family and
+# macFUSE), fuseops_macos.c (macFUSE's path API, whose darwin attr types
+# differ from Linux; --with-fuse-api=path), or fuseops.c (the FUSE3 path API:
+# NetBSD's librefuse, or --with-fuse-api=path).
 if HAVE_FUSE2
 mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops_openbsd.c
 else
-if HAVE_FUSE_DARWIN
-mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops_macos.c
-else
 if HAVE_FUSE_LL
 mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_ll.c
+else
+if HAVE_FUSE_DARWIN
+mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops_macos.c
 else
 mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops.c
 endif

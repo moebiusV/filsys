@@ -774,6 +774,7 @@ enable_maintainer_mode
 enable_dependency_tracking
 enable_largefile
 with_fuse
+with_fuse_api
 enable_image_tests
 enable_oracle_tests
 enable_slow_tests
@@ -1446,6 +1447,8 @@ Optional Packages:
   --without-PACKAGE       do not use PACKAGE (same as --with-PACKAGE=no)
   --with-fuse=auto|fuse3|fuse2
                           FUSE API level to build against (default: auto)
+  --with-fuse-api=auto|lowlevel|path
+                          libfuse API mount.filsys uses (default: auto)
 
 Some influential environment variables:
   CC          C compiler command
@@ -6150,24 +6153,58 @@ fi
 # libfuse 3's low-level API (fuse_lowlevel.h) gives the kernel one node per
 # inode, so the names of a hard link share it: FreeBSD's fusefs needs that to
 # make a link at all, and no other name goes stale (F5 of docs/comparison.md).
-# NetBSD's librefuse and OpenBSD's libfuse 2.6 have no such API, and macFUSE
-# keeps its own adapter; they stay on the path API (fuseops*.c).
+# macFUSE has it too, and with FUSE_DARWIN_ENABLE_EXTENSIONS=0 it takes the
+# plain libfuse types (struct stat, fuse_entry_param, statvfs), so the same
+# adapter serves it.  NetBSD's librefuse, OpenBSD's libfuse 2.6 and FUSE-T
+# have no such API and stay on the path API (fuseops*.c).
+#
+# --with-fuse-api=auto|lowlevel|path: auto takes the low-level API where it
+# is found; path keeps the path adapters (on macOS the older fuseops_macos.c,
+# which has been mounted; the low-level one has not been mounted on macOS
+# yet); lowlevel fails if the API is missing.
+
+# Check whether --with-fuse-api was given.
+if test ${with_fuse_api+y}
+then :
+  withval=$with_fuse_api; with_fuse_api=$withval
+else case e in #(
+  e) with_fuse_api=auto ;;
+esac
+fi
+
+case $with_fuse_api in #(
+  auto|lowlevel|path) :
+     ;; #(
+  *) :
+    as_fn_error $? "--with-fuse-api must be auto, lowlevel or path" "$LINENO" 5 ;;
+esac
 have_fuse_ll=no
+fuse_ll_cppflags=""
+if test "x$have_fuse_darwin" = xyes
+then :
+  fuse_ll_cppflags="-DFUSE_DARWIN_ENABLE_EXTENSIONS=0"
+fi
 if test "x$have_fuse3" = xyes && test "x$have_refuse" = xno &&
-       test "x$have_fuse_darwin" = xno
+       test "x$with_fuse_api" != xpath
 then :
 
     save_CPPFLAGS=$CPPFLAGS
     save_LIBS=$LIBS
-    CPPFLAGS="$FUSE_CPPFLAGS $FUSE_CFLAGS $CPPFLAGS"
+    CPPFLAGS="$FUSE_CPPFLAGS $fuse_ll_cppflags $FUSE_CFLAGS $CPPFLAGS"
     LIBS="$FUSE_LIBS $LIBS"
+    # setattr must take a plain struct stat: on macFUSE that proves the
+    # extensions are off, and an older macFUSE without the switch fails here.
     cat confdefs.h - <<_ACEOF >conftest.$ac_ext
 /* end confdefs.h.  */
 #include <fuse_lowlevel.h>
 int
 main (void)
 {
-struct fuse_args a = FUSE_ARGS_INIT(0, 0);
+_Static_assert(_Generic(((struct fuse_lowlevel_ops *)0)->setattr,
+                 void (*)(fuse_req_t, fuse_ino_t, struct stat *, int,
+                          struct fuse_file_info *): 1, default: 0),
+                 "plain setattr");
+             struct fuse_args a = FUSE_ARGS_INIT(0, 0);
              struct fuse_lowlevel_ops o = {0};
              return fuse_session_new(&a, &o, sizeof o, 0) != 0;
   ;
@@ -6191,6 +6228,14 @@ fi
 printf %s "checking for libfuse's low-level API... " >&6; }
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $have_fuse_ll" >&5
 printf "%s\n" "$have_fuse_ll" >&6; }
+if test "x$with_fuse_api" = xlowlevel && test "x$have_fuse_ll" = xno
+then :
+  as_fn_error $? "--with-fuse-api=lowlevel: libfuse 3's low-level API was not found" "$LINENO" 5
+fi
+if test "x$have_fuse_ll" = xyes
+then :
+  FUSE_CPPFLAGS="$FUSE_CPPFLAGS $fuse_ll_cppflags"
+fi
  if test "x$have_fuse_ll" = xyes; then
   HAVE_FUSE_LL_TRUE=
   HAVE_FUSE_LL_FALSE='#'

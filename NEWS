@@ -1,6 +1,17 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- macOS: mount.filsys uses macFUSE's low-level API too (fuseops_ll.c,
+  compiled with FUSE_DARWIN_ENABLE_EXTENSIONS=0 so macFUSE takes the plain
+  libfuse types), so hard links on a Mac share one node as on Linux.  It is
+  built in CI but has not been mounted on a Mac yet; until it has,
+  ./configure --with-fuse-api=path builds the older fuseops_macos.c, and CI
+  builds both.
+- configure --with-fuse-api=auto|lowlevel|path chooses which libfuse 3 API
+  mount.filsys is written to (path builds the path adapters anywhere).
+- A no-replace rename on a Mac (renamex_np's RENAME_EXCL) failed EINVAL:
+  macFUSE passes Darwin's flag value, 4, and the engine knew only Linux's, 1.
+  The FUSE core translates it, for both macOS adapters.
 - A V7 disk is no longer named PDP-7 after ordinary use ("volume is
   PDP-7 (structural match), not the requested edition").  Two faults:
   detection at offset 0 took a PDP-7 match the probe had found on the
