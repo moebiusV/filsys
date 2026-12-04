@@ -2514,9 +2514,11 @@ static void unixpc_badblock_tests(void) {
     uint8_t bad[512], spare[512];
     memset(bad, 0x11, sizeof bad);
     memset(spare, 0x22, sizeof spare);
-    pwrite(fd, bad, 512, 8 * 512);
-    pwrite(fd, spare, 512, 33 * 512);
-    close(fd);
+    if (fd < 0 || pwrite(fd, bad, 512, 8 * 512) != 512 ||
+        pwrite(fd, spare, 512, 33 * 512) != 512)
+        ok("bad-block test: the marks are written", 0);
+    if (fd >= 0)
+        close(fd);
 
     filsys_edition_t ed = {0};
     ed.fd = open(img, O_RDONLY);
@@ -2943,7 +2945,8 @@ static void unixpc_rw_tests(void) {
     if (disk >= 0) {
         uint8_t mark[512];
         memset(mark, 0x5a, sizeof mark);
-        pwrite(disk, mark, 512, (off_t)bad_lba * 512);
+        if (pwrite(disk, mark, 512, (off_t)bad_lba * 512) != 512)
+            ok("bad-sector test: the mark is written", 0);
         close(disk);
     }
     ok("unixpc rw image", okscatter);
@@ -3316,7 +3319,7 @@ static void boot_code_tests(void) {
         FILE *f = fopen(bf, "r+b");
         if (f) { fseek(f, 510, SEEK_SET); putc(0x55, f); putc(0xAA, f); fclose(f); }
     }
-    snprintf(cmd, sizeof cmd, "truncate -s 1M %s; ./disklabel.filsys -t mbr -s 1:63:1000 -b %s %s "
+    snprintf(cmd, sizeof cmd, "dd if=/dev/null bs=1048576 seek=1 of=%s 2>/dev/null; ./disklabel.filsys -t mbr -s 1:63:1000 -b %s %s "
              ">/dev/null 2>&1; echo rc=$?", img, bf, img);
     tool_out(cmd, out, sizeof out);
     uint8_t d[512];
@@ -3344,7 +3347,7 @@ static void boot_code_tests(void) {
      * real RP06 root disk of prebsd showed: d_npartitions is the last
      * partition used plus one, d_secperunit the geometry's sectors though
      * the image is shorter, and the image keeps its length. */
-    snprintf(cmd, sizeof cmd, "truncate -s %d %s; ./disklabel.filsys -t bsd211 -g 100/4/10 "
+    snprintf(cmd, sizeof cmd, "dd if=/dev/null bs=%d seek=1 of=%s 2>/dev/null; ./disklabel.filsys -t bsd211 -g 100/4/10 "
              "-s 0:0:3000:5 -s 1:3000:900:1 %s >/dev/null 2>&1; echo rc=$?", 3950 * 512, img, img);
     tool_out(cmd, out, sizeof out);
     fdi = open(img, O_RDWR);
@@ -4176,11 +4179,11 @@ static void real_image_detect_tests(void) {
     const char *s = "test_matrix_short.img";
     unlink(s);
     snprintf(cmd, sizeof cmd,
-             "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1 && truncate -s %d %s && ./fsck.filsys -n %s 2>&1",
+             "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1 && dd if=/dev/null bs=%d seek=1 of=%s 2>/dev/null && ./fsck.filsys -n %s 2>&1",
              s, 1999 * 512, s, s);
     tool_out(cmd, out, sizeof out);
     ok("a file one block short of its filesystem opens", strstr(out, "used blocks=") != NULL);
-    snprintf(cmd, sizeof cmd, "truncate -s %d %s && ./fsck.filsys -n -v v7 %s 2>&1", 1000 * 512, s, s);
+    snprintf(cmd, sizeof cmd, "dd if=/dev/null bs=%d seek=1 of=%s 2>/dev/null && ./fsck.filsys -n -v v7 %s 2>&1", 1000 * 512, s, s);
     tool_out(cmd, out, sizeof out);
     ok("a file half the size of its filesystem is refused", strstr(out, "used blocks=") == NULL);
     unlink(s);
@@ -4653,7 +4656,7 @@ static int label_blank_keep(const char *img, const char *args) {
 /* Flip one byte at off: the label's checksum (or CRC) must catch it. */
 static int label_corrupt_refused(const char *img, uint64_t off) {
     int fd = open(img, O_RDWR);
-    uint8_t b;
+    uint8_t b = 0;
     int good = fd >= 0 && pread(fd, &b, 1, (off_t)off) == 1;
     b ^= 0x40;
     good = good && pwrite(fd, &b, 1, (off_t)off) == 1;
@@ -4895,8 +4898,9 @@ static void label_family_tests(void) {
         if (fd >= 0)
             close(fd);
         ok(what, good);
-        snprintf(cmd, sizeof cmd, "cp --reflink=auto %s %s", path, copy);
-        tool_out(cmd, out, sizeof out);
+        char ccmd[sizeof path + 64];       /* cp, as every system has it */
+        snprintf(ccmd, sizeof ccmd, "cp %s %s", path, copy);
+        tool_out(ccmd, out, sizeof out);
         snprintf(what, sizeof what, "real %s: written again byte for byte", r[i].file);
         ok(what, label_reprint_same(copy));
         unlink(copy);

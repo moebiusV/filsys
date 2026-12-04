@@ -6,7 +6,7 @@ pkgdesc="FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix,
 url="https://github.com/moebiusV/filsys"
 arch="x86_64"
 license="ISC"
-makedepends="fuse3-dev build-base"
+makedepends="fuse3-dev build-base bsd-compat-headers"   # sys/queue.h, which musl lacks
 depends="fuse3"
 subpackages="$pkgname-static $pkgname-dev $pkgname-doc"
 # the suite mounts FUSE filesystems, which a build container cannot

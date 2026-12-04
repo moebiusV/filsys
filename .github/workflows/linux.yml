@@ -27,7 +27,7 @@ jobs:
         include:
           - name: alpine
             image: alpine:latest
-            prepare: apk add --no-cache gcc make musl-dev pkgconf fuse3-dev
+            prepare: apk add --no-cache gcc make musl-dev pkgconf fuse3-dev bsd-compat-headers
           - name: debian
             image: debian:stable
             prepare: apt-get update && apt-get install -y gcc make pkg-config libfuse3-dev
@@ -63,10 +63,13 @@ jobs:
           sudo apt-get install -y libfuse3-dev pkg-config
       - name: Endianness smoke test (s390x + m68k + armhf via qemu-user)
         run: |
-          sudo apt-get install -y gcc-s390x-linux-gnu gcc-m68k-linux-gnu gcc-arm-linux-gnueabihf qemu-user-static
+          sudo apt-get install -y gcc-s390x-linux-gnu gcc-m68k-linux-gnu gcc-arm-linux-gnueabihf
+          # qemu-user-binfmt registers the emulators; Ubuntu dropped the older
+          # qemu-user-static package (no installation candidate since 2026).
+          sudo apt-get install -y qemu-user-binfmt || sudo apt-get install -y qemu-user-static
           # s390x = 64-bit BE, m68k = 32-bit BE, armhf = 32-bit LE (unsigned char,
-          # different alignment).  test_matrix + its mkfs/fsck/findfs subprocesses
-          # exec under qemu-<arch> via the binfmt qemu-user-static registers.
+          # different alignment).  test_matrix + its mkfs/fsck/findfs/disklabel
+          # subprocesses exec under qemu-<arch> via the binfmt registration.
           for spec in "s390x s390x-linux-gnu" "m68k m68k-linux-gnu" "armhf arm-linux-gnueabihf"; do
             set -- $spec
             tgt=$1; tri=$2
@@ -77,9 +80,10 @@ jobs:
             # "pkg-config not found" error) but finds no fuse3/fuse, so configure
             # builds the FUSE-free core (test_matrix + mkfs/fsck/findfs).
             CC="$tri-gcc" PKG_CONFIG_LIBDIR=/nonexistent ./configure --host="$tri"
-            # test_matrix is a check_PROGRAM, so plain `make` (the `all` target)
-            # does not build it; build it and its mkfs/fsck/findfs deps explicitly.
-            make -j4 test_matrix
+            # `make` builds the tools test_matrix runs (mkfs, fsck, findfs,
+            # disklabel) and, through all-local, test_matrix itself; `make
+            # test_matrix` alone left the tools unbuilt and their tests failing.
+            make -j4
             echo "=== $tgt test_matrix (via qemu-user) ==="
             ./test_matrix || { echo "$tgt FAILED"; exit 1; }
             # The crash-prefix and property phases are the tests most likely to
@@ -124,7 +128,7 @@ jobs:
       - name: UBSan + ASan on the suite (fast gate + crash + property)
         run: |
           ./configure CC=clang CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
-          make -j4 test_matrix
+          make -j4                 # the tools test_matrix runs, and test_matrix
           ASAN_OPTIONS=detect_leaks=1 ./test_matrix
           # The crash-prefix driver longjmps out of the write transport to
           # simulate a power loss, abandoning in-flight allocations (the
@@ -161,7 +165,7 @@ jobs:
       - name: Build the prebsd driver (sibling repo)
         run: |
           git clone --depth 1 https://github.com/moebiusV/prebsd ../prebsd
-          make -C ../prebsd
+          (cd ../prebsd && ./configure && make)   # its Makefile is made by configure
       - name: Fetch the V7 image
         run: |
           curl -L -o rp06-0.disk.gz \

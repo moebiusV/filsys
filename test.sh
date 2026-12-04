@@ -93,9 +93,10 @@ esac
 # docs/comparison.md); mount.filsys invalidates the other names on a change.
 printf 'abcdef' > "$MNT/tmp/hl_x"
 ln "$MNT/tmp/hl_x" "$MNT/tmp/hl_y"
-stat -c %s "$MNT/tmp/hl_y" >/dev/null
-head -c 70000 /dev/zero >> "$MNT/tmp/hl_x"
-if [ "$(wc -c < "$MNT/tmp/hl_y")" -eq 70006 ] && [ "$(stat -c %h "$MNT/tmp/hl_y")" -eq 2 ]; then
+ls -l "$MNT/tmp/hl_y" >/dev/null        # stat it: its size is cached (stat -c is GNU's)
+dd if=/dev/zero bs=70000 count=1 2>/dev/null >> "$MNT/tmp/hl_x"   # head -c is not in OpenBSD
+if [ "$(wc -c < "$MNT/tmp/hl_y")" -eq 70006 ] &&
+   [ "$(ls -l "$MNT/tmp/hl_y" | awk '{print $2}')" -eq 2 ]; then
     echo "  ok: a hard link sees the other name's write at once"
 else
     echo "  FAIL: a hard link shows a stale size"; exit 1

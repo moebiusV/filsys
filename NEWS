@@ -21,6 +21,10 @@ filsys 4.3.0 (unreleased)
   was), and I/O that a raw disk refuses for not being whole sectors is done
   again through whole sectors.  filsys_dev_size is a library function now,
   not inline in filsys.h.
+- Builds again on the BSDs (S_IF* names), on Alpine (bsd-compat-headers,
+  now in the APKBUILD; no linux/fs.h) and with -Werror; the tests no longer
+  use GNU-only commands.  The causes of CI's failures since September are
+  fixed.
 - Over a label of the same kind every field the command does not
   give is kept, and a new nested label goes into the MBR partition of its
   kind already on the disk, keeping the other entries.

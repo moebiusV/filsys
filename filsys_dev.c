@@ -23,7 +23,7 @@
 #include <unistd.h>
 
 #if defined(__linux__)
-#include <linux/fs.h>            /* BLKGETSIZE64, BLKSSZGET */
+#include <sys/mount.h>           /* BLKGETSIZE64, BLKSSZGET (glibc and musl alike) */
 #elif defined(__FreeBSD__) || defined(__MidnightBSD__)
 #include <sys/disk.h>            /* DIOCGMEDIASIZE, DIOCGSECTORSIZE */
 #elif defined(__DragonFly__)
