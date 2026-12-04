@@ -2,7 +2,7 @@
 
 stdenv.mkDerivation rec {
   pname = "filsys";
-  version = "4.1.2";
+  version = "4.2.0";
 
   src = fetchurl {
     url = "https://github.com/moebiusV/filsys/releases/download/v${version}/filsys-${version}.tar.gz";
@@ -17,7 +17,7 @@ stdenv.mkDerivation rec {
     description = "FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images";
     homepage = "https://github.com/moebiusV/filsys";
     license = [ licenses.isc ];
-    maintainers = [ maintainers.maintainer ];
+    maintainers = [ ];
     platforms = platforms.linux;
   };
 }

@@ -1,5 +1,12 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	Release 4.2.0.
+	* configure.ac, NEWS, ROADMAP.md, README.md, man pages: 4.2.0.
+	* VERSIONING.md: major 5 is kept for native drivers.
+	* packaging/*: 4.2.0; disklabel.filsys, the library, both headers
+	and filsys.pc in every package, each where its system keeps them;
+	mount.filsys in sbin; the maintainer filled in.
+
 	* label.c (write_bsd211): keep the drive's type, names and data from
 	the label being replaced; d_npartitions to the last partition used,
 	dkcksum over just those; d_secperunit the geometry's sectors.

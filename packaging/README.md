@@ -29,5 +29,13 @@ makepkg -si
 
 - `libfuse3-dev` (Debian), `fuse3-devel` (Fedora), and `fuse3` (Arch) provide
   the `fuse3.pc` pkg-config file used by `./configure`.
-- The disk image is a data file, not part of the package; users fetch it with
-  `./fetch.sh` (or provide their own V7 image).
+- Each recipe puts the files where its system wants them, from the one
+  `make install` (four tools in bin, mount.filsys in sbin, libfilsys.a, the
+  headers in include/filsys, filsys.pc, six man pages): Debian and RPM split
+  the library and headers into libfilsys-dev / filsys-devel; Alpine into
+  -static, -dev and -doc; Arch merges sbin into /usr/bin; FreeBSD and GhostBSD
+  put filsys.pc in libdata/pkgconfig; Slackware uses /usr/man, /usr/lib64 and
+  /sbin for the mount helper.
+- Disk images are not part of the package; prebsd keeps them.
+- After a release, the tarball's checksums are pinned in PKGBUILD, APKBUILD,
+  the distinfo files and the Homebrew formula (nix reports its own hash).

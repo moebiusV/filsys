@@ -1,5 +1,10 @@
-filsys 5.0.0 (unreleased)
+filsys 4.2.0 (2026-12-03)
 =========================
+
+Numbered 4.2 although filsys.h changes incompatibly: the major number 5 is
+kept for native drivers (VERSIONING.md).  Every package now ships
+disklabel.filsys, the library, both headers and filsys.pc, each where its
+system keeps them.
 
 Breaking: the engine's public surface is now POSIX-free.  The on-disk types
 moved out of `filsys.h` into a new `filsys_engine.h`, and the POSIX struct

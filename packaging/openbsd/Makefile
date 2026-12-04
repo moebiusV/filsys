@@ -1,10 +1,10 @@
 COMMENT =	FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images
-V =		4.1.2
+V =		4.2.0
 DISTNAME =	filsys-${V}
 CATEGORIES =	sysutils
 MASTER_SITES =	https://github.com/moebiusV/filsys/releases/download/v${V}/
 
-MAINTAINER =	maintainer@example.com
+MAINTAINER =	David Walther <david@clearbrookdistillery.com>
 
 # ISC (see COPYING)
 PERMIT_PACKAGE =	Yes

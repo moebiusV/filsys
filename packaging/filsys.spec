@@ -1,5 +1,5 @@
 Name:           filsys
-Version:        4.1.2
+Version:        4.2.0
 Release:        1%{?dist}
 Summary:        FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images
 
@@ -25,6 +25,14 @@ It understands each edition's on-disk format exactly - middle-endian byte order
 and the kernel's own free-list allocation discipline - so files staged with it
 are seen by a running kernel of that edition after the image is booted.
 
+%package        devel
+Summary:        Static library and headers for reading Research Unix filesystem images
+Provides:       %{name}-static = %{version}-%{release}
+
+%description    devel
+The filsys access library without FUSE: the static library libfilsys.a, the
+headers filsys/filsys.h and filsys/filsys_engine.h, and filsys.pc.
+
 %prep
 %autosetup
 
@@ -38,17 +46,32 @@ are seen by a running kernel of that edition after the image is booted.
 %files
 %license COPYING
 %doc README.md AUTHORS NEWS ChangeLog
-%{_bindir}/mount.filsys
+%{_bindir}/disklabel.filsys
 %{_bindir}/findfs.filsys
-%{_bindir}/mkfs.filsys
 %{_bindir}/fsck.filsys
-%{_mandir}/man1/mount.filsys.1*
+%{_bindir}/mkfs.filsys
+%{_sbindir}/mount.filsys
+%{_mandir}/man1/disklabel.filsys.1*
 %{_mandir}/man1/findfs.filsys.1*
-%{_mandir}/man1/mkfs.filsys.1*
 %{_mandir}/man1/fsck.filsys.1*
+%{_mandir}/man1/mkfs.filsys.1*
+%{_mandir}/man1/mount.filsys.1*
 %{_mandir}/man5/filsys.5*
 
+%files devel
+%license COPYING
+%{_includedir}/filsys/
+%{_libdir}/libfilsys.a
+%{_libdir}/pkgconfig/filsys.pc
+
 %changelog
+* Thu Dec 03 2026 David Walther <david@clearbrookdistillery.com> - 4.2.0-1
+- UNIX PC (3B1) disks, floppies and boot code; four kinds of disk label and
+  disklabel.filsys; 2.11BSD directories, System V free lists and linked
+  directories as their kernels keep them; bad blocks in mkfs and fsck; and a
+  POSIX-free filsys.h (filsys_readdir, filsys_open_ino and filsys_fill_stat
+  removed, the on-disk types in filsys_engine.h).
+
 * Mon Sep 14 2026 David Walther <david@clearbrookdistillery.com> - 4.1.2-1
 - fsck no longer leaks its autodetected byte-order string; 2.11BSD directory
   records respect the 512-byte DIRBLKSIZ boundary; V6 inode liveness is one

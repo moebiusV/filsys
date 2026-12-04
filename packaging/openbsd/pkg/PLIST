@@ -1,9 +1,17 @@
-@bin bin/mount.filsys
+@bin bin/disklabel.filsys
 @bin bin/findfs.filsys
-@bin bin/mkfs.filsys
 @bin bin/fsck.filsys
-man/man1/mount.filsys.1
-man/man1/findfs.filsys.1
-man/man1/mkfs.filsys.1
-man/man1/fsck.filsys.1
-man/man5/filsys.5
+@bin bin/mkfs.filsys
+include/filsys/
+include/filsys/filsys.h
+include/filsys/filsys_engine.h
+@static-lib lib/libfilsys.a
+lib/pkgconfig/
+lib/pkgconfig/filsys.pc
+@man man/man1/disklabel.filsys.1
+@man man/man1/findfs.filsys.1
+@man man/man1/fsck.filsys.1
+@man man/man1/mkfs.filsys.1
+@man man/man1/mount.filsys.1
+@man man/man5/filsys.5
+@bin sbin/mount.filsys

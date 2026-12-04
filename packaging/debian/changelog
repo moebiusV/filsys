@@ -1,3 +1,14 @@
+filsys (4.2.0-1) unstable; urgency=medium
+
+  * New upstream release: UNIX PC (3B1) disks, floppies and boot code; four
+    kinds of disk label and disklabel.filsys; 2.11BSD directories, System V
+    free lists and linked directories as their kernels keep them; bad blocks
+    in mkfs and fsck; and a POSIX-free filsys.h (filsys_readdir,
+    filsys_open_ino and filsys_fill_stat removed, the on-disk types in
+    filsys_engine.h).
+
+ -- David Walther <david@clearbrookdistillery.com>  Thu, 03 Dec 2026 00:00:00 +0000
+
 filsys (4.1.2-1) unstable; urgency=medium
 
   * New upstream release: fsck no longer leaks its autodetected byte-order

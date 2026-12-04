@@ -2,8 +2,8 @@
 <!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
 <pkgmetadata>
 	<maintainer type="person">
-		<email>maintainer@example.com</email>
-		<name>maintainer</name>
+		<email>david@clearbrookdistillery.com</email>
+		<name>David Walther</name>
 	</maintainer>
 	<upstream>
 		<remote-id type="github">moebiusV/filsys</remote-id>

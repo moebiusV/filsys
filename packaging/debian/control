@@ -27,9 +27,10 @@ Description: FUSE driver and utilities for Research Unix filesystem images
  so files can be copied on and off the image for use with a simulator such as
  SIMH pdp11.
  .
- It ships four tools: mount.filsys (the FUSE mount), mkfs.filsys (create a
- filesystem), fsck.filsys (check and repair one), and findfs.filsys (locate
- a filesystem superblock on raw media).
+ It ships five tools: mount.filsys (the FUSE mount), mkfs.filsys (create a
+ filesystem), fsck.filsys (check and repair one), findfs.filsys (locate
+ a filesystem superblock on raw media), and disklabel.filsys (print or write
+ a disk label: UNIX PC, 2.11BSD, SVR4 VTOC or PC MBR).
  .
  It understands the on-disk format exactly — middle-endian byte order and the
  kernel's own free-list allocation discipline — so files staged with it are
@@ -47,6 +48,6 @@ Description: Research Unix filesystem image access library (development files)
  images (PDP-7 through V10, plus 32V, Coherent, Xenix, 2.9/2.11BSD, System III,
  and System V), independent of FUSE.
  .
- This package installs the static library (libfilsys.a), the public header
- (filsys/filsys.h), and the pkg-config metadata (filsys.pc), so another
- program can link ancient-filesystem access directly.
+ This package installs the static library (libfilsys.a), the public headers
+ (filsys/filsys.h and filsys/filsys_engine.h), and the pkg-config metadata
+ (filsys.pc), so another program can link ancient-filesystem access directly.

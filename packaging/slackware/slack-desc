@@ -5,8 +5,8 @@ filsys: A FUSE driver and set of disk utilities for Research Unix (PDP-7
 filsys: through V10, plus 32V, Coherent, Xenix, 2.9/2.11BSD, System III,
 filsys: and System V) filesystem images on a modern host.  Ships
 filsys: mount.filsys (the FUSE mount), findfs.filsys (superblock/partition
-filsys: location), mkfs.filsys (create a filesystem), and fsck.filsys
-filsys: (check one).
+filsys: location), mkfs.filsys (create a filesystem), fsck.filsys
+filsys: (check one) and disklabel.filsys (print or write a disk label).
 filsys:
 filsys: Homepage: https://github.com/moebiusV/filsys
 filsys:

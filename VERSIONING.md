@@ -54,7 +54,16 @@ The `pre-policy` column is a historical label only — it is not a live version
 number, and the `current SemVer` column is what each release is now tagged.
 The mapping ends at 4.1.0 because every later release (4.1.1, 4.1.2) was
 already cut under this policy; the live version is the one in `configure.ac`,
-`ROADMAP.md` and `NEWS`, currently 5.0.0 (unreleased).
+`ROADMAP.md` and `NEWS`, currently 4.2.0.
+
+## Major 5: native drivers (the author, 2026-12-03)
+
+The major number 5 is kept for when filsys moves beyond FUSE and adds native
+driver support (kernel drivers and the other native ports of
+`docs/openbsd-native-fs/`).  Until then a backward-incompatible change to
+`filsys.h` is released as a 4.x minor, against the MAJOR rule above: 4.2.0
+removed `filsys_readdir`, `filsys_open_ino` and `filsys_fill_stat` and moved
+the on-disk types into `filsys_engine.h` (NEWS, 4.2.0).
 
 Versions 1.0.0–1.2.2 predate the current git history (tarballs only) and are
 not re-tagged.

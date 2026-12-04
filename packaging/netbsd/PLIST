@@ -1,9 +1,16 @@
-bin/mount.filsys
+@comment $NetBSD$
+bin/disklabel.filsys
 bin/findfs.filsys
-bin/mkfs.filsys
 bin/fsck.filsys
-man/man1/mount.filsys.1
+bin/mkfs.filsys
+include/filsys/filsys.h
+include/filsys/filsys_engine.h
+lib/libfilsys.a
+lib/pkgconfig/filsys.pc
+man/man1/disklabel.filsys.1
 man/man1/findfs.filsys.1
-man/man1/mkfs.filsys.1
 man/man1/fsck.filsys.1
+man/man1/mkfs.filsys.1
+man/man1/mount.filsys.1
 man/man5/filsys.5
+sbin/mount.filsys

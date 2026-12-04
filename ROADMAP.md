@@ -1,6 +1,6 @@
 # Roadmap
 
-filsys is at 5.0.0 (unreleased).  Version numbers follow [Semantic Versioning](https://semver.org/)
+filsys is at 4.2.0.  Version numbers follow [Semantic Versioning](https://semver.org/)
 per [VERSIONING.md](VERSIONING.md).
 
 ## Shipped
@@ -11,14 +11,15 @@ per [VERSIONING.md](VERSIONING.md).
 
 ## Next
 
-- **Backend reshape, shipped as 5.0.0** (see §0 of `docs/openbsd-native-fs/`),
+- **Backend reshape, shipped as 4.2.0** (see §0 of `docs/openbsd-native-fs/`),
   done in userspace first: node-anchored core, POSIX-free public header, an
   offset-resumable directory iterator, per-edition cache sizing, and no
   `config.h` in the engine.  FUSE keeps working by moving path-split,
   `fill_stat`, and the open-handle table onto the FUSE side.  The installed
-  `filsys.h` loses `filsys_readdir` and `filsys_fill_stat`, so this is a major
-  bump, not a 4.2.  The OpenBSD read-only V7 driver (Phase 1, §6) is the first
-  consumer of 5.0, not parallel work.
+  `filsys.h` loses `filsys_readdir` and `filsys_fill_stat`; it is numbered 4.2
+  all the same, because the major number marks the move beyond FUSE
+  (VERSIONING.md).  The OpenBSD read-only V7 driver (Phase 1, §6) is the first
+  of the native drivers, which are 5.0.
 
 - Re-integrate the System III oracle regression test against **prebsd**, where
   the disk images and boot scripts live.  filsys does not ship disk images;
