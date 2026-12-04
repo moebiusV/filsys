@@ -1,6 +1,14 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- A V7 disk is no longer named PDP-7 after ordinary use ("volume is
+  PDP-7 (structural match), not the requested edition").  Two faults:
+  detection at offset 0 took a PDP-7 match the probe had found on the
+  second RB09 surface, which is a filesystem at its own offset (findfs
+  still lists it there); and the probe's test of the root inode was two
+  flag bits, which a quarter of random data passes.  The root must now be a
+  directory's inode in full: in use, not special, linked, whole 8-word
+  entries, a first block, and its blocks in the data area.
 - A write whose offset plus length passes 2^64 is refused (EFBIG): the
   ceiling check added them, the sum wrapped on 64-bit hosts and the write
   went ahead, reading far past the caller's buffer.  The test of it wrote

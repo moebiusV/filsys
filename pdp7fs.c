@@ -784,8 +784,22 @@ static int p7_probe_surface(filsys_edition_t *fmt, const filsys_io_t *io,
     }
     if (p7_probe_read(fmt, io, wc, base, P7_FIRSTINOBLK, words) != 0)
         return 0;
-    uint32_t flags = words[P7_INODESZ * (P7_ROOTINO % P7_INOPB)];
-    if ((flags & (P7_IUSED | P7_IDIR)) != (P7_IUSED | P7_IDIR)) { *why = "root inode is not a directory"; return 0; }
+    /* The root "dd": two flag bits alone are met by a quarter of random data
+     * (a V7 disk's blocks read as PDP-7 words passed after ordinary use), so
+     * the whole inode must be a directory's: in use, not special, linked, a
+     * size of whole 8-word entries, a first block, and its blocks in the
+     * data area. */
+    const uint32_t *d = words + P7_INODESZ * (P7_ROOTINO % P7_INOPB);
+    uint32_t flags = d[0];
+    if ((flags & (P7_IUSED | P7_IDIR | P7_ISPEC)) != (P7_IUSED | P7_IDIR)) { *why = "root inode is not a directory"; return 0; }
+    int32_t nlink = -sign18(d[9]);
+    if (nlink < 1 || nlink > P7_MAXINO) { *why = "root link count out of range"; return 0; }
+    uint32_t sz = d[10];
+    /* 0 is an empty root: "." and ".." are made up, not stored (mkfs7). */
+    if (sz % P7_DIRENTSZ != 0 || sz > (uint32_t)P7_NIADDR * P7_NINDIR * P7_WSIZE) { *why = "root size is not whole entries"; return 0; }
+    if (d[1] == 0) { *why = "root has no block"; return 0; }
+    for (int i = 1; i <= P7_NIADDR; i++)
+        if (d[i] != 0 && (d[i] < P7_DATASTART || d[i] >= P7_KDATA)) { *why = "root block out of range"; return 0; }
     *segs = s;
     return 1;
 }

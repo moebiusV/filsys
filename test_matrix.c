@@ -1738,6 +1738,97 @@ static void findfs_self_detect(void) {
     }
 }
 
+static int tool_out(const char *cmd, char *out, size_t n);
+
+/* The edition filsys_detect names for img at offset 0, or -1. */
+static int detected_edition(const char *img) {
+    int fd = open(img, O_RDONLY);
+    uint64_t size = 0;
+    filsys_detect_t det;
+    const char *why = NULL;
+    int ed = -1;
+    if (fd >= 0 && filsys_dev_size(fd, &size) == 0 &&
+        filsys_detect(&det, fd, 0, size, -1, &why) == 0)
+        ed = det.edition;
+    if (fd >= 0)
+        close(fd);
+    return ed;
+}
+
+/* Set word k of the PDP-7 root inode on a fresh PDP-7 image. */
+static int p7_set_root_word(const char *img, int k, uint32_t v) {
+    filsys_desc_t desc = filsys_getformat(FILSYS_PDP7);
+    uint32_t bb = desc.word->block_bytes;
+    uint8_t blk[P7_MAXBLOCKBYTES];
+    off_t at = (off_t)p7_itod(P7_ROOTINO) * bb;
+    int fd = open(img, O_RDWR);
+    int rc = fd >= 0 && pread(fd, blk, bb, at) == (ssize_t)bb ? 0 : -1;
+    if (rc == 0) {
+        desc.word->put(blk, p7_itoo(P7_ROOTINO) + (uint32_t)k, v);
+        rc = pwrite(fd, blk, bb, at) == (ssize_t)bb ? 0 : -1;
+    }
+    if (fd >= 0)
+        close(fd);
+    return rc;
+}
+
+/* A V7 disk was named PDP-7 after ordinary use: the PDP-7 probe also tries
+ * a second RB09 surface, and its root test was two flag bits, which a
+ * quarter of random data passes.  A filesystem on surface 1 is at its own
+ * offset, not at 0, and a root inode must be a directory's in full. */
+static void pdp7_misdetect_tests(void) {
+    filsys_desc_t desc = filsys_getformat(FILSYS_PDP7);
+    uint64_t surf = (uint64_t)P7_NBLOCKS * desc.word->block_bytes;
+    const char *v7 = "test_matrix_p7s1.img", *p7 = "test_matrix_p7root.img";
+    unlink(v7);
+    unlink(p7);
+
+    /* A V7 filesystem, and past its end a PDP-7 surface where the
+     * probe's surface 1 lies. */
+    int built = mkfs_image(FILSYS_V7, v7, 4000, NULL) == 0 &&
+                mkfs_image(FILSYS_PDP7, p7, 0, NULL) == 0;
+    ok("pdp7 misdetect: images made", built);
+    if (built) {
+        uint8_t *buf = malloc((size_t)surf);
+        int in = open(p7, O_RDONLY), out = open(v7, O_RDWR);
+        int copied = buf && in >= 0 && out >= 0 &&
+                     pread(in, buf, (size_t)surf, 0) == (ssize_t)surf &&
+                     pwrite(out, buf, (size_t)surf, (off_t)surf) == (ssize_t)surf;
+        if (in >= 0) close(in);
+        if (out >= 0) close(out);
+        free(buf);
+        ok("pdp7 misdetect: a PDP-7 surface 1 does not name the disk at 0",
+           copied && detected_edition(v7) == FILSYS_V7);
+        char cmd[256], out_s[4096];
+        snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", v7);
+        tool_out(cmd, out_s, sizeof out_s);
+        snprintf(cmd, sizeof cmd, "@ byte %llu  PDP-7", (unsigned long long)surf);
+        ok("pdp7 misdetect: findfs still finds it at its own offset",
+           strstr(out_s, cmd) != NULL);
+    }
+
+    /* The root inode keeps IUSED|IDIR but is not a directory's. */
+    struct { const char *what; int word; uint32_t v; } bad[] = {
+        { "a root with no link", 9, 0 },
+        { "a root of 3 words", 10, 3 },
+        { "a root with no block", 1, 0 },
+        { "a root block in the i-list", 1, 5 },
+        { "a special root", 0, P7_IUSED | P7_IDIR | P7_ISPEC },
+    };
+    ok("pdp7 misdetect: a fresh PDP-7 is detected",
+       built && detected_edition(p7) == FILSYS_PDP7);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        char what[128];
+        snprintf(what, sizeof what, "pdp7 misdetect: %s is not PDP-7", bad[i].what);
+        unlink(p7);
+        ok(what, mkfs_image(FILSYS_PDP7, p7, 0, NULL) == 0 &&
+                 p7_set_root_word(p7, bad[i].word, bad[i].v) == 0 &&
+                 detected_edition(p7) != FILSYS_PDP7);
+    }
+    unlink(v7);
+    unlink(p7);
+}
+
 /* V8-family bitmap free-space forms: drive the in-superblock and
  * out-of-superblock bitmaps through write/read/truncate/fsck, the same cycle
  * run() drives for the free-list forms.  This pins the bitmap allocator's
@@ -5090,6 +5181,7 @@ int main(void) {
         rename_semantics();
         dir_link_semantics();
         findfs_self_detect();
+        pdp7_misdetect_tests();
         query_eof_declines();
         stat_blocks_eio();
         review_regressions();

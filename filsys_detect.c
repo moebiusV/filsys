@@ -137,7 +137,11 @@ int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
                 desc.io = io;
                 filsys_probe_t res;
                 memset(&res, 0, sizeof res);
-                if (desc.desc.ops->probe(&desc, io, offset, 0, size, &res) == 1)
+                /* The probe also tries surface 1 (a two-surface RB09 dump),
+                 * but a filesystem there is at its own offset, not this one:
+                 * taking it here named a V7 disk PDP-7. */
+                if (desc.desc.ops->probe(&desc, io, offset, 0, size, &res) == 1 &&
+                    res.base == 0)
                     return resolve_class(res.class, &res, filter, out, why);
                 continue;
             }

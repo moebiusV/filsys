@@ -1,5 +1,13 @@
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_detect.c (filsys_detect_io): a PDP-7 match on surface 1
+	does not name the disk at offset 0.
+	* pdp7fs.c (p7_probe_surface): the root inode is checked in full
+	(flags, link count, size in whole entries, block pointers).
+	* test_matrix.c (pdp7_misdetect_tests): a V7 disk with a PDP-7
+	surface 1 detects as V7 and findfs finds the PDP-7 at its offset; a
+	fresh PDP-7 detects; five broken roots do not.
+
 	* filsys.c (filsys_write_ino): the ceiling check without the sum
 	off + size, which wrapped on 64-bit hosts.
 	* test_matrix.c: "write size=SIZE_MAX EFBIG" at offset 1: at 0 it
