@@ -92,7 +92,17 @@ esac
 # cached size would stop a read through the other name short (F5 of
 # docs/comparison.md); mount.filsys invalidates the other names on a change.
 printf 'abcdef' > "$MNT/tmp/hl_x"
-ln "$MNT/tmp/hl_x" "$MNT/tmp/hl_y"
+if ! ln "$MNT/tmp/hl_x" "$MNT/tmp/hl_y"; then
+    # FreeBSD's fusefs wants a LINK reply to carry the target's own node id,
+    # and libfuse's path API gives the new name a node of its own ("Server
+    # assigned wrong inode for a hard link"): no hard link there until
+    # mount.filsys uses the low-level API (README, Platform support).
+    if [ "$(uname -s)" = FreeBSD ]; then
+        echo "  skip: hard links (FreeBSD fusefs and libfuse's path API)"
+    else
+        echo "  FAIL: ln"; exit 1
+    fi
+else
 ls -l "$MNT/tmp/hl_y" >/dev/null        # stat it: its size is cached (stat -c is GNU's)
 dd if=/dev/zero bs=70000 count=1 2>/dev/null >> "$MNT/tmp/hl_x"   # head -c is not in OpenBSD
 if [ "$(wc -c < "$MNT/tmp/hl_y")" -eq 70006 ] &&
@@ -100,6 +110,7 @@ if [ "$(wc -c < "$MNT/tmp/hl_y")" -eq 70006 ] &&
     echo "  ok: a hard link sees the other name's write at once"
 else
     echo "  FAIL: a hard link shows a stale size"; exit 1
+fi
 fi
 rm -f "$MNT/tmp/hl_x" "$MNT/tmp/hl_y"
 

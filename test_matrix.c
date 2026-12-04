@@ -2878,9 +2878,11 @@ static void unixpc_fs_tests(void) {
     tool_out(cmd, out, sizeof out);
     ok("fsck with no options finds slice 2 and reports no errors",
        strstr(out, "(slice 2)") && strstr(out, "errors=0"));
-    snprintf(cmd, sizeof cmd, "./mount.filsys -c %s >/dev/null 2>&1; echo rc=$?", img);
-    tool_out(cmd, out, sizeof out);
-    ok("mount -c with no options finds slice 2", strstr(out, "rc=0") != NULL);
+    if (access("./mount.filsys", X_OK) == 0) {   /* built only with FUSE */
+        snprintf(cmd, sizeof cmd, "./mount.filsys -c %s >/dev/null 2>&1; echo rc=$?", img);
+        tool_out(cmd, out, sizeof out);
+        ok("mount -c with no options finds slice 2", strstr(out, "rc=0") != NULL);
+    }
     snprintf(cmd, sizeof cmd, "./mount.filsys -o slice=1 -c %s 2>&1; echo rc=$?", img);
     tool_out(cmd, out, sizeof out);
     ok("mount -c on an empty slice fails", strstr(out, "rc=0") == NULL);
@@ -4614,6 +4616,23 @@ static const char *label_kind_of(const char *img, filsys_label_t *t) {
     return rc == 0 && t->kind ? t->kind : "";
 }
 
+/* Two files hold the same bytes. */
+static int files_same(const char *a, const char *b) {
+    FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+    int same = fa && fb;
+    while (same) {
+        int ca = getc(fa), cb = getc(fb);
+        same = ca == cb;
+        if (ca == EOF)
+            break;
+    }
+    if (fa)
+        fclose(fa);
+    if (fb)
+        fclose(fb);
+    return same;
+}
+
 /* Running the command disklabel.filsys prints for img gives img back byte
  * for byte. */
 static int label_reprint_same(const char *img) {
@@ -4626,10 +4645,13 @@ static int label_reprint_same(const char *img) {
     char *nl = strchr(p, '\n');
     if (nl)
         *nl = '\0';
-    snprintf(cmd, sizeof cmd, "./%s >/dev/null 2>&1 && cmp -s %s %s.orig; echo rc=$?; rm -f %s.orig",
-             p, img, img, img);
+    snprintf(cmd, sizeof cmd, "./%s >/dev/null 2>&1; echo rc=$?", p);
     tool_out(cmd, out, sizeof out);
-    return strstr(out, "rc=0") != NULL;
+    char orig[1024];
+    snprintf(orig, sizeof orig, "%s.orig", img);
+    int same = strstr(out, "rc=0") && files_same(img, orig);   /* not cmp(1): */
+    unlink(orig);                  /* diffutils is not in every distribution's base */
+    return same;
 }
 
 /* A blank image of `bytes` with the label `args` written on it. */

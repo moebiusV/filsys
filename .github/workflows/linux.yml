@@ -51,7 +51,10 @@ jobs:
         run: |
           ./configure CFLAGS="-g -O2 -Werror"
           make
-          make check; rc=$?; cat test-suite.log 2>/dev/null; exit $rc
+          # The shell stops at the first failure (-e): without set +e a failed
+          # check exits before its log is shown.
+          set +e
+          make check; rc=$?; cat test-suite.log test_matrix.log 2>/dev/null | grep -v "^ok "; exit $rc
 
   fuse:
     runs-on: ubuntu-latest
@@ -73,6 +76,10 @@ jobs:
           for spec in "s390x s390x-linux-gnu" "m68k m68k-linux-gnu" "armhf arm-linux-gnueabihf"; do
             set -- $spec
             tgt=$1; tri=$2
+            # qemu-user-binfmt's emulators are dynamic and look for the
+            # target's loader and libc under this prefix (the static ones of
+            # qemu-user-static found them through /etc/qemu-binfmt).
+            export QEMU_LD_PREFIX=/usr/$tri
             make distclean 2>/dev/null || true
             # PKG_CONFIG_LIBDIR=/nonexistent: the host pkg-config would find the
             # host's x86_64 fuse3, and the cross-linker can't use it.  Pointing
@@ -103,6 +110,8 @@ jobs:
           make distclean 2>/dev/null || true
           ./configure --with-fuse=fuse3 --enable-slow-tests
           make
+          set +e   # else -e exits before the log is shown
+
           make check; rc=$?; cat test.sh.log test-suite.log 2>/dev/null; exit $rc
       - name: Mount a real V7 image through FUSE (test.sh)
         run: |
@@ -112,6 +121,8 @@ jobs:
           make distclean 2>/dev/null || true
           ./configure --with-fuse=fuse3 --enable-image-tests
           make
+          set +e   # else -e exits before the log is shown
+
           make check; rc=$?; cat test.sh.log test-suite.log 2>/dev/null; exit $rc
 
   # UBSan/ASan on the FUSE-free core, plus a short libFuzzer run over the read
@@ -175,4 +186,6 @@ jobs:
         run: |
           ./configure --enable-oracle-tests
           make
+          set +e   # else -e exits before the log is shown
+
           make check; rc=$?; cat test-suite.log test_oracle.log 2>/dev/null; exit $rc

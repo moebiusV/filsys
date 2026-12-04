@@ -65,6 +65,13 @@ passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
 fired at close) runs on a real kernel — but no live image has been mounted on
 that platform in CI yet.
 
+On FreeBSD a hard link cannot be made through a mount (`ln` gives EIO,
+"Server assigned wrong inode for a hard link"): FreeBSD's fusefs wants the
+LINK reply to carry the target's own node id, and libfuse's path API, which
+mount.filsys uses, gives the new name a node of its own.  The other
+platforms take it.  It needs mount.filsys on libfuse's low-level API
+(details tbd); `test.sh` skips the check there.
+
 Windows is supported through WSL2, which runs a real Linux kernel and so takes
 the Linux fuse3 path.  macOS builds against macFUSE's fuse3 (via the
 `fuseops_macos.c` adapter) and runs `make check` in CI, but a live mount needs

@@ -1,5 +1,14 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* test_matrix.c (files_same): compare in C, not cmp(1), which
+	Fedora's, Arch's and openSUSE's containers lack.  The mount -c test
+	runs only when mount.filsys is built (FUSE).
+	* test.sh: on FreeBSD a hard link through a mount is skipped: its
+	fusefs wants the LINK reply's node id to be the target's, which
+	libfuse's path API does not give.  README.md: say so.
+	* .github/workflows/linux.yml: QEMU_LD_PREFIX for the dynamic qemu;
+	set +e before make check, so a failure's log is shown.
+
 	The causes of CI's failures since September:
 	* filsys.c, filsys_format.c: _XOPEN_SOURCE 700, not _POSIX_C_SOURCE:
 	the BSDs show S_IFDIR and the other S_IF* names only to X/Open, and
