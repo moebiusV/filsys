@@ -1154,6 +1154,13 @@ on the Internet Archive as `mwc-coherent-unix-clone`, and on GitHub as
 `gspu/Coherent`.  It is that release that makes the Coherent backend here
 possible and freely implementable.
 
+The AT&T UNIX PC (3B1) support began with **Viz** ([visionik](https://github.com/visionik)
+on GitHub), who wrote it for his own 3B1 disks and offered it in issue #1: the
+volume home block and slice table, the spare-sector and bad-block mapping, the
+68000 System V superblock, and the tests and real-disk check that proved them.
+filsys reshaped it into the disk-label layer, but the reading of those disks is
+his.
+
 **Jay Logue**'s [retro-fuse](https://github.com/jaylogue/retro-fuse) did this
 first: a FUSE driver for V6/V7/2.9BSD/2.11BSD that incorporates the *genuine*
 kernel source, lightly modernized to run in userspace, rather than
