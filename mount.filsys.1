@@ -139,8 +139,7 @@ the filesystem at block 0 is mounted.
 .BI \-o " slice= N"
 Mount slice
 .I N
-of a disk that carries a disk label (today the AT&T UNIX PC / 3B1 volume
-home block; see
+of a disk that carries a disk label (see
 .BR filsys (5)).
 Without
 .B slice=
@@ -152,6 +151,24 @@ is mounted; when several do, they are listed and one must be named.
 together with
 .B offset=
 is an error.
+.TP
+.BI \-o " label= KIND"
+Read the disk label as this kind, overriding autodetection:
+.BR unixpc ,
+.BR smi ,
+.BR bsd211 ,
+.BR vtoc ,
+.BR solaris ,
+.BR freebsd ,
+.BR dragonfly ,
+.BR openbsd ,
+.BR netbsd ,
+.BR bsd ,
+.BR mbr ,
+or
+.B none
+(no label: the flat image).  A kind not on the disk is an error.  See
+.BR disklabel.filsys (1).
 .TP
 .BI \-o " arch= NAME"
 Override the byte order the format stores its multi-byte fields in.

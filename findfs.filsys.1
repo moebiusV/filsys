@@ -9,6 +9,8 @@ findfs.filsys \- locate filesystem superblocks (partitions) on a raw disk image
 .RB [ \-i ]
 .RB [ \-S
 .IR slice ]
+.RB [ \-L
+.IR label ]
 .I image
 .SH DESCRIPTION
 A Research Unix disk (V4 through Coherent) is a set of
@@ -63,6 +65,27 @@ Also trace inode-table runs backwards to their superblocks.
 Report only slice
 .I slice
 of a labelled disk.
+.TP
+.BI \-L " label"
+Read the disk label as this kind, overriding autodetection:
+.BR unixpc ,
+.BR smi ,
+.BR bsd211 ,
+.BR vtoc ,
+.BR solaris ,
+.BR freebsd ,
+.BR dragonfly ,
+.BR openbsd ,
+.BR netbsd ,
+.BR bsd ,
+.BR mbr ,
+or
+.B none
+(no label: the image is scanned).  A kind not on the disk is an error, and
+the
+.B mount.filsys
+line printed names it
+.RB ( label= ).
 .PP
 An image that carries a disk label (see
 .BR filsys (5))

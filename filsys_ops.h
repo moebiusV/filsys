@@ -161,8 +161,15 @@ typedef struct filsys_label {
     uint32_t    bootat;                  /* read: the UNIX PC loader's first logical block */
 } filsys_label_t;
 
+/* Every function below that reads a label takes the kind the user named
+ * (`label`, or fs->label: unixpc, smi, bsd211, vtoc, solaris, freebsd,
+ * dragonfly, openbsd, netbsd, bsd, mbr, or "none" for no label), which
+ * overrides autodetection: only that kind is read, and the BSDs named are
+ * looked for in each other's MBR partitions too.  NULL: the kind is found.
+ * An unknown name is -EINVAL. */
+
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
-int filsys_label_read(int fd, filsys_label_t *out, const char **why);
+int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char **why);
 
 /* Write a label of kind `kind` (unixpc, smi, bsd211, vtoc, solaris, freebsd,
  * dragonfly, openbsd, netbsd, bsd or mbr) on fd
@@ -204,12 +211,14 @@ int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why);
  * named and a label present, every slice is probed for a filesystem of
  * `filter` (FILSYS_UNIX = any): exactly one found is chosen; none or several
  * is an error, and *why lists them.  No label leaves *slice NONE.  0 or -errno. */
-int filsys_label_pick(int fd, int filter, int *slice, const char **why);
+int filsys_label_pick(int fd, const char *label, int filter, int *slice,
+                      const char **why);
 
 /* filsys_detect on `fd`, in slice `slice` of its label (>= 0) or at byte
  * `offset` of the flat image (slice NONE).  size is the image's size. */
 int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
-                        uint64_t size, int slice, int filter, const char **why);
+                        uint64_t size, int slice, const char *label, int filter,
+                        const char **why);
 
 /* Like filsys_detect, but reads through via->io when via is non-NULL (a bound
  * slice; offset is then ignored and size is the slice's length). */
@@ -218,12 +227,12 @@ int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
                      const char **why);
 
 /* filsys_open_arch on slice `slice` of a labelled disk (>= 0), or the flat
- * image (FILSYS_SLICE_NONE).  A slice and a non-zero offset together are an
- * error.  Not part of filsys.h. */
+ * image (FILSYS_SLICE_NONE), the label being of kind `label` (NULL: found).
+ * A slice and a non-zero offset together are an error.  Not part of filsys.h. */
 int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
-                     int no_lock, const char **errmsg, int slice);
+                     int no_lock, const char **errmsg, int slice, const char *label);
 
 /* ---- image creation ------------------------------------------------------ */
 

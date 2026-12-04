@@ -177,6 +177,8 @@ typedef struct filsys_edition {
                                 * slice, label.c), or NULL.  When set, io
                                 * offsets are slice-relative and imgsize is
                                 * the slice's length. */
+    const char *label;         /* the disk-label kind the user named (label.c:
+                                * "none" for no label), or NULL: found */
     uint64_t   base;           /* byte offset of this filesystem within the file */
     uint64_t   imgsize;        /* backing file size (0 = unknown: mkfs/detect) */
     /* in-core superblock (kept in sync with block 1) */

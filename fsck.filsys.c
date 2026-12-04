@@ -98,7 +98,7 @@ static int parse_geom(const char *spec, filsys_geom_t *g, const char **errmsg)
 /* -v is optional: without it the edition is detected, as with -v unix. */
 static int usage(void) {
     fprintf(stderr,
-        "usage: fsck.filsys [-v edition] [-o block] [-S slice] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
+        "usage: fsck.filsys [-v edition] [-o block] [-S slice] [-L label] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
         "       fsck.filsys [-v edition] [-o block] -N ino image\n"
         "       fsck.filsys [-v edition] [-o block] -C ino image\n"
         "  editions: %s (default: detect)\n", filsys_editions_usage());
@@ -117,12 +117,13 @@ int main(int argc, char **argv)
     const char *arch = NULL;      /* CPU arch: overrides the edition's byte order */
     const char *geom_spec = NULL; /* -g: V8-family blocksize/freemap/byteorder */
     int slice = FILSYS_SLICE_NONE; /* -S: slice of a labelled disk */
+    const char *label = NULL;      /* -L: its kind of label, or NULL: found */
     int off_set = 0;
     const char *badfile = NULL;   /* -l: a bad-block list to add */
     int scan = 0;                 /* -c: read every block, add the unreadable */
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:S:srpfinN:C:yP:a:Fg:l:c")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:S:L:srpfinN:C:yP:a:Fg:l:c")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition("fsck.filsys", optarg);
@@ -132,6 +133,9 @@ int main(int argc, char **argv)
         case 'o':
             offblock = strtoull(optarg, NULL, 0);
             off_set = 1;
+            break;
+        case 'L':
+            label = optarg;
             break;
         case 'S': {
             char *end = NULL;
@@ -199,8 +203,8 @@ int main(int argc, char **argv)
     /* A disk label names the slices (label.c): check a named -S exists, or
      * with none named find the one slice holding a filesystem.  -o means the
      * flat image and skips the label. */
-    if (slice != FILSYS_SLICE_NONE && off_set) {
-        fprintf(stderr, "fsck.filsys: -S cannot be combined with -o\n");
+    if ((slice != FILSYS_SLICE_NONE || label) && off_set) {
+        fprintf(stderr, "fsck.filsys: -S and -L cannot be combined with -o\n");
         return 2;
     }
     if (!off_set) {
@@ -210,7 +214,7 @@ int main(int argc, char **argv)
             return 1;
         }
         const char *why = NULL;
-        int lrc = filsys_label_pick(lfd, edition, &slice, &why);
+        int lrc = filsys_label_pick(lfd, label, edition, &slice, &why);
         close(lfd);
         if (lrc) {
             fprintf(stderr, "fsck.filsys: %s: %s\n", path, why ? why : strerror(-lrc));
@@ -238,7 +242,7 @@ int main(int argc, char **argv)
         filsys_detect_t det;
         const char *why = NULL;
         int drc = filsys_detect_slice(&det, dfd, offblock * 512, sz, slice,
-                                      edition, &why);
+                                      label, edition, &why);
         close(dfd);
         if (drc != 0) {
             fprintf(stderr, "fsck.filsys: cannot determine filesystem edition for %s: %s\n",
@@ -261,7 +265,7 @@ int main(int argc, char **argv)
                 filsys_detect_t det;
                 const char *why = NULL;
                 int drc = filsys_detect_slice(&det, dfd, offblock * 512, sz, slice,
-                                              edition, &why);
+                                              label, edition, &why);
                 if (drc != 0)
                     fprintf(stderr, "fsck.filsys: warning: %s: %s\n", path,
                             why ? why : "no filesystem recognised");
@@ -435,6 +439,7 @@ int main(int argc, char **argv)
             return 1;
         }
         fs.io = &filsys_io_file;
+        fs.label = label;
         rc = filsys_label_bind(&fs, slice, &errmsg);
         if (rc) {
             close(fs.fd);

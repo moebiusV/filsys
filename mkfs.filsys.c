@@ -182,12 +182,13 @@ int main(int argc, char **argv)
     const char *geom_spec = NULL; /* -g: V8-family blocksize/freemap/byteorder */
     uint16_t m = 0, n = 0;        /* interleave (s_m/s_n); 0: the edition's default */
     int slice = FILSYS_SLICE_NONE; /* -S: a slice of a labelled disk */
+    const char *label = NULL;      /* -L: its kind of label, or NULL: found */
     const char *badfile = NULL;   /* -l: a list of bad blocks */
     int scan = 0;                 /* -c: read every block, add the unreadable */
     int off_set = 0;
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:l:c")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:L:l:c")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition("mkfs.filsys", optarg);
@@ -195,6 +196,7 @@ int main(int argc, char **argv)
                 return 1;
             break;
         case 'o': offblock = strtoull(optarg, NULL, 0); off_set = 1; break;
+        case 'L': label = optarg; break;
         case 'S': {
             char *end = NULL;
             long v = strtol(optarg, &end, 10);
@@ -215,13 +217,13 @@ int main(int argc, char **argv)
         case 'l': badfile = optarg; break;
         case 'c': scan = 1; break;
         default:
-            fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+            fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", filsys_editions_usage());
             return 1;
         }
     }
     if (optind >= argc) {
-        fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+        fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", filsys_editions_usage());
         return 1;
     }
@@ -265,6 +267,10 @@ int main(int argc, char **argv)
 
     /* A slice of a labelled disk (-S): the label says where it is and how
      * long; the image is not grown, and the size defaults to the slice. */
+    if (label && slice == FILSYS_SLICE_NONE) {
+        fprintf(stderr, "mkfs.filsys: -L names the label of the slice -S gives\n");
+        return 1;
+    }
     if (slice != FILSYS_SLICE_NONE) {
         if (off_set) {
             fprintf(stderr, "mkfs.filsys: -S cannot be combined with -o\n");
@@ -277,6 +283,7 @@ int main(int argc, char **argv)
         memset(&ed, 0, sizeof ed);
         ed.fd = fd;
         ed.io = &filsys_io_file;
+        ed.label = label;
         const char *why = NULL;
         if (filsys_label_bind(&ed, slice, &why))
             die("%s: slice %d: %s\n", path, slice, why ? why : "cannot open");
@@ -287,7 +294,7 @@ int main(int argc, char **argv)
          * cylinder's data sectors, (sectors per track, even) times heads. */
         filsys_label_t lab;
         const char *lwhy = NULL;
-        if (filsys_label_read(fd, &lab, &lwhy) == 0 && !strcmp(lab.kind, "unixpc")) {
+        if (filsys_label_read(fd, label, &lab, &lwhy) == 0 && !strcmp(lab.kind, "unixpc")) {
             if (m == 0)
                 m = lab.floppy ? 2 : 1;
             if (n == 0)

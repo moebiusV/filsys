@@ -3,12 +3,13 @@
 /* disklabel.filsys.c - print or write the disk label of a disk image.
  *
  * Usage:
- *     disklabel.filsys image
+ *     disklabel.filsys [-L kind] image
  *     disklabel.filsys -t kind [-g cyls/heads/sectors] -s slice:start[:size[:type]]... image
  *     disklabel.filsys -d description image
  *     (-b bootfile with either: the boot code, where the kind keeps it)
  *
- * With no -t it prints the label the library finds (the kinds of label.c)
+ * With no -t it prints the label the library finds (the kinds of label.c),
+ * or with -L the label of that kind, overriding autodetection,
  * and the command that would write it again.  With -t it writes a label of
  * that kind (unixpc, smi, bsd211, vtoc, solaris, freebsd, dragonfly, openbsd,
  * netbsd, bsd, mbr).  start and size are 512-byte
@@ -34,12 +35,13 @@
 #include "filsys_ops.h"
 
 static const char usage[] =
-    "usage: disklabel.filsys image\n"
+    "usage: disklabel.filsys [-L kind] image\n"
     "       disklabel.filsys -t kind [-g cyls/heads/sectors]\n"
     "                        -s slice:start[:size[:type]] ... image\n"
     "       disklabel.filsys -d iv-description image   (-d list: the descriptions)\n"
     "  -b bootfile with -t or -d: boot code, where the kind of label keeps it\n"
     "  start and size are sectors of the disk, or tracks (12t) or cylinders (3c)\n"
+    "  -L kind: read the label as this kind, not the kind found\n"
     "  kinds: unixpc smi bsd211 vtoc solaris freebsd dragonfly openbsd netbsd bsd mbr\n";
 
 static int bad(const char *what, const char *arg) {
@@ -111,7 +113,7 @@ static int parse_slice(const char *arg, filsys_label_t *t) {
     return 0;
 }
 
-static int print_label(const char *path) {
+static int print_label(const char *path, const char *label) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
@@ -119,7 +121,7 @@ static int print_label(const char *path) {
     }
     filsys_label_t t;
     const char *why = NULL;
-    int rc = filsys_label_read(fd, &t, &why);
+    int rc = filsys_label_read(fd, label, &t, &why);
     close(fd);
     if (rc) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, why ? why : "no disk label");
@@ -171,7 +173,7 @@ static int print_label(const char *path) {
 }
 
 int main(int argc, char **argv) {
-    const char *kind = NULL;
+    const char *kind = NULL, *label = NULL;
     filsys_label_t spec;
     memset(&spec, 0, sizeof spec);
     const char *slices[FILSYS_NSLICE * 2];
@@ -179,7 +181,7 @@ int main(int argc, char **argv) {
     int c;
 
     const char *desc = NULL, *bootfile = NULL;
-    while ((c = getopt(argc, argv, "t:g:s:d:b:")) != -1) {
+    while ((c = getopt(argc, argv, "t:g:s:d:b:L:")) != -1) {
         switch (c) {
         case 'b':
             bootfile = optarg;
@@ -189,6 +191,9 @@ int main(int argc, char **argv) {
             break;
         case 't':
             kind = optarg;
+            break;
+        case 'L':
+            label = optarg;
             break;
         case 'g': {
             unsigned cy, hd, se;
@@ -241,7 +246,11 @@ int main(int argc, char **argv) {
             fprintf(stderr, "disklabel.filsys: -s, -g and -b need -t or -d to write a label\n");
             return 1;
         }
-        return print_label(path);
+        return print_label(path, label);
+    }
+    if (label) {
+        fprintf(stderr, "disklabel.filsys: -L reads a label; -t names the kind written\n");
+        return 1;
     }
     for (int i = 0; i < nslices; i++)
         if (parse_slice(slices[i], &spec))
@@ -295,5 +304,5 @@ int main(int argc, char **argv) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, why ? why : "cannot write");
         return 1;
     }
-    return print_label(path);
+    return print_label(path, kind);   /* what was written, whatever else is found */
 }

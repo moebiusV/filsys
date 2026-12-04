@@ -10,7 +10,9 @@ mkfs.filsys \- construct a Research Unix filesystem in a disk image
 .I block
 |
 .B \-S
-.IR slice ]
+.I slice
+.RB [ \-L
+.IR label ]]
 .RB [ \-l
 .IR badlist ]
 .RB [ \-c ]
@@ -143,6 +145,12 @@ nor for
 .B v1
 or
 .BR pdp7 .
+.TP
+.BI \-L " label"
+With
+.BR \-S ,
+read the disk label as this kind, overriding autodetection (the kinds of
+.BR disklabel.filsys (1)).
 .TP
 .BI \-P " packing"
 Select the PDP-7 word container codec (rb09, packed18 or rim) for the image

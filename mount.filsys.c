@@ -53,7 +53,7 @@
 static void usage(const char *p) {
     fprintf(stderr,
             "usage: %s -v <%s> [-o offset=N[,version=N][,packing=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
-            "                [-o slice=N] [-r] [-f] [-d] [-F] <image> <mountpoint>\n"
+            "                [-o slice=N][,label=KIND] [-r] [-f] [-d] [-F] <image> <mountpoint>\n"
             "       %s -v <edition> [-o offset=N] -c <image>   # integrity check\n",
             p, filsys_editions_usage(), p);
 }
@@ -64,6 +64,7 @@ int main(int argc, char *argv[]) {
     uint64_t offset = 0;
     int uid = -1, gid = -1;   /* -1 = report as the mounting user */
     char *packing = NULL; /* PDP-7 word container codec (rb09|packed18|rim); strdup'd, owned */
+    char *label = NULL;   /* the disk-label kind named (label.c), or NULL: found; owned */
     char *arch = NULL;    /* CPU arch: overrides the edition's byte order (3b2/68k = BE); owned */
     filsys_geom_t geom = {0, -1, NULL}; /* V8-family -o blocksize/freemap/byteorder overrides */
     char fuse_opts[512] = ""; /* -o options passed through to FUSE (allow_other, ...) */
@@ -97,6 +98,9 @@ int main(int argc, char *argv[]) {
                     long v = strtol(tok + 6, &end, 10);
                     if (end == tok + 6 || *end || v < 0 || v >= FILSYS_NSLICE) bad = 1;
                     else slice = (int)v;
+                } else if (!strncmp(tok, "label=", 6)) {
+                    free(label);
+                    label = strdup(tok + 6);     /* copy: opts is freed below */
                 } else if (!strncmp(tok, "version=", 8)) {
                     int v = filsys_edition_by_name(tok + 8);
                     if (v < 0) bad = 1; else ver = v;
@@ -144,8 +148,8 @@ int main(int argc, char *argv[]) {
     }
     if (check && (argc - optind != 1)) { fprintf(stderr, "usage: %s -c <image>\n", argv[0]); return 2; }
     if (!check && (argc - optind != 2)) { usage(argv[0]); return 2; }
-    if (slice != FILSYS_SLICE_NONE && offset_set) {
-        fprintf(stderr, "%s: slice= cannot be combined with offset=\n", argv[0]);
+    if ((slice != FILSYS_SLICE_NONE || label) && offset_set) {
+        fprintf(stderr, "%s: slice= and label= cannot be combined with offset=\n", argv[0]);
         return 2;
     }
     const char *image = argv[optind];
@@ -161,7 +165,7 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         const char *why = NULL;
-        int lrc = filsys_label_pick(lfd, ver, &slice, &why);
+        int lrc = filsys_label_pick(lfd, label, ver, &slice, &why);
         close(lfd);
         if (lrc) {
             fprintf(stderr, "%s: %s: %s\n", argv[0], image, why ? why : strerror(-lrc));
@@ -186,7 +190,7 @@ int main(int argc, char *argv[]) {
         }
         filsys_detect_t det;
         const char *why = NULL;
-        int drc = filsys_detect_slice(&det, dfd, offset, sz, slice, ver, &why);
+        int drc = filsys_detect_slice(&det, dfd, offset, sz, slice, label, ver, &why);
         close(dfd);
         if (drc != 0) {
             fprintf(stderr, "%s: cannot determine filesystem edition for %s: %s\n",
@@ -217,7 +221,7 @@ int main(int argc, char *argv[]) {
         }
         filsys_detect_t det;
         const char *why = NULL;
-        int drc = filsys_detect_slice(&det, dfd, offset, sz, slice, ver, &why);
+        int drc = filsys_detect_slice(&det, dfd, offset, sz, slice, label, ver, &why);
         close(dfd);
         if (drc != 0) {
             if (readonly || check)
@@ -236,8 +240,9 @@ int main(int argc, char *argv[]) {
     int rc = filsys_open_disk(&k, det_ver, image, readonly || check, offset,
                               uid >= 0 ? (uid_t)uid : getuid(),
                               gid >= 0 ? (gid_t)gid : getgid(), packing, arch,
-                              force, &geom, no_lock, &errmsg, slice);
+                              force, &geom, no_lock, &errmsg, slice, label);
     free(packing);
+    free(label);
     free(arch);
     free(geom.byteorder);
     if (rc) {

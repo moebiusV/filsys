@@ -4,6 +4,8 @@
 disklabel.filsys \- print or write the disk label of a disk image
 .SH SYNOPSIS
 .B disklabel.filsys
+.RB [ \-L
+.IR kind ]
 .I image
 .br
 .B disklabel.filsys
@@ -83,10 +85,17 @@ sectors as
 .I N
 for each slice.
 .SH KINDS
-The kind of a label on a disk is found, never named: each is recognised by
+The kind of a label on a disk is found by itself: each is recognised by
 its magic numbers and checksum, and the labels that live inside an MBR
 partition by that partition's system id.  The kinds are tried in the order
-below.  Every
+below.  It can always be named instead:
+.B \-L
+here, and
+.B \-L
+or
+.B label=
+in the other tools, override autodetection and read the disk as that kind
+only (the MBR under a BSD label, or a FreeBSD disk as NetBSD's).  Every
 .I start
 is a sector of the disk, whatever the label stores (cylinders, sectors of
 its MBR partition, or bytes); the writer converts.  Over a label of the same
@@ -198,6 +207,24 @@ The PC master boot record (fdisk table), when no label of the kinds above is
 in it.  Slices 1 to 4 are its four entries; the type is the system id
 (default 99, UNIX System V).
 .SH OPTIONS
+.TP
+.BI \-L " kind"
+Print the label as this kind, not the kind found: only that kind is read,
+and its absence is an error.  A BSD kind named is looked for in the other
+BSDs' MBR partitions too (an old NetBSD or 386BSD disk in FreeBSD's 0xA5
+is read with
+.B \-L netbsd
+so that its offsets are taken as the disk's).
+.B none
+names no label.  The other tools take the same kinds:
+.BR "mount.filsys \-o label=" \fIkind\fR,
+and
+.B \-L
+for
+.BR fsck.filsys ,
+.B findfs.filsys
+and
+.BR mkfs.filsys .
 .TP
 .BI \-t " kind"
 Write a label of this kind.
@@ -365,6 +392,15 @@ and a SPARC disk with a slice of 100 cylinders:
 .RS
 disklabel.filsys \-t openbsd \-s 0:128:2000000 \-s 1:2000128: disk.img
 disklabel.filsys \-t smi \-g 1000/16/63 \-s 0:1c:100c \-s 1:101c: sun.img
+.RE
+.fi
+.PP
+The MBR under OpenBSD's label, and a FreeBSD disk read as NetBSD's:
+.PP
+.nf
+.RS
+disklabel.filsys \-L mbr miniroot77.img
+disklabel.filsys \-L netbsd old386bsd.img
 .RE
 .fi
 .SH SEE ALSO

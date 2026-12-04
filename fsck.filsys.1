@@ -10,6 +10,8 @@ fsck.filsys \- filesystem storage and directory consistency check
 .IR block ]
 .RB [ \-S
 .IR slice ]
+.RB [ \-L
+.IR label ]
 .RB [ \-s ]
 .RB [ \-r ]
 .RB [ \-p ]
@@ -205,6 +207,24 @@ is checked.
 together with
 .B \-o
 is an error.
+.TP
+.BI \-L " label"
+Read the disk label as this kind, overriding autodetection:
+.BR unixpc ,
+.BR smi ,
+.BR bsd211 ,
+.BR vtoc ,
+.BR solaris ,
+.BR freebsd ,
+.BR dragonfly ,
+.BR openbsd ,
+.BR netbsd ,
+.BR bsd ,
+.BR mbr ,
+or
+.B none
+(no label: the flat image).  A kind not on the disk is an error.  See
+.BR disklabel.filsys (1).
 .TP
 .BI \-P " packing"
 Select the PDP-7 word container codec: rb09 (the default simh 4-byte-slot

@@ -163,15 +163,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             }
         }
         int slice = FILSYS_SLICE_NONE;
-        if (filsys_label_pick(rfd, FILSYS_UNIX, &slice, &why) == 0 &&
+        if (filsys_label_pick(rfd, NULL, FILSYS_UNIX, &slice, &why) == 0 &&
             slice != FILSYS_SLICE_NONE &&
-            filsys_detect_slice(&det, rfd, 0, (uint64_t)size, slice, FILSYS_UNIX,
+            filsys_detect_slice(&det, rfd, 0, (uint64_t)size, slice, NULL, FILSYS_UNIX,
                                 &why) == 0) {
             filsys_geom_t geom = { det.blocksize, det.freemap, det.byteorder };
             filsys_t *fs = NULL;
             const char *errmsg = NULL;
             if (filsys_open_disk(&fs, det.edition, tmpl, 1, 0, 0, 0, det.packing,
-                                 NULL, 0, &geom, 1, &errmsg, slice) == 0) {
+                                 NULL, 0, &geom, 1, &errmsg, slice, NULL) == 0) {
                 filsys_check_t rep;
                 (void)filsys_invariants(fs, &rep);
                 filsys_close(fs);

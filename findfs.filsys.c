@@ -228,29 +228,32 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
 /* A labelled disk: report what each slice the label names holds, and the line
  * that mounts it.  Returns -1 when the image has no label (scan it instead),
  * else the exit status. */
-static int findfs_label(const char *image, int only, int filter, int verbose) {
+static int findfs_label(const char *image, const char *label, int only, int filter,
+                        int verbose) {
     int fd = open(image, O_RDONLY);
     if (fd < 0) { perror(image); return 1; }
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
     ed.fd = fd;
     ed.io = &filsys_io_file;
+    ed.label = label;
     const char *kind = NULL, *why = NULL;
     int mask = filsys_label_slices(&ed, &kind, &why);
-    if (mask == -ENOENT && only == FILSYS_SLICE_NONE) {
+    if (mask == -ENOENT && only == FILSYS_SLICE_NONE &&
+        (!label || !strcmp(label, "none"))) {
         close(fd);
         return -1;
     }
     if (mask < 0) {
         fprintf(stderr, "findfs.filsys: %s: %s\n", image,
-                mask == -ENOENT ? "-S given, but the image has no disk label"
-                                : why ? why : "bad disk label");
+                mask == -ENOENT && !label ? "-S given, but the image has no disk label"
+                                          : why ? why : "bad disk label");
         close(fd);
         return 1;
     }
     filsys_label_t lab;
     const char *lwhy = NULL;
-    int floppy = filsys_label_read(fd, &lab, &lwhy) == 0 && lab.floppy;
+    int floppy = filsys_label_read(fd, label, &lab, &lwhy) == 0 && lab.floppy;
     printf("%s disk label%s\n", kind, floppy ? " (floppy)" : "");
     int found = 0;
     for (int s = 0; s < FILSYS_NSLICE; s++) {
@@ -258,7 +261,7 @@ static int findfs_label(const char *image, int only, int filter, int verbose) {
             continue;
         filsys_detect_t det;
         why = NULL;
-        if (filsys_detect_slice(&det, fd, 0, 0, s, filter, &why) != 0) {
+        if (filsys_detect_slice(&det, fd, 0, 0, s, label, filter, &why) != 0) {
             if (verbose)
                 printf("slice %d  REJECTED: %s\n", s, why ? why : "no filesystem");
             continue;
@@ -267,7 +270,8 @@ static int findfs_label(const char *image, int only, int filter, int verbose) {
         printf("found a %s filesystem in slice %d", name, s);
         if (det.byteorder)
             printf(" (%s)", det.byteorder);
-        printf("\n  mount.filsys -v %s -o slice=%d %s /mnt\n", name, s, image);
+        printf("\n  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
+               label ? ",label=" : "", label ? label : "", image);
         found++;
     }
     close(fd);
@@ -278,8 +282,9 @@ int main(int argc, char **argv) {
     int stride = 1, backtrace = 0, edition_filter = -1, verbose = 0;
     const char *image = NULL;
     int only = FILSYS_SLICE_NONE;
+    const char *label = NULL;      /* -L: the kind of label, or NULL: found */
     int c;
-    while ((c = getopt(argc, argv, "v:s:iVS:")) != -1) {
+    while ((c = getopt(argc, argv, "v:s:iVS:L:")) != -1) {
         switch (c) {
         case 'v':
             edition_filter = filsys_parse_edition("findfs.filsys", optarg);
@@ -289,6 +294,7 @@ int main(int argc, char **argv) {
         case 's': stride = atoi(optarg); break;
         case 'i': backtrace = 1; break;
         case 'V': verbose = 1; break;
+        case 'L': label = optarg; break;
         case 'S': {
             char *end = NULL;
             long v = strtol(optarg, &end, 10);
@@ -300,19 +306,19 @@ int main(int argc, char **argv) {
             break;
         }
         default:
-            fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] <image>\n"
+            fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
                             "  editions: %s\n", filsys_editions_usage());
             return 2;
         }
     }
     if (optind >= argc || stride < 1) {
-        fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] <image>\n"
+        fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
                         "  editions: %s\n", filsys_editions_usage());
         return 2;
     }
     image = argv[optind];
 
-    int lrc = findfs_label(image, only,
+    int lrc = findfs_label(image, label, only,
                            edition_filter < 0 ? FILSYS_UNIX : edition_filter, verbose);
     if (lrc >= 0)
         return lrc;

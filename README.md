@@ -205,7 +205,9 @@ ran on many CPUs and left byte order to the architecture.  Recognised names:
 
 Most disks filsys reads have no label: their partition table was compiled into
 the kernel, and `offset=` says where a filesystem starts.  A disk that carries
-a label is read through it, and the kind of label is found, never named.
+a label is read through it.  The kind of label is found by itself, and can
+always be named instead (`-L kind`, or `mount.filsys -o label=kind`; `none`
+for no label), which overrides autodetection.
 These kinds are known: the AT&T UNIX PC / 3B1 volume home block, the Sun SMI
 label, the 2.11BSD disklabel, the SVR4 i386 VTOC, the Solaris x86 VTOC, the
 FreeBSD, OpenBSD and NetBSD disklabels in their MBR partitions, DragonFly's

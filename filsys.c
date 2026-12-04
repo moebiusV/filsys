@@ -299,7 +299,7 @@ static void open_discard(filsys_t *fs, const filsys_desc_t *fmt) {
 int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
-                     int no_lock, const char **errmsg, int slice) {
+                     int no_lock, const char **errmsg, int slice, const char *label) {
     int sliced = slice != FILSYS_SLICE_NONE;
     if (sliced && offset != 0) {
         if (errmsg)
@@ -353,6 +353,7 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
             return rc;
         }
         fs->fs->io = &filsys_io_file;
+        fs->fs->label = label;
         rc = filsys_label_bind(fs->fs, slice, errmsg);
         if (rc) {
             close(fs->fs->fd);
@@ -417,7 +418,7 @@ int filsys_open_arch(filsys_t **out, int edition, const char *path, int readonly
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg) {
     return filsys_open_disk(out, edition, path, readonly, offset, uid, gid,
-                            packing, arch, force, geom, no_lock, errmsg, FILSYS_SLICE_NONE);
+                            packing, arch, force, geom, no_lock, errmsg, FILSYS_SLICE_NONE, NULL);
 }
 
 int filsys_open(filsys_t **out, int edition, const char *path, int readonly,

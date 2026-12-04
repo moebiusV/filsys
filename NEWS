@@ -2,21 +2,28 @@ filsys 4.3.0 (unreleased)
 =========================
 
 - disklabel.filsys and the label layer read and write every common UNIX disk
-  label, each found with no kind named: the Sun SMI label (SPARC), the
+  label, each found by itself: the Sun SMI label (SPARC), the
   Solaris and illumos x86 VTOC in its fdisk partition (0xBF, or 0x82 when a
   VTOC is in it), the FreeBSD (0xA5), OpenBSD (0xA6, 48-bit) and NetBSD
   (0xA9) disklabels in their MBR partitions, DragonFly's disklabel64 (0x6C,
   CRC-32), and the 4.4BSD disklabel on a disk with no MBR, found anywhere in
   the first 16 sectors in either byte order (386BSD, dedicated FreeBSD
   disks, BSD floppies, the VAX, hp300, pmax and Alpha ports).  Up to 22
-  slices.  Over a label of the same kind every field the command does not
+  slices.
+- The kind of label can always be named, overriding autodetection:
+  disklabel.filsys -L, fsck.filsys -L, findfs.filsys -L, mkfs.filsys -L
+  (with -S), and mount.filsys -o label=.  Only that kind is read; a BSD
+  named is looked for in the other BSDs' MBR partitions too (an old NetBSD
+  disk in 0xA5 read as netbsd); none ignores the label.
+- Over a label of the same kind every field the command does not
   give is kept, and a new nested label goes into the MBR partition of its
   kind already on the disk, keeping the other entries.
 - Proven on real install images (OpenBSD 7.7 amd64, i386 and sparc64;
   NetBSD 11.1 amd64 and sparc; FreeBSD 14.5 i386; DragonFly 6.4.2): each
   label is found with no options, its slice a holds a UFS superblock where
   the label says, and the command disklabel.filsys prints writes the image
-  back byte for byte (test_matrix, FILSYS_LABEL_IMAGES).  OpenBSD's amd64
+  back byte for byte (test_matrix, with FILSYS_LABEL_IMAGES naming prebsd's
+  images/ after `prebsd -f disk-labels`).  OpenBSD's amd64
   miniroot, its label zeroed and written new by disklabel.filsys, boots in
   qemu to the installer.  No Solaris x86 disk was at hand: that kind is
   tested on disks filsys makes.

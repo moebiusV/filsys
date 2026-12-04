@@ -1,5 +1,17 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c (named_kind, bsd_named): the kind of label can be named,
+	overriding autodetection; "none" is no label.  (find_kind)
+	(filsys_label_read, filsys_label_pick, filsys_detect_slice): take it.
+	* filsys_common.h (filsys_edition_t): label.
+	* filsys_ops.h, filsys.c (filsys_open_disk): a label argument.
+	* mount.filsys.c: -o label=.  fsck.filsys.c, findfs.filsys.c,
+	mkfs.filsys.c, disklabel.filsys.c: -L.
+	* test_matrix.c (label_named_tests): new.
+	* disklabel.filsys.1, filsys.5, mount.filsys.1, fsck.filsys.1,
+	findfs.filsys.1, mkfs.filsys.1, README.md, NEWS: the kind can always be
+	named; "found, never named" was wrong.
+
 	* label.c (smi_table, solaris_table, bsd44_parse, bsd_in_mbr)
 	(freebsd_table, openbsd_table, netbsd_table, bsd_table)
 	(dragonfly_table, mbr_find, crc32_iso): new kinds: the Sun SMI label,

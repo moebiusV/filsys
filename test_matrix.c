@@ -2464,7 +2464,7 @@ static void unixpc_badblock_tests(void) {
         int pfd = made ? open(img, O_RDONLY) : -1;
         int sl = FILSYS_SLICE_NONE;
         const char *pw = NULL;
-        int prc = pfd >= 0 ? filsys_label_pick(pfd, 0, &sl, &pw) : 0;
+        int prc = pfd >= 0 ? filsys_label_pick(pfd, NULL, 0, &sl, &pw) : 0;
         ok("an unbindable label says why, with no slice named",
            prc < 0 && pw && strstr(pw, "share one alternate"));
         if (pfd >= 0)
@@ -2742,7 +2742,7 @@ static void unixpc_fs_tests(void) {
     filsys_t *dummy = NULL;
     ok("slice= rejects offset",
        filsys_open_disk(&dummy, FILSYS_SVR2, img, 1, 512, 0, 0, NULL, NULL, 0, NULL,
-                        0, &err, 2) == -EINVAL);
+                        0, &err, 2, NULL) == -EINVAL);
 
     if (mkfs_sysv_be(flat, 80) || seed_names(flat)) {
         ok("unixpc fixture", 0);
@@ -2821,7 +2821,7 @@ static void unixpc_fs_tests(void) {
 
     filsys_t *fs = NULL;
     int rc = filsys_open_disk(&fs, FILSYS_SVR2, img, 1, 0, 0, 0, NULL, NULL, 0, NULL,
-                              0, &err, 2);
+                              0, &err, 2, NULL);
     ok("open read-only through slice 2", rc == 0 && fs);
     if (rc == 0) {
         /* /pad spans blocks past both spares: every byte comes back */
@@ -2952,7 +2952,7 @@ static void unixpc_rw_tests(void) {
     const char *err = NULL;
     filsys_t *fs = NULL;
     int rc = filsys_open_disk(&fs, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
-                              0, &err, 2);
+                              0, &err, 2, NULL);
     ok("unixpc read-write open", rc == 0);
     if (rc == 0) {
         char payload[] = "hello unixpc";
@@ -2969,7 +2969,7 @@ static void unixpc_rw_tests(void) {
         if (pid == 0) {
             filsys_t *fs2 = NULL;
             _exit(filsys_open_disk(&fs2, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0,
-                                   NULL, 0, &err, 2) == -EBUSY ? 0 : 1);
+                                   NULL, 0, &err, 2, NULL) == -EBUSY ? 0 : 1);
         }
         int stt = 0;
         if (pid > 0)
@@ -2980,7 +2980,7 @@ static void unixpc_rw_tests(void) {
         filsys_t *other = NULL;
         ok("two slices both succeed",
            filsys_open_disk(&other, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0,
-                            NULL, 0, &err, 1) == 0);
+                            NULL, 0, &err, 1, NULL) == 0);
         if (other)
             filsys_close(other);
         filsys_close(fs);
@@ -3047,7 +3047,7 @@ static void unixpc_image_env(void) {
     const char *err = NULL;
     filsys_t *fs = NULL;
     if (filsys_open_disk(&fs, FILSYS_SVR2, path, 1, 0, 0, 0, NULL, NULL, 0, NULL,
-                         0, &err, 2)) {
+                         0, &err, 2, NULL)) {
         ok("unixpc image filesystem", 0);
         return;
     }
@@ -3192,7 +3192,7 @@ static void unixpc_mkfs_one(const char *what, const char *img, uint16_t cyls,
     const char *err = NULL;
     int wrote = 0;
     if (filsys_open_disk(&fs, FILSYS_SVR2, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
-                         1, &err, slice) == 0) {
+                         1, &err, slice, NULL) == 0) {
         uint32_t fino = 0;
         static const char text[] = "written through the slice map\n";
         wrote = filsys_create(fs, "/hello", 0644, 0, 0, &fino) == 0 &&
@@ -3210,7 +3210,7 @@ static void unixpc_mkfs_one(const char *what, const char *img, uint16_t cyls,
     fs = NULL;
     char back[64] = "";
     if (filsys_open_disk(&fs, FILSYS_SVR2, img, 1, 0, 0, 0, NULL, NULL, 0, NULL,
-                         1, &err, slice) == 0) {
+                         1, &err, slice, NULL) == 0) {
         (void)filsys_read(fs, "/hello", back, sizeof back - 1, 0);
         filsys_close(fs);
     }
@@ -3289,7 +3289,7 @@ static void boot_code_tests(void) {
         if (good && !strncmp(c[k].args, "-d", 2)) {
             filsys_label_t lab;
             const char *why = NULL;
-            good = filsys_label_read(fdi, &lab, &why) == 0 && lab.floppy == (c[k].args[3] == 'F');
+            good = filsys_label_read(fdi, NULL, &lab, &why) == 0 && lab.floppy == (c[k].args[3] == 'F');
             uint32_t spt = lab.sects, bpt = spt / 2, first = bo_get32be(d + 96) ? 2 : 1;
             good = good && bo_get32be(d + 90) == first &&
                    bo_get16be(d + 94) == (c[k].n + 1023) / 1024 &&
@@ -3412,7 +3412,7 @@ static void unixpc_floppy_tests(void) {
                  pread(fdi, sb, sizeof sb, (off_t)fd[k].sects * 512 + 512) == (ssize_t)sizeof sb;
         filsys_label_t lab;
         const char *why = NULL;
-        int isfd = fdi >= 0 && filsys_label_read(fdi, &lab, &why) == 0 && lab.floppy;
+        int isfd = fdi >= 0 && filsys_label_read(fdi, NULL, &lab, &why) == 0 && lab.floppy;
         if (fdi >= 0)
             close(fdi);
         uint32_t blocks = (40u * fd[k].heads - 1) * fd[k].sects / 2;   /* track 1 on, 1K */
@@ -3495,7 +3495,7 @@ static void unixpc_floppy_tests(void) {
     uint8_t vhb[16];
     ok("a 17-sector Winchester label is not a floppy, not named Floppy, and has iv's "
        "empty bad-block table at block 1",
-       fdi >= 0 && filsys_label_read(fdi, &lab, &why) == 0 && !lab.floppy &&
+       fdi >= 0 && filsys_label_read(fdi, NULL, &lab, &why) == 0 && !lab.floppy &&
        pread(fdi, vhb, sizeof vhb, 0) == (ssize_t)sizeof vhb && memcmp(vhb + 8, "Floppy", 6) &&
        bo_get32be(vhb) == UNIXPC_MAGIC);
     uint8_t h[1024], b[8];
@@ -3543,7 +3543,7 @@ static void label_e2e(const char *what, const char *img, uint64_t bytes,
     int wrote = 0;
     static const char text[] = "through the label\n";
     if (filsys_open_disk(&fs, edition, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
-                         1, &err, slice) == 0) {
+                         1, &err, slice, NULL) == 0) {
         uint32_t ino = 0;
         wrote = filsys_create(fs, "/f", 0644, 0, 0, &ino) == 0 &&
                 filsys_write(fs, "/f", text, sizeof text - 1, 0) == (ssize_t)(sizeof text - 1);
@@ -3552,7 +3552,7 @@ static void label_e2e(const char *what, const char *img, uint64_t bytes,
     char back[64] = "";
     fs = NULL;
     if (filsys_open_disk(&fs, edition, img, 1, 0, 0, 0, NULL, NULL, 0, NULL,
-                         1, &err, slice) == 0) {
+                         1, &err, slice, NULL) == 0) {
         (void)filsys_read(fs, "/f", back, sizeof back - 1, 0);
         filsys_close(fs);
     }
@@ -3581,7 +3581,7 @@ static void label_protect_test(void) {
     ok("bsd211 label written by the library", rc == 0);
     filsys_label_t rd;
     ok("bsd211 label reads back: a 0..100, b 100..200",
-       rc == 0 && filsys_label_read(fd, &rd, &why) == 0 && !strcmp(rd.kind, "bsd211") &&
+       rc == 0 && filsys_label_read(fd, NULL, &rd, &why) == 0 && !strcmp(rd.kind, "bsd211") &&
        rd.mask == 3 && rd.size[0] == 100 && rd.start[1] == 100 && rd.size[1] == 100);
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
@@ -3594,7 +3594,7 @@ static void label_protect_test(void) {
     ok("a write beside it lands", bound && ed.io->write(&ed, z, 512, 1024) == 0);
     ok("a write past the slice is refused", bound && ed.io->write(&ed, z, 512, 100 * 512) != 0);
     filsys_io_release(&ed);
-    ok("the label survives", filsys_label_read(fd, &rd, &why) == 0);
+    ok("the label survives", filsys_label_read(fd, NULL, &rd, &why) == 0);
 
     spec.start[1] = 150;  spec.size[1] = 100;
     ok("a slice past the disk is refused before writing",
@@ -4605,7 +4605,7 @@ static const char *label_kind_of(const char *img, filsys_label_t *t) {
         t = &mine;
     int fd = open(img, O_RDONLY);
     const char *why = NULL;
-    int rc = fd >= 0 ? filsys_label_read(fd, t, &why) : -1;
+    int rc = fd >= 0 ? filsys_label_read(fd, NULL, t, &why) : -1;
     if (fd >= 0)
         close(fd);
     return rc == 0 && t->kind ? t->kind : "";
@@ -4659,7 +4659,7 @@ static int label_corrupt_refused(const char *img, uint64_t off) {
     good = good && pwrite(fd, &b, 1, (off_t)off) == 1;
     filsys_label_t t;
     const char *why = NULL;
-    good = good && filsys_label_read(fd, &t, &why) == -EINVAL && why;
+    good = good && filsys_label_read(fd, NULL, &t, &why) == -EINVAL && why;
     if (fd >= 0)
         close(fd);
     return good;
@@ -4670,6 +4670,62 @@ static int label_corrupt_refused(const char *img, uint64_t off) {
  * disklabel64: each written from nothing, found with no kind named, used
  * for a filesystem, written again to the same bytes, and refused when its
  * checksum is wrong. */
+/* The kind named by the user overrides autodetection, in the library and
+ * in every tool: a FreeBSD disk read as NetBSD's (offsets taken as sectors
+ * of the disk) or as its MBR, a kind that is not there refused, "none" the
+ * flat image. */
+static void label_named_tests(char *cmd, size_t ncmd, char *out, size_t nout) {
+    const char *img = "test_matrix_lf_named.img";
+    int good = label_blank(img, 8 << 20, "-t freebsd -s 0:100:6000 -s 1:7000:");
+    snprintf(cmd, ncmd, "./mkfs.filsys -v v7 -S 0 -L freebsd %s >/dev/null 2>&1; echo rc=$?",
+             img);
+    tool_out(cmd, out, nout);
+    good = good && strstr(out, "rc=0");
+    ok("named label: mkfs.filsys -L freebsd -S 0", good);
+
+    filsys_label_t t, f;
+    const char *why = NULL;
+    int fd = open(img, O_RDONLY);
+    int rf = fd >= 0 ? filsys_label_read(fd, "freebsd", &f, &why) : -1;
+    int rn = fd >= 0 ? filsys_label_read(fd, "netbsd", &t, &why) : -1;
+    ok("named label: a FreeBSD label read as netbsd takes its offsets as the disk's",
+       good && rf == 0 && rn == 0 && !strcmp(t.kind, "netbsd") && f.start[0] == 100 &&
+       t.start[0] == 100 - f.base && t.base == f.base);
+    int rm = fd >= 0 ? filsys_label_read(fd, "mbr", &t, &why) : -1;
+    ok("named label: the same disk read as its MBR",
+       rm == 0 && !strcmp(t.kind, "mbr") && t.start[1] == f.base && t.type[1] == 0xA5);
+    why = NULL;
+    int rs = fd >= 0 ? filsys_label_read(fd, "smi", &t, &why) : 0;
+    ok("named label: a kind that is not on the disk is refused",
+       rs == -ENOENT && why && strstr(why, "no smi disk label"));
+    why = NULL;
+    int rb = fd >= 0 ? filsys_label_read(fd, "bogus", &t, &why) : 0;
+    ok("named label: an unknown kind is refused", rb == -EINVAL && why);
+    int sl = FILSYS_SLICE_NONE;
+    int rp = fd >= 0 ? filsys_label_pick(fd, "none", FILSYS_UNIX, &sl, &why) : -1;
+    int rq = fd >= 0 ? filsys_label_read(fd, "none", &t, &why) : 0;
+    ok("named label: none is the flat image, the label ignored",
+       rp == 0 && sl == FILSYS_SLICE_NONE && rq == -ENOENT);
+    if (fd >= 0)
+        close(fd);
+
+    snprintf(cmd, ncmd, "./fsck.filsys -n -L freebsd %s 2>&1; "
+             "./fsck.filsys -n -L smi %s 2>&1; echo rc=$?", img, img);
+    tool_out(cmd, out, nout);
+    ok("named label: fsck.filsys -L reads that kind, and refuses one not there",
+       strstr(out, "(slice 0)") && strstr(out, "errors=0") &&
+       strstr(out, "no smi disk label") && strstr(out, "rc=1"));
+    snprintf(cmd, ncmd, "./findfs.filsys -L freebsd %s 2>&1", img);
+    tool_out(cmd, out, nout);
+    ok("named label: findfs.filsys -L gives the kind to mount.filsys",
+       strstr(out, "-o slice=0,label=freebsd") != NULL);
+    snprintf(cmd, ncmd, "./disklabel.filsys -L mbr %s 2>&1", img);
+    tool_out(cmd, out, nout);
+    ok("named label: disklabel.filsys -L mbr prints the MBR under the label",
+       strstr(out, ": mbr disk label") && strstr(out, "-t mbr"));
+    unlink(img);
+}
+
 static void label_family_tests(void) {
     static const struct {
         const char *kind, *args;
@@ -4700,10 +4756,12 @@ static void label_family_tests(void) {
         unlink(img);
     }
 
+    char cmd[512], out[2048];
+    label_named_tests(cmd, sizeof cmd, out, sizeof out);
+
     /* A slice and the raw partition holding it from the same sector: the
      * filesystem is found once, in the slice. */
     const char *img2 = "test_matrix_lf_raw.img";
-    char cmd[512], out[2048];
     int good = label_blank(img2, 8 << 20, "-t bsd -s 0:16:8000 -s 2:16:16368");
     snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 -S 0 %s >/dev/null 2>&1 && "
              "./fsck.filsys -n %s 2>&1", img2, img2);
@@ -4791,9 +4849,11 @@ static void label_family_tests(void) {
     unlink(img2);
 
     /* Real disks, when FILSYS_LABEL_IMAGES names a directory holding them
-     * (prebsd/images/labels): each label is found with no kind named, its
-     * slice a holds a UFS superblock where the label says, and its printed
-     * command writes it again byte for byte (on a copy). */
+     * (prebsd's images/, fetched by `prebsd -f disk-labels`): each label is
+     * found with no kind named, its slice a holds a UFS superblock where the
+     * label says, and its printed command writes it again byte for byte (on
+     * a copy).  NetBSD's i386 floppy has no label (a 0x82564557 in its boot
+     * code, without d_magic2). */
     const char *dir = getenv("FILSYS_LABEL_IMAGES");
     if (!dir)
         return;
@@ -4802,22 +4862,28 @@ static void label_family_tests(void) {
         uint64_t a, sb;          /* slice a's sector; the superblock's byte in it */
         uint32_t magic;
     } r[] = {
-        { "openbsd77-amd64/miniroot77.img", "openbsd", 1024, 8192 + 1372, 0x011954 },
-        { "openbsd77-i386/floppy77.img", "bsd", 0, 8192 + 1372, 0x011954 },
-        { "openbsd77-sparc64/miniroot77.img", "smi", 0, 8192 + 1372, 0x54190100 },
-        { "netbsd111-sparc/boot.fs", "smi", 0, 8192 + 1372, 0x54190100 },
-        { "netbsd111-amd64/NetBSD-11.1-amd64-bios-install.img", "netbsd", 2048, 8192 + 1372,
-          0x19012038 },
-        { "freebsd145-i386/FreeBSD-14.5-RELEASE-i386-mini-memstick.img", "freebsd", 17,
-          65536 + 1372, 0x19540119 },
-        { "dragonfly642/dfly-x86_64-6.4.2_REL.img", "dragonfly", 260096, 8192 + 1372,
-          0x011954 },
+        { "label-openbsd77-amd64.img", "openbsd", 1024, 8192 + 1372, 0x011954 },
+        { "label-openbsd77-i386.img", "bsd", 0, 8192 + 1372, 0x011954 },
+        { "label-openbsd77-sparc64.img", "smi", 0, 8192 + 1372, 0x54190100 },
+        { "label-netbsd111-sparc.img", "smi", 0, 8192 + 1372, 0x54190100 },
+        { "label-netbsd111-amd64.img", "netbsd", 2048, 8192 + 1372, 0x19012038 },
+        { "label-freebsd145-i386.img", "freebsd", 17, 65536 + 1372, 0x19540119 },
+        { "label-dragonfly642.img", "dragonfly", 260096, 8192 + 1372, 0x011954 },
+        { "label-netbsd111-i386.img", NULL, 0, 0, 0 },
     };
     for (size_t i = 0; i < sizeof r / sizeof r[0]; i++) {
         char path[1024], copy[] = "test_matrix_lf_real.img";
         snprintf(path, sizeof path, "%s/%s", dir, r[i].file);
         if (access(path, R_OK))
             continue;
+        if (!r[i].kind) {
+            snprintf(what, sizeof what, "real %s: no label", r[i].file);
+            fd = open(path, O_RDONLY);
+            ok(what, fd >= 0 && filsys_label_read(fd, NULL, &t, NULL) == -ENOENT);
+            if (fd >= 0)
+                close(fd);
+            continue;
+        }
         snprintf(what, sizeof what, "real %s: the %s label, slice a's superblock", r[i].file,
                  r[i].kind);
         uint8_t m[4];
@@ -4834,6 +4900,19 @@ static void label_family_tests(void) {
         snprintf(what, sizeof what, "real %s: written again byte for byte", r[i].file);
         ok(what, label_reprint_same(copy));
         unlink(copy);
+        /* Named, the MBR under a label in an MBR partition is read instead. */
+        if (t.base) {
+            filsys_label_t mb;
+            fd = open(path, O_RDONLY);
+            int rm = fd >= 0 ? filsys_label_read(fd, "mbr", &mb, NULL) : -1;
+            int hit = 0;
+            for (int s = 1; rm == 0 && s <= 4; s++)
+                hit |= (mb.mask & (1 << s)) && mb.start[s] == t.base;
+            if (fd >= 0)
+                close(fd);
+            snprintf(what, sizeof what, "real %s: named mbr, the MBR under it", r[i].file);
+            ok(what, rm == 0 && hit);
+        }
     }
 }
 

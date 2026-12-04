@@ -664,8 +664,15 @@ label, the 2.11BSD disklabel, the SVR4 VTOC, the Solaris x86 VTOC, the
 FreeBSD disklabel, DragonFly's disklabel64, the OpenBSD and NetBSD
 disklabels, the 4.4BSD disklabel on a disk with no MBR, and the PC MBR.
 Each is recognised by its magic numbers and checksum, and those inside an
-MBR partition by that partition's system id as well; none is named by the
-user.  When no slice of a label holds a filesystem, the flat image is
+MBR partition by that partition's system id as well.  The user can always
+name the kind instead
+.RB ( "mount.filsys \-o label=" \fIkind\fR,
+.B \-L
+in the other tools): then only that kind is read, a BSD kind is looked for
+in the other BSDs' MBR partitions too, a kind not on the disk is an error,
+and
+.B none
+reads the flat image, the label ignored.  When no slice of a label holds a filesystem, the flat image is
 tried, since a filesystem's own boot block can look like an MBR.  When two
 slices hold the same filesystem because one starts where the other does and
 encloses it (a BSD raw partition, a VTOC backup slice), the smaller is

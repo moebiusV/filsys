@@ -568,19 +568,29 @@ static int bsd_in_mbr(filsys_edition_t *fs, filsys_label_t *t, const uint8_t *ty
     return 0;
 }
 
+/* Found, a BSD's label is looked for in its own MBR partition only.  Named
+ * by the user, it is looked for there first and then in the other BSDs'
+ * (an old NetBSD or 386BSD disk in FreeBSD's 0xA5 is read as netbsd so). */
+static int bsd_named(filsys_edition_t *fs, filsys_label_t *t, uint8_t own,
+                     int relative, const char **why) {
+    static const uint8_t any[] = { 0xA5, 0xA6, 0xA9, 0 };
+    const uint8_t types[] = { own, 0 };
+    int rc = bsd_in_mbr(fs, t, types, relative, why);
+    if (rc == -ENOENT && fs->label)
+        rc = bsd_in_mbr(fs, t, any, relative, why);
+    return rc;
+}
+
 static int freebsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    static const uint8_t types[] = { 0xA5, 0 };
-    return bsd_in_mbr(fs, t, types, 1, why);
+    return bsd_named(fs, t, 0xA5, 1, why);
 }
 
 static int openbsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    static const uint8_t types[] = { 0xA6, 0 };
-    return bsd_in_mbr(fs, t, types, 0, why);
+    return bsd_named(fs, t, 0xA6, 0, why);
 }
 
 static int netbsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    static const uint8_t types[] = { 0xA9, 0 };
-    return bsd_in_mbr(fs, t, types, 0, why);
+    return bsd_named(fs, t, 0xA9, 0, why);
 }
 
 /* A disklabel on a disk with no MBR around it: anywhere in the first 16
@@ -837,9 +847,40 @@ static int kind_bind(const struct label_kind *k, filsys_edition_t *fs, int slice
     return 0;
 }
 
-/* The kind whose label is on the image, with its slice mask; -ENOENT if none. */
+/* The kind of label fs->label names: -1 for "none", -2 for no such kind. */
+static int named_kind(const char *name) {
+    if (!strcmp(name, "none"))
+        return -1;
+    for (int k = 0; k < NKINDS; k++)
+        if (!strcmp(kinds[k].name, name))
+            return k;
+    return -2;
+}
+
+static const char *const bad_kind = "unknown disk label kind (unixpc, smi, bsd211, "
+    "vtoc, solaris, freebsd, dragonfly, openbsd, netbsd, bsd, mbr or none)";
+
+/* The kind whose label is on the image, with its slice mask; -ENOENT if none.
+ * A kind the user named (fs->label) is the only one read: autodetection is
+ * overridden, and "none" is no label, the flat image. */
 static int find_kind(filsys_edition_t *fs, const struct label_kind **out,
                      const char **why) {
+    if (fs->label) {
+        static char msg[64];
+        int k = named_kind(fs->label);
+        if (k == -2)
+            return lfail(why, bad_kind, -EINVAL);
+        if (k == -1)
+            return lfail(why, "no disk label (label none)", -ENOENT);
+        int mask = kind_slices(&kinds[k], fs, why);
+        if (mask >= 0)
+            *out = &kinds[k];
+        else if (mask == -ENOENT) {
+            snprintf(msg, sizeof msg, "no %s disk label", kinds[k].name);
+            return lfail(why, msg, -ENOENT);
+        }
+        return mask;
+    }
     for (int k = 0; k < NKINDS; k++) {
         int mask = kind_slices(&kinds[k], fs, why);
         if (mask == -ENOENT)
@@ -874,13 +915,15 @@ int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why) {
 }
 
 int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
-                        uint64_t size, int slice, int filter, const char **why) {
+                        uint64_t size, int slice, const char *label, int filter,
+                        const char **why) {
     if (slice == FILSYS_SLICE_NONE)
         return filsys_detect(out, fd, offset, size, filter, why);
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
     ed.fd = fd;
     ed.io = &filsys_io_file;
+    ed.label = label;
     if (filsys_label_bind(&ed, slice, why))
         return -1;
     int rc = filsys_detect_io(out, &ed, fd, 0, ed.imgsize, filter, why);
@@ -888,18 +931,20 @@ int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
     return rc;
 }
 
-int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
+int filsys_label_pick(int fd, const char *label, int filter, int *slice,
+                      const char **why) {
     static char msg[256];
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
     ed.fd = fd;
     ed.io = &filsys_io_file;
+    ed.label = label;
     const char *kind = NULL;
     int mask = filsys_label_slices(&ed, &kind, why);
 
     if (*slice != FILSYS_SLICE_NONE) {
         if (mask == -ENOENT) {
-            if (why)
+            if (why && !label)
                 *why = "slice= given, but the image has no disk label";
             return -EINVAL;
         }
@@ -912,6 +957,8 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
         }
         return 0;
     }
+    if (mask == -ENOENT && label && strcmp(label, "none"))
+        return mask;         /* the label named is not there: say so */
     if (mask == -ENOENT)
         return 0;            /* no label: the flat image */
     if (mask < 0)
@@ -925,7 +972,7 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
             continue;
         filsys_detect_t det;
         const char *w = NULL;
-        if (filsys_detect_slice(&det, fd, 0, 0, s, filter, &w) != 0) {
+        if (filsys_detect_slice(&det, fd, 0, 0, s, label, filter, &w) != 0) {
             if (w && !why_first) {
                 why_first = w;
                 why_slice = s;
@@ -939,7 +986,7 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
      * The smaller slice is the one meant, so a slice that encloses another
      * found at the same start is dropped. */
     filsys_label_t t;
-    if ((fmask & (fmask - 1)) && filsys_label_read(fd, &t, NULL) == 0)
+    if ((fmask & (fmask - 1)) && filsys_label_read(fd, label, &t, NULL) == 0)
         for (int s = 0; s < FILSYS_NSLICE; s++)
             for (int r = 0; r < FILSYS_NSLICE; r++)
                 if (r != s && (fmask & (1 << s)) && (fmask & (1 << r)) &&
@@ -957,7 +1004,7 @@ int filsys_label_pick(int fd, int filter, int *slice, const char **why) {
         *slice = found;
         return 0;
     }
-    if (n == 0) {
+    if (n == 0 && !label) {
         /* A filesystem's own boot block can look like a label (a PC boot
          * sector carries 0xAA55): with no filesystem in any slice, the
          * flat image is the reading left. */
@@ -1027,12 +1074,20 @@ static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
     return 0;
 }
 
-int filsys_label_read(int fd, filsys_label_t *out, const char **why) {
+int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char **why) {
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
     ed.fd = fd;
     ed.io = &filsys_io_file;
+    ed.label = label;
+    int only = label ? named_kind(label) : -3;
+    if (only == -2)
+        return lfail(why, bad_kind, -EINVAL);
+    if (only == -1)
+        return lfail(why, "no disk label (label none)", -ENOENT);
     for (int k = 0; k < NKINDS; k++) {
+        if (only >= 0 && k != only)
+            continue;
         int rc = kinds[k].table ? kinds[k].table(&ed, out, why)
                                 : unixpc_table(&ed, out, why);
         if (rc == -ENOENT)
@@ -1040,6 +1095,11 @@ int filsys_label_read(int fd, filsys_label_t *out, const char **why) {
         if (rc == 0)
             out->kind = kinds[k].name;
         return rc;
+    }
+    if (only >= 0) {
+        static char msg[64];
+        snprintf(msg, sizeof msg, "no %s disk label", kinds[only].name);
+        return lfail(why, msg, -ENOENT);
     }
     return lfail(why, "no disk label", -ENOENT);
 }
