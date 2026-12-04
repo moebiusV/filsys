@@ -147,6 +147,13 @@ fillers moved to the FUSE frontend.
   loader, the home block and loader of a real 3.51 hard disk come out byte
   for byte (FILSYS_UNIXPC_IMAGE runs the check).  filsys ships no loader;
   prebsd distributes s4load.silent, taken from AT&T's 3.51 disks.
+- The 2.11BSD label is written as 2.11BSD's own: over an existing label the
+  drive's type, names and data (d_rpm, d_interleave, the skews) are kept,
+  d_npartitions counts to the last partition used and d_secperunit is the
+  geometry's.  Relabelling prebsd's RP06 root disk with the command
+  disklabel.filsys prints gives it back byte for byte.  disklabel.filsys no
+  longer grows an existing image to its geometry except for the UNIX PC
+  label, which needs it.
 - README: a Contributing section (fork and open a pull request, or open an
   issue).
 - The comparison drivers (tests/comparison/) read their operation scripts

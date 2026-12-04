@@ -1,5 +1,13 @@
 2026-12-03  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c (write_bsd211): keep the drive's type, names and data from
+	the label being replaced; d_npartitions to the last partition used,
+	dkcksum over just those; d_secperunit the geometry's sectors.
+	* disklabel.filsys.c (main): grow an existing image to its geometry
+	only for the UNIX PC label.
+	* test_matrix.c (boot_code_tests): the 2.11BSD relabel.
+	* disklabel.filsys.1: document it.
+
 	* filsys_ops.h (filsys_label_t): boot, bootlen, bootat.
 	* label.c (mbr_boot): new.
 	(write_unixpc): the loader from boot, after the bad-block table,

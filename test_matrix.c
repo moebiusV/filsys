@@ -3339,6 +3339,47 @@ static void boot_code_tests(void) {
     ok("-b without -t or -d is refused", strstr(out, "need -t or -d") && strstr(out, "rc=1"));
     unlink(img);
     unlink(bf);
+
+    /* 2.11BSD: a relabel keeps the drive's type, names and data, as the
+     * real RP06 root disk of prebsd showed: d_npartitions is the last
+     * partition used plus one, d_secperunit the geometry's sectors though
+     * the image is shorter, and the image keeps its length. */
+    snprintf(cmd, sizeof cmd, "truncate -s %d %s; ./disklabel.filsys -t bsd211 -g 100/4/10 "
+             "-s 0:0:3000:5 -s 1:3000:900:1 %s >/dev/null 2>&1; echo rc=$?", 3950 * 512, img, img);
+    tool_out(cmd, out, sizeof out);
+    fdi = open(img, O_RDWR);
+    uint8_t l[512];
+    good = strstr(out, "rc=0") && fdi >= 0 && pread(fdi, l, 512, 512) == 512 &&
+           bo_get16le(l + 114) == 2 && bo_get32me(l + 48) == 4000;
+    if (good) {                            /* a drive's own fields */
+        l[4] = 2;
+        memcpy(l + 6, "RD54\0\0", 6);
+        memcpy(l + 22, "DEFAULT", 7);
+        bo_put16le(l + 58, 3600);
+        bo_put16le(l + 60, 1);
+        good = pwrite(fdi, l, 512, 512) == 512;
+    }
+    if (fdi >= 0)
+        close(fdi);
+    ok("bsd211: d_npartitions to the last partition, d_secperunit the geometry's", good);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t bsd211 -g 100/4/10 -s 0:0:3500:5 %s "
+             ">/dev/null 2>&1; echo rc=$?", img);
+    tool_out(cmd, out, sizeof out);
+    struct stat st;
+    fdi = open(img, O_RDONLY);
+    good = strstr(out, "rc=0") && fdi >= 0 && pread(fdi, l, 512, 512) == 512 &&
+           fstat(fdi, &st) == 0 && st.st_size == 3950 * 512 &&
+           l[4] == 2 && !memcmp(l + 6, "RD54", 4) && !memcmp(l + 22, "DEFAULT", 7) &&
+           bo_get16le(l + 58) == 3600 && bo_get16le(l + 60) == 1 &&
+           bo_get16le(l + 114) == 1 && bo_get32me(l + 120) == 3500 && bo_get32me(l + 124) == 0;
+    uint16_t x = 0;
+    for (int i = 0; i < 120 + 12; i += 2)
+        x ^= bo_get16le(l + i);
+    if (fdi >= 0)
+        close(fdi);
+    ok("bsd211: a relabel keeps the drive's type, names and data, and the image's length",
+       good && x == 0);
+    unlink(img);
 }
 
 /* UNIX PC floppies, made as iv(1M) and fdfmt make them: a description of

@@ -13,8 +13,8 @@
  * that kind (unixpc, mbr, vtoc, bsd211).  start and size are 512-byte
  * sectors, or tracks with a `t` suffix, or cylinders with `c` (both need
  * -g).  An empty size runs the slice to the next one or to the end of the
- * disk.  A missing image is created at the size of its geometry, and one
- * smaller than its geometry is grown.  The label is the whole job: mkfs.filsys
+ * disk.  A missing image is created at the size of its geometry; for the
+ * UNIX PC label, one smaller than its geometry is grown.  The label is the whole job: mkfs.filsys
  * -S then makes a filesystem in a slice.  -d writes the UNIX PC label its
  * iv(1M) would from one of its disk descriptions (unixpc_iv.h); -d list
  * names them.
@@ -263,9 +263,14 @@ int main(int argc, char **argv) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
         return 1;
     }
+    /* A new image is made the size of its geometry; an existing one is
+     * grown to it only for the UNIX PC label, which must not be longer than
+     * its disk.  Another kind leaves the image as long as it is (a simh disk
+     * may be shorter than its geometry). */
     struct stat st;
     uint64_t want = (uint64_t)spec.cyls * spec.heads * spec.sects * 512;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size < want &&
+        (st.st_size == 0 || !strcmp(kind, "unixpc")) &&
         ftruncate(fd, (off_t)want) < 0) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
         close(fd);

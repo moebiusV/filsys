@@ -71,8 +71,12 @@ the kind before anything is written.  The boot code in sector 0 is kept,
 unless
 .B \-b
 gives new boot code.  A
-missing image is created at the size of its geometry, and one smaller than
-its geometry is grown.  Writing a label does not make filesystems; use
+missing image is created at the size of its geometry.  An existing image
+smaller than its geometry is grown to it for a UNIX PC label, which must not
+outrun its disk, and left as it is for the other kinds (a simh disk is often
+shorter than its geometry; the 2.11BSD label still gives the geometry's
+sectors as
+.IR d_secperunit ).  Writing a label does not make filesystems; use
 .B mkfs.filsys \-S
 .I N
 for each slice.

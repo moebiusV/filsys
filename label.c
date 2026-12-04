@@ -1025,18 +1025,35 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
     int rc = resolve(t, disk, 8, why);
     if (rc || (rc = check32(t, 8, why)))
         return rc;
+    /* Over a 2.11BSD label, what the command does not give is kept: the
+     * drive's type and names (4 to 37) and its data, d_rpm, d_interleave,
+     * the skews and the rest (52 to 107).  Else they are zero and the type
+     * name is "filsys". */
     uint8_t l[SECT];
-    memset(l, 0, sizeof l);
+    if (pread(fd, l, SECT, SECT) != (ssize_t)SECT || bo_get32me(l) != 0x82564557u ||
+        bo_get32me(l + 108) != 0x82564557u) {
+        memset(l, 0, sizeof l);
+        memcpy(l + 6, "filsys", 6);        /* d_typename */
+    }
+    memset(l + 112, 0, SECT - 112);        /* the checksum, counts and partitions */
     bo_put32me(l, 0x82564557u);
-    memcpy(l + 6, "filsys", 6);            /* d_typename */
     bo_put16le(l + 38, SECT);              /* d_secsize */
     bo_put16le(l + 40, (uint16_t)t->sects);
     bo_put16le(l + 42, (uint16_t)t->heads);
     bo_put16le(l + 44, (uint16_t)t->cyls);
     bo_put16le(l + 46, (uint16_t)(t->heads * t->sects));
-    bo_put32me(l + 48, (uint32_t)(disk > 0xffffffffu ? 0xffffffffu : disk));
+    /* d_secperunit: the geometry's sectors, as 2.11BSD's labels give it
+     * (an image may be shorter: simh grows it), else the disk's */
+    uint64_t unit = (uint64_t)t->cyls * t->heads * t->sects;
+    if (!unit)
+        unit = disk;
+    bo_put32me(l + 48, (uint32_t)(unit > 0xffffffffu ? 0xffffffffu : unit));
     bo_put32me(l + 108, 0x82564557u);
-    bo_put16le(l + 114, 8);                /* d_npartitions */
+    int npart = 0;                         /* d_npartitions: to the last one used */
+    for (int i = 0; i < 8; i++)
+        if (t->mask & (1 << i))
+            npart = i + 1;
+    bo_put16le(l + 114, (uint16_t)npart);
     bo_put16le(l + 116, 512);              /* d_bbsize */
     bo_put16le(l + 118, 1024);             /* d_sbsize */
     for (int i = 0; i < 8; i++) {
@@ -1049,8 +1066,9 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
         e[10] = (uint8_t)(t->type[i] ? t->type[i] : 5);   /* FS_V71K */
         e[11] = 1;                         /* p_frag */
     }
+    /* dkcksum: the 16-bit words up to the end of the last partition */
     uint16_t x = 0;
-    for (int i = 0; i < 120 + 12 * 8; i += 2)
+    for (int i = 0; i < 120 + 12 * npart; i += 2)
         x ^= bo_get16le(l + i);
     bo_put16le(l + 112, x);
     /* The boot block: sector 0, before the label. */
