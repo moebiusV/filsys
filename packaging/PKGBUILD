@@ -11,7 +11,7 @@ optdepends=('prebsd: boot the images on simh')
 makedepends=('pkg-config')
 options=('staticlibs')   # libfilsys.a is the library package's whole point
 source=("https://github.com/moebiusV/filsys/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('1cca6d5c8e44507bfd16a103456e55d34ac699cc1f2e7b3c7c286068d0d3e31d')
+sha256sums=('83187b72d900d8d40bc023ff082b8102f89ce2cc648eb421f95bd1e873ac7d1c')
 
 build() {
   cd "$pkgname-$pkgver"
