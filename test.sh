@@ -81,8 +81,10 @@ cp "$MNT/bin/ls" ./ls-off
 # through the open handle, not the (now gone) path.  FUSE3/macFUSE pass; FUSE2
 # (OpenBSD) has no fi in truncate and reports skip.  (fstat immediately after
 # unlink is not tested: the Linux FUSE kernel answers it with ESTALE up front.)
-./test_fuse_unlink_open "$MNT/tmp/truncfd"
-case $? in
+# Its 77 (skip) must not end the script under set -e: catch the status.
+rc=0
+./test_fuse_unlink_open "$MNT/tmp/truncfd" || rc=$?
+case $rc in
     0) echo "  ok: ftruncate on unlinked-open fd" ;;
     77) echo "  skip: FUSE2 truncate has no fi (unlinked-open ftruncate unsupported)" ;;
     *) echo "  FAIL: ftruncate on unlinked-open fd"; exit 1 ;;
