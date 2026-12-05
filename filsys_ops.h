@@ -177,6 +177,17 @@ const char *filsys_label_iv_name(const filsys_label_t *spec);
 int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
                        const char **why);
 
+/* disklabel.filsys -k (label_incore_openbsd.c; not in libfilsys): make the
+ * slices of *t the partitions of the OpenBSD disklabel the kernel keeps in
+ * memory for the disk open read-write on fd (its raw c partition), typed for
+ * edition[slice] (a FILSYS_* selector, or -1 for none found).  Slice N is
+ * partition N where it can be, a slice covering the whole disk is c, the rest
+ * take the free letters.  Nothing is written on the disk.  letter[slice] gets
+ * each slice's partition letter ('a'...), 0 for none.  0, or -errno with
+ * *why; -ENOTSUP where the system is not OpenBSD (label_incore_none.c). */
+int filsys_label_incore(int fd, const filsys_label_t *t, const int *edition,
+                        char letter[FILSYS_NSLICE], const char **why);
+
 /* The slices of the label on fs->fd (read through fs->io), as a bit mask
  * (bit N = slice N present); *kind names the label.  -ENOENT if the image has
  * no label this library knows, -EINVAL (*why set) for a damaged one. */
@@ -375,5 +386,11 @@ uint64_t filsys_max_file_op(const filsys_desc_t *fs);
  * (for rootino / cache depths / generic fields); fs is the backend state. */
 int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                         filsys_check_t *rep, int mode);
+
+/* The fsck program itself (fsck.filsys.c), under the name `prog`: its main is
+ * fsck_main.c for fsck.filsys and src/openbsd/sbin/fsck_unixfs for OpenBSD's
+ * fsck(8).  Returns 0 (clean), 1 (problems, not all repaired), 2 (usage or
+ * operational error) or 3 (problems, all repaired). */
+int fsck_filsys(const char *prog, int argc, char **argv);
 
 #endif /* FILSYS_OPS_H */

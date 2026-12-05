@@ -67,7 +67,12 @@ mount_filsys_CPPFLAGS = $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # No -lpthread is needed.
 mount_filsys_LDADD = $(FUSE_LIBS) libfilsys.a
 
-disklabel_filsys_SOURCES = disklabel.filsys.c
+if HAVE_OPENBSD_DISKLABEL
+disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_openbsd.c
+else
+disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_none.c
+endif
+EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
 disklabel_filsys_LDADD = libfilsys.a
 
 findfs_filsys_SOURCES = findfs.filsys.c
@@ -80,7 +85,7 @@ mkfs_filsys_SOURCES = mkfs.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.
 mkfs_filsys_LDADD = libfilsys.a
 mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-fsck_filsys_SOURCES = fsck.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
+fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
 fsck_filsys_LDADD = libfilsys.a
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
@@ -97,6 +102,10 @@ EXTRA_DIST = grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	src/openbsd/sbin/mount_unixfs/Makefile \
 	src/openbsd/sbin/mount_unixfs/mount_unixfs.c \
 	src/openbsd/sbin/mount_unixfs/mount_unixfs.8 \
+	src/openbsd/sbin/fsck_unixfs/Makefile \
+	src/openbsd/sbin/fsck_unixfs/config.h \
+	src/openbsd/sbin/fsck_unixfs/fsck_unixfs.c \
+	src/openbsd/sbin/fsck_unixfs/fsck_unixfs.8 \
 	conformance/fuse-conformance.c conformance/fuse-conformance-fuse2.c \
 	conformance/conformance-client.c conformance/run.sh \
 	fuzz/filsys-fuzz.c

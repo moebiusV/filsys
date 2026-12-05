@@ -27,6 +27,17 @@ disklabel.filsys \- print or write the disk label of a disk image
 .IR bootfile ]
 .I image
 .br
+.B disklabel.filsys \-k
+.RB [ \-L
+.I kind
+|
+.RB [ \-g
+.IR cyls / heads / sectors ]
+.B \-s
+.IR slice : start [: size ]
+\&...]
+.I rawdisk
+.br
 .B disklabel.filsys \-d list
 .SH DESCRIPTION
 A disk label in the first sectors of a disk divides it into
@@ -313,6 +324,63 @@ prints where the loader is (its
 .B loader:
 line).
 .TP
+.B \-k
+On OpenBSD: make the slices partitions of the OpenBSD disklabel the kernel
+keeps for the disk in memory, so that OpenBSD's own tools see them
+.RB ( disklabel (8),
+.BR mount_unixfs (8),
+.BR fsck_unixfs (8),
+.IR /dev/vnd0d ).
+.I rawdisk
+is the raw device of the whole disk, such as
+.I /dev/rvnd0c
+after
+.BR vnconfig (8),
+and the slices are those of the label found on it (or the
+.B \-L
+kind's), or for a disk without a label, whose partitions were in its
+driver, those given with
+.BR \-s
+(their
+.I type
+is not used).
+Slice
+.I N
+becomes partition
+.I N
+.RI ( a ,
+.IR b ,
+\&...), a slice that covers the whole disk is
+.IR c ,
+and the others take the free letters; each partition gets the type of
+the edition found in it:
+.B Version6
+(v6),
+.B Version7
+(v7, 32v, coherent, xenix),
+.B 4.1BSD
+(V7 with 1K blocks: bsd29, bsd211),
+.B Eighth-Edition
+(v8, v9, v10),
+.B SystemV
+(sysiii, sysvr2, sysvr4), or
+.B unknown
+when none is found.
+The disk itself is not written, its own label stays the one it has, and
+the in-core label lasts until the device is unconfigured
+.RB ( "vnconfig \-u" )
+or its medium changes;
+.B disklabel \-W
+would write it to the disk as OpenBSD's, in sector 1, over what an old
+UNIX disk keeps there.  A disk whose label is OpenBSD's own is refused:
+the kernel reads that itself.  A slice whose bad sectors the label's
+driver replaced is set with a warning, since the partition reads them
+unreplaced
+.RB ( "mount.filsys \-o slice=" " reads them replaced)."
+Elsewhere than OpenBSD,
+.B \-k
+is refused.
+.TP
 .BI \-g " cyls" / heads / sectors
 The disk's geometry, recorded in the label, and the size of an image it
 creates.
@@ -403,11 +471,32 @@ disklabel.filsys \-L mbr miniroot77.img
 disklabel.filsys \-L netbsd old386bsd.img
 .RE
 .fi
+.PP
+On OpenBSD, a Ninth Edition Sun\-3 disk's slices as partitions, its first
+mounted; and a
+Seventh Edition RP06 pack, whose partitions were in its driver, with its
+root (cylinders 0 to 22) and
+.I /usr
+(from cylinder 44) given by hand:
+.PP
+.nf
+.RS
+vnconfig vnd0 v9sun3.img
+disklabel.filsys \-k /dev/rvnd0c
+mount_unixfs \-v v9 /dev/vnd0a /mnt
+vnconfig vnd1 rp06\-0.disk
+disklabel.filsys \-k \-g 815/19/22 \-s 0:0:23c \-s 6:44c /dev/rvnd1c
+fsck \-t unixfs \-n /dev/vnd1g
+.RE
+.fi
 .SH SEE ALSO
 .BR filsys (5),
 .BR mkfs.filsys (1),
 .BR fsck.filsys (1),
 .BR findfs.filsys (1),
-.BR mount.filsys (1)
+.BR mount.filsys (1),
+.BR disklabel (8),
+.BR fsck_unixfs (8),
+.BR mount_unixfs (8)
 .SH AUTHOR
 David Walther.

@@ -1,0 +1,97 @@
+.\" fsck_unixfs.8 - SPDX-License-Identifier: ISC
+.\" Copyright (c) 2026 David Walther
+.Dd $Mdocdate: December 5 2026 $
+.Dt FSCK_UNIXFS 8
+.Os
+.Sh NAME
+.Nm fsck_unixfs
+.Nd check and repair an early UNIX file system
+.Sh SYNOPSIS
+.Nm fsck_unixfs
+.Op Fl fnpy
+.Op Fl v Ar edition
+.Ar special
+.Sh DESCRIPTION
+.Nm
+checks the file system on
+.Ar special
+for the editions of
+.Ux
+that
+.Xr mount_unixfs 8
+mounts, and for the PDP-7 and First Edition formats as well.
+It is normally run by
+.Xr fsck 8 ,
+for the file systems of type
+.Cm unixfs
+in
+.Xr fstab 5 ,
+and is filsys's
+.Xr fsck.filsys 1
+under another name: every option of that program is taken.
+The edition is found on the disk unless
+.Fl v
+names it.
+.Pp
+The options
+.Xr fsck 8
+passes are:
+.Bl -tag -width Ds
+.It Fl f
+Check the file system even if it is marked clean.
+.It Fl n
+Report only; change nothing.
+.It Fl p
+Preen: repair the safe set of problems (an unreferenced inode reconnected
+to
+.Pa lost+found ,
+a wrong link count, blocks missing from the free list or listed in it
+twice) without asking.
+A file system marked clean is not checked.
+.It Fl y
+Repair the same safe set, as if every question were answered yes.
+.It Fl v Ar edition
+The edition, as
+.Xr mount_unixfs 8
+names it.
+.Xr fsck 8
+gives it as
+.Fl T Cm unixfs : Ns Fl v Ns = Ns Ar edition .
+.El
+.Pp
+Duplicate blocks, a damaged free list and the other repairs that can lose
+data are not made by
+.Fl p
+or
+.Fl y ;
+.Xr fsck.filsys 1
+does them when asked by name
+.Pq Fl s , Fl r .
+.Sh EXIT STATUS
+.Nm
+exits 0 when the file system is clean, or when every problem it found was
+repaired (after repairing it checks the file system again, changing nothing,
+to be sure), and 8 when problems are left, the arguments are wrong or the
+disk cannot be read: then
+.Xr fsck 8
+.Fl p
+stops the boot for a person to run
+.Nm
+by hand.
+.Sh EXAMPLES
+Check a disk image attached to
+.Pa vnd0 ,
+changing nothing:
+.Bd -literal -offset indent
+# vnconfig vnd0 rp06-0.disk
+# fsck -t unixfs -n /dev/vnd0c
+.Ed
+.Sh SEE ALSO
+.Xr fsck.filsys 1 ,
+.Xr fstab 5 ,
+.Xr fsck 8 ,
+.Xr mount_unixfs 8 ,
+.Xr vnconfig 8
+.Sh HISTORY
+.Nm
+is part of filsys 4.3.

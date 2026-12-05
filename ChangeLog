@@ -1,5 +1,32 @@
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
+	* fsck.filsys.c (fsck_filsys): was main; takes the program's name;
+	after a repair that found errors checks again quietly and returns 3
+	when the disk is now clean.
+	* fsck_main.c: new; fsck.filsys's main, 3 reported as 1 as before.
+	* filsys_ops.h (fsck_filsys): declare.
+	* Makefile.am: fsck_main.c; distribute src/openbsd/sbin/fsck_unixfs.
+	* src/openbsd/sbin/fsck_unixfs/Makefile, config.h, fsck_unixfs.c,
+	fsck_unixfs.8: new; fsck(8)'s helper, exit 0 or 8.
+	* src/openbsd/sbin/mount_unixfs/Makefile: take sys/mount.h from the
+	source tree.
+	* src/openbsd/registration.diff: sbin/Makefile builds fsck_unixfs.
+	* tools/openbsd-drop.sh: copy MANIFEST.kernel and fsck_unixfs's
+	filsys files; --build, --install, --kernel.
+	* src/openbsd/README: building, installing, fsck.
+
+	* label_incore_openbsd.c: new; filsys_label_incore, the slices into
+	OpenBSD's in-core disklabel (DIOCSDINFO), typed for their editions.
+	* label_incore_none.c: new; the same refused elsewhere.
+	* filsys_ops.h (filsys_label_incore): declare.
+	* disklabel.filsys.c (set_incore, edition_name): new; -k.
+	(parse_slice): memcpy, not strcpy.
+	* disklabel.filsys.1: -k, its example, SEE ALSO.
+	* configure.ac (HAVE_OPENBSD_DISKLABEL): test for it.
+	* Makefile.am (disklabel_filsys_SOURCES): pick the file by it.
+
+2026-12-04  David Walther  <david@clearbrookdistillery.com>
+
 	* src/openbsd/sys/unixfs/unixfs.h, unixfs_vfsops.c, unixfs_vnops.c,
 	unixfs_kern.c: new; the unixfs driver, phase 1 (read-only).
 	* src/openbsd/sbin/mount_unixfs/Makefile, mount_unixfs.c,

@@ -7,6 +7,7 @@
  *     disklabel.filsys -t kind [-g cyls/heads/sectors] -s slice:start[:size[:type]]... image
  *     disklabel.filsys -d description image
  *     (-b bootfile with either: the boot code, where the kind keeps it)
+ *     disklabel.filsys -k [-L kind | [-g c/h/s] -s slice:start[:size]...] /dev/rvnd0c
  *
  * With no -t it prints the label the library finds (the kinds of label.c),
  * or with -L the label of that kind, overriding autodetection,
@@ -20,6 +21,13 @@
  * -S then makes a filesystem in a slice.  -d writes the UNIX PC label its
  * iv(1M) would from one of its disk descriptions (unixpc_iv.h); -d list
  * names them.
+ *
+ * -k (OpenBSD) puts the slices of the label it finds (or of the -s slices,
+ * for a disk whose partitions were in its driver, not on it) into the
+ * OpenBSD disklabel the kernel keeps for the disk in memory, each typed for
+ * the edition found in it, so that mount_unixfs, fsck_unixfs and
+ * disklabel(8) see them as partitions (/dev/vnd0d).  The disk is not
+ * written.
  */
 #include <config.h>
 #include <stdio.h>
@@ -40,7 +48,9 @@ static const char usage[] =
     "       disklabel.filsys -t kind [-g cyls/heads/sectors]\n"
     "                        -s slice:start[:size[:type]] ... image\n"
     "       disklabel.filsys -d iv-description image   (-d list: the descriptions)\n"
+    "       disklabel.filsys -k [-L kind | -s slice:start[:size] ...] /dev/rvnd0c\n"
     "  -b bootfile with -t or -d: boot code, where the kind of label keeps it\n"
+    "  -k: the slices as partitions of OpenBSD's in-core disklabel\n"
     "  start and size are sectors of the disk, or tracks (12t) or cylinders (3c)\n"
     "  -L kind: read the label as this kind, not the kind found\n"
     "  kinds: unixpc smi bsd211 vtoc solaris freebsd dragonfly openbsd netbsd bsd mbr\n";
@@ -76,9 +86,10 @@ static int parse_count(const char *s, const filsys_label_t *g, uint64_t *out) {
 
 static int parse_slice(const char *arg, filsys_label_t *t) {
     char buf[128];
-    if (strlen(arg) >= sizeof buf)
+    size_t len = strlen(arg);
+    if (len >= sizeof buf)
         return bad("slice", arg);
-    strcpy(buf, arg);
+    memcpy(buf, arg, len + 1);
     char *f[4] = { NULL, NULL, "", "" };
     int n = 0;
     for (char *p = buf; n < 4; n++) {
@@ -173,6 +184,101 @@ static int print_label(const char *path, const char *label) {
     return 0;
 }
 
+/* The canonical name of an edition, or NULL. */
+static const char *edition_name(int edition) {
+    const filsys_format_t *f;
+    for (size_t i = 0; (f = filsys_format_nth(i)) != NULL; i++)
+        if (f->edition == edition)
+            return f->name;
+    return NULL;
+}
+
+/* -k: the slices of the label on path (or of *spec, nslices > 0) into the
+ * OpenBSD disklabel the kernel keeps for it. */
+static int set_incore(const char *path, const char *label, const filsys_label_t *spec,
+                      int nslices) {
+    int fd = open(path, O_RDWR);
+    if (fd < 0) {
+        fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
+        return 1;
+    }
+    uint64_t size = 0;
+    const char *why = NULL;
+    filsys_label_t t;
+    if (filsys_dev_size(fd, &size) < 0 || size < 512) {
+        fprintf(stderr, "disklabel.filsys: %s: cannot tell its size\n", path);
+        close(fd);
+        return 1;
+    }
+    if (nslices) {
+        /* An empty size runs the slice to the next one or the disk's end. */
+        t = *spec;
+        t.kind = "-s";
+        for (int s = 0; s < FILSYS_NSLICE; s++) {
+            if (!(t.mask & (1 << s)) || t.size[s])
+                continue;
+            uint64_t end = size / 512;
+            for (int o = 0; o < FILSYS_NSLICE; o++)
+                if ((t.mask & (1 << o)) && t.start[o] > t.start[s] && t.start[o] < end)
+                    end = t.start[o];
+            t.size[s] = end > t.start[s] ? end - t.start[s] : 0;
+        }
+    } else {
+        int rc = filsys_label_read(fd, label, &t, &why);
+        if (rc) {
+            fprintf(stderr, "disklabel.filsys: %s: %s%s\n", path, why ? why : "no disk label",
+                    rc == -ENOENT ? " (-s gives the slices of a disk without one)" : "");
+            close(fd);
+            return 1;
+        }
+        if (!strcmp(t.kind, "openbsd")) {
+            fprintf(stderr, "disklabel.filsys: %s: its label is OpenBSD's own, which the "
+                    "kernel reads itself\n", path);
+            close(fd);
+            return 1;
+        }
+    }
+    int ed[FILSYS_NSLICE];
+    for (int s = 0; s < FILSYS_NSLICE; s++) {
+        ed[s] = -1;
+        if (!(t.mask & (1 << s)))
+            continue;
+        filsys_detect_t d;
+        const char *w = NULL;
+        int rc = nslices
+            ? filsys_detect(&d, fd, t.start[s] * 512, size, FILSYS_UNIX, &w)
+            : filsys_detect_slice(&d, fd, 0, size, s, t.kind, FILSYS_UNIX, &w);
+        if (rc == 0)
+            ed[s] = d.edition;
+        if (t.nremap && (t.remap_mask & (1 << s)))
+            fprintf(stderr, "disklabel.filsys: warning: slice %d has bad sectors its "
+                    "driver replaced, which the OpenBSD partition reads unreplaced; "
+                    "mount.filsys -o slice=%d reads them replaced\n", s, s);
+    }
+    char letter[FILSYS_NSLICE];
+    int rc = filsys_label_incore(fd, &t, ed, letter, &why);
+    close(fd);
+    if (rc) {
+        fprintf(stderr, "disklabel.filsys: %s: %s\n", path, why);
+        return 1;
+    }
+    if (nslices)
+        printf("%s: the slices given, in the kernel's OpenBSD disklabel (in memory only)\n", path);
+    else
+        printf("%s: the %s label's slices, in the kernel's OpenBSD disklabel (in memory only)\n",
+               path, t.kind);
+    printf("slice  partition       start        size  file system\n");
+    for (int s = 0; s < FILSYS_NSLICE; s++) {
+        if (!(t.mask & (1 << s)))
+            continue;
+        const char *n = edition_name(ed[s]);
+        printf("%5d  %-9c %11llu %11llu  %s\n", s, letter[s],
+               (unsigned long long)t.start[s], (unsigned long long)t.size[s],
+               n ? n : "none found");
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *kind = NULL, *label = NULL;
     filsys_label_t spec;
@@ -182,8 +288,12 @@ int main(int argc, char **argv) {
     int c;
 
     const char *desc = NULL, *bootfile = NULL;
-    while ((c = getopt(argc, argv, "t:g:s:d:b:L:")) != -1) {
+    int incore = 0;
+    while ((c = getopt(argc, argv, "t:g:s:d:b:L:k")) != -1) {
         switch (c) {
+        case 'k':
+            incore = 1;
+            break;
         case 'b':
             bootfile = optarg;
             break;
@@ -230,6 +340,17 @@ int main(int argc, char **argv) {
         return 1;
     }
     const char *path = argv[optind];
+    if (incore) {
+        if (kind || desc || bootfile || (label && nslices)) {
+            fprintf(stderr, "disklabel.filsys: -k takes the label found (or -L's), or -s slices; "
+                    "no -t, -d or -b\n");
+            return 1;
+        }
+        for (int i = 0; i < nslices; i++)
+            if (parse_slice(slices[i], &spec))
+                return 1;
+        return set_incore(path, label, &spec, nslices);
+    }
     if (desc) {
         const char *why = NULL;
         if ((kind && strcmp(kind, "unixpc")) || nslices || spec.cyls) {

@@ -35,6 +35,27 @@ filsys 4.3.0 (unreleased)
   and sbin/Makefile; src/openbsd/README says how to build it, and
   mount_unixfs(8) how to use it.  Files show the owners on the disk;
   device files are listed but not opened.
+- fsck_unixfs, OpenBSD's fsck(8) helper for unixfs: filsys's fsck
+  under OpenBSD's make (src/openbsd/sbin/fsck_unixfs), so `fsck -t
+  unixfs` and fstab pass numbers check these disks at boot.  It exits 0
+  for a clean disk or one whose problems were all repaired, 8 otherwise.
+  fsck.filsys itself is now fsck_main.c over fsck_filsys(), which after
+  a repair checks the disk again to tell "all repaired" from "some
+  left"; fsck.filsys's exit status is unchanged.
+- tools/openbsd-drop.sh copies the engine's manifest and fsck_unixfs's
+  filsys sources too, and takes --build (a kernel UNIXFS.MP, GENERIC.MP
+  under a name of its own, whose relink kit KARL uses at boot, and the
+  two programs) and --install (the kernel as /bsd, old one /obsd, the
+  programs, and sys/mount.h and sys/vnode.h in /usr/include).
+  mount_unixfs builds against the tree's patched sys/mount.h.
+- disklabel.filsys -k (OpenBSD): the slices of a foreign label (any kind
+  filsys reads: UNIX PC, Sun, 2.11BSD, VTOC, ...), or slices given with
+  -s for a disk whose partitions were in its driver, become partitions of
+  the OpenBSD disklabel the kernel keeps for the disk in memory, typed
+  Version6, Version7, 4.1BSD, Eighth-Edition or SystemV for the edition
+  found in each.  OpenBSD's disklabel(8), mount_unixfs and fsck_unixfs
+  then see them (/dev/vnd0g); the disk itself is not written.
+- disklabel.filsys -s no longer uses strcpy.
 - filsys_names.c (the edition names) is part of the kernel engine;
   filsys_parse_edition, which prints to stderr, moved to filsys_dev.c.
 - OpenBSD: mount.filsys uses the low-level API of OpenBSD's base libfuse,

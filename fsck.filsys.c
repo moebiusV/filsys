@@ -96,16 +96,21 @@ static int parse_geom(const char *spec, filsys_geom_t *g, const char **errmsg)
 }
 
 /* -v is optional: without it the edition is detected, as with -v unix. */
-static int usage(void) {
+static int usage(const char *prog) {
     fprintf(stderr,
-        "usage: fsck.filsys [-v edition] [-o block] [-S slice] [-L label] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
-        "       fsck.filsys [-v edition] [-o block] -N ino image\n"
-        "       fsck.filsys [-v edition] [-o block] -C ino image\n"
-        "  editions: %s (default: detect)\n", filsys_editions_usage());
+        "usage: %s [-v edition] [-o block] [-S slice] [-L label] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
+        "       %s [-v edition] [-o block] -N ino image\n"
+        "       %s [-v edition] [-o block] -C ino image\n"
+        "  editions: %s (default: detect)\n", prog, prog, prog,
+        filsys_editions_usage());
     return 2;
 }
 
-int main(int argc, char **argv)
+/* The program, under the name `prog` (fsck.filsys, or OpenBSD's fsck_unixfs,
+ * whose main maps the status to fsck(8)'s).  Returns 0 (clean, or repaired),
+ * 1 (problems found, not all repaired), 2 (a usage or operational error)
+ * or 3 (problems found, and all of them repaired: the disk is clean now). */
+int fsck_filsys(const char *prog, int argc, char **argv)
 {
     const char *path;
     uint64_t offblock = 0;
@@ -126,7 +131,7 @@ int main(int argc, char **argv)
     while ((c = getopt(argc, argv, "v:o:S:L:srpfinN:C:yP:a:Fg:l:c")) != -1) {
         switch (c) {
         case 'v':
-            edition = filsys_parse_edition("fsck.filsys", optarg);
+            edition = filsys_parse_edition(prog, optarg);
             if (edition < 0)
                 return 2;
             break;
@@ -192,11 +197,11 @@ int main(int argc, char **argv)
             geom_spec = optarg;
             break;
         default:
-            return usage();
+            return usage(prog);
         }
     }
     if (optind >= argc) {
-        return usage();
+        return usage(prog);
     }
     path = argv[optind];
 
@@ -288,6 +293,12 @@ int main(int argc, char **argv)
     if (force)   mode |= FILSYS_CK_FORCE;
     if (yes)     mode |= FILSYS_CK_YES;
     if (ask)     mode |= FILSYS_CK_ASK;
+    /* A run that repairs and finds errors looks again, changing nothing: if
+     * the disk is clean now, every problem found was repaired, and the
+     * status says so (3; fsck.filsys's main reports it as 1, as always). */
+    int repairing = mode & (FILSYS_CK_SALVAGE | FILSYS_CK_PREEN | FILSYS_CK_YES | FILSYS_CK_ASK);
+    const int again = FILSYS_CK_FORCE | FILSYS_CK_QUIET;
+    int repaired = 0;
 
     printf("%s:", path);
     if (sliced)
@@ -330,12 +341,13 @@ int main(int argc, char **argv)
         else {
             v7_check_t rep;
             err = v6_check(&fs, &rep, mode);
+            repaired = err && repairing && v6_check(&fs, &rep, again) == 0;
         }
         int cl = fs.desc.ops->close(&fs);
         if (cl)
             fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
         filsys_fl_free(&fs);
-        return (err || cl) ? 1 : 0;
+        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
     }
 
     if (edition == FILSYS_V1) {
@@ -361,11 +373,12 @@ int main(int argc, char **argv)
         else {
             v1_check_t rep;
             err = v1fs_check(&fs, &rep, mode);
+            repaired = err && repairing && v1fs_check(&fs, &rep, again) == 0;
         }
         int cl = v1fs_close(&fs);
         if (cl)
             fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
-        return (err || cl) ? 1 : 0;
+        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
     }
 
     if (edition == FILSYS_PDP7) {
@@ -395,11 +408,12 @@ int main(int argc, char **argv)
         else {
             p7_check_t rep;
             err = p7fs_check(&fs, &rep, mode);
+            repaired = err && repairing && p7fs_check(&fs, &rep, again) == 0;
         }
         int cl = p7fs_close(&fs);
         if (cl)
             fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
-        return (err || cl) ? 1 : 0;
+        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
     }
 
     int readonly = !(salvage || resolve || clri || preen || yes || ask ||
@@ -500,6 +514,7 @@ int main(int argc, char **argv)
          * resolve maintenance commands are not wired up for it. */
         v7_check_t rep;
         err |= bsd211_check(&fs, &rep, mode);
+        repaired = err && repairing && bsd211_check(&fs, &rep, again) == 0;
     } else if (ncheck) {
         err = filsys_ncheck(&fs, ino);
     } else if (clri) {
@@ -509,10 +524,11 @@ int main(int argc, char **argv)
     } else {
         v7_check_t rep;
         err |= v7fs_check(&fs, &rep, mode);
+        repaired = err && repairing && v7fs_check(&fs, &rep, again) == 0;
     }
     int cl = v7fs_close(&fs);
     if (cl)
         fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
     filsys_fl_free(&fs);
-    return (err || cl) ? 1 : 0;
+    return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
 }

@@ -18,36 +18,51 @@ What is here
                                reads through the buffer cache, malloc(9) for
                                the engine's memory, gettime(9) for its clock
   sbin/mount_unixfs/           the mount helper and its manual page
+  sbin/fsck_unixfs/            fsck(8)'s helper: filsys's fsck under
+                               OpenBSD's make, with fsck(8)'s exit status
   registration.diff            the edits that make the kernel know unixfs:
                                sys/sys/mount.h (MOUNT_UNIXFS, struct
                                unixfs_args), sys/sys/vnode.h (VT_UNIXFS),
                                sys/kern/vfs_init.c (the vfsconf entry, type
                                number 20), sys/conf/files (the source files),
                                sys/conf/GENERIC (option UNIXFS) and
-                               sbin/Makefile (mount_unixfs)
+                               sbin/Makefile (mount_unixfs, fsck_unixfs)
 
 The engine itself (the on-disk formats) is not kept twice: the drop script
 copies the files named in MANIFEST.kernel, at the top of filsys, into
-sys/unixfs/engine.
+sys/unixfs/engine, and the other files fsck_unixfs's Makefile names
+(FILSYS_SRCS, FILSYS_HDRS) into sbin/fsck_unixfs.
 
-Putting it into a source tree
------------------------------
+Putting it into a source tree, building and installing
+------------------------------------------------------
 
-From the top of filsys, with an OpenBSD source tree in /usr/src:
+On OpenBSD, with its source tree in /usr/src (src.tar.gz and sys.tar.gz of
+the release, see release(8)), from the top of an unpacked filsys release:
 
-    tools/openbsd-drop.sh /usr/src        (or: make openbsd-drop SRC=/usr/src)
+    doas tools/openbsd-drop.sh --install /usr/src
+    doas reboot
 
-It copies the files in and applies registration.diff (once; running it again
-refreshes the copies and leaves the diff alone).  The diff was made against
-OpenBSD-current of November 2026 and applies to the 8.0 release.  Then build
-and install a kernel as release(8) says, for example on amd64:
+That copies the files in and applies registration.diff (once: running it
+again refreshes the copies and leaves the diff alone), builds the kernel
+UNIXFS.MP (GENERIC.MP, which has option UNIXFS after the diff, under a name
+of its own) and the two programs, and installs them: the kernel as /bsd, the
+old one kept as /obsd; mount_unixfs, fsck_unixfs and their manuals; and the
+changed sys/mount.h and sys/vnode.h in /usr/include/sys.  The name of its own
+keeps the release's GENERIC.MP relink kit, which syspatch(8) maintains, as it
+is; the kernel's make install puts a kit beside it, and the boot-time
+relinking (KARL) uses that one.
 
-    cd /usr/src/sys/arch/amd64/compile/GENERIC.MP
-    make obj && make config && make && doas make install
+The steps can be taken one at a time:
 
-and the mount helper:
+    tools/openbsd-drop.sh /usr/src             copy and patch only (any host)
+    tools/openbsd-drop.sh --build /usr/src     and build (root, or a member
+                                               of wsrc and wobj)
+    doas tools/openbsd-drop.sh --install /usr/src    and install
 
-    cd /usr/src/sbin/mount_unixfs && make obj && make && doas make install
+--kernel GENERIC builds the one-processor kernel (UNIXFS).  make
+openbsd-drop SRC=/usr/src runs the first form.  The diff was made against
+OpenBSD-current of November 2026 and applies to the 8.0 release; if a later
+OpenBSD changes the lines it touches, the script stops and says so.
 
 Using it
 --------
@@ -56,12 +71,30 @@ Using it
     # mount_unixfs -v v7 /dev/vnd0c /mnt
     # ls -l /mnt
     # umount /mnt
+    # fsck -t unixfs -n /dev/vnd0c
     # vnconfig -u vnd0
 
-or `mount -t unixfs -o version=v7 /dev/vnd0c /mnt`, which fstab(5) can give.
-mount_unixfs(8) has the editions.  Files show the owners and modes recorded
-on the disk; device files are listed but cannot be opened; every write is
-refused (EROFS).
+or `mount -t unixfs -o version=v7 /dev/vnd0c /mnt`, and in fstab(5):
+
+    /dev/vnd0c /mnt unixfs ro,version=v7 0 2
+
+so that fsck -p at boot checks it (fsck_unixfs finds the edition itself).
+
+A disk with a foreign label (a UNIX PC, Sun, 2.11BSD or VTOC disk, any
+label filsys reads) has its slices made partitions of OpenBSD's in-core
+disklabel by filsys's disklabel.filsys -k, built with filsys on OpenBSD;
+and a disk whose partitions were in its driver, as a V7 RP06 pack, by
+giving them:
+
+    # disklabel.filsys -k /dev/rvnd0c
+    # disklabel.filsys -k -g 815/19/22 -s 0:0:23c -s 6:44c /dev/rvnd1c
+    # mount_unixfs -v v7 /dev/vnd1g /mnt
+
+Each partition is typed for the edition found in it (Version7, SystemV
+...); nothing is written on the disk.
+mount_unixfs(8) has the editions, fsck_unixfs(8) the checks.  Files show the
+owners and modes recorded on the disk; device files are listed but cannot be
+opened; every write is refused (EROFS).
 
 How it works
 ------------
