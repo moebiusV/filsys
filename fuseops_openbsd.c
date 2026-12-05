@@ -1,10 +1,12 @@
-/* fuseops_openbsd.c - the FUSE2 adapter for OpenBSD's base-libfuse (2.6-era).
+/* fuseops_openbsd.c - the FUSE2 path-API adapter for OpenBSD's base-libfuse.
  *
  * Translates the FUSE2 callback signatures onto the FUSE-free fuse_core.c
- * bodies.  This is the *permanent* OpenBSD path, not a transitional shim:
- * OpenBSD ships its own ISC-licensed libfuse implementing the 2.6-era API, and
- * there is no fuse3 there.  It is also the path for older macFUSE 4.x / FUSE-T,
- * both of which are 2.x-only.
+ * bodies.  OpenBSD ships its own ISC-licensed libfuse implementing the
+ * 2.6-era API, and there is no fuse3 there.  Since 2026 (OpenBSD 8.0) that
+ * libfuse also has FUSE 2's low-level API, which configure takes by default
+ * (fuseops_ll.c); this adapter serves OpenBSD before 8.0 and
+ * --with-fuse-api=path, and CI mounts and tests both.  It is also the path
+ * for older macFUSE 4.x / FUSE-T, both of which are 2.x-only.
  *
  * The invariant trampolines live in fuseops_common.c; this file holds only the
  * callbacks whose FUSE2 signature differs from FUSE3 (getattr, readdir, rename,

@@ -1,5 +1,14 @@
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
+	* fuseops_ll.c: FUSE 2's form of the low-level API (OpenBSD 8.0's
+	libfuse, libfuse 2.9): rename without flags, no forget_multi, and
+	fuse_run on fuse_mount, fuse_lowlevel_new and the channel, each
+	under FUSE_USE_VERSION < 30; the root node as ROOT_NODE.
+	* configure.ac: probe FUSE 2's low-level API.
+	* Makefile.am: the low-level adapter first.
+	* .github/workflows/bsd.yml: OpenBSD mounts and tests both adapters.
+	* fuseops_openbsd.c, README.md, mount.filsys.1, NEWS.
+
 	* configure.ac: --with-fuse-api=auto|lowlevel|path.  macFUSE's
 	low-level API is probed with FUSE_DARWIN_ENABLE_EXTENSIONS=0 (a plain
 	struct stat setattr) and, when found, compiled that way.

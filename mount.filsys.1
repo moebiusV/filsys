@@ -133,8 +133,8 @@ selects the PDP-7 word container codec (rb09, packed18 or rim) for a dump
 that is not in simh's 4-byte-slot convention.  Any other option (for example
 .BR allow_other )
 is passed through to FUSE; where mount.filsys uses libfuse 3's low-level API
-(Linux, the FreeBSD family and macFUSE), only the options of a FUSE session and
-mount are taken, not those of libfuse's path API
+(Linux, the FreeBSD family, macFUSE and OpenBSD 8.0), only the options of a
+FUSE session and mount are taken, not those of libfuse's path API
 .RB ( use_ino ,
 .BR kernel_cache ,
 .BR attr_timeout= ,

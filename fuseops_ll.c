@@ -1,4 +1,4 @@
-/* fuseops_ll.c - the adapter for libfuse 3's low-level API: translate its
+/* fuseops_ll.c - the adapter for libfuse's low-level API: translate its
  * requests onto the FUSE-free fuse_core.c bodies.
  *
  * The path API (fuseops.c) gives every name its own kernel node, so the two
@@ -8,7 +8,8 @@
  * docs/comparison.md).  Here the kernel's node id is the inode number, so a
  * file has one node whatever its names, and neither can happen.
  *
- * Node ids.  The kernel's root is node 1 (FUSE_ROOT_ID); a filesystem's root
+ * Node ids.  The kernel's root is node 1 (libfuse's FUSE_ROOT_ID, which
+ * OpenBSD keeps in a private header as FUSE_ROOT_INO); a filesystem's root
  * inode is not (V7's is 2).  The two numbers are swapped, every other node id
  * is its inode number: a bijection with no table.  An inode number freed and
  * handed out again is a new node by its generation (fuse_gen, fuse_core.c).
@@ -18,6 +19,12 @@
  * types (struct stat, fuse_entry_param, statvfs) in place of its Darwin ones,
  * so nothing here is macOS's own.  It has been built against macFUSE but not
  * yet mounted on a Mac; --with-fuse-api=path keeps the older fuseops_macos.c.
+ *
+ * OpenBSD's libfuse has FUSE 2's form of the API (since 2026, OpenBSD 8.0):
+ * a rename with no flags, no forget_multi, and a session made by
+ * fuse_lowlevel_new on the channel fuse_mount returns.  Those three are the
+ * only differences, each under FUSE_USE_VERSION < 30 (configure gives 26 for
+ * FUSE 2, 35 for FUSE 3); --with-fuse-api=path keeps fuseops_openbsd.c.
  *
  * The loop runs single-threaded, as the path adapters do: the engine's
  * superblock is shared state.  The hard_remove open table of fuse_core.c is
@@ -36,6 +43,9 @@
 #include <sys/stat.h>
 
 #include <fuse_lowlevel.h>
+
+/* The kernel's root node, in every libfuse. */
+enum { ROOT_NODE = 1 };
 
 /* What the kernel may keep, as the path API's defaults were. */
 static const double ATTR_TIMEOUT = 1.0;
@@ -57,10 +67,10 @@ static fuse_ctx_t ctx_of(fuse_req_t req)
 static uint32_t swap_root(const fuse_ctx_t *c, uint64_t n)
 {
     uint32_t root = filsys_rootino(c->fs);
-    if (n == FUSE_ROOT_ID)
+    if (n == ROOT_NODE)
         return root;
     if (n == root)
-        return FUSE_ROOT_ID;
+        return ROOT_NODE;
     return (uint32_t)n;
 }
 
@@ -109,12 +119,14 @@ static void ll_forget(fuse_req_t req, fuse_ino_t ino, uint64_t nlookup)
     fuse_reply_none(req);
 }
 
+#if FUSE_USE_VERSION >= 30   /* FUSE 2 has no forget_multi */
 static void ll_forget_multi(fuse_req_t req, size_t count,
                             struct fuse_forget_data *forgets)
 {
     (void)count; (void)forgets;
     fuse_reply_none(req);
 }
+#endif
 
 static void ll_mknod(fuse_req_t req, fuse_ino_t parent, const char *name,
                      mode_t mode, dev_t rdev)
@@ -160,13 +172,27 @@ static void ll_rmdir(fuse_req_t req, fuse_ino_t parent, const char *name)
     fuse_reply_err(req, -fuse_op_rmdir_in(&c, ino_of(&c, parent), name));
 }
 
-static void ll_rename(fuse_req_t req, fuse_ino_t parent, const char *name,
+static void rename_in(fuse_req_t req, fuse_ino_t parent, const char *name,
                       fuse_ino_t newparent, const char *newname, unsigned int flags)
 {
     fuse_ctx_t c = ctx_of(req);
     fuse_reply_err(req, -fuse_op_rename_in(&c, ino_of(&c, parent), name,
                                            ino_of(&c, newparent), newname, flags));
 }
+
+#if FUSE_USE_VERSION >= 30
+static void ll_rename(fuse_req_t req, fuse_ino_t parent, const char *name,
+                      fuse_ino_t newparent, const char *newname, unsigned int flags)
+{
+    rename_in(req, parent, name, newparent, newname, flags);
+}
+#else                        /* FUSE 2: a rename has no flags */
+static void ll_rename(fuse_req_t req, fuse_ino_t parent, const char *name,
+                      fuse_ino_t newparent, const char *newname)
+{
+    rename_in(req, parent, name, newparent, newname, 0);
+}
+#endif
 
 /* ---- attributes ----------------------------------------------------------- */
 
@@ -414,7 +440,9 @@ static const struct fuse_lowlevel_ops ll_ops = {
     .destroy      = ll_destroy,
     .lookup       = ll_lookup,
     .forget       = ll_forget,
+#if FUSE_USE_VERSION >= 30
     .forget_multi = ll_forget_multi,
+#endif
     .getattr      = ll_getattr,
     .setattr      = ll_setattr,
     .readlink     = ll_readlink,
@@ -443,6 +471,7 @@ static const struct fuse_lowlevel_ops ll_ops = {
 /* As fuse_main does for the path adapters: the -o options (ro, allow_other,
  * default_permissions, ...) and -d go to the session, which mounts; then the
  * daemon detaches unless -f or -d, and serves until unmounted or signalled. */
+#if FUSE_USE_VERSION >= 30
 int fuse_run(fuse_ctx_t *ctx, const fuse_mount_opts_t *opts)
 {
     struct fuse_args args = FUSE_ARGS_INIT(0, NULL);
@@ -468,3 +497,40 @@ out:
     fuse_opt_free_args(&args);
     return rc;
 }
+#else
+/* FUSE 2: fuse_mount takes the mount options (ro, allow_other,
+ * default_permissions) and gives a channel; fuse_lowlevel_new takes only the
+ * session's own (-d), refusing any other, so each gets its own list.  The
+ * order is libfuse 2's (its hello_ll example), which OpenBSD's follows. */
+int fuse_run(fuse_ctx_t *ctx, const fuse_mount_opts_t *opts)
+{
+    struct fuse_args margs = FUSE_ARGS_INIT(0, NULL);
+    struct fuse_args sargs = FUSE_ARGS_INIT(0, NULL);
+    int rc = 1;
+    if (fuse_opt_add_arg(&margs, opts->argv0) ||
+        (opts->fuse_opts && opts->fuse_opts[0] &&
+         (fuse_opt_add_arg(&margs, "-o") || fuse_opt_add_arg(&margs, opts->fuse_opts))) ||
+        fuse_opt_add_arg(&sargs, opts->argv0) ||
+        (opts->debug && fuse_opt_add_arg(&sargs, "-d")))
+        goto out;
+    struct fuse_chan *ch = fuse_mount(opts->mountpoint, &margs);
+    if (!ch)
+        goto out;
+    struct fuse_session *se = fuse_lowlevel_new(&sargs, &ll_ops, sizeof ll_ops, ctx->mount);
+    if (se) {
+        if (fuse_set_signal_handlers(se) != -1) {
+            fuse_session_add_chan(se, ch);
+            if (fuse_daemonize(opts->foreground || opts->debug) == 0)
+                rc = fuse_session_loop(se) == 0 ? 0 : 1;
+            fuse_remove_signal_handlers(se);
+            fuse_session_remove_chan(ch);
+        }
+        fuse_session_destroy(se);
+    }
+    fuse_unmount(opts->mountpoint, ch);
+out:
+    fuse_opt_free_args(&margs);
+    fuse_opt_free_args(&sargs);
+    return rc;
+}
+#endif

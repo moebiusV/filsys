@@ -48,7 +48,7 @@ Home: <https://github.com/moebiusV/filsys>
 | Windows (WSL2) | fuse3 (Linux kernel under WSL2) | works |
 | FreeBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | NetBSD ≥ 10 | fuse3 (librefuse) | **mounted + tested** |
-| OpenBSD | fuse2 (base libfuse, 2.6-era) | **mounted + tested** |
+| OpenBSD | fuse2 (base libfuse; its low-level API from 8.0) | **mounted + tested** |
 | OpenIndiana (illumos) | fuse2 (libfuse 2.7) | **built + core tested** |
 | HardenedBSD | fuse3 (`fusefs-libs3`) | **built + core tested** |
 | DragonFly BSD | fuse3 (`fusefs-libs`) | **built + core tested** |
@@ -73,10 +73,13 @@ macFUSE's kernel extension, which requires a System Settings approval and
 reboot that no CI runner can grant — so macOS mounts are a local-only step.
 
 Exactly one FUSE adapter is compiled per platform.  `fuseops_ll.c` uses
-libfuse 3's low-level API, where the kernel's node is the inode, so the names
-of a hard link share one node; configure picks it wherever libfuse 3 has that
-API (Linux, the FreeBSD family and macFUSE, where it is compiled with
-`FUSE_DARWIN_ENABLE_EXTENSIONS=0` so macFUSE takes the plain libfuse types).
+libfuse's low-level API, where the kernel's node is the inode, so the names
+of a hard link share one node; configure picks it wherever libfuse has that
+API: libfuse 3 on Linux, the FreeBSD family and macFUSE (compiled with
+`FUSE_DARWIN_ENABLE_EXTENSIONS=0` so macFUSE takes the plain libfuse types),
+and FUSE 2's form of it on OpenBSD 8.0 and later, whose base libfuse gained
+it in 2026 (and in any libfuse 2 that has it: illumos's has not been
+mounted).
 FreeBSD's fusefs cannot make a hard link without it ("Server assigned wrong
 inode for a hard link").  On macOS it has been built but not yet mounted:
 until a mount on a Mac has passed `test.sh`, `./configure
@@ -84,9 +87,10 @@ until a mount on a Mac has passed `test.sh`, `./configure
 `fuseops.c` is the FUSE3 path-API adapter, kept for NetBSD's librefuse,
 which has no low-level API; `fuseops_macos.c` is
 macFUSE's path API, whose darwin attribute types differ from Linux's; and
-`fuseops_openbsd.c` is the FUSE2 adapter, serving OpenBSD's base libfuse 2.6,
-**illumos** (libfuse 2.7 — illumos has no fuse3), and legacy macFUSE 4.x /
-FUSE-T.  The Linux port additionally builds against a six-distro container
+`fuseops_openbsd.c` is the FUSE2 path-API adapter, serving OpenBSD before
+8.0 (and any OpenBSD with `--with-fuse-api=path`; CI mounts and tests both
+OpenBSD adapters), **illumos** (libfuse 2.7 — illumos has no fuse3) with
+`--with-fuse-api=path`, and legacy macFUSE 4.x / FUSE-T.  The Linux port additionally builds against a six-distro container
 matrix (Alpine/musl, Debian, Ubuntu, Fedora, openSUSE, Arch) so libc and
 pkg-config drift across Linux families is caught too.
 

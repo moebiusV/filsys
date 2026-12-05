@@ -1,6 +1,13 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- OpenBSD: mount.filsys uses the low-level API of OpenBSD's base libfuse,
+  which has had FUSE 2's form of it since 2026 (OpenBSD 8.0).  The same
+  adapter, fuseops_ll.c, serves it: a rename with no flags, no
+  forget_multi, and a session made by fuse_lowlevel_new on fuse_mount's
+  channel are its only FUSE 2 parts.  ./configure --with-fuse-api=path
+  keeps fuseops_ll.c's predecessor there, fuseops_openbsd.c, and CI mounts
+  and tests both on OpenBSD.  Tested here against libfuse 2.9 on Linux too.
 - macOS: mount.filsys uses macFUSE's low-level API too (fuseops_ll.c,
   compiled with FUSE_DARWIN_ENABLE_EXTENSIONS=0 so macFUSE takes the plain
   libfuse types), so hard links on a Mac share one node as on Linux.  It is

@@ -63,12 +63,25 @@ jobs:
           run: |
             curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
-            MAKE=gmake ./configure --with-fuse=fuse2 --enable-image-tests
-            gmake
             set +e
+            # Both adapters are mounted and tested here, the one CI platform
+            # where FUSE 2 can mount: the path adapter (fuseops_openbsd.c),
+            # kept with --with-fuse-api=path, then the low-level one
+            # (fuseops_ll.c, OpenBSD 8.0's libfuse), the default.
+            MAKE=gmake ./configure --with-fuse=fuse2 --with-fuse-api=path --enable-image-tests
+            gmake
+            test -f mount_filsys-fuseops_openbsd.o || { echo "path adapter not built"; exit 1; }
+            gmake check
+            rc_path=$?
+            cat test.sh.log test-suite.log 2>/dev/null
+            gmake distclean
+            MAKE=gmake ./configure --with-fuse=fuse2 --with-fuse-api=lowlevel --enable-image-tests
+            gmake
+            test -f mount_filsys-fuseops_ll.o || { echo "low-level adapter not built"; exit 1; }
             gmake check
             rc=$?
             cat test.sh.log test-suite.log 2>/dev/null
+            [ $rc_path -eq 0 ] || rc=$rc_path
             sh ./test-openbsd-release.sh
             echo "=== handle-fidelity conformance probe (fuse2) ==="
             cc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance-fuse2.c $(pkg-config --cflags --libs fuse) -o conformance/fuse-conformance-fuse2 && \
