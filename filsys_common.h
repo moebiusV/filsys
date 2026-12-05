@@ -12,10 +12,7 @@
 #ifndef FILSYS_COMMON_H
 #define FILSYS_COMMON_H
 
-#include <stdint.h>
-#include <stddef.h>
-#include <sys/types.h>
-#include <errno.h>
+#include "filsys_sys.h"
 
 #include "filsys_engine.h"  /* on-disk types: filsys_inode_t, filsys_iter_t, ... */
 #include "byteorder.h"    /* byte_order_ops_t, bo_* */
@@ -52,6 +49,26 @@ typedef struct filsys_io {
 } filsys_io_t;
 
 extern const filsys_io_t filsys_io_file;
+
+/* ---- the host's image files ---------------------------------------------
+ * Everything the engine does with a file of the host goes through these five,
+ * defined in filsys_dev.c.  A kernel build has no such files: it mounts only
+ * through filsys_open_io, and its own definitions of these refuse (-ENODEV). */
+
+/* Open the image at `path` for fs: fs->fd and the file transport.  0 or -errno. */
+int filsys_host_attach(struct filsys_edition *fs, const char *path, int readonly);
+/* Close fs's image file, if one is open (fs->fd becomes -1). */
+void filsys_host_detach(struct filsys_edition *fs);
+/* Read n bytes at byte off of the image at path.  0; or -errno, *why then
+ * saying why it could not be opened (NULL for a short read). */
+int filsys_host_read_at(const char *path, void *buf, size_t n, uint64_t off,
+                        const char **why);
+/* Take (read-write) or test (read-only) the advisory lock on bytes start..
+ * start+len of the image open on fd, warning on stderr; 0 or -EBUSY. */
+int filsys_host_lock(int fd, int readonly, uint64_t start, uint64_t len,
+                     const char *path);
+/* Push the image open on fd to its device.  0 or -errno. */
+int filsys_host_fsync(int fd);
 
 /* Result of a read-only superblock probe (the edition vtable's `probe` method).
  * `class` is the human-readable equivalence class the probe matched ("v7, sysiii

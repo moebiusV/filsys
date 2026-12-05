@@ -788,6 +788,150 @@ static int fault_write(filsys_edition_t *fs, const void *buf, size_t n, off_t of
 }
 static const filsys_io_t fault_io = { fault_read, fault_write, NULL, NULL };
 
+/* filsys_open_io: a mount with no file, on a transport the caller owns (the
+ * way a kernel driver mounts).  The image is held in memory; what it reads
+ * must be what the file mount reads, writes must land in the buffer and leave
+ * a clean filesystem, and the transport is released exactly once. */
+struct memdisk {
+    uint8_t *p;
+    uint64_t len;
+    int released;
+};
+static int mem_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
+    struct memdisk *m = fs->io_state;
+    if (off < 0 || (uint64_t)off > m->len || n > m->len - (uint64_t)off)
+        return -EIO;
+    memcpy(buf, m->p + off, n);
+    return 0;
+}
+static int mem_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
+    struct memdisk *m = fs->io_state;
+    if (off < 0 || (uint64_t)off > m->len || n > m->len - (uint64_t)off)
+        return -EIO;
+    memcpy(m->p + off, buf, n);
+    return 0;
+}
+static void mem_release(filsys_edition_t *fs) {
+    struct memdisk *m = fs->io_state;
+    m->released++;
+}
+static const filsys_io_t mem_io = { mem_read, mem_write, mem_release, NULL };
+
+static int slurp(const char *path, uint8_t **p, uint64_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    *p = malloc(n > 0 ? (size_t)n : 1);
+    int rc = n > 0 && *p && fread(*p, 1, (size_t)n, f) == (size_t)n ? 0 : -1;
+    fclose(f);
+    *len = (uint64_t)n;
+    return rc;
+}
+
+static void transport_mount_tests(void) {
+    const char *img = "test_matrix_io.img", *img2 = "test_matrix_io2.img";
+    unlink(img);
+    unlink(img2);
+    filsys_desc_t d = filsys_getformat(FILSYS_V7);
+    size_t big = (size_t)d.ndaddr * d.bsize + 3000;   /* reaches an indirect block */
+    uint8_t *data = malloc(big), *back = malloc(big);
+    for (size_t i = 0; i < big; i++)
+        data[i] = (uint8_t)(i * 7 + 3);
+    filsys_t *fs;
+    int setup = mkfs_image(FILSYS_V7, img, 4000, NULL) == 0 &&
+                filsys_open(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL) == 0;
+    if (setup) {
+        setup = filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 &&
+                filsys_create(fs, "/d/f", 0644, 0, 0, NULL) == 0 &&
+                filsys_write(fs, "/d/f", data, big, 0) == (ssize_t)big;
+        filsys_statfs_t sf;
+        setup = setup && filsys_statfs(fs, &sf) == 0;
+        setup = filsys_close(fs) == 0 && setup;
+    }
+    struct memdisk m = {0};
+    setup = setup && slurp(img, &m.p, &m.len) == 0;
+    ok("open_io: setup", setup);
+    if (!setup)
+        goto out;
+
+    /* read-only: the same bytes, names and totals as the file mount */
+    filsys_statfs_t sfile, smem;
+    int rc = filsys_open(&fs, FILSYS_V7, img, 1, 0, 0, 0, NULL);
+    if (rc == 0) {
+        rc = filsys_statfs(fs, &sfile);
+        filsys_close(fs);
+    }
+    rc = rc ? rc : filsys_open_io(&fs, FILSYS_V7, &mem_io, &m, m.len, 1, 0, 0,
+                                  NULL, 0, NULL);
+    ok("open_io: read-only mount", rc == 0);
+    if (rc == 0) {
+        uint32_t dino = 0, fino = 0;
+        int walked = filsys_walk(fs, filsys_rootino(fs), "d", &dino) == 0 &&
+                     filsys_walk(fs, dino, "f", &fino) == 0;
+        ok("open_io: walk /d/f", walked);
+        memset(back, 0, big);
+        ok("open_io: reads what was written",
+           walked && filsys_read_ino(fs, fino, back, big, 0) == (ssize_t)big &&
+           memcmp(back, data, big) == 0);
+        ok("open_io: statfs matches the file mount",
+           filsys_statfs(fs, &smem) == 0 && smem.blocks == sfile.blocks &&
+           smem.bfree == sfile.bfree && smem.files == sfile.files &&
+           smem.ffree == sfile.ffree);
+        ok("open_io: a read-only mount refuses a write",
+           filsys_create(fs, "/x", 0644, 0, 0, NULL) == -EROFS);
+        ok("open_io: close", filsys_close(fs) == 0);
+        ok("open_io: transport released once", m.released == 1);
+    }
+
+    /* read-write: the writes land in the buffer and the image stays clean */
+    m.released = 0;
+    rc = filsys_open_io(&fs, FILSYS_V7, &mem_io, &m, m.len, 0, 0, 0, NULL, 0, NULL);
+    ok("open_io: read-write mount", rc == 0);
+    if (rc == 0) {
+        int w = filsys_create(fs, "/d/g", 0644, 0, 0, NULL) == 0 &&
+                filsys_write(fs, "/d/g", "hello", 5, 0) == 5 &&
+                filsys_unlink(fs, "/d/f", 0) == 0;
+        ok("open_io: write, create, unlink", w);
+        ok("open_io: close flushes", filsys_close(fs) == 0 && m.released == 1);
+        FILE *f = fopen(img2, "wb");
+        int saved = f && fwrite(m.p, 1, (size_t)m.len, f) == (size_t)m.len;
+        if (f)
+            saved = fclose(f) == 0 && saved;
+        ok("open_io: the buffer's image is clean", saved && fsck_is_clean("v7", img2));
+        char got[8] = "";
+        uint32_t ino;
+        filsys_inode_t ip;
+        rc = filsys_open(&fs, FILSYS_V7, img2, 1, 0, 0, 0, NULL);
+        if (rc == 0) {
+            ok("open_io: the file mount sees the writes",
+               filsys_read(fs, "/d/g", got, 5, 0) == 5 && memcmp(got, "hello", 5) == 0 &&
+               filsys_lookup(fs, "/d/f", &ino, &ip) == -ENOENT);
+            filsys_close(fs);
+        } else {
+            ok("open_io: the file mount sees the writes", 0);
+        }
+    }
+
+    /* refusals: the transport is released when a started open fails */
+    m.released = 0;
+    ok("open_io: no transport state -> EINVAL",
+       filsys_open_io(&fs, FILSYS_V7, &mem_io, NULL, m.len, 1, 0, 0, NULL, 0, NULL) == -EINVAL);
+    ok("open_io: V1 opens its own file -> EINVAL",
+       filsys_open_io(&fs, FILSYS_V1, &mem_io, &m, m.len, 1, 0, 0, NULL, 0, NULL) == -EINVAL);
+    ok("open_io: a transport shorter than the filesystem -> EINVAL, released",
+       filsys_open_io(&fs, FILSYS_V7, &mem_io, &m, m.len / 2, 1, 0, 0, NULL, 0, NULL) == -EINVAL &&
+       m.released == 1);
+out:
+    free(m.p);
+    free(data);
+    free(back);
+    unlink(img);
+    unlink(img2);
+}
+
 /* st_blocks error channel: an unreadable indirect block must make
  * filsys_stat_ino fail with -EIO, not silently report st_blocks == 0.  Drive
  * the indirect read through the fault-injection transport: count the reads a
@@ -5182,6 +5326,7 @@ int main(void) {
         dir_link_semantics();
         findfs_self_detect();
         pdp7_misdetect_tests();
+        transport_mount_tests();
         query_eof_declines();
         stat_blocks_eio();
         review_regressions();

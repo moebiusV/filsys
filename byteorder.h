@@ -22,7 +22,7 @@
 #ifndef BYTEORDER_H
 #define BYTEORDER_H
 
-#include <stdint.h>
+#include "filsys_sys.h"
 
 typedef struct byte_order_ops {
     uint16_t (*get16)(const uint8_t *p);

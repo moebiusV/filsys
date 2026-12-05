@@ -19,8 +19,7 @@
 #include "v7fs.h"
 #include "check.h"
 
-#include <stdio.h>
-#include <stdarg.h>
+#include "filsys_sys.h"
 
 /* fsck check modes passed to the per-edition *_check functions.  A bitmask so
  * salvage (rebuild the free list) and preen (auto-fix the safe subset) are
@@ -41,35 +40,7 @@ enum {
  * reads y/n from stdin, and anything else skips the repair.  End-of-input (a
  * non-tty stdin such as /dev/null or a closed pipe) declines rather than
  * re-prompting forever.  Returns 1 to apply the repair, 0 to skip it. */
-static inline int filsys_query(int mode, const char *fmt, ...) {
-    char msg[256];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(msg, sizeof msg, fmt, ap);
-    va_end(ap);
-
-    if (mode & (FILSYS_CK_YES | FILSYS_CK_PREEN)) {
-        printf("%s [yes]\n", msg);
-        return 1;
-    }
-    if (!(mode & FILSYS_CK_ASK)) {
-        printf("%s [no]\n", msg);
-        return 0;
-    }
-    for (;;) {
-        printf("%s [yes/no]? ", msg);
-        fflush(stdout);
-        int c = getchar();
-        if (c == EOF)
-            return 0;               /* end of input: decline, don't spin */
-        if (c == '\n')
-            continue;               /* empty line: ask again */
-        while (getchar() != '\n' && !feof(stdin))
-            ;                       /* drain the rest of the line */
-        if (c == 'y' || c == 'Y') return 1;
-        if (c == 'n' || c == 'N') return 0;
-    }
-}
+int filsys_query(int mode, const char *fmt, ...);
 
 /* Per-inode state tracked by the checker -- BSD fsck's flag byte.  The
  * low three bits (IN_MODEMASK) hold the inode's type; the rest are phase flags
@@ -203,9 +174,6 @@ int filsys_label_iv(const char *desc, filsys_label_t *spec, const char **why);
 /* The name of spec->iv's description, or NULL. */
 const char *filsys_label_iv_name(const filsys_label_t *spec);
 
-/* The names of the iv descriptions, one to a line, on f. */
-void filsys_label_iv_list(FILE *f);
-
 int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
                        const char **why);
 
@@ -246,6 +214,19 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg, int slice, const char *label);
+
+/* Mount on a transport the caller supplies, with no file: `io` reads and
+ * writes byte offsets of the filesystem (0 is its first byte), `io_state`
+ * (non-NULL) is the caller's, kept in the edition's io_state for io's
+ * functions, and `size` is how many bytes the transport holds.  The engine
+ * opens no file, takes no lock and never calls fsync; io->release, if set, is
+ * called when the filesystem is closed (or the open fails).  This is how a
+ * kernel driver mounts (docs/openbsd-native-fs/).  The V7 family only: other
+ * editions open their own file (-EINVAL).  0 or -errno, *errmsg as for
+ * filsys_open_arch. */
+int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
+                   void *io_state, uint64_t size, int readonly, uid_t uid,
+                   gid_t gid, const char *arch, int force, const char **errmsg);
 
 /* ---- image creation ------------------------------------------------------ */
 

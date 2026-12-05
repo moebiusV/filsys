@@ -1,11 +1,7 @@
 /* alloc_v8bitmap.c - the V8-family bitmap allocator and superblock codec (split from v7fs.c along its allocator/dir seams).
  *
  * SPDX-License-Identifier: ISC */
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#include <unistd.h>
+#include "filsys_sys.h"
 
 #include "v7fs.h"
 #include "filsys_ops.h"
@@ -45,7 +41,7 @@ int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
     put16(sb + V8_SB_NINODE, fs->fl.ninode);
     for (int i = 0; i < V7_NICINOD; i++)
         put16(sb + V8_SB_INODE + 2 * i, fs->fl.inode[i]);
-    put32(sb + V8_SB_TIME, (uint32_t)time(NULL));
+    put32(sb + V8_SB_TIME, (uint32_t)filsys_now());
     sb[V8_SB_FMOD] = (uint8_t)(fs->fmod != 0);
     put32(sb + V8_SB_TFREE, fs->fl.tfree);
     put16(sb + V8_SB_TINODE, (uint16_t)fs->fl.tinode);
@@ -78,7 +74,9 @@ int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
 /* Load the V8-family bitmap into fs->v8_bits (heap).  sb is the block-1 bytes
  * for the in-superblock form; the out-of-superblock form reads its bitmap
  * blocks from disk.  bit i is set iff the block is free. */
-int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb)
+int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb);
+
+static int v8_bitmap_load_buf(filsys_edition_t *fs, const uint8_t *sb, uint8_t *blk)
 {
     if (fs->desc.freemap == V8_FREEMAP_BIGMAP) {
         fs->v8_base = 0;
@@ -109,7 +107,6 @@ int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb)
         }
     } else {
         for (uint32_t k = 0; k < fs->v8_nblks; k++) {
-            uint8_t blk[V7_MAXBSIZE];
             if (v7fs_read_block(fs, fs->v8_blk_start + k, blk))
                 return -EIO;
             uint32_t nbytes = fs->desc.bsize;
@@ -121,7 +118,23 @@ int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb)
     return 0;
 }
 
-int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno)
+/* v8_bitmap_load proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v8_bitmap_load_buf(fs, sb, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
+}
+
+int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno);
+
+static int v8_bitmap_balloc_buf(filsys_edition_t *fs, uint32_t *bno, uint8_t *z)
 {
     for (uint32_t i = 0; i < fs->v8_nbits; i++) {
         if (fs->v8_bits[i >> 3] & (uint8_t)(1u << (i & 7))) {
@@ -129,7 +142,6 @@ int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno)
             uint32_t blk = fs->v8_base + i;
             /* Zero the freshly-allocated block: alloc() clrbuf()s it, so a new
              * file's partial block can't leak the previous file's data. */
-            uint8_t z[V7_MAXBSIZE];
             memset(z, 0, fs->desc.bsize);
             if (v7fs_write_block(fs, blk, z))
                 return -EIO;
@@ -141,6 +153,20 @@ int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno)
         }
     }
     return -ENOSPC;
+}
+
+/* v8_bitmap_balloc proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno)
+{
+    uint8_t *z = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!z) {
+        filsys_free(FILSYS_AL_BLOCK, z, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v8_bitmap_balloc_buf(fs, bno, z);
+    filsys_free(FILSYS_AL_BLOCK, z, V7_MAXBSIZE);
+    return r;
 }
 
 void v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno)
@@ -157,13 +183,15 @@ void v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno)
 /* Flush the bitmap and the superblock totals.  The in-superblock form rides
  * v7fs_super_write (v8_sb_encode writes S_bfree); the out-of-superblock form
  * writes its bitmap blocks then the superblock. */
-int v8_bitmap_sync(filsys_edition_t *fs)
+int v8_bitmap_sync(filsys_edition_t *fs);
+
+static int v8_bitmap_sync_buf(filsys_edition_t *fs, uint8_t *blk)
 {
     if (fs->readonly)
         return 0;
     if (fs->desc.freemap == V8_FREEMAP_BIGMAP) {
         for (uint32_t k = 0; k < fs->v8_nblks; k++) {
-            uint8_t blk[V7_MAXBSIZE] = {0};
+            memset(blk, 0, V7_MAXBSIZE);
             uint32_t nbytes = fs->desc.bsize;
             if (k == fs->v8_nblks - 1)
                 nbytes = (fs->v8_nbits - k * fs->desc.bsize * 8 + 7) / 8;
@@ -173,6 +201,20 @@ int v8_bitmap_sync(filsys_edition_t *fs)
         }
     }
     return v7fs_super_write(fs);
+}
+
+/* v8_bitmap_sync proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v8_bitmap_sync(filsys_edition_t *fs)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v8_bitmap_sync_buf(fs, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
 }
 
 /* Rebuild the V8-family bitmap free-space from the used-block map.  Used by

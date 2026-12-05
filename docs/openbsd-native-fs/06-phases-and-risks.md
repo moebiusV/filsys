@@ -26,6 +26,32 @@ the engine's non-I/O libc surface is enumerated (§4.2, §A.3).
 **Acceptance:** a V7 `rp06-0.disk` mounted read-only; `ls`, `cat`, `cp` out,
 `stat`/`du` correct; `make check` unchanged (the userspace build is untouched).
 
+**Done, 2026-12-04** (filsys 4.3): `src/openbsd/` (README there), dropped into
+an OpenBSD 8.0 tree by `tools/openbsd-drop.sh`, a GENERIC.MP kernel with
+`option UNIXFS` built and booted in a VM.  On `rp06-0.disk` and a second V7
+disk mounted at once, the tree (names, types, modes, sizes, links, times) and
+the checksum of every file equal the FUSE mount of the same disk; every write,
+`mount -u -w` included, is refused with EROFS; unmount, remount through
+`mount -t unixfs`, a busy and a forced unmount; and a soak of six parallel
+readers over both mounts for 360 rounds with the vnode cache cut to 1000,
+with no kernel memory left in use after.  Where it differs from the list
+above:
+
+- the engine itself had to change first (§0 was not all done): a mount entry
+  on a transport (`filsys_open_io`), host files behind `filsys_host_*`, the
+  clock behind `filsys_now`, block buffers off the stack (a kernel frame is
+  under 2 KB), and one header for system includes (`filsys_sys.h`);
+  `MANIFEST.kernel` names the files and `make check-kernel-engine` compiles
+  them as the kernel does;
+- the editions: every one the engine opens through a transport, V6, V7 and
+  the V7 family, not V7 alone; PDP-7 and V1 still open by file;
+- no `vop_bmap`/`vop_strategy`: OpenBSD's vnode pager reads a file through
+  `VOP_READ`, so mmap and exec need neither in a read-only phase;
+- one tool, `mount_unixfs`; the userspace tools already read these disks;
+- the per-mount lock is held exclusively even to read (§5.5);
+- device files, FIFOs and sockets are listed and stat-able but not opened;
+- the file attributes show the owners recorded on the disk.
+
 ## Phase 2, read-write, one edition (V7)
 
 - Add the mutating `vops`: `create, mkdir, mknod, remove, rmdir, rename,
@@ -93,6 +119,10 @@ toolchain untouched; the kernel driver is a separate, documented artifact.
    audited and does not mutate engine state: reads touch only the decoded inode
    cache (write-invalidate on setattr/truncate) and never the free-list cache,
    so shared-lock read-only is sound. Writers serialize on the exclusive lock.
+   *Corrected 2026-12-04:* filling that cache is itself a write, so two
+   readers under a shared lock race on it; phase 1 holds the lock
+   exclusively for reads too (§5.5).  A shared read path needs the caches
+   made safe first (phase 4).
 5. **Block-size vs `DEV_BSIZE`.** libfilsys block sizes ≠ 512; the transport's
    sub-block assembly is the one place bugs will concentrate. Fuzz it with the
    fault-injection transport (`filsys_set_io`) before the kernel build.

@@ -1,0 +1,80 @@
+unixfs: early UNIX file systems in the OpenBSD kernel
+====================================================
+
+This directory is a native OpenBSD file system driver, unixfs, for the disks
+filsys reads: it mounts them through the kernel's VFS, without FUSE.  It is
+phase 1 of the design in docs/openbsd-native-fs/: read-only, and the editions
+the engine opens through a transport (V6, V7 and the formats of the V7
+family; not yet the PDP-7 or First Edition formats, and no autodetection).
+
+What is here
+------------
+
+  sys/unixfs/unixfs.h          the mount and node structures
+  sys/unixfs/unixfs_vfsops.c   mount, unmount, root, statfs, the inode cache
+  sys/unixfs/unixfs_vnops.c    lookup, getattr, access, read, readdir,
+                               readlink, and the vnode housekeeping
+  sys/unixfs/unixfs_kern.c     the kernel's side of the engine's seams: disk
+                               reads through the buffer cache, malloc(9) for
+                               the engine's memory, gettime(9) for its clock
+  sbin/mount_unixfs/           the mount helper and its manual page
+  registration.diff            the edits that make the kernel know unixfs:
+                               sys/sys/mount.h (MOUNT_UNIXFS, struct
+                               unixfs_args), sys/sys/vnode.h (VT_UNIXFS),
+                               sys/kern/vfs_init.c (the vfsconf entry, type
+                               number 20), sys/conf/files (the source files),
+                               sys/conf/GENERIC (option UNIXFS) and
+                               sbin/Makefile (mount_unixfs)
+
+The engine itself (the on-disk formats) is not kept twice: the drop script
+copies the files named in MANIFEST.kernel, at the top of filsys, into
+sys/unixfs/engine.
+
+Putting it into a source tree
+-----------------------------
+
+From the top of filsys, with an OpenBSD source tree in /usr/src:
+
+    tools/openbsd-drop.sh /usr/src        (or: make openbsd-drop SRC=/usr/src)
+
+It copies the files in and applies registration.diff (once; running it again
+refreshes the copies and leaves the diff alone).  The diff was made against
+OpenBSD-current of November 2026 and applies to the 8.0 release.  Then build
+and install a kernel as release(8) says, for example on amd64:
+
+    cd /usr/src/sys/arch/amd64/compile/GENERIC.MP
+    make obj && make config && make && doas make install
+
+and the mount helper:
+
+    cd /usr/src/sbin/mount_unixfs && make obj && make && doas make install
+
+Using it
+--------
+
+    # vnconfig vnd0 rp06-0.disk
+    # mount_unixfs -v v7 /dev/vnd0c /mnt
+    # ls -l /mnt
+    # umount /mnt
+    # vnconfig -u vnd0
+
+or `mount -t unixfs -o version=v7 /dev/vnd0c /mnt`, which fstab(5) can give.
+mount_unixfs(8) has the editions.  Files show the owners and modes recorded
+on the disk; device files are listed but cannot be opened; every write is
+refused (EROFS).
+
+How it works
+------------
+
+Each mount holds one engine handle (filsys_open_io on the disk's partition),
+and one rwlock around every call into the engine, which is not reentrant.
+Data the engine returns is copied into a kernel buffer under that lock and
+moved to the user after it is dropped, so that a page fault during the copy
+cannot come back to the same mount and find the lock held.  Vnodes are cached
+in a per-mount hash on the inode number.  Because the mount is read-only, a
+node's attributes are read once, when its vnode is made.
+
+Licence
+-------
+
+ISC, as the rest of filsys (COPYING at the top).

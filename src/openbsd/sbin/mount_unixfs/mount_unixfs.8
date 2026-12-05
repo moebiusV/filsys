@@ -1,0 +1,110 @@
+.\" mount_unixfs.8 - SPDX-License-Identifier: ISC
+.\" Copyright (c) 2026 David Walther
+.Dd $Mdocdate: December 4 2026 $
+.Dt MOUNT_UNIXFS 8
+.Os
+.Sh NAME
+.Nm mount_unixfs
+.Nd mount an early UNIX file system
+.Sh SYNOPSIS
+.Nm mount_unixfs
+.Op Fl o Ar options
+.Fl v Ar edition
+.Ar special node
+.Sh DESCRIPTION
+The
+.Nm
+command attaches a file system of one of the early editions of
+.Ux
+(Sixth Edition, Seventh Edition and the systems that share its format)
+residing on the block device
+.Ar special
+to the global file system namespace at
+.Ar node ,
+using the kernel's unixfs driver.
+A disk image is mounted by first attaching it to a
+.Xr vnd 4
+device with
+.Xr vnconfig 8 .
+The file system is mounted read-only; a read-write mount
+.Pq Fl o Cm rw
+is refused.
+.Pp
+This command is invoked by
+.Xr mount 8
+when using the syntax
+.Bd -ragged -offset 4n
+.Nm mount Op options
+-t unixfs -o version=
+.Ar edition special node
+.Ed
+.Pp
+The options are as follows:
+.Bl -tag -width Ds
+.It Fl o Ar options
+Options are specified with a
+.Fl o
+flag followed by a comma separated string of options.
+See the
+.Xr mount 8
+man page for possible options and their meanings.
+The option
+.Cm version Ns = Ns Ar edition
+names the edition, as
+.Fl v
+does.
+.It Fl v Ar edition
+The format of the file system, named as the filsys tools name it:
+.Cm v6
+.Pq also Cm v4 , v5 , usgpg3 ,
+.Cm v7
+.Pq also Cm sysvr1 ,
+.Cm vax32 ,
+.Cm coherent ,
+.Cm xenix ,
+.Cm bsd29 ,
+.Cm bsd211 ,
+.Cm sysiii ,
+.Cm sysvr2 ,
+.Cm sysvr4 ,
+.Cm v8 ,
+.Cm v9
+or
+.Cm v10 .
+The PDP-7 and First Edition formats, and finding the edition by looking
+.Pq Cm unix ,
+are not mounted by the driver yet.
+.El
+.Pp
+Files are shown with the owners and modes recorded on the disk.
+Device special files, FIFOs and sockets on the disk are listed but cannot be
+opened.
+.Sh EXAMPLES
+Mount the Seventh Edition disk image
+.Pa rp06-0.disk
+on
+.Pa /mnt :
+.Bd -literal -offset indent
+# vnconfig vnd0 rp06-0.disk
+# mount_unixfs -v v7 /dev/vnd0c /mnt
+.Ed
+.Sh DIAGNOSTICS
+.Nm
+exits 0 on success and 1 on an error.
+If the kernel refuses the mount as an invalid argument, either the edition is
+not one the driver mounts or the disk does not hold a file system of that
+edition; the console then often says which.
+A read-write mount, or an update to read-write, is refused as a read-only
+file system.
+.Sh SEE ALSO
+.Xr mount.filsys 1 ,
+.Xr mount 2 ,
+.Xr vnd 4 ,
+.Xr fstab 5 ,
+.Xr mount 8 ,
+.Xr umount 8 ,
+.Xr vnconfig 8
+.Sh HISTORY
+The unixfs driver and
+.Nm
+are part of filsys 4.3.

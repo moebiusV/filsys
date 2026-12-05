@@ -16,13 +16,7 @@
 #include "filsys_ops.h"
 #include "instrument.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-#include <sys/stat.h>
+#include "filsys_sys.h"
 
 /* ---- word-level block io ------------------------------------------------ */
 
@@ -175,25 +169,22 @@ int p7fs_open(p7fs_t *fs, const char *path, int readonly,
         fs->desc = *proto;   /* copy the static descriptor fields */
     fs->readonly = readonly;
     fs->base = offset;
-    fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
-    if (fs->fd < 0)
-        return -errno;
-    fs->io = &filsys_io_file;
+    int rc = filsys_host_attach(fs, path, readonly);
+    if (rc)
+        return rc;
 
     uint32_t bb = fs->desc.word->block_bytes;
     uint64_t imgsize;
     if (filsys_dev_size(fs->fd, &imgsize) != 0 ||
         fs->base + bb > imgsize) {
-        close(fs->fd);
-        fs->fd = -1;
+        filsys_host_detach(fs);
         return -EINVAL;   /* image too small to hold the filesystem surface */
     }
     fs->imgsize = imgsize;
 
     uint32_t sb[P7_WSIZE];
     if (read_words(fs, 0, sb)) {
-        close(fs->fd);
-        fs->fd = -1;
+        filsys_host_detach(fs);
         return -EIO;
     }
     fs->freelist = sb[0] & P7_MAXWORD;
@@ -218,8 +209,7 @@ int p7fs_close(p7fs_t *fs) {
     if (fs->fd >= 0) {
         if (!fs->readonly)
             rc = super_write(fs);
-        close(fs->fd);
-        fs->fd = -1;
+        filsys_host_detach(fs);
     }
     return rc;
 }

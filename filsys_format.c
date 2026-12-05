@@ -7,13 +7,11 @@
  *
  * SPDX-License-Identifier: ISC
  */
+#ifndef _KERNEL   /* libc's visibility; in a kernel it would hide the BSD types */
 #define _XOPEN_SOURCE 700   /* POSIX 2008 and the S_IF* names, which the BSDs keep for X/Open */
+#endif
 
-#include <errno.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <string.h>
-#include <unistd.h>
+#include "filsys_sys.h"
 #include "filsys.h"
 #include "v7fs.h"
 #include "filsys_ops.h"
@@ -470,17 +468,15 @@ static int read_magic(const char *path, filsys_edition_t *via, off_t off,
         if (via->io->read(via, m, 4, off) == 0)
             return 0;
     } else {
-        int fd = open(path, O_RDONLY);
-        if (fd < 0) {
-            int e = errno;
-            snprintf(msgbuf, sizeof msgbuf, "cannot open image: %s", strerror(e));
-            if (errmsg) *errmsg = msgbuf;
-            return -e;
-        }
-        ssize_t n = filsys_pread(fd, m, 4, (uint64_t)off);
-        close(fd);
-        if (n == 4)
+        const char *why = NULL;
+        int rc = filsys_host_read_at(path, m, 4, (uint64_t)off, &why);
+        if (rc == 0)
             return 0;
+        if (why) {
+            snprintf(msgbuf, sizeof msgbuf, "cannot open image: %s", why);
+            if (errmsg) *errmsg = msgbuf;
+            return rc;
+        }
     }
     snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
              (long long)off);

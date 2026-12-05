@@ -1,0 +1,114 @@
+diff -ru a/sbin/Makefile b/sbin/Makefile
+--- a/sbin/Makefile
++++ b/sbin/Makefile
+@@ -5,7 +5,7 @@
+ 	fsck_msdos fsdb fsirand growfs ifconfig iked init ipsecctl  \
+ 	isakmpd kbd ldattach mknod mount \
+ 	mount_cd9660 mount_ext2fs mount_ffs mount_msdos \
+-	mount_nfs mount_ntfs mount_tmpfs mount_udf \
++	mount_nfs mount_ntfs mount_tmpfs mount_udf mount_unixfs \
+ 	mount_vnd mountd ncheck_ffs newfs newfs_ext2fs newfs_msdos \
+ 	nfsd nologin pdisk pfctl pflogd ping quotacheck \
+ 	reboot resolvd restore route savecore scan_ffs \
+diff -ru a/sys/conf/GENERIC b/sys/conf/GENERIC
+--- a/sys/conf/GENERIC
++++ b/sys/conf/GENERIC
+@@ -41,6 +41,7 @@
+ option		FIFO		# FIFOs; RECOMMENDED
+ #option		TMPFS		# efficient memory file system
+ option		FUSE		# FUSE
++option		UNIXFS		# early UNIX file systems (PDP-7 to SVR4)
+ 
+ option		SOCKET_SPLICE	# Socket Splicing for TCP and UDP
+ option		TCP_ECN		# Explicit Congestion Notification for TCP
+diff -ru a/sys/conf/files b/sys/conf/files
+--- a/sys/conf/files
++++ b/sys/conf/files
+@@ -717,6 +717,21 @@
+ file isofs/udf/udf_subr.c		udf
+ file isofs/udf/udf_vfsops.c		udf
+ file isofs/udf/udf_vnops.c		udf
++file unixfs/unixfs_kern.c	unixfs
++file unixfs/unixfs_vfsops.c	unixfs
++file unixfs/unixfs_vnops.c	unixfs
++file unixfs/engine/v7fs.c	unixfs
++file unixfs/engine/v1fs.c	unixfs
++file unixfs/engine/pdp7fs.c	unixfs
++file unixfs/engine/alloc_freelist.c	unixfs
++file unixfs/engine/alloc_v8bitmap.c	unixfs
++file unixfs/engine/dir_fixed.c	unixfs
++file unixfs/engine/dir_bsd211.c	unixfs
++file unixfs/engine/blocktree.c	unixfs
++file unixfs/engine/byteorder.c	unixfs
++file unixfs/engine/filsys.c	unixfs
++file unixfs/engine/filsys_format.c	unixfs
++file unixfs/engine/filsys_names.c	unixfs
+ file kern/clock_subr.c
+ file kern/exec_conf.c
+ file kern/exec_elf.c
+diff -ru a/sys/kern/vfs_init.c b/sys/kern/vfs_init.c
+--- a/sys/kern/vfs_init.c
++++ b/sys/kern/vfs_init.c
+@@ -100,6 +100,11 @@
+ 	{ &tmpfs_vfsops, MOUNT_TMPFS, 19, 0, MNT_LOCAL,
+ 	    sizeof(struct tmpfs_args) },
+ #endif
++
++#ifdef UNIXFS
++	{ &unixfs_vfsops, MOUNT_UNIXFS, 20, 0, MNT_LOCAL,
++	    sizeof(struct unixfs_args) },
++#endif
+ };
+ 
+ 
+diff -ru a/sys/sys/mount.h b/sys/sys/mount.h
+--- a/sys/sys/mount.h
++++ b/sys/sys/mount.h
+@@ -222,6 +222,12 @@
+ 	u_int32_t lastblock; /* Special device last block */
+ };
+ 
++/* Arguments to mount unixfs file systems */
++struct unixfs_args {
++	char *fspec;	/* block special device to mount */
++	char *edition;	/* the on-disk format: "v7", "v6", ... */
++};
++
+ /*
+  * Arguments to mount tmpfs file systems
+  */
+@@ -325,6 +331,7 @@
+ #define	MOUNT_UDF	"udf"		/* UDF */
+ #define	MOUNT_TMPFS	"tmpfs"		/* tmpfs */
+ #define	MOUNT_FUSEFS	"fuse"		/* FUSE */
++#define	MOUNT_UNIXFS	"unixfs"	/* early UNIX file systems */
+ 
+ /*
+  * Structure per mounted file system.  Each mounted file system has an
+@@ -551,6 +558,7 @@
+ extern	const struct vfsops udf_vfsops;
+ extern	const struct vfsops fusefs_vfsops;
+ extern	const struct vfsops tmpfs_vfsops;
++extern	const struct vfsops unixfs_vfsops;
+ 
+ #include <net/radix.h>
+ #include <sys/socket.h>		/* XXX for AF_MAX */
+diff -ru a/sys/sys/vnode.h b/sys/sys/vnode.h
+--- a/sys/sys/vnode.h
++++ b/sys/sys/vnode.h
+@@ -67,12 +67,14 @@
+ 	VT_NON, VT_UFS, VT_NFS, VT_MFS, VT_MSDOSFS,
+ 	VT_PORTAL, VT_PROCFS, VT_AFS, VT_ISOFS, VT_ADOSFS,
+ 	VT_EXT2FS, VT_VFS, VT_NTFS, VT_UDF, VT_FUSEFS, VT_TMPFS,
++	VT_UNIXFS,
+ };
+ 
+ #define	VTAG_NAMES \
+     "NON", "UFS", "NFS", "MFS", "MSDOSFS",			\
+     "unused", "unused", "unused", "ISOFS", "unused",		\
+-    "EXT2FS", "VFS", "NTFS", "UDF", "FUSEFS", "TMPFS"
++    "EXT2FS", "VFS", "NTFS", "UDF", "FUSEFS", "TMPFS",		\
++    "UNIXFS"
+ 
+ /*
+  * Each underlying filesystem allocates its own private area and hangs

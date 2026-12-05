@@ -9,7 +9,9 @@
  *
  * SPDX-License-Identifier: ISC
  */
+#ifndef _KERNEL   /* libc's visibility; in a kernel it would hide the BSD types */
 #define _XOPEN_SOURCE 700   /* POSIX 2008 and the S_IF* names, which the BSDs keep for X/Open */
+#endif
 
 #include "filsys.h"
 #include "filsys_ops.h"
@@ -18,13 +20,7 @@
 #include "pdp7fs.h"
 #include "instrument.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <time.h>
+#include "filsys_sys.h"
 
 struct filsys {
     const struct filsys_ops *ops;
@@ -228,30 +224,7 @@ static int lock_image(filsys_t *fs, const char *path, uint64_t offset) {
         if (fs->fs->io->span(fs->fs, &start, &len))
             return -EINVAL;
     }
-    struct flock lk = { .l_type = F_WRLCK, .l_whence = SEEK_SET,
-                        .l_start = (off_t)start, .l_len = (off_t)len };
-    int fd = fs->fs->fd;
-    /* OFD locks are a Linux-only feature (per-open-file-description); POSIX
-     * record locks (the BSDs/macOS/illumos) are per-process and drop on any
-     * close of the file -- the best those hosts offer.  Solaris/illumos declare
-     * F_OFD_SETLK for Linux binary compatibility but its kernel rejects it with
-     * EINVAL, so the OFD path is gated on __linux__. */
-#if defined(__linux__) && defined(F_OFD_SETLK)
-    int setlk = F_OFD_SETLK, getlk = F_OFD_GETLK;
-#else
-    int setlk = F_SETLK, getlk = F_GETLK;
-#endif
-    if (fs->readonly) {
-        if (fcntl(fd, getlk, &lk) == 0 && lk.l_type == F_WRLCK)
-            fprintf(stderr, "filsys: warning: %s is open read-write elsewhere; "
-                    "this mount won't see those writes\n", path);
-        return 0;
-    }
-    if (fcntl(fd, setlk, &lk) == 0)
-        return 0;
-    fprintf(stderr, "filsys: %s is already open read-write (lock: %s; "
-            "use -o no_lock to override)\n", path, strerror(errno));
-    return -EBUSY;
+    return filsys_host_lock(fs->fs->fd, fs->readonly, start, len, path);
 }
 
 /* Right-size the free-list caches from the descriptor (refactoring 4).  The old
@@ -285,15 +258,90 @@ void filsys_fl_free(filsys_edition_t *fs) {
 
 static void open_discard(filsys_t *fs, const filsys_desc_t *fmt) {
     if (fs->fs) {
-        if (fs->fs->io_state) {   /* a slice is bound: its fd is ours */
+        if (fs->fs->io_state) {   /* a transport is bound; a slice's fd is ours */
             filsys_io_release(fs->fs);
-            close(fs->fs->fd);
-            fs->fs->fd = -1;
+            filsys_host_detach(fs->fs);
         }
         filsys_fl_free(fs->fs);
         filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt->state_size);
     }
     filsys_free(FILSYS_AL_MOUNT, fs, sizeof *fs);
+}
+
+/* The mount's two structures, with the free-list caches sized for fmt. */
+static int open_new(filsys_t **out, int edition, const filsys_desc_t *fmt,
+                    uid_t uid, gid_t gid, int readonly) {
+    filsys_t *fs = filsys_alloc(FILSYS_AL_MOUNT, sizeof(*fs), 1);
+    if (!fs)
+        return -ENOMEM;
+    fs->ver = edition;
+    fs->ops = fmt->ops;
+    fs->dir = fmt->ops->dir;
+    fs->inode = fmt->ops->inode;
+    fs->uid = uid;
+    fs->gid = gid;
+    fs->readonly = readonly;
+    fs->fs = filsys_alloc(FILSYS_AL_MOUNT, fmt->state_size, 1);
+    if (!fs->fs) {
+        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
+        return -ENOMEM;
+    }
+    int rc = filsys_fl_alloc(fs->fs, fmt);
+    if (rc) {
+        filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt->state_size);
+        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
+        return rc;
+    }
+    *out = fs;
+    return 0;
+}
+
+/* Resolve the byte order, apply the word packing and open the edition (through
+ * `via`'s transport when one is bound).  On failure fs is freed. */
+static int open_edition(filsys_t *fs, filsys_desc_t *fmt, const char *path,
+                        int readonly, uint64_t offset, const char *packing,
+                        const char *arch, int force, const char **errmsg,
+                        filsys_edition_t *via) {
+    int rc = filsys_resolve_byteorder(fmt, path, offset, arch, force, errmsg, via);
+    if (rc) {
+        open_discard(fs, fmt);
+        return rc;
+    }
+    if (packing && fmt->word) {   /* packing applies only to word-addressed editions */
+        const word_codec_t *wc = filsys_word_codec_by_name(packing);
+        if (!wc) {
+            open_discard(fs, fmt);
+            return -EINVAL;
+        }
+        fmt->word = wc;
+    }
+    rc = fs->ops->open(fs->fs, path, readonly, fmt, offset);
+    if (rc) {
+        /* v7fs_open closes the fd and releases the transport on failure. */
+        filsys_fl_free(fs->fs);
+        filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt->state_size);
+        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
+        return rc;
+    }
+    return 0;
+}
+
+/* A read-write open is dirty until a clean close clears s_fmod (see the
+ * backends' close); stamp it now so a crash before close is flagged.  If the
+ * dirty stamp itself can't be persisted, refuse the open -- otherwise a crash
+ * before the first flush would leave s_fmod clear and fsck -p would skip the
+ * damaged filesystem.  On failure fs is closed and freed. */
+static int open_dirty(filsys_t *fs, const filsys_desc_t *fmt) {
+    if (fs->readonly || !fs->ops->mark_dirty)
+        return 0;
+    int rc = fs->ops->mark_dirty(fs->fs);
+    if (rc) {
+        fs->ops->close(fs->fs);
+        filsys_fl_free(fs->fs);
+        filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt->state_size);
+        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
+    }
+    return rc;
 }
 
 int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
@@ -321,69 +369,31 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         if (rc)
             return rc;
     }
-    filsys_t *fs = filsys_alloc(FILSYS_AL_MOUNT, sizeof(*fs), 1);
-    if (!fs)
-        return -ENOMEM;
-    fs->ver = edition;
-    fs->ops = fmt.ops;
-    fs->dir = fmt.ops->dir;
-    fs->inode = fmt.ops->inode;
-    fs->uid = uid;
-    fs->gid = gid;
-    fs->readonly = readonly;
-    fs->fs = filsys_alloc(FILSYS_AL_MOUNT, fmt.state_size, 1);
-    if (!fs->fs) {
-        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
-        return -ENOMEM;
-    }
-    int rc = filsys_fl_alloc(fs->fs, &fmt);
-    if (rc) {
-        filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt.state_size);
-        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
+    filsys_t *fs;
+    int rc = open_new(&fs, edition, &fmt, uid, gid, readonly);
+    if (rc)
         return rc;
-    }
     /* Bind before the byte-order probe and the superblock read.  fsck does
      * not come through here; it binds on its own open path. */
     if (sliced) {
         fs->fs->readonly = readonly;
-        fs->fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
-        if (fs->fs->fd < 0) {
-            rc = -errno;
+        rc = filsys_host_attach(fs->fs, path, readonly);
+        if (rc) {
             open_discard(fs, &fmt);
             return rc;
         }
-        fs->fs->io = &filsys_io_file;
         fs->fs->label = label;
         rc = filsys_label_bind(fs->fs, slice, errmsg);
         if (rc) {
-            close(fs->fs->fd);
-            fs->fs->fd = -1;
+            filsys_host_detach(fs->fs);
             open_discard(fs, &fmt);
             return rc;
         }
     }
-    rc = filsys_resolve_byteorder(&fmt, path, offset, arch, force,
-                                  errmsg, sliced ? fs->fs : NULL);
-    if (rc) {
-        open_discard(fs, &fmt);
+    rc = open_edition(fs, &fmt, path, readonly, offset, packing, arch, force,
+                      errmsg, sliced ? fs->fs : NULL);
+    if (rc)
         return rc;
-    }
-    if (packing && fmt.word) {   /* packing applies only to word-addressed editions */
-        const word_codec_t *wc = filsys_word_codec_by_name(packing);
-        if (!wc) {
-            open_discard(fs, &fmt);
-            return -EINVAL;
-        }
-        fmt.word = wc;
-    }
-    rc = fs->ops->open(fs->fs, path, readonly, &fmt, offset);
-    if (rc) {
-        /* v7fs_open closes the fd and releases the slice on failure. */
-        filsys_fl_free(fs->fs);
-        filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt.state_size);
-        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
-        return rc;
-    }
     if (!no_lock) {
         rc = lock_image(fs, path, offset);
         if (rc) {
@@ -394,21 +404,41 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
             return rc;
         }
     }
-    /* A read-write open is dirty until a clean close clears s_fmod (see the
-     * backends' close); stamp it now so a crash before close is flagged.  If the
-     * dirty stamp itself can't be persisted, refuse the open -- otherwise a crash
-     * before the first flush would leave s_fmod clear and fsck -p would skip the
-     * damaged filesystem. */
-    if (!readonly && fs->ops->mark_dirty) {
-        rc = fs->ops->mark_dirty(fs->fs);
-        if (rc) {
-            fs->ops->close(fs->fs);
-            filsys_fl_free(fs->fs);
-            filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt.state_size);
-            filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
-            return rc;
-        }
+    rc = open_dirty(fs, &fmt);
+    if (rc)
+        return rc;
+    *out = fs;
+    return 0;
+}
+
+int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
+                   void *io_state, uint64_t size, int readonly, uid_t uid,
+                   gid_t gid, const char *arch, int force, const char **errmsg) {
+    if (!io || !io->read || !io_state)
+        return -EINVAL;
+    filsys_desc_t fmt = filsys_getformat(edition);
+    /* Only the V7 family's open reads through a transport bound before it. */
+    if (!fmt.ops || fmt.ops->open != v7fs_open) {
+        if (errmsg)
+            *errmsg = "this edition cannot be mounted on a transport";
+        return -EINVAL;
     }
+    filsys_t *fs;
+    int rc = open_new(&fs, edition, &fmt, uid, gid, readonly);
+    if (rc)
+        return rc;
+    fs->fs->readonly = readonly;
+    fs->fs->fd = -1;
+    fs->fs->io = io;
+    fs->fs->io_state = io_state;
+    fs->fs->imgsize = size;
+    rc = open_edition(fs, &fmt, NULL, readonly, 0, NULL, arch, force, errmsg,
+                      fs->fs);
+    if (rc)
+        return rc;
+    rc = open_dirty(fs, &fmt);
+    if (rc)
+        return rc;
     *out = fs;
     return 0;
 }
@@ -467,8 +497,8 @@ int filsys_sync(filsys_t *fs) {
      * application's fsync(2) on a mounted file -- actually reaches the device
      * rather than stopping at the cache: without this the guarantee ends at
      * "process-crash durable" and says nothing about host crash / power loss. */
-    if (rc == 0 && !fs->readonly && fs->fs->fd >= 0 && fsync(fs->fs->fd) != 0)
-        rc = -errno;
+    if (rc == 0 && !fs->readonly && fs->fs->fd >= 0)
+        rc = filsys_host_fsync(fs->fs->fd);
     return rc;
 }
 
@@ -734,7 +764,7 @@ static int inode_create(filsys_t *fs, mode_t mode, uid_t uid, gid_t gid,
     ip->nlink = (type == FILSYS_FT_DIR) ? 2 : 1;
     ip->uid = (int16_t)uid;
     ip->gid = (int16_t)gid;
-    ip->atime = ip->mtime = ip->ctime = (uint32_t)time(NULL);
+    ip->atime = ip->mtime = ip->ctime = (uint32_t)filsys_now();
     if (rdev)
         ip->addr[0] = rdev;
     rc = write_inode(fs, *ino, ip);
@@ -1298,7 +1328,10 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
 
 /* Shared truncate body: shrink or extend inode `ino` (whose decoded state is
  * `ip`) to `size` bytes.  Extension is a no-op (holes read back as zero). */
-static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size) {
+static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size);
+
+static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size, uint8_t *zeros)
+{
     /* Reject sizes the format cannot address, rather than wrap a 5 GiB request
      * to 1 GiB via the uint32_t cast below (V7's ceiling is ~1.08 GB). */
     if (size < 0 || (uint64_t)size > maxfile(fs))
@@ -1320,7 +1353,7 @@ static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t 
         if (newsize < tail) {
             uint32_t bno;
             if (bmap(fs, ip, last, 0, &bno) == 0 && bno != 0) {
-                uint8_t zeros[V7_MAXBSIZE] = {0};  /* up to the largest block size */
+                memset(zeros, 0, V7_MAXBSIZE);
                 ssize_t w = file_write(fs, ip, zeros, tail - newsize, newsize);
                 if (w < 0) return (int)w;
             }
@@ -1344,6 +1377,20 @@ static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t 
 
     ip->size = newsize;
     return write_inode(fs, ino, ip);
+}
+
+/* truncate_inode proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size)
+{
+    uint8_t *zeros = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!zeros) {
+        filsys_free(FILSYS_AL_BLOCK, zeros, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = truncate_inode_buf(fs, ino, ip, size, zeros);
+    filsys_free(FILSYS_AL_BLOCK, zeros, V7_MAXBSIZE);
+    return r;
 }
 
 int filsys_truncate_ino(filsys_t *fs, uint32_t ino, off_t size) {
@@ -1457,7 +1504,7 @@ int filsys_chmod_ino(filsys_t *fs, uint32_t ino, mode_t mode) {
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
     ip.mode = mode_chmod(fs->fs, ip.mode, mode);
-    ip.ctime = (uint32_t)time(NULL);
+    ip.ctime = (uint32_t)filsys_now();
     return write_inode(fs, ino, &ip);
 }
 
@@ -1470,7 +1517,7 @@ int filsys_chown_ino(filsys_t *fs, uint32_t ino, uid_t uid, gid_t gid) {
     if (rc) return rc;
     if (uid != (uid_t)-1) ip.uid = (int16_t)uid;
     if (gid != (gid_t)-1) ip.gid = (int16_t)gid;
-    ip.ctime = (uint32_t)time(NULL);
+    ip.ctime = (uint32_t)filsys_now();
     return write_inode(fs, ino, &ip);
 }
 
@@ -1478,7 +1525,7 @@ int filsys_utimens_ino(filsys_t *fs, uint32_t ino, const int64_t tv[2]) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
-    uint32_t now = (uint32_t)time(NULL);
+    uint32_t now = (uint32_t)filsys_now();
     if (!tv) {
         ip.atime = ip.mtime = now;
     } else {

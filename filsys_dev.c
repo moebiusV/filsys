@@ -17,6 +17,8 @@
 #include "filsys_ops.h"
 
 #include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -207,4 +209,98 @@ ssize_t filsys_pwrite(int fd, const void *buf, size_t n, uint64_t off) {
     if (r >= 0 || errno != EINVAL || filsys_dev_sector(fd, &ss))
         return r;
     return filsys_pwrite_sect(fd, buf, n, off, ss);
+}
+
+/* ---- the engine's image files (filsys_common.h) ------------------------- */
+
+/* The default transport: positional read/write on the open image.  Every block
+ * access routes through fs->io so a test can swap in a fault-injecting
+ * implementation without touching the format code. */
+static int io_file_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
+    ssize_t r = filsys_pread(fs->fd, buf, n, (uint64_t)off);
+    if (r == (ssize_t)n)
+        return 0;
+    /* Past the end of a file that stops short of its filesystem (see
+     * filsys_fits_image): the blocks the simulator never wrote are zeros.
+     * filsys_check_range has already kept off within the filesystem. */
+    if (r >= 0) {
+        memset((uint8_t *)buf + r, 0, n - (size_t)r);
+        return 0;
+    }
+    return -EIO;
+}
+static int io_file_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
+    ssize_t r = filsys_pwrite(fs->fd, buf, n, (uint64_t)off);
+    return r == (ssize_t)n ? 0 : -EIO;
+}
+const filsys_io_t filsys_io_file = { io_file_read, io_file_write, NULL, NULL };
+
+int filsys_host_attach(filsys_edition_t *fs, const char *path, int readonly) {
+    fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
+    if (fs->fd < 0)
+        return -errno;
+    fs->io = &filsys_io_file;
+    return 0;
+}
+
+void filsys_host_detach(filsys_edition_t *fs) {
+    if (fs->fd >= 0)
+        close(fs->fd);
+    fs->fd = -1;
+}
+
+int filsys_host_read_at(const char *path, void *buf, size_t n, uint64_t off,
+                        const char **why) {
+    *why = NULL;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        int e = errno;
+        *why = strerror(e);
+        return -e;
+    }
+    ssize_t r = filsys_pread(fd, buf, n, off);
+    close(fd);
+    return r == (ssize_t)n ? 0 : -EIO;
+}
+
+/* The lock itself (lock_image in filsys.c says what it is for). */
+int filsys_host_lock(int fd, int readonly, uint64_t start, uint64_t len,
+                     const char *path) {
+    struct flock lk = { .l_type = F_WRLCK, .l_whence = SEEK_SET,
+                        .l_start = (off_t)start, .l_len = (off_t)len };
+    /* OFD locks are a Linux-only feature (per-open-file-description); POSIX
+     * record locks (the BSDs/macOS/illumos) are per-process and drop on any
+     * close of the file -- the best those hosts offer.  Solaris/illumos declare
+     * F_OFD_SETLK for Linux binary compatibility but its kernel rejects it with
+     * EINVAL, so the OFD path is gated on __linux__. */
+#if defined(__linux__) && defined(F_OFD_SETLK)
+    int setlk = F_OFD_SETLK, getlk = F_OFD_GETLK;
+#else
+    int setlk = F_SETLK, getlk = F_GETLK;
+#endif
+    if (readonly) {
+        if (fcntl(fd, getlk, &lk) == 0 && lk.l_type == F_WRLCK)
+            fprintf(stderr, "filsys: warning: %s is open read-write elsewhere; "
+                    "this mount won't see those writes\n", path);
+        return 0;
+    }
+    if (fcntl(fd, setlk, &lk) == 0)
+        return 0;
+    fprintf(stderr, "filsys: %s is already open read-write (lock: %s; "
+            "use -o no_lock to override)\n", path, strerror(errno));
+    return -EBUSY;
+}
+
+int filsys_host_fsync(int fd) {
+    return fsync(fd) == 0 ? 0 : -errno;
+}
+
+/* The tools' "-v NAME": filsys_edition_by_name with a message on stderr.  Here,
+ * with the other host code, so that filsys_names.c needs no stdio and a kernel
+ * can compile it (MANIFEST.kernel). */
+int filsys_parse_edition(const char *tool, const char *name) {
+    int e = filsys_edition_by_name(name);
+    if (e < 0)
+        fprintf(stderr, "%s: bad edition '%s'\n", tool, name);
+    return e;
 }

@@ -710,7 +710,7 @@ lib_LIBRARIES = libfilsys.a
 libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h unixpc_iv.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
-filsysinclude_HEADERS = filsys.h filsys_engine.h
+filsysinclude_HEADERS = filsys.h filsys_engine.h filsys_sys.h
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = filsys.pc
 @HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_FALSE@@HAVE_FUSE_LL_FALSE@mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops.c
@@ -754,6 +754,13 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
 EXTRA_DIST = grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
+	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
+	src/openbsd/README src/openbsd/registration.diff \
+	src/openbsd/sys/unixfs/unixfs.h src/openbsd/sys/unixfs/unixfs_kern.c \
+	src/openbsd/sys/unixfs/unixfs_vfsops.c src/openbsd/sys/unixfs/unixfs_vnops.c \
+	src/openbsd/sbin/mount_unixfs/Makefile \
+	src/openbsd/sbin/mount_unixfs/mount_unixfs.c \
+	src/openbsd/sbin/mount_unixfs/mount_unixfs.8 \
 	conformance/fuse-conformance.c conformance/fuse-conformance-fuse2.c \
 	conformance/conformance-client.c conformance/run.sh \
 	fuzz/filsys-fuzz.c
@@ -2484,6 +2491,21 @@ release-check: dist
 regen-parsers:
 	HBNF='$(HBNF)' HBNF_TEMPLATES='$(HBNF_TEMPLATES)' '$(srcdir)/tools/regen-parsers.sh'
 .PHONY: regen-parsers
+
+# Compile the engine (MANIFEST.kernel) as the OpenBSD kernel compiles its own
+# files: freestanding, -Werror, no frame over 2047 bytes.  Needs an OpenBSD
+# source tree's sys directory:  make check-kernel-engine OPENBSD_SYS=/usr/src/sys
+check-kernel-engine:
+	@test -n '$(OPENBSD_SYS)' || { echo 'set OPENBSD_SYS to an OpenBSD sys directory'; exit 1; }
+	'$(srcdir)/tools/check-kernel-engine.sh' '$(OPENBSD_SYS)'
+.PHONY: check-kernel-engine
+
+# Put the unixfs driver (src/openbsd) and the engine into an OpenBSD source
+# tree:  make openbsd-drop SRC=/usr/src   (src/openbsd/README).
+openbsd-drop:
+	@test -n '$(SRC)' || { echo 'set SRC to an OpenBSD source tree'; exit 1; }
+	'$(srcdir)/tools/openbsd-drop.sh' '$(SRC)'
+.PHONY: openbsd-drop
 
 # Tell versions [3.59,3.63) of GNU make to not export all variables.
 # Otherwise a system limit (for SysV at least) may be exceeded.

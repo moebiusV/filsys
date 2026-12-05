@@ -20,10 +20,7 @@
 #ifndef V7FS_H
 #define V7FS_H
 
-#include <stdint.h>
-#include <stddef.h>
-#include <sys/types.h>
-#include <errno.h>
+#include "filsys_sys.h"
 
 #include "filsys.h"
 #include "byteorder.h"

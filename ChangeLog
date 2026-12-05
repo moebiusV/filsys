@@ -1,5 +1,70 @@
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
+	* src/openbsd/sys/unixfs/unixfs.h, unixfs_vfsops.c, unixfs_vnops.c,
+	unixfs_kern.c: new; the unixfs driver, phase 1 (read-only).
+	* src/openbsd/sbin/mount_unixfs/Makefile, mount_unixfs.c,
+	mount_unixfs.8: new; its mount helper.
+	* src/openbsd/registration.diff: new; mount.h, vnode.h, vfs_init.c,
+	conf/files, conf/GENERIC and sbin/Makefile.
+	* src/openbsd/README: new.
+	* tools/openbsd-drop.sh: new; put it all into an OpenBSD tree.
+	* Makefile.am (openbsd-drop): run it; distribute src/openbsd.
+	* filsys_names.c: take filsys_sys.h; filsys_parse_edition moved to
+	filsys_dev.c.
+	* MANIFEST.kernel: add filsys_names.c.
+
+	* MANIFEST.kernel: new; the engine files a kernel compiles.
+	* tools/check-kernel-engine.sh: new; compile them with the OpenBSD
+	amd64 kernel's flags against an OpenBSD sys tree.
+	* Makefile.am (check-kernel-engine): run it; distribute both.
+	* .github/workflows/linux.yml: run it against a sparse clone of
+	openbsd/src in the sanitize job.
+	* v7fs.c, filsys.c, filsys_format.c: their feature-test define only
+	outside a kernel, where it would hide the BSD types.
+
+	* filsys_sys.h: new; the engine's system headers, libc's or (with
+	_KERNEL) the OpenBSD kernel's.
+	* v7fs.c, v1fs.c, pdp7fs.c, alloc_freelist.c, alloc_v8bitmap.c,
+	dir_fixed.c, dir_bsd211.c, blocktree.c, filsys.c, filsys_format.c,
+	filsys.h, filsys_common.h, filsys_engine.h, filsys_ops.h, byteorder.h,
+	v7fs.h, v1fs.h, pdp7fs.h, check.h, instrument.h: include it in place
+	of system headers.
+	* filsys_ops.h, unixpc.h (filsys_label_iv_list): moved to unixpc.h.
+	* disklabel.filsys.c: include unixpc.h.
+	* Makefile.am: install filsys_sys.h.
+
+	* blocktree.c, dir_fixed.c, alloc_freelist.c, alloc_v8bitmap.c,
+	filsys.c, v7fs.c: the 32 functions with a V7_MAXBSIZE (or free-cache)
+	local array keep their names and signatures; each allocates the
+	array with filsys_alloc and calls NAME_buf, the unchanged body, which
+	takes it as an argument.  Every frame is now under 2047 bytes.
+	* alloc_freelist.c (v7_icheck_order, sysv_fsck_order): adr and flg
+	on the heap.
+
+	* filsys_engine.h (filsys_now): the engine's clock.
+	* filsys_alloc_user.c (filsys_now): time(3).
+	* v7fs.c, filsys.c, alloc_v8bitmap.c: filsys_now in place of time.
+
+	* filsys_common.h: filsys_host_attach, filsys_host_detach,
+	filsys_host_read_at, filsys_host_lock and filsys_host_fsync, the
+	engine's only way to a host file.
+	* filsys_dev.c: define them; filsys_io_file moved here from v7fs.c,
+	and the fcntl lock from filsys.c (lock_image keeps the extent).
+	* v7fs.c, v1fs.c, pdp7fs.c, filsys.c, filsys_format.c: use them in
+	place of open, close, fcntl, fsync and filsys_pread.
+	* filsys_ops.h (filsys_query): a declaration; the body moved to
+	check.c, so the engine files need no stdio for it.
+
+	* filsys.c (filsys_open_io): mount on a caller's transport, with no
+	file; open_new, open_edition and open_dirty shared with
+	filsys_open_disk.  open_discard closes a file only if one is open.
+	* filsys_ops.h: declare it.
+	* v7fs.c (v7fs_open): a bound transport needs no file size.
+	(v7fs_close): flush a bound transport with no file too.
+	* test_matrix.c (transport_mount_tests): a V7 image mounted from
+	memory reads as the file mount does; writes land in the buffer and
+	fsck finds it clean; the transport is released once; refusals.
+
 	* fuseops_ll.c: FUSE 2's form of the low-level API (OpenBSD 8.0's
 	libfuse, libfuse 2.9): rename without flags, no forget_multi, and
 	fuse_run on fuse_mount, fuse_lowlevel_new and the channel, each

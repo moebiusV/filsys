@@ -1,18 +1,17 @@
 /* alloc_freelist.c - the free-list block/inode allocator and its check driver (split from v7fs.c along its allocator/dir seams).
  *
  * SPDX-License-Identifier: ISC */
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#include <unistd.h>
+#include "filsys_sys.h"
 
 #include "v7fs.h"
 #include "filsys_ops.h"
 #include "check.h"
 #include "instrument.h"
 
-int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno) {
+int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno);
+
+static int v7fs_balloc_buf(filsys_edition_t *fs, uint32_t *bno, uint8_t *buf, uint8_t *z)
+{
     if (fs->fl.nfree == 0)
         return -ENOSPC;   /* no cached blocks and no dump block to reload */
 
@@ -28,7 +27,6 @@ int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno) {
 
     if (fs->fl.nfree == 0) {
         /* Just popped the bottom of the stack: it is a free-list block. */
-        uint8_t buf[V7_MAXBSIZE];
         if (v7fs_read_block(fs, blk, buf))
             return -EIO;
         fs->fl.nfree = fs->desc.df_nfree_wid == 4 ? fs->desc.bo->get32(buf + 0)
@@ -45,7 +43,6 @@ int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno) {
     }
     /* Zero the freshly-allocated block: V7's alloc() clrbuf()s it, and without
      * this the previous file's data leaks into a new file. */
-    uint8_t z[V7_MAXBSIZE];
     memset(z, 0, fs->desc.bsize);
     if (v7fs_write_block(fs, blk, z))
         return -EIO;
@@ -59,6 +56,23 @@ int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno) {
     return 0;
 }
 
+/* v7fs_balloc proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno)
+{
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    uint8_t *z = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!buf || !z) {
+        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, z, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_balloc_buf(fs, bno, buf, z);
+    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, z, V7_MAXBSIZE);
+    return r;
+}
+
 
 /* Copy the in-core free-block cache into a walker's local array of `cap`
  * entries.  fs->fl.free holds only desc.nicfree entries (filsys_fl_alloc sizes
@@ -70,7 +84,10 @@ static void copy_cache(uint32_t *cur, size_t cap, const filsys_edition_t *fs) {
     if (fs->fl.free && n)
         memcpy(cur, fs->fl.free, n * sizeof *cur);
 }
-void v7fs_bfree(filsys_edition_t *fs, uint32_t bno) {
+void v7fs_bfree(filsys_edition_t *fs, uint32_t bno);
+
+static void v7fs_bfree_buf(filsys_edition_t *fs, uint32_t bno, uint8_t *buf)
+{
     if (bno < v7_data_first(fs) || bno >= fs->fsize)
         return;   /* badblock */
     /* An empty list: the V7 family plants the 0 that ends the chain; Coherent's
@@ -81,7 +98,6 @@ void v7fs_bfree(filsys_edition_t *fs, uint32_t bno) {
         fs->fl.free[0] = 0;
     }
     if (fs->fl.nfree >= fs->desc.nicfree || fs->fl.nfree == 0) {
-        uint8_t buf[V7_MAXBSIZE];
         memset(buf, 0, fs->desc.bsize);
         if (fs->desc.df_nfree_wid == 4)
             fs->desc.bo->put32(buf + 0, fs->fl.nfree);
@@ -101,6 +117,19 @@ void v7fs_bfree(filsys_edition_t *fs, uint32_t bno) {
     fs->fl.free[fs->fl.nfree++] = bno;
     fs->fl.tfree++;
     filsys_instr_bfree(bno);
+}
+
+/* v7fs_bfree proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+void v7fs_bfree(filsys_edition_t *fs, uint32_t bno)
+{
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!buf) {
+        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        return;
+    }
+    v7fs_bfree_buf(fs, bno, buf);
+    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
 }
 
 /* A live inode: the edition's "allocated" bit is set if it has one (V6's
@@ -200,8 +229,15 @@ static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
         m = 3;
     f->n = (uint16_t)n;
     f->m = (uint16_t)m;
-    char flg[MAXFN] = {0};
-    uint32_t adr[MAXFN];
+    /* On the heap: MAXFN words and flags are too much for a kernel stack. */
+    char *flg = filsys_alloc(FILSYS_AL_SCRATCH, MAXFN, 1);
+    uint32_t *adr = filsys_alloc(FILSYS_AL_SCRATCH, MAXFN * sizeof *adr, 0);
+    if (!flg || !adr) {
+        filsys_free(FILSYS_AL_SCRATCH, flg, MAXFN);
+        filsys_free(FILSYS_AL_SCRATCH, adr, MAXFN * sizeof *adr);
+        cx->errors++;
+        return 0;
+    }
     for (uint32_t j = 0, i = 0; j < n; j++) {
         while (flg[i])
             i = (i + 1) % n;
@@ -232,6 +268,8 @@ static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
                 nfree++;
             }
         }
+    filsys_free(FILSYS_AL_SCRATCH, flg, MAXFN);
+    filsys_free(FILSYS_AL_SCRATCH, adr, MAXFN * sizeof *adr);
     return nfree;
 }
 
@@ -258,8 +296,15 @@ static uint32_t sysv_fsck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
     cyl /= per;
     if (cyl == 0)
         cyl = 1;
-    char flg[MAXCYL] = {0};
-    uint32_t adr[MAXCYL];
+    /* On the heap: MAXCYL words and flags are too much for a kernel stack. */
+    char *flg = filsys_alloc(FILSYS_AL_SCRATCH, MAXCYL, 1);
+    uint32_t *adr = filsys_alloc(FILSYS_AL_SCRATCH, MAXCYL * sizeof *adr, 0);
+    if (!flg || !adr) {
+        filsys_free(FILSYS_AL_SCRATCH, flg, MAXCYL);
+        filsys_free(FILSYS_AL_SCRATCH, adr, MAXCYL * sizeof *adr);
+        cx->errors++;
+        return 0;
+    }
     for (uint32_t j = 0, i = 0; j < cyl; j++) {
         while (flg[i])
             i = (i + 1) % cyl;
@@ -279,10 +324,14 @@ static uint32_t sysv_fsck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
                 nfree++;
             }
         }
+    filsys_free(FILSYS_AL_SCRATCH, flg, MAXCYL);
+    filsys_free(FILSYS_AL_SCRATCH, adr, MAXCYL * sizeof *adr);
     return nfree;
 }
 
-uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
+uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx);
+
+static uint32_t v7fs_makefree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t *maptab)
 {
     filsys_edition_t *f = fs;
     if (f->desc.freemap != V8_FREEMAP_LIST)
@@ -301,7 +350,6 @@ uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
         n = 1;   /* V7/32V: no interleave */
     }
 
-    uint32_t maptab[V7_COH_MAXINTN];
     uint32_t ratio = n / m;
     for (uint32_t i = 0; i < n; i++)
         maptab[i] = (i / ratio) + (i % ratio) * m;
@@ -350,10 +398,27 @@ uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
     return nfree;
 }
 
+/* v7fs_makefree proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
+{
+    uint32_t *maptab = filsys_alloc(FILSYS_AL_SCRATCH, (V7_COH_MAXINTN) * sizeof(uint32_t), 0);
+    if (!maptab) {
+        filsys_free(FILSYS_AL_SCRATCH, maptab, (V7_COH_MAXINTN) * sizeof(uint32_t));
+        cx->errors++;
+        return 0;
+    }
+    uint32_t r = v7fs_makefree_buf(fs, cx, maptab);
+    filsys_free(FILSYS_AL_SCRATCH, maptab, (V7_COH_MAXINTN) * sizeof(uint32_t));
+    return r;
+}
+
 /* Walk the free list exactly as alloc() would, marking free blocks into
  * cx->inode->bmap (a free block already used is a duplicate) and counting
  * free_blocks. */
-void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep)
+void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep);
+
+static void v7_walk_free_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep, uint32_t *cur, uint8_t *blk)
 {
     filsys_edition_t *f = fs;
     if (f->desc.freemap != V8_FREEMAP_LIST) {
@@ -364,7 +429,6 @@ void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep
     if (!seen)
         return;
     uint16_t n = f->fl.nfree;
-    uint32_t cur[V8_NICFREE_LARGE];   /* the V8-family cache holds up to 946 */
     copy_cache(cur, V8_NICFREE_LARGE, f);
     uint32_t guard = 0;
     while (n > 0) {
@@ -398,7 +462,6 @@ void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep
             break;
         }
         if (n == 0) {
-            uint8_t blk[V7_MAXBSIZE];
             if (v7fs_read_block(f, bno, blk)) {
                 printf("cannot read free-list block %u\n", bno);
                 rep->errors++;
@@ -417,9 +480,28 @@ void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep
     filsys_free(FILSYS_AL_SCRATCH, seen, f->fsize ? f->fsize : 1);
 }
 
-void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino) {
+/* v7_walk_free proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep)
+{
+    uint32_t *cur = filsys_alloc(FILSYS_AL_SCRATCH, (V8_NICFREE_LARGE) * sizeof(uint32_t), 0);
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!cur || !blk) {
+        filsys_free(FILSYS_AL_SCRATCH, cur, (V8_NICFREE_LARGE) * sizeof(uint32_t));
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        rep->errors++;
+        return;
+    }
+    v7_walk_free_buf(fs, cx, rep, cur, blk);
+    filsys_free(FILSYS_AL_SCRATCH, cur, (V8_NICFREE_LARGE) * sizeof(uint32_t));
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+}
+
+void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino);
+
+static void v7_count_free_buf(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino, uint32_t *cur, uint8_t *blk)
+{
     uint32_t n = fs->fl.nfree;
-    uint32_t cur[V8_NICFREE_LARGE];   /* the largest free-cache depth (V9) */
     copy_cache(cur, V8_NICFREE_LARGE, fs);
     uint32_t blocks = 0, guard = 0;
     while (n > 0) {
@@ -428,7 +510,6 @@ void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino) {
             break;                       /* sentinel: end of chain */
         blocks++;
         if (n == 0) {
-            uint8_t blk[V7_MAXBSIZE];
             if (v7fs_read_block(fs, bno, blk))
                 break;
             n = fs->desc.df_nfree_wid == 4 ? fs->desc.bo->get32(blk) : fs->desc.bo->get16(blk);
@@ -449,6 +530,24 @@ void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino) {
             used++;
     }
     *nino = maxino - used;
+}
+
+/* v7_count_free proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino)
+{
+    uint32_t *cur = filsys_alloc(FILSYS_AL_SCRATCH, (V8_NICFREE_LARGE) * sizeof(uint32_t), 0);
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!cur || !blk) {
+        filsys_free(FILSYS_AL_SCRATCH, cur, (V8_NICFREE_LARGE) * sizeof(uint32_t));
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        *nblk = 0;
+        *nino = 0;
+        return;
+    }
+    v7_count_free_buf(fs, nblk, nino, cur, blk);
+    filsys_free(FILSYS_AL_SCRATCH, cur, (V8_NICFREE_LARGE) * sizeof(uint32_t));
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
 }
 
 void v6_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino) {

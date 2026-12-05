@@ -1,11 +1,7 @@
 /* dir_bsd211.c - 2.11BSD variable-length directory entries (split from v7fs.c along its allocator/dir seams).
  *
  * SPDX-License-Identifier: ISC */
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#include <unistd.h>
+#include "filsys_sys.h"
 
 #include "v7fs.h"
 #include "filsys_ops.h"

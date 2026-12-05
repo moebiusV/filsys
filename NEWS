@@ -1,6 +1,42 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- The engine mounts on a transport the caller supplies, with no file:
+  filsys_open_io (filsys_ops.h, not the installed API) takes the
+  transport, its state and its size, opens no file, takes no lock and
+  calls the transport's release on close.  It is the first step of the
+  native OpenBSD driver (docs/openbsd-native-fs/), which will ship in 4.x;
+  the V7 family only for now.
+- The engine's own files no longer touch a host file: opening, closing,
+  locking, fsync and the one-off magic read go through five
+  filsys_host_* functions in filsys_dev.c, with the file transport
+  (filsys_io_file).  The fsck prompt filsys_query moved from an inline in
+  filsys_ops.h to check.c.  Nothing changes for a user.
+- The engine reads the time through filsys_now() (filsys_engine.h),
+  supplied like the allocator by the build: time(3) in userspace.
+- No engine function keeps a block buffer on its stack: the 8 KB block
+  buffers of 32 functions (and the free-list and fsck ordering arrays) are
+  allocated through filsys_alloc, so every frame is under 2 KB, as a
+  kernel stack needs.  A lookup used to nest about 25 KB of stack.
+- The engine's files and headers take their system headers from one
+  place, filsys_sys.h (now installed with filsys.h): libc's, or with
+  _KERNEL the OpenBSD kernel's.  filsys_label_iv_list's prototype moved
+  from filsys_ops.h to unixpc.h, so the engine's headers need no FILE.
+- MANIFEST.kernel names the engine files a kernel compiles, and
+  `make check-kernel-engine OPENBSD_SYS=<src>/sys` compiles them as the
+  OpenBSD amd64 kernel compiles its own (freestanding, -Werror, no frame
+  over 2047 bytes); CI runs it against openbsd/src.
+- unixfs, a native OpenBSD file system driver (src/openbsd), phase 1:
+  a read-only mount of the V6 and V7-family editions through the
+  kernel's VFS, without FUSE (`mount_unixfs -v v7 /dev/vnd0c /mnt`).
+  `tools/openbsd-drop.sh SRC` (or `make openbsd-drop SRC=...`) copies it
+  and the engine into an OpenBSD source tree and applies
+  src/openbsd/registration.diff, the kernel's five registration edits
+  and sbin/Makefile; src/openbsd/README says how to build it, and
+  mount_unixfs(8) how to use it.  Files show the owners on the disk;
+  device files are listed but not opened.
+- filsys_names.c (the edition names) is part of the kernel engine;
+  filsys_parse_edition, which prints to stderr, moved to filsys_dev.c.
 - OpenBSD: mount.filsys uses the low-level API of OpenBSD's base libfuse,
   which has had FUSE 2's form of it since 2026 (OpenBSD 8.0).  The same
   adapter, fuseops_ll.c, serves it: a rename with no flags, no

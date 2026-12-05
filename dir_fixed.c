@@ -1,11 +1,7 @@
 /* dir_fixed.c - fixed 16-byte directory entries (V7/32V/Coherent/Xenix/System III/V, 2.9BSD) (split from v7fs.c along its allocator/dir seams).
  *
  * SPDX-License-Identifier: ISC */
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#include <unistd.h>
+#include "filsys_sys.h"
 
 #include "v7fs.h"
 #include "filsys_ops.h"
@@ -90,10 +86,12 @@ int v7fs_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **name,
     }
 }
 
-int v7fs_dir_lookup(filsys_edition_t *fs, v7_inode_t *ip, const char *name, uint32_t *ino) {
+int v7fs_dir_lookup(filsys_edition_t *fs, v7_inode_t *ip, const char *name, uint32_t *ino);
+
+static int v7fs_dir_lookup_buf(filsys_edition_t *fs, v7_inode_t *ip, const char *name, uint32_t *ino, uint8_t *blk)
+{
     size_t esize = fs->desc.dirent_size;
     size_t max = fs->desc.max_namlen;
-    uint8_t blk[V7_MAXBSIZE];
     for (size_t off = 0; off < ip->size; off += dir_chunk(fs)) {
         size_t n = dir_chunk(fs);
         if (n > ip->size - off)
@@ -113,7 +111,24 @@ int v7fs_dir_lookup(filsys_edition_t *fs, v7_inode_t *ip, const char *name, uint
     return -ENOENT;
 }
 
-int v7fs_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name) {
+/* v7fs_dir_lookup proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_dir_lookup(filsys_edition_t *fs, v7_inode_t *ip, const char *name, uint32_t *ino)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_dir_lookup_buf(fs, ip, name, ino, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
+}
+
+int v7fs_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name);
+
+static int v7fs_dir_add_buf(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name, uint8_t *blk)
+{
     size_t namelen = strlen(name);
     if (namelen == 0 || namelen > fs->desc.max_namlen)
         return -ENAMETOOLONG;
@@ -127,7 +142,6 @@ int v7fs_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char 
     memcpy(ent + 2, name, namelen);
 
     /* Reuse the first empty slot (ino == 0); else append at ip->size. */
-    uint8_t blk[V7_MAXBSIZE];
     for (size_t off = 0; off < ip->size; off += dir_chunk(fs)) {
         size_t n = dir_chunk(fs);
         if (n > ip->size - off)
@@ -146,10 +160,26 @@ int v7fs_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char 
     return w < 0 ? (int)w : 0;
 }
 
-int v7fs_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name) {
+/* v7fs_dir_add proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_dir_add_buf(fs, ip, ino, name, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
+}
+
+int v7fs_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name);
+
+static int v7fs_dir_remove_buf(filsys_edition_t *fs, v7_inode_t *ip, const char *name, uint8_t *blk)
+{
     size_t esize = fs->desc.dirent_size;
     size_t max = fs->desc.max_namlen;
-    uint8_t blk[V7_MAXBSIZE];
     for (size_t off = 0; off < ip->size; off += dir_chunk(fs)) {
         size_t n = dir_chunk(fs);
         if (n > ip->size - off)
@@ -170,5 +200,19 @@ int v7fs_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name) {
         }
     }
     return -ENOENT;
+}
+
+/* v7fs_dir_remove proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_dir_remove_buf(fs, ip, name, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
 }
 

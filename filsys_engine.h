@@ -12,8 +12,7 @@
 #ifndef FILSYS_ENGINE_H
 #define FILSYS_ENGINE_H
 
-#include <stddef.h>
-#include <stdint.h>
+#include "filsys_sys.h"
 
 /* Edition selectors passed to filsys_open(). */
 enum {
@@ -155,5 +154,11 @@ typedef enum {
 
 void *filsys_alloc(filsys_alloc_kind_t kind, size_t n, int zero);
 void  filsys_free(filsys_alloc_kind_t kind, void *p, size_t n);
+
+/* ---- the clock ------------------------------------------------------------
+ * The time the engine stamps on inodes and superblocks, in seconds since
+ * 1970.  Supplied, like the allocator, by the build: time(3) in userspace
+ * (filsys_alloc_user.c), the kernel's clock in a kernel. */
+int64_t filsys_now(void);
 
 #endif /* FILSYS_ENGINE_H */

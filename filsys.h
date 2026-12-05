@@ -11,11 +11,7 @@
 #ifndef FILSYS_H
 #define FILSYS_H
 
-#include <stddef.h>
-#include <stdint.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
+#include "filsys_sys.h"
 
 #include "filsys_engine.h"   /* on-disk types: filsys_inode_t, filsys_iter_t, ... */
 

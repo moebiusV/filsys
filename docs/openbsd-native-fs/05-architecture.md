@@ -86,8 +86,11 @@ The kernel is preemptive/SMP; the engine is single-threaded and reentrancy-free
 today (the FUSE adapter serializes via FUSE's own single-threaded loop). The
 driver must therefore serialize engine entry:
 
-- **Phase 1 (read-only):** a single per-mount `rwlock` held in shared mode
-  across read/lookup/getattr/readdir; no write path exists, so no writers.
+- **Phase 1 (read-only):** a single per-mount `rwlock` held across
+  read/lookup/getattr/readdir.  Held *exclusively* (as built, 2026-12-04):
+  the engine's reads are not reentrant either, since they fill per-mount
+  caches.  Data is copied out under the lock and `uiomove`d after it, so a
+  page fault on a file of the same mount cannot find the lock held.
 - **Phase 2 (read-write):** the same per-mount `rwlock` held exclusively across
   every mutation, *à la* GEFS's `fs->mutlk`, plus per-node `rwlock`s only where
   profiling shows. Do not copy GEFS's *global* lock; make it per-mount so

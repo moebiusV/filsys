@@ -17,7 +17,7 @@
 #ifndef FILSYS_INSTRUMENT_H
 #define FILSYS_INSTRUMENT_H
 
-#include <stdint.h>
+#include "filsys_sys.h"
 
 #ifdef FILSYS_INSTRUMENT
 

@@ -9,7 +9,7 @@
 #ifndef CHECK_H
 #define CHECK_H
 
-#include <stdint.h>
+#include "filsys_sys.h"
 
 /* Unified fsck report: v7_check_t / v1_check_t / p7_check_t merged. */
 typedef struct {

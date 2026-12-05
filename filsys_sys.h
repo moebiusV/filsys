@@ -1,0 +1,40 @@
+/* filsys_sys.h - the system headers the engine uses, in one place.
+ *
+ * The engine (the files a kernel build compiles: the edition codecs, the
+ * allocators, the directory formats, blocktree, byteorder, filsys.c and
+ * filsys_format.c) and its headers include this, never a system header of
+ * their own.  What they take from the system is small: the fixed-width
+ * integer types, size_t and NULL, the E* error numbers, the S_IF* mode bits,
+ * off_t/ssize_t/uid_t/gid_t/mode_t, memcpy/memset/memcmp/strlen/strcmp/
+ * strchr, and printf/snprintf for fsck's report.  Everything else (files,
+ * locks, the clock, memory) reaches the engine through its seams:
+ * filsys_host_* (filsys_common.h), filsys_now and filsys_alloc
+ * (filsys_engine.h).
+ *
+ * A kernel has those few things under other names, so the one test below
+ * picks the OpenBSD kernel's headers when _KERNEL is defined (the kernel's
+ * own build defines it) and libc's otherwise.  It is the engine's only
+ * conditional include (docs/openbsd-native-fs/).
+ *
+ * SPDX-License-Identifier: ISC */
+#ifndef FILSYS_SYS_H
+#define FILSYS_SYS_H
+
+#ifdef _KERNEL
+#include <sys/param.h>      /* the types, NULL */
+#include <sys/systm.h>      /* printf, snprintf, memcpy; libkern's mem and str */
+#include <sys/errno.h>
+#include <sys/stat.h>       /* S_IF* */
+#include <sys/stdint.h>     /* the fixed-width types and their limits */
+#else
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#endif
+
+#endif /* FILSYS_SYS_H */

@@ -15,9 +15,7 @@
 #ifndef PDP7FS_H
 #define PDP7FS_H
 
-#include <stdint.h>
-#include <stddef.h>
-#include <sys/types.h>
+#include "filsys_sys.h"
 
 #include "filsys.h"
 #include "v7fs.h"       /* filsys_edition_t (p7fs_t aliases it) */

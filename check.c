@@ -10,9 +10,42 @@
 #include "filsys_ops.h"
 
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* The repair prompt; filsys_ops.h says what mode means.  Here, not inline in
+ * the header, so that the engine files including filsys_ops.h need no stdio. */
+int filsys_query(int mode, const char *fmt, ...) {
+    char msg[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+
+    if (mode & (FILSYS_CK_YES | FILSYS_CK_PREEN)) {
+        printf("%s [yes]\n", msg);
+        return 1;
+    }
+    if (!(mode & FILSYS_CK_ASK)) {
+        printf("%s [no]\n", msg);
+        return 0;
+    }
+    for (;;) {
+        printf("%s [yes/no]? ", msg);
+        fflush(stdout);
+        int c = getchar();
+        if (c == EOF)
+            return 0;               /* end of input: decline, don't spin */
+        if (c == '\n')
+            continue;               /* empty line: ask again */
+        while (getchar() != '\n' && !feof(stdin))
+            ;                       /* drain the rest of the line */
+        if (c == 'y' || c == 'Y') return 1;
+        if (c == 'n' || c == 'N') return 0;
+    }
+}
 
 /* ---- shared integrity-check driver --------------------------------------
  *

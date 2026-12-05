@@ -8,20 +8,15 @@
  * sys/alloc.c so the free list stays interchangeable with what a running
  * kernel expects.
  */
+#ifndef _KERNEL   /* libc's visibility; in a kernel it would hide the BSD types */
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "v7fs.h"
 #include "filsys_ops.h"
 #include "instrument.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-#include <unistd.h>
-#include <sys/stat.h>
+#include "filsys_sys.h"
 
 /* Flush the allocator state: the free list rides v7fs_super_write; the bitmap forms
  * write their bitmap (in-superblock via v7fs_super_write, out-of-superblock via its
@@ -36,15 +31,17 @@ static int flush_fs(filsys_edition_t *fs) {
 
 /* Close the image and release a bound slice.  Safe when none is bound. */
 static int open_fail(filsys_edition_t *fs, int err) {
-    if (fs->fd >= 0)
-        close(fs->fd);
-    fs->fd = -1;
+    filsys_host_detach(fs);
     filsys_io_release(fs);
     return err;
 }
 
 int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
-              const filsys_desc_t *proto, uint64_t offset) {
+              const filsys_desc_t *proto, uint64_t offset);
+
+static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
+              const filsys_desc_t *proto, uint64_t offset, uint8_t *sb)
+{
     int bound = fs->io_state != NULL;
     if (&fs->desc != proto)
         fs->desc = *proto;   /* copy the static descriptor fields */
@@ -53,10 +50,9 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
      * is 0 in that view; where the slice is on the disk lives in the map. */
     fs->base = bound ? 0 : offset;
     if (!bound) {
-        fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
-        if (fs->fd < 0)
-            return -errno;
-        fs->io = &filsys_io_file;
+        int rc = filsys_host_attach(fs, path, readonly);
+        if (rc)
+            return rc;
     }
 
     if (fs->desc.dyn_bsize) {
@@ -81,7 +77,6 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
         fs->desc.nindir = bsize / fs->desc.daddr_wid;
     }
 
-    uint8_t sb[V7_MAXBSIZE];
     if (fs->desc.dyn_bsize) {
         /* The System V superblock is a 512-byte struct at byte 512, whatever the
          * logical block size (for 1K/2K blocks it lives inside logical block 0). */
@@ -189,7 +184,7 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
      * slice the limit is the slice's length, not the raw file: a corrupt
      * s_fsize that merely fits in the file must still be rejected. */
     uint64_t rawsize = 0;
-    int sized = filsys_dev_size(fs->fd, &rawsize) == 0;
+    int sized = fs->io_state || filsys_dev_size(fs->fd, &rawsize) == 0;
     uint64_t limit = fs->io_state ? fs->imgsize : rawsize;
     uint64_t end = fs->base + (uint64_t)fs->fsize * fs->desc.bsize;
     if (!sized ||
@@ -202,9 +197,24 @@ int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
     return 0;
 }
 
+/* v7fs_open proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
+              const filsys_desc_t *proto, uint64_t offset)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_open_buf(fs, path, readonly, proto, offset, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
+}
+
 int v7fs_close(filsys_edition_t *fs) {
     int rc = 0;
-    if (fs->fd >= 0) {
+    if (fs->fd >= 0 || fs->io_state) {   /* a file, or a bound transport */
         /* The superblock is flushed once here, not per alloc/free: V7's kernel
          * syncs the superblock periodically rather than on every block handoff,
          * and batching avoids one 512-byte pwrite per freed block on truncate.
@@ -214,8 +224,7 @@ int v7fs_close(filsys_edition_t *fs) {
          * and a clean flag would make the next check skip it). */
         if (!fs->readonly)
             rc = flush_fs(fs);
-        close(fs->fd);
-        fs->fd = -1;
+        filsys_host_detach(fs);
     }
     filsys_io_release(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->v8_bits, (size_t)(fs->v8_nbits + 7) / 8);
@@ -245,27 +254,8 @@ int v7fs_mark_clean(filsys_edition_t *fs) {
 
 /* ---- block io ---------------------------------------------------------- */
 
-/* Default transport: positional read/write on the open image.  Every block
- * access routes through fs->io so a test can swap in a fault-injecting
- * implementation without touching the format code. */
-static int io_file_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
-    ssize_t r = filsys_pread(fs->fd, buf, n, (uint64_t)off);
-    if (r == (ssize_t)n)
-        return 0;
-    /* Past the end of a file that stops short of its filesystem (see
-     * filsys_fits_image): the blocks the simulator never wrote are zeros.
-     * filsys_check_range has already kept off within the filesystem. */
-    if (r >= 0) {
-        memset((uint8_t *)buf + r, 0, n - (size_t)r);
-        return 0;
-    }
-    return -EIO;
-}
-static int io_file_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
-    ssize_t r = filsys_pwrite(fs->fd, buf, n, (uint64_t)off);
-    return r == (ssize_t)n ? 0 : -EIO;
-}
-const filsys_io_t filsys_io_file = { io_file_read, io_file_write, NULL, NULL };
+/* The default transport, filsys_io_file, is in filsys_dev.c with the other
+ * host-file code. */
 
 int v7fs_read_block(filsys_edition_t *fs, uint32_t bno, uint8_t *buf) {
     uint64_t off = fs->base + (uint64_t)bno * fs->desc.bsize;
@@ -285,10 +275,12 @@ int v7fs_write_block(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf) {
 
 /* ---- superblock persistence --------------------------------------------- */
 
-int v7fs_super_write(filsys_edition_t *fs) {
+int v7fs_super_write(filsys_edition_t *fs);
+
+static int v7fs_super_write_buf(filsys_edition_t *fs, uint8_t *sb)
+{
     if (fs->readonly)
         return 0;
-    uint8_t sb[V7_MAXBSIZE];
     /* Read the current block to preserve the fields we don't maintain
      * (s_tfree, s_tinode, s_m, s_n, s_fname, s_fpack, ...).  System V keeps the
      * superblock at a fixed byte offset (512), not block 1. */
@@ -312,7 +304,7 @@ int v7fs_super_write(filsys_edition_t *fs) {
         put16(sb + 206, fs->fl.ninode);
         for (int i = 0; i < fs->desc.nicinod; i++)
             put16(sb + 208 + 2 * i, fs->fl.inode[i]);
-        put32(sb + 412, (uint32_t)time(NULL));   /* s_time[2] */
+        put32(sb + 412, (uint32_t)filsys_now());   /* s_time[2] */
         sb[410] = (uint8_t)(fs->fmod != 0);              /* s_fmod */
     } else {
         put16(sb + 0, fs->isize);
@@ -323,7 +315,7 @@ int v7fs_super_write(filsys_edition_t *fs) {
         put16(sb + sb_ninode_off(fs->desc.pack4, fs->desc.nicfree), fs->fl.ninode);
         for (int i = 0; i < V7_NICINOD; i++)
             put16(sb + sb_inode_off(fs->desc.pack4, fs->desc.nicfree) + 2 * i, fs->fl.inode[i]);
-        uint32_t now = (uint32_t)time(NULL);
+        uint32_t now = (uint32_t)filsys_now();
         put32(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree), now);  /* s_time */
         if (fs->desc.clean_off)
             sb[fs->desc.clean_off] = fs->fmod ? 0 : 0106;   /* Xenix s_clean */
@@ -361,6 +353,20 @@ int v7fs_super_write(filsys_edition_t *fs) {
     return 0;
 }
 
+/* v7fs_super_write proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_super_write(filsys_edition_t *fs)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_super_write_buf(fs, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
+}
+
 /* The V8-family block allocator (alloc_v8bitmap.c): inode allocation is the
  * shared free-list cache, the block side is the bitmap. */
 const alloc_ops_t v8_bitmap_alloc_ops = {
@@ -373,14 +379,16 @@ const alloc_ops_t v8_bitmap_alloc_ops = {
 
 /* ---- inode io ---------------------------------------------------------- */
 
-int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
+int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip);
+
+static int v7fs_read_inode_buf(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip, uint8_t *raw)
+{
     if (ino == 0)
         return -EINVAL;
     uint32_t bno = v7_itod(fs, ino);
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= fs->isize)   /* i-list lives in blocks 2..s_isize-1 */
         return -EINVAL;
-    uint8_t raw[V7_MAXBSIZE];
     if (v7fs_read_block(fs, bno, raw))
         return -EIO;
     const uint8_t *d = raw + off * fs->desc.inode_size;
@@ -404,7 +412,24 @@ int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
     return 0;
 }
 
-int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
+/* v7fs_read_inode proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip)
+{
+    uint8_t *raw = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!raw) {
+        filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_read_inode_buf(fs, ino, ip, raw);
+    filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
+    return r;
+}
+
+int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip);
+
+static int v7fs_write_inode_buf(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip, uint8_t *raw)
+{
     if (ino == 0)
         return -EINVAL;
     /* Allocator state before reference: a block or inode allocated since the
@@ -420,7 +445,6 @@ int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= fs->isize)
         return -EINVAL;
-    uint8_t raw[V7_MAXBSIZE];
     if (v7fs_read_block(fs, bno, raw))
         return -EIO;
     uint8_t *d = raw + off * fs->desc.inode_size;
@@ -444,6 +468,20 @@ int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
     return v7fs_write_block(fs, bno, raw);
 }
 
+/* v7fs_write_inode proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip)
+{
+    uint8_t *raw = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!raw) {
+        filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    int r = v7fs_write_inode_buf(fs, ino, ip, raw);
+    filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
+    return r;
+}
+
 /* ---- file data ---------------------------------------------------------- */
 
 /* A hole in a regular file reads as zeros.  A directory has none: the kernel
@@ -461,7 +499,11 @@ ssize_t filsys_dir_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size
 }
 
 static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
-                         off_t off, int holes_ok) {
+                         off_t off, int holes_ok);
+
+static ssize_t file_read_buf(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
+                         off_t off, int holes_ok, uint8_t *blk)
+{
     if (off < 0)
         return -EINVAL;
     if ((uint64_t)off >= ip->size)
@@ -477,7 +519,6 @@ static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, siz
         uint32_t pbn;
         if (fs->desc.ops->inode->bmap(fs, ip, lbn, 0, &pbn))
             return -EIO;
-        uint8_t blk[V7_MAXBSIZE];
         if (pbn == 0) {
             if (!holes_ok)
                 return -EIO;                  /* a directory block that does not exist */
@@ -494,7 +535,25 @@ static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, siz
     return (ssize_t)done;
 }
 
-ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off) {
+/* file_read proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
+                         off_t off, int holes_ok)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    ssize_t r = file_read_buf(fs, ip, buf, size, off, holes_ok, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
+}
+
+ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off);
+
+static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off, uint8_t *blk)
+{
     if (off < 0)
         return -EINVAL;
 
@@ -509,7 +568,6 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
         if (pbn == 0)
             return -ENOSPC;
 
-        uint8_t blk[V7_MAXBSIZE];
         if (fs->desc.ops->blk_get(fs, pbn, blk))
             return -EIO;
 
@@ -527,6 +585,20 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
     if (rc)
         return rc;   /* the inode write failed: don't report a partial write */
     return (ssize_t)done;
+}
+
+/* filsys_file_write proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        return -ENOMEM;
+    }
+    ssize_t r = filsys_file_write_buf(fs, ip, buf, size, off, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
 }
 
 /* Classify an inode's mode into a checker state (the low three type bits). */
@@ -683,11 +755,14 @@ static int probe_root_ok(filsys_edition_t *fmt, const filsys_io_t *io,
 
 static int probe_v8_ilist_ok(filsys_edition_t *fmt, const filsys_io_t *io,
                              uint64_t base, int bsize, uint32_t isize,
-                             uint32_t fsize, int le, uint32_t maxino, const char **why)
+                             uint32_t fsize, int le, uint32_t maxino, const char **why);
+
+static int probe_v8_ilist_ok_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                             uint64_t base, int bsize, uint32_t isize,
+                             uint32_t fsize, int le, uint32_t maxino, const char **why, uint8_t *blk)
 {
     uint32_t inopb = (uint32_t)bsize / 64;
     uint32_t niblk = (maxino + inopb - 1) / inopb;
-    uint8_t blk[V7_MAXBSIZE];
     uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
     uint32_t (*g24)(const uint8_t *) = le ? bo_get24le : bo_get24be;
     for (uint32_t b = 0; b < niblk; b++) {
@@ -713,10 +788,32 @@ static int probe_v8_ilist_ok(filsys_edition_t *fmt, const filsys_io_t *io,
     return 0;
 }
 
+/* probe_v8_ilist_ok proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_v8_ilist_ok(filsys_edition_t *fmt, const filsys_io_t *io,
+                             uint64_t base, int bsize, uint32_t isize,
+                             uint32_t fsize, int le, uint32_t maxino, const char **why)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        *why = "out of memory";
+        return -1;
+    }
+    int r = probe_v8_ilist_ok_buf(fmt, io, base, bsize, isize, fsize, le, maxino, why, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
+}
+
 static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
                                  const uint8_t *sb, uint64_t base, int bsize,
                                  uint32_t isize, uint32_t fsize, int le, int form,
-                                 const char **why)
+                                 const char **why);
+
+static int probe_v8_bitmap_count_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                                 const uint8_t *sb, uint64_t base, int bsize,
+                                 uint32_t isize, uint32_t fsize, int le, int form,
+                                 const char **why, uint8_t *blk)
 {
     uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
     uint32_t nbits, count = 0;
@@ -724,7 +821,6 @@ static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
         uint32_t bits_per_blk = (uint32_t)bsize * 8;
         uint32_t nblks = (fsize + bits_per_blk - 1) / bits_per_blk;
         nbits = fsize;
-        uint8_t blk[V7_MAXBSIZE];
         for (uint32_t k = 0; k < nblks; k++) {
             uint32_t dblk = fsize - nblks + k;
             if (io->read(fmt, blk, bsize, (off_t)(base + (uint64_t)dblk * bsize)) != 0) {
@@ -748,6 +844,24 @@ static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
         }
     }
     return (int)count;
+}
+
+/* probe_v8_bitmap_count proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
+                                 const uint8_t *sb, uint64_t base, int bsize,
+                                 uint32_t isize, uint32_t fsize, int le, int form,
+                                 const char **why)
+{
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!blk) {
+        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        *why = "out of memory";
+        return -1;
+    }
+    int r = probe_v8_bitmap_count_buf(fmt, io, sb, base, bsize, isize, fsize, le, form, why, blk);
+    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    return r;
 }
 
 static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
@@ -893,9 +1007,11 @@ static const char *probe_sysv_class(const uint8_t *b, uint32_t (*g32)(const uint
  * layout is entirely `fmt` -- pack4 shifts the 4-byte fields, nicfree names the
  * cache depth (50 vs Coherent's 64). */
 static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io,
-                           uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+                           uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
+
+static int probe_v7_family_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                           uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
-    uint8_t sb[V7_MAXBSIZE];
     if (io->read(fmt, sb, bsize, (off_t)(base + (uint64_t)bsize)) != 0)
         return 0;
     uint16_t isz = fmt->desc.bo->get16(sb);
@@ -941,6 +1057,21 @@ static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io,
     return 1;
 }
 
+/* probe_v7_family proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io,
+                           uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return 0;
+    }
+    int r = probe_v7_family_buf(fmt, io, base, bsize, nbytes, res, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
+}
+
 /* Find a System V superblock's magic (sb = the 512-byte superblock): at 504
  * (4-byte-aligned fields: VAX, 3B2, i386) or at 496 (2-byte-aligned: the 68k
  * port, AT&T UNIX PC / 3B1), little- or big-endian.  0 with *le and *pack4 set on a
@@ -958,10 +1089,12 @@ int sysv_layout(const uint8_t *sb, int *le, int *pack4) {
 /* System V s5fs (magic 0xfd187e20): byte order from the magic, s_type names the
  * block size.  AFS signals itself with s_nfree == 0xffff. */
 static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
-                      uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+                      uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
+
+static int probe_sysv_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                      uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
     (void)bsize;
-    uint8_t sb[V7_MAXBSIZE];
     if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
         return 0;
     /* The 32-bit ports align daddr_t/time_t to 4 bytes (magic at 504); the
@@ -1020,12 +1153,29 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
     return 1;
 }
 
+/* probe_sysv proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
+                      uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return 0;
+    }
+    int r = probe_sysv_buf(fmt, io, base, bsize, nbytes, res, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
+}
+
 /* Xenix (magic 0x2b5544 at 1016, 1024-byte blocks). */
 static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
+
+static int probe_xenix_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
     (void)bsize;
-    uint8_t sb[V7_MAXBSIZE];
     if (io->read(fmt, sb, 1024, (off_t)(base + 1024)) != 0)
         return 0;
     if (bo_get32le(sb + 0x3F8) != V7_XEN_MAGIC)
@@ -1069,14 +1219,31 @@ static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io,
     return 1;
 }
 
+/* probe_xenix proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io,
+                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return 0;
+    }
+    int r = probe_xenix_buf(fmt, io, base, bsize, nbytes, res, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
+}
+
 /* 2.9BSD / 2.11BSD (1024-byte blocks, V7-shaped, no magic): they share a
  * superblock and differ only in directory format, so probe_bsd211_root_dir
  * disambiguates. */
 static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
+
+static int probe_bsd29_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
     (void)bsize;
-    uint8_t sb[V7_MAXBSIZE];
     if (io->read(fmt, sb, 1024, (off_t)(base + 1024)) != 0)
         return 0;
     uint16_t isz = bo_get16le(sb);
@@ -1113,11 +1280,28 @@ static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io,
     return 1;
 }
 
+/* probe_bsd29 proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io,
+                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return 0;
+    }
+    int r = probe_bsd29_buf(fmt, io, base, bsize, nbytes, res, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
+}
+
 /* V8/V9/V10 (rearranged superblock via v8_sb_decode). */
 static int probe_v8(filsys_edition_t *fmt, const filsys_io_t *io,
-                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
+
+static int probe_v8_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
-    uint8_t sb[V7_MAXBSIZE];
     if (io->read(fmt, sb, bsize, (off_t)(base + (uint64_t)bsize)) != 0)
         return 0;
     const char *miss_why = NULL;
@@ -1159,14 +1343,31 @@ static int probe_v8(filsys_edition_t *fmt, const filsys_io_t *io,
     return 0;
 }
 
+/* probe_v8 proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_v8(filsys_edition_t *fmt, const filsys_io_t *io,
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return 0;
+    }
+    int r = probe_v8_buf(fmt, io, base, bsize, nbytes, res, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
+}
+
 /* V6 (16-bit fields; isize_count).  Root-inode cross-check is absent here: V6's
  * root is inode 1 in a 32-byte inode, a different layout, so the chain walk is
  * the structural test. */
 static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
-                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
+
+static int probe_v6_buf(filsys_edition_t *fmt, const filsys_io_t *io,
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
     (void)bsize;
-    uint8_t sb[V7_MAXBSIZE];
     if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
         return 0;
     uint16_t isz = bo_get16le(sb);
@@ -1195,6 +1396,21 @@ static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
     res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 512;
     res->conf = FILSYS_PROBE_STRUCTURAL;
     return 1;
+}
+
+/* probe_v6 proper: the block buffers on the heap, not the stack
+ * (a kernel stack is small; see docs/openbsd-native-fs/). */
+static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
+{
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb) {
+        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+        return 0;
+    }
+    int r = probe_v6_buf(fmt, io, base, bsize, nbytes, res, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
 }
 
 /* The V7-family dispatcher: route on the descriptor's magic / sb_decode / block

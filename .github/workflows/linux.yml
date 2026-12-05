@@ -150,6 +150,12 @@ jobs:
           # ASan -- and is covered by the native slow-soak job in `fuse`.
           ASAN_OPTIONS=detect_leaks=0 FILSYS_ONLY=crash    ./test_matrix
           ASAN_OPTIONS=detect_leaks=1 FILSYS_ONLY=property ./test_matrix
+      - name: The engine compiles as OpenBSD kernel code (MANIFEST.kernel)
+        run: |
+          # Only the kernel headers the engine reaches: a shallow, sparse clone.
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/openbsd/src ../openbsd-src
+          (cd ../openbsd-src && git sparse-checkout set sys/sys sys/lib/libkern sys/uvm sys/arch/amd64/include)
+          make check-kernel-engine OPENBSD_SYS=../openbsd-src/sys
       - name: libFuzzer read-path fuzz (60 s)
         run: |
           make distclean 2>/dev/null || true

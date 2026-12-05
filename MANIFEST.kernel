@@ -1,0 +1,31 @@
+# MANIFEST.kernel -- the engine a kernel driver compiles (docs/openbsd-native-fs/):
+# the edition codecs, the allocators, the directory formats, the block tree, the
+# byte orders, the mount core, the format table and the edition names, with their
+# headers.  Nothing
+# here may use libc: tools/check-kernel-engine.sh compiles these files against
+# an OpenBSD kernel tree, and tools/openbsd-drop.sh copies them into one.  The
+# host's files, the clock and memory reach them only through filsys_host_*,
+# filsys_now and filsys_alloc, which a kernel supplies itself.  One file a line.
+v7fs.c
+v1fs.c
+pdp7fs.c
+alloc_freelist.c
+alloc_v8bitmap.c
+dir_fixed.c
+dir_bsd211.c
+blocktree.c
+byteorder.c
+filsys.c
+filsys_format.c
+filsys_names.c
+filsys.h
+filsys_sys.h
+filsys_engine.h
+filsys_common.h
+filsys_ops.h
+byteorder.h
+v7fs.h
+v1fs.h
+pdp7fs.h
+check.h
+instrument.h

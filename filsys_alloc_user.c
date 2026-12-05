@@ -1,7 +1,8 @@
-/* filsys_alloc_user.c - the userspace allocation arm (malloc/calloc/free).
+/* filsys_alloc_user.c - the userspace allocation arm (malloc/calloc/free),
+ * and the userspace clock (filsys_now).
  *
- * The engine calls filsys_alloc/filsys_free directly; this file is the
- * production userspace supplier.  A kernel build supplies its own arm, and a
+ * The engine calls filsys_alloc/filsys_free and filsys_now directly; this
+ * file is the production userspace supplier.  A kernel build supplies its own arm, and a
  * fault-injection build supplies an arm that can fail allocations on demand.
  * kind is ignored here: every kind is a malloc.
  *
@@ -10,6 +11,7 @@
 #include "filsys_engine.h"
 
 #include <stdlib.h>
+#include <time.h>
 
 void *filsys_alloc(filsys_alloc_kind_t kind, size_t n, int zero)
 {
@@ -22,4 +24,9 @@ void filsys_free(filsys_alloc_kind_t kind, void *p, size_t n)
     (void)kind;
     (void)n;
     free(p);
+}
+
+int64_t filsys_now(void)
+{
+    return (int64_t)time(NULL);
 }

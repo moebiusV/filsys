@@ -11,6 +11,8 @@
 
 #include "filsys_common.h"
 
+#include <stdio.h>
+
 #define UNIXPC_MAGIC   0x55515651u
 #define UNIXPC_SECTOR  512
 #define UNIXPC_VHB     1024   /* the home block: logical block 0, sectors 0 and 1 */
@@ -65,5 +67,9 @@ int unixpc_map_block(const unixpc_vhb_t *v, uint32_t block,
  * undoes it.  Both read only through fs->io. */
 int unixpc_slices(filsys_edition_t *fs, const char **why);
 int unixpc_bind(filsys_edition_t *fs, int slice, const char **why);
+
+/* The names of the iv descriptions (label.c), one to a line, on f.  Here,
+ * not in filsys_ops.h, so that the engine's headers need no stdio's FILE. */
+void filsys_label_iv_list(FILE *f);
 
 #endif /* UNIXPC_H */

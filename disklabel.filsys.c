@@ -32,6 +32,7 @@
 #include <sys/stat.h>
 
 #include "filsys.h"
+#include "unixpc.h"
 #include "filsys_ops.h"
 
 static const char usage[] =

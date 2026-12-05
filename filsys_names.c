@@ -10,9 +10,7 @@
  *
  * SPDX-License-Identifier: ISC
  */
-#include <stdio.h>
-#include <string.h>
-
+#include "filsys_sys.h"
 #include "filsys.h"
 #include "byteorder.h"
 
@@ -59,13 +57,6 @@ static const size_t NFMT = sizeof formats / sizeof formats[0];
 
 const filsys_format_t *filsys_format_nth(size_t i) {
     return i < NFMT ? &formats[i] : NULL;
-}
-
-int filsys_parse_edition(const char *tool, const char *name) {
-    int e = filsys_edition_by_name(name);
-    if (e < 0)
-        fprintf(stderr, "%s: bad edition '%s'\n", tool, name);
-    return e;
 }
 
 int filsys_edition_by_name(const char *name) {
