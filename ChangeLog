@@ -22,7 +22,8 @@
 	* disklabel.filsys.c (set_incore, edition_name): new; -k.
 	(parse_slice): memcpy, not strcpy.
 	* disklabel.filsys.1: -k, its example, SEE ALSO.
-	* configure.ac (HAVE_OPENBSD_DISKLABEL): test for it.
+	* configure.ac (HAVE_OPENBSD_DISKLABEL): test for it, linking every
+	DL_* accessor used: compiled only, NetBSD's headers passed it.
 	* Makefile.am (disklabel_filsys_SOURCES): pick the file by it.
 
 2026-12-04  David Walther  <david@clearbrookdistillery.com>

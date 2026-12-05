@@ -269,16 +269,21 @@ AC_CHECK_MEMBERS([struct stat.st_atim,
                   struct stat.st_birthtime],
                  [], [], [[#include <sys/stat.h>]])
 
-# OpenBSD's disklabel interface (its DL_SETPOFFSET, for 48-bit partitions,
-# is OpenBSD's own): disklabel.filsys -k sets the in-core label through it
+# OpenBSD's disklabel interface (its DL_* accessors, for 48-bit partitions,
+# are OpenBSD's own): disklabel.filsys -k sets the in-core label through it
 # (label_incore_openbsd.c); elsewhere -k is refused (label_incore_none.c).
-AC_COMPILE_IFELSE(
+# Linked, not only compiled: C takes an undeclared DL_SETPOFFSET for a
+# function with a warning, and NetBSD, which has the rest, passed that way.
+AC_LINK_IFELSE(
     [AC_LANG_PROGRAM([[#include <sys/types.h>
 #include <sys/ioctl.h>
 #include <sys/dkio.h>
 #include <sys/disklabel.h>]],
                      [[struct disklabel lp; unsigned long c = DIOCSDINFO;
-                       DL_SETPOFFSET(&lp.d_partitions[0], 0); (void)c;]])],
+                       DL_SETPOFFSET(&lp.d_partitions[0], 0);
+                       DL_SETPSIZE(&lp.d_partitions[0], 0);
+                       DL_SETBSTART(&lp, 0);
+                       DL_SETBEND(&lp, DL_GETDSIZE(&lp)); (void)c;]])],
     [have_openbsd_disklabel=yes], [have_openbsd_disklabel=no])
 AC_MSG_CHECKING([for OpenBSD's in-core disklabel])
 AC_MSG_RESULT([$have_openbsd_disklabel])
