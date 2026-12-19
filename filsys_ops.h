@@ -139,6 +139,9 @@ typedef struct filsys_label {
  * looked for in each other's MBR partitions too.  NULL: the kind is found.
  * An unknown name is -EINVAL. */
 
+/* Is `name` a kind of label this library reads and writes? */
+int filsys_label_kind_known(const char *name);
+
 /* The sector size of the disk under fd (512 for a file).  0, or -1 when a
  * device does not say (*sect is then 512). */
 int filsys_dev_sector(int fd, uint32_t *sect);

@@ -1,6 +1,8 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- disklabel.filsys -t that fails leaves no new file and no longer image;
+  negative and overflowing -s and -g numbers are refused.
 - A damaged free-list chain block no longer makes the allocator read past
   its cache, and a 2.11BSD directory with a huge size is an I/O error, not a
   huge allocation.

@@ -860,6 +860,10 @@ static int named_kind(const char *name) {
 static const char *const bad_kind = "unknown disk label kind (unixpc, smi, bsd211, "
     "vtoc, solaris, freebsd, dragonfly, openbsd, netbsd, bsd, mbr or none)";
 
+int filsys_label_kind_known(const char *name) {
+    return named_kind(name) >= 0;
+}
+
 /* The kind whose label is on the image, with its slice mask; -ENOENT if none.
  * A kind the user named (fs->label) is the only one read: autodetection is
  * overridden, and "none" is no label, the flat image. */

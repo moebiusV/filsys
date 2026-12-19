@@ -67,6 +67,8 @@ static int parse_count(const char *s, const filsys_label_t *g, uint64_t *out) {
         return 0;
     }
     char *end = NULL;
+    if (*s < '0' || *s > '9')
+        return -1;       /* strtoull would take a sign and wrap it */
     errno = 0;
     unsigned long long v = strtoull(s, &end, 10);
     if (end == s || errno)
@@ -78,9 +80,31 @@ static int parse_count(const char *s, const filsys_label_t *g, uint64_t *out) {
         unit = *end == 't' ? g->sects : (uint64_t)g->heads * g->sects;
         end++;
     }
-    if (*end)
+    if (*end || v > UINT64_MAX / unit)
         return -1;
     *out = v * unit;
+    return 0;
+}
+
+/* -g C/H/S: three positive numbers, heads * sectors in 32 bits and the
+ * disk's bytes in a file offset. */
+static int parse_geometry(const char *s, filsys_label_t *g) {
+    uint64_t v[3];
+    for (int i = 0; i < 3; i++) {
+        char *end = NULL;
+        if (*s < '0' || *s > '9')
+            return -1;
+        errno = 0;
+        v[i] = strtoull(s, &end, 10);
+        if (errno || !v[i] || v[i] > UINT32_MAX || *end != (i < 2 ? '/' : '\0'))
+            return -1;
+        s = end + 1;
+    }
+    if (v[1] * v[2] > UINT32_MAX || v[0] > (uint64_t)INT64_MAX / 512 / (v[1] * v[2]))
+        return -1;
+    g->cyls = (uint32_t)v[0];
+    g->heads = (uint32_t)v[1];
+    g->sects = (uint32_t)v[2];
     return 0;
 }
 
@@ -306,19 +330,12 @@ int main(int argc, char **argv) {
         case 'L':
             label = optarg;
             break;
-        case 'g': {
-            unsigned cy, hd, se;
-            char extra;
-            if (sscanf(optarg, "%u/%u/%u%c", &cy, &hd, &se, &extra) != 3 ||
-                !cy || !hd || !se) {
+        case 'g':
+            if (parse_geometry(optarg, &spec)) {
                 bad("geometry (want cyls/heads/sectors)", optarg);
                 return 1;
             }
-            spec.cyls = cy;
-            spec.heads = hd;
-            spec.sects = se;
             break;
-        }
         case 's':
             if (nslices == (int)(sizeof slices / sizeof slices[0])) {
                 bad("slice (too many)", optarg);
@@ -398,7 +415,18 @@ int main(int argc, char **argv) {
         spec.bootlen = (uint32_t)n;
     }
 
-    int fd = open(path, O_RDWR | O_CREAT, 0666);
+    /* A run that fails leaves no file it made, and no image it grew. */
+    if (!filsys_label_kind_known(kind)) {
+        bad("label kind", kind);
+        return 1;
+    }
+    int created = 0;
+    off_t grown_from = -1;
+    int fd = open(path, O_RDWR);
+    if (fd < 0 && errno == ENOENT) {
+        fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0666);
+        created = fd >= 0;
+    }
     if (fd < 0) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
         return 1;
@@ -410,19 +438,27 @@ int main(int argc, char **argv) {
     struct stat st;
     uint64_t want = (uint64_t)spec.cyls * spec.heads * spec.sects * 512;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size < want &&
-        (st.st_size == 0 || !strcmp(kind, "unixpc")) &&
-        ftruncate(fd, (off_t)want) < 0) {
-        fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
-        close(fd);
-        return 1;
+        (st.st_size == 0 || !strcmp(kind, "unixpc"))) {
+        if (ftruncate(fd, (off_t)want) < 0) {
+            fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
+            close(fd);
+            if (created)
+                unlink(path);
+            return 1;
+        }
+        grown_from = st.st_size;
     }
     const char *why = NULL;
     int rc = filsys_label_write(fd, kind, &spec, &why);
+    if (rc && !created && grown_from >= 0 && ftruncate(fd, grown_from) < 0)
+        fprintf(stderr, "disklabel.filsys: %s: left grown: %s\n", path, strerror(errno));
     if (close(fd) < 0 && !rc) {
         why = strerror(errno);
         rc = -EIO;
     }
     if (rc) {
+        if (created)
+            unlink(path);
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, why ? why : "cannot write");
         return 1;
     }

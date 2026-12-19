@@ -2445,6 +2445,39 @@ static void damaged_count_tests(void) {
        bsd211_dir_lookup(&bsd, &ip, "x", &ino) == -EIO);
 }
 
+/* disklabel.filsys refuses what it cannot write, and leaves the disk as it
+ * found it: no new file, no longer image. */
+static void disklabel_refusal_tests(void) {
+    const char *img = "test_matrix_refuse.img";
+    static const char *const args[] = {
+        "-t nosuch -g 100/4/17",
+        "-t mbr -g 100/4/17 -s 1:999999:10",
+        "-t mbr -g 100/4/17 -s 1:-1",
+        "-t mbr -g 100/4/17 -s 1:63:18446744073709551615c",
+        "-t mbr -g -1/4/17 -s 1:63",
+        "-t mbr -g 4294967295/65536/65536 -s 1:63",
+    };
+    char cmd[256], out[1024], what[160];
+    struct stat st;
+    for (size_t k = 0; k < sizeof args / sizeof args[0]; k++) {
+        unlink(img);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys %s %s 2>&1; echo rc=$?", args[k], img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "disklabel %s: refused, no file left", args[k]);
+        ok(what, strstr(out, "rc=1") && stat(img, &st) != 0);
+    }
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    int made = fd >= 0 && ftruncate(fd, 4096) == 0;
+    if (fd >= 0)
+        close(fd);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t unixpc -g 100/4/17 -s 1:3 %s 2>&1; echo rc=$?",
+             img);
+    tool_out(cmd, out, sizeof out);
+    ok("disklabel -t unixpc refused: the image keeps its length",
+       made && strstr(out, "rc=1") && stat(img, &st) == 0 && st.st_size == 4096);
+    unlink(img);
+}
+
 /* A repair prompt with end-of-input stdin (a non-tty, e.g. /dev/null or a
  * closed pipe) must decline rather than spin forever re-reading EOF.  Run the
  * query in a child bounded by an alarm: if it regresses into a spin the child
@@ -5359,6 +5392,7 @@ int main(void) {
         instrument_test();
         range_check_test();
         damaged_count_tests();
+        disklabel_refusal_tests();
         dir_hole_test();
         readdir_randomized();
         rename_semantics();
