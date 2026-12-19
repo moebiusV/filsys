@@ -135,7 +135,7 @@ typedef struct filsys_label {
 } filsys_label_t;
 
 /* Every function below that reads a label takes the kind the user named
- * (`label`, or fs->label: unixpc, smi, bsd211, vtoc, solaris, freebsd,
+ * (`label`, or fs->label: unixpc, 3b2, smi, bsd211, vtoc, solaris, freebsd,
  * dragonfly, openbsd, netbsd, bsd, mbr, or "none" for no label), which
  * overrides autodetection: only that kind is read, and the BSDs named are
  * looked for in each other's MBR partitions too.  NULL: the kind is found.
@@ -165,7 +165,7 @@ ssize_t filsys_pwrite_sect(int fd, const void *buf, size_t n, uint64_t off, uint
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
 int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char **why);
 
-/* Write a label of kind `kind` (unixpc, smi, bsd211, vtoc, solaris, freebsd,
+/* Write a label of kind `kind` (unixpc, 3b2, smi, bsd211, vtoc, solaris, freebsd,
  * dragonfly, openbsd, netbsd, bsd or mbr) on fd
  * from *spec: its geometry (needed by unixpc, recorded by the others), mask,
  * start and type of each slice; a size of 0 runs the slice to the next

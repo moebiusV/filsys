@@ -264,6 +264,94 @@ static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why)
     return 0;
 }
 
+/* ---- AT&T 3B2 VTOC (System V/3B2 <sys/vtoc.h>, <sys/id.h>) ------------ */
+
+/* Big-endian, and no partition table around it.  Sector 0 is the pdsector:
+ * sanity 0xCA5E600D at 4, the geometry at 24, the sector size at 36, the
+ * sector of "logical sector 0" at 40 and the defect map at 60 (sector) and
+ * 64 (bytes).  The VTOC is in logical sector 1: three words of boot
+ * information, sanity 0x600DDEEE at 12, the sector size and partition count
+ * at 28, and 16 entries of {tag, flag, start, size} from 72, the starts
+ * counted from logical sector 0. */
+enum { B32_PART = 72, B32_NPART = 16, B32_DEFMAX = 2048 };
+
+/* The defect map, as the integral disk's driver (id.c) reads it: from the
+ * sector pdinfo names, entries of {bad, good}, each a physical address of
+ * cylinder (two bytes), head and sector from 0; unused entries are all ones.
+ * The driver reads and writes a bad sector's replacement in its place,
+ * whichever slice it lies in. */
+static int b32_defects(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
+                       uint32_t len, const char **why) {
+    uint64_t disk = 0;
+    if (len > B32_DEFMAX)
+        return lfail(why, "3B2 label: the defect map is too large", -EINVAL);
+    if (filsys_dev_size(fs->fd, &disk))
+        return lfail(why, "cannot size the disk", -EIO);
+    for (uint32_t off = 0; off + SECT <= len; off += SECT) {
+        uint8_t map[SECT];
+        if (rd(fs, map, SECT, at * SECT + off))
+            return lfail(why, "3B2 label: cannot read the defect map", -EINVAL);
+        for (unsigned i = 0; i < SECT; i += 8) {
+            if (bo_get32be(map + i) == 0xFFFFFFFFu)
+                continue;
+            uint64_t sector[2];
+            for (int k = 0; k < 2; k++) {
+                const uint8_t *a = map + i + 4 * k;
+                if (a[2] >= t->heads || a[3] >= t->sects)
+                    return lfail(why, "3B2 label: a defect map entry does not fit the "
+                                 "geometry", -EINVAL);
+                sector[k] = ((uint64_t)bo_get16be(a) * t->heads + a[2]) * t->sects + a[3];
+            }
+            if (sector[0] == sector[1])
+                continue;
+            int seen = 0;              /* the driver takes the first */
+            for (int n = 0; n < t->nremap; n++)
+                seen |= t->remap[n].bad == sector[0];
+            if (!seen && (sector[0] > UINT32_MAX || sector[1] > UINT32_MAX ||
+                          remap_add(t, (uint32_t)sector[0], 1, (uint32_t)sector[1])))
+                return lfail(why, "3B2 label: a replaced sector lies past the disk", -EINVAL);
+        }
+    }
+    t->remap_mask = ~0;
+    return remap_finish(t, disk / SECT, why);
+}
+
+static int b32_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    uint8_t pd[SECT], v[SECT];
+    if (rd(fs, pd, SECT, 0) || bo_get32be(pd + 4) != 0xCA5E600Du)
+        return -ENOENT;
+    if (bo_get32be(pd + 36) != SECT)
+        return lfail(why, "3B2 label: the sector size is not 512", -EINVAL);
+    uint64_t ls = bo_get32be(pd + 40);
+    if (rd(fs, v, SECT, (ls + 1) * SECT) || bo_get32be(v + 12) != 0x600DDEEEu)
+        return lfail(why, "3B2 label: no sane VTOC in logical sector 1", -EINVAL);
+    unsigned nparts = bo_get16be(v + 30);
+    if (nparts > B32_NPART)
+        return lfail(why, "3B2 label: more than 16 partitions", -EINVAL);
+    uint32_t dst = bo_get32be(pd + 60), dsz = bo_get32be(pd + 64);
+    memset(t, 0, sizeof *t);
+    t->big = 1;
+    t->cyls = bo_get32be(pd + 24);
+    t->heads = bo_get32be(pd + 28);
+    t->sects = bo_get32be(pd + 32);
+    t->at = ls * SECT;
+    for (unsigned i = 0; i < nparts; i++) {
+        const uint8_t *e = v + B32_PART + 12 * i;
+        uint32_t start = bo_get32be(e + 4), size = bo_get32be(e + 8);
+        if (!size)
+            continue;
+        t->mask |= 1 << i;
+        t->start[i] = ls + start;
+        t->size[i] = size;
+        t->type[i] = bo_get16be(e);
+    }
+    protect(t, 0, 1);
+    protect(t, ls + 1, 1);
+    if (dsz)
+        protect(t, dst, (dsz + SECT - 1) / SECT);
+    return dsz ? b32_defects(fs, t, dst, dsz, why) : 0;
+}
+
 /* ---- 2.11BSD disklabel (h/disklabel.h, sys/ufs_disksubr.c) ----------- */
 
 /* In sector 1, as a PDP-11 stored it: 16-bit words little-endian, longs
@@ -802,6 +890,7 @@ static const struct label_kind {
     /* The labels inside an MBR partition come before the MBR itself, and
      * the bare BSD label (found by a search) after every fixed place. */
     { "unixpc",    NULL, unixpc_slices, unixpc_bind },   /* AT&T UNIX PC / 3B1 */
+    { "3b2",       b32_table,       NULL, NULL },        /* AT&T 3B2 VTOC */
     { "smi",       smi_table,       NULL, NULL },        /* Sun SPARC */
     { "bsd211",    bsd211_table,    NULL, NULL },        /* 2.11BSD disklabel */
     { "vtoc",      vtoc_table,      NULL, NULL },        /* SVR4 i386 VTOC */
@@ -876,7 +965,7 @@ static int named_kind(const char *name) {
     return -2;
 }
 
-static const char *const bad_kind = "unknown disk label kind (unixpc, smi, bsd211, "
+static const char *const bad_kind = "unknown disk label kind (unixpc, 3b2, smi, bsd211, "
     "vtoc, solaris, freebsd, dragonfly, openbsd, netbsd, bsd, mbr or none)";
 
 int filsys_label_kind_known(const char *name) {
@@ -1484,6 +1573,72 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
     return wr(fd, pd, SECT, (base + 29) * SECT);
 }
 
+/* A new label puts logical sector 0 a cylinder in, as AT&T's disks have it.
+ * Over a 3B2 label, what the command does not give is kept: logical sector 0,
+ * the rest of the pdsector, the boot words, the volume name, the times, and
+ * the flags of a slice that starts where it did. */
+static int write_3b2(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    if (t->boot)
+        return lfail(why, "a 3B2 label takes no boot code", -EINVAL);
+    uint8_t pd[SECT], v[SECT];
+    int keep = filsys_pread(fd, pd, SECT, 0) == (ssize_t)SECT &&
+               bo_get32be(pd + 4) == 0xCA5E600Du;
+    int geom = t->cyls && t->heads && t->sects;
+    if (!keep && !geom)
+        return lfail(why, "a new 3B2 label needs a geometry (-g cyls/heads/sectors)",
+                     -EINVAL);
+    uint64_t ls = keep ? bo_get32be(pd + 40) : (uint64_t)t->heads * t->sects;
+    if (ls + 2 > disk || ls > UINT32_MAX)
+        return lfail(why, "the disk is too small for a 3B2 label", -EINVAL);
+    int rc = resolve(t, disk, B32_NPART, why);
+    if (rc || (rc = check32(t, B32_NPART, why)))
+        return rc;
+    for (int i = 0; i < B32_NPART; i++)
+        if ((t->mask & (1 << i)) && t->start[i] < ls)
+            return lfail(why, "a 3B2 slice cannot start before logical sector 0 "
+                         "(one cylinder in on a new label)", -EINVAL);
+    int old = keep && filsys_pread(fd, v, SECT, (ls + 1) * SECT) == (ssize_t)SECT &&
+              bo_get32be(v + 12) == 0x600DDEEEu;
+    if (!keep) {
+        memset(pd, 0, sizeof pd);
+        bo_put32be(pd + 4, 0xCA5E600Du);
+        bo_put32be(pd + 8, 1);
+        bo_put32be(pd + 36, SECT);
+        bo_put32be(pd + 40, (uint32_t)ls);
+    }
+    if (geom) {
+        bo_put32be(pd + 24, t->cyls);
+        bo_put32be(pd + 28, t->heads);
+        bo_put32be(pd + 32, t->sects);
+    }
+    if (!old) {
+        memset(v, 0, sizeof v);
+        bo_put32be(v + 16, 1);                             /* v_version */
+        bo_put16be(v + 28, SECT);
+    }
+    bo_put32be(v + 12, 0x600DDEEEu);
+    bo_put16be(v + 30, B32_NPART);
+    for (int i = 0; i < B32_NPART; i++) {
+        uint8_t *e = v + B32_PART + 12 * i;
+        if (!(t->mask & (1 << i))) {
+            if (bo_get32be(e + 8))      /* an empty entry is left as it is */
+                memset(e, 0, 12);
+            continue;
+        }
+        uint32_t start = (uint32_t)(t->start[i] - ls);
+        int same = old && bo_get32be(e + 8) && bo_get32be(e + 4) == start;
+        unsigned tag = t->type[i];
+        bo_put16be(e, (uint16_t)tag);
+        if (!same)      /* V_UNMNT: the whole disk, boot, swap and backup */
+            bo_put16be(e + 2, tag == 0 || tag == 1 || tag == 3 || tag == 5);
+        bo_put32be(e + 4, start);
+        bo_put32be(e + 8, (uint32_t)t->size[i]);
+    }
+    if ((rc = wr(fd, v, SECT, (ls + 1) * SECT)))
+        return rc;
+    return wr(fd, pd, SECT, 0);
+}
+
 /* Sector 1, as a PDP-11 stores it. */
 static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
     /* d_nsectors, d_ntracks, d_ncylinders and d_secpercyl are 16-bit words. */
@@ -2019,7 +2174,8 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
     if (t.active < -1 || t.active > 4)
         return lfail(why, "an MBR has entries 1 to 4", -EINVAL);
     if (t.active && (!strcmp(kind, "unixpc") || !strcmp(kind, "smi") ||
-                     !strcmp(kind, "bsd211") || !strcmp(kind, "bsd")))
+                     !strcmp(kind, "bsd211") || !strcmp(kind, "bsd") ||
+                     !strcmp(kind, "3b2")))
         return lfail(why, "this label has no active partition", -EINVAL);
     if (!strcmp(kind, "unixpc"))
         return write_unixpc(fd, &t, disk, why);
@@ -2029,6 +2185,8 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
         return write_vtoc(fd, &t, disk, why);
     if (!strcmp(kind, "bsd211"))
         return write_bsd211(fd, &t, disk, why);
+    if (!strcmp(kind, "3b2"))
+        return write_3b2(fd, &t, disk, why);
     if (!strcmp(kind, "smi"))
         return write_smi(fd, &t, disk, why);
     if (!strcmp(kind, "solaris"))
@@ -2039,7 +2197,7 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
         return write_bsd(fd, &t, disk, why);
     if (!strcmp(kind, "dragonfly"))
         return write_dragonfly(fd, &t, disk, why);
-    return lfail(why, "unknown label kind (unixpc, smi, bsd211, vtoc, solaris, freebsd, "
+    return lfail(why, "unknown label kind (unixpc, 3b2, smi, bsd211, vtoc, solaris, freebsd, "
                  "dragonfly, openbsd, netbsd, bsd, mbr)", -EINVAL);
 }
 

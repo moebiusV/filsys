@@ -659,7 +659,8 @@ into the kernel, and
 .I offset=
 says where a filesystem starts.  A disk that does carry a label is found by
 it, and its slices are numbered as the label numbers them.  These kinds are
-known, tried in this order: the UNIX PC volume home block, the Sun SMI
+known, tried in this order: the UNIX PC volume home block, the AT&T 3B2
+VTOC, the Sun SMI
 label, the 2.11BSD disklabel, the SVR4 VTOC, the Solaris x86 VTOC, the
 FreeBSD disklabel, DragonFly's disklabel64, the OpenBSD and NetBSD
 disklabels, the 4.4BSD disklabel on a disk with no MBR, and the PC MBR.
@@ -890,6 +891,38 @@ drivers, and
 .BR bad144 (8).
 The 4.4BSD label (below) has the same magic but 32-bit fields and 16-byte
 partitions; the PDP-11 layout matches it in neither byte order.
+.SS AT&T 3B2 VTOC
+The label of the 3B2's disks (System V/3B2), big-endian, with no partition
+table around it.  Sector 0 is the physical description
+.RB ( pdsector ):
+sanity 0xCA5E600D at 4, version at 8, cylinders, tracks per cylinder and
+sectors per track at 24, 28 and 32, sector size at 36, the sector of
+.I logical sector 0
+at 40, the error log at 44 and 48, the defect map's sector and length in
+bytes at 60 and 64, and the relocation area that replacement sectors come
+from at 68 to 80.  Logical sector 0 is one cylinder in.  The VTOC is in the
+sector after it: three words of boot information, sanity 0x600DDEEE at 12,
+version at 16, a volume name at 20, sector size and partition count at 28,
+16 entries of {tag, flags (16 bits each), first sector, sectors} from 72,
+counted from logical sector 0, and a time for each entry from 264.  Tags: 1
+boot, 2 root, 3 swap, 4 usr, 5 backup; flag 1 is unmountable.
+.PP
+The defect map holds up to 256 entries of eight bytes, {bad, replacement},
+each a physical address: cylinder (two bytes), head, and sector counted from
+0, so that the sector is (cylinder \(mu heads + head) \(mu sectors +
+sector), from the start of the disk.  Entries are in order of the bad sector;
+unused ones are all ones.  Every access to a listed sector goes to its
+replacement, in every slice.  Flat access
+.RI ( offset= )
+does not.
+.PP
+Sources: System V/3B2
+.I sys/vtoc.h
+and
+.I sys/id.h
+as installed, and the integral disk driver
+.I uts/3b2/io/id.c
+of System V Release 3.2 for the defect map.
 .SS SVR4 i386 VTOC
 An MBR (below) whose active partition of type 99 is the UNIX partition and
 slice 0.  Little-endian.  Its sector 29 holds

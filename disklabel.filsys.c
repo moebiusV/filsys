@@ -13,7 +13,7 @@
  * With no -t it prints the label the library finds (the kinds of label.c),
  * or with -L the label of that kind, overriding autodetection,
  * and the command that would write it again.  With -t it writes a label of
- * that kind (unixpc, smi, bsd211, vtoc, solaris, freebsd, dragonfly, openbsd,
+ * that kind (unixpc, 3b2, smi, bsd211, vtoc, solaris, freebsd, dragonfly, openbsd,
  * netbsd, bsd, mbr).  start and size are 512-byte
  * sectors, or tracks with a `t` suffix, or cylinders with `c` (both need
  * -g).  An empty size runs the slice to the next one or to the end of the
@@ -56,7 +56,7 @@ static const char usage[] =
     "  -k: the slices as partitions of OpenBSD's in-core disklabel\n"
     "  start and size are sectors of the disk, or tracks (12t) or cylinders (3c)\n"
     "  -L kind: read the label as this kind, not the kind found\n"
-    "  kinds: unixpc smi bsd211 vtoc solaris freebsd dragonfly openbsd netbsd bsd mbr\n";
+    "  kinds: unixpc 3b2 smi bsd211 vtoc solaris freebsd dragonfly openbsd netbsd bsd mbr\n";
 
 static int bad(const char *what, const char *arg) {
     fprintf(stderr, "disklabel.filsys: bad %s '%s'\n", what, arg);
@@ -177,6 +177,8 @@ static int print_label(const char *path, const char *label) {
     if (!strcmp(t.kind, "bsd"))
         printf("at sector %llu byte %llu, %s-endian\n", (unsigned long long)(t.at / 512),
                (unsigned long long)(t.at % 512), t.big ? "big" : "little");
+    if (!strcmp(t.kind, "3b2"))
+        printf("logical sector 0 is sector %llu\n", (unsigned long long)(t.at / 512));
     if (t.bootlen)
         printf("loader: %u blocks from logical block %u\n", t.bootlen / 1024, t.bootat);
     char act[16] = "none";

@@ -1,6 +1,9 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- disklabel.filsys reads and writes the AT&T 3B2 disk label, so 3B2 hard
+  disks mount, check and extract by slice with no offset; sectors in the
+  disk's defect map are read and written at their replacements.
 - New program extract.filsys copies a whole filesystem out of an image
   into a directory, with no mount.
 - mount.filsys -o owners=disk reports the owners stored on the disk, and
