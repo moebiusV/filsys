@@ -1,5 +1,15 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* disklabel.filsys.c (set_active): new; -a entry|none, alone or with
+	-t.  (print_label): show the active entry and give -a.
+	* filsys_ops.h (filsys_label_t): add active.
+	(filsys_label_active): declare.
+	* label.c (filsys_label_active, set_active, mbr_active): new.
+	(mbr_read and the readers of labels in an MBR): report the active
+	entry.  (write_mbr): set it, or keep the one on the disk.
+	(write_vtoc, mbr_put): set it.
+	* disklabel.filsys.1, filsys.5: document it.
+	* test_matrix.c (active_partition_tests): new.
 	* label.c (write_bsd211): refuse a geometry over 16 bits.
 	(write_mbr): refuse a type over 0xff or an extended one.
 	(vtoc_alts): sum the alternates in 64 bits.

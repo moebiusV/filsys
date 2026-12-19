@@ -23,6 +23,7 @@
 #include "unixpc_iv.h"
 #include "instrument.h"
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2500,6 +2501,80 @@ static void mkfs_number_tests(void) {
         ok(what, strstr(out, "rc=1") && strstr(out, "bad ") && stat(img, &st) != 0);
     }
     unlink(img);
+}
+
+/* The four boot flags of an image's MBR, as a bit mask of the set entries. */
+static int active_mask(const char *img) {
+    uint8_t s[512];
+    int fd = open(img, O_RDONLY), mask = -1;
+    if (fd >= 0 && pread(fd, s, 512, 0) == 512) {
+        mask = 0;
+        for (int i = 0; i < 4; i++)
+            if (s[446 + 16 * i] == 0x80)
+                mask |= 1 << i;
+    }
+    if (fd >= 0)
+        close(fd);
+    return mask;
+}
+
+/* tool_out of a command made from a format. */
+__attribute__((format(printf, 3, 4)))
+static void run_fmt(char *out, size_t n, const char *fmt, ...) {
+    char cmd[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(cmd, sizeof cmd, fmt, ap);
+    va_end(ap);
+    tool_out(cmd, out, n);
+}
+
+/* disklabel.filsys -a: the MBR's active partition. */
+static void active_partition_tests(void) {
+    const char *img = "test_matrix_active.img", *copy = "test_matrix_active.cpy";
+    char out[2048];
+    const char *table = "-g 100/4/17 -s 1:63:1000 -s 2:1063:1000";
+    unlink(img);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr -a 2 %s %s 2>&1; echo rc=$?", table, img);
+    ok("-a 2 with -t mbr", strstr(out, "rc=0") && active_mask(img) == 2 &&
+       strstr(out, "active: MBR entry 2") && strstr(out, "-t mbr -a 2 "));
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr %s %s 2>&1; echo rc=$?", table, img);
+    ok("a relabel without -a keeps the active entry",
+       strstr(out, "rc=0") && active_mask(img) == 2);
+    run_fmt(out, sizeof out, "cp %s %s; ./disklabel.filsys -a 1 %s >/dev/null 2>&1; echo rc=$?; "
+        "cmp -l %s %s | wc -l", img, copy, img, copy, img);
+    ok("-a 1 alone changes the two flag bytes and nothing else",
+       strstr(out, "rc=0") && strstr(out, "\n2\n") && active_mask(img) == 1);
+    run_fmt(out, sizeof out, "./disklabel.filsys -a none %s 2>&1; echo rc=$?", img);
+    ok("-a none", strstr(out, "rc=0") && active_mask(img) == 0 && strstr(out, "active: none") &&
+       strstr(out, "-t mbr -a none "));
+    run_fmt(out, sizeof out, "./disklabel.filsys -a 3 %s 2>&1; echo rc=$?", img);
+    ok("-a of an empty entry is refused", strstr(out, "rc=1") && active_mask(img) == 0);
+    run_fmt(out, sizeof out, "./disklabel.filsys -a 5 %s 2>&1; echo rc=$?", img);
+    ok("-a 5 is refused", strstr(out, "rc=1") != NULL);
+    unlink(img);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr -a 3 %s %s 2>&1; echo rc=$?", table, img);
+    ok("-t with -a of no slice is refused, no file left",
+       strstr(out, "rc=1") && access(img, F_OK) != 0);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t smi -a 1 -g 100/4/17 %s 2>&1; echo rc=$?", img);
+    ok("-a on a label with no MBR is refused", strstr(out, "no active partition") &&
+       strstr(out, "rc=1") && access(img, F_OK) != 0);
+    static const char *const nested[] = { "vtoc", "solaris", "freebsd", "openbsd", "netbsd",
+                                          "dragonfly" };
+    for (size_t k = 0; k < sizeof nested / sizeof nested[0]; k++) {
+        char what[96];
+        unlink(img);
+        run_fmt(out, sizeof out, "./disklabel.filsys -t %s -g 100/4/17 %s 2>&1; echo rc=$?", nested[k], img);
+        int made = strstr(out, "rc=0") && active_mask(img) == 1;
+        run_fmt(out, sizeof out, "./disklabel.filsys -t %s -a none -g 100/4/17 %s 2>&1; echo rc=$?", nested[k], img);
+        int off = strstr(out, "rc=0") && active_mask(img) == 0 && strstr(out, "-a none ");
+        run_fmt(out, sizeof out, "./disklabel.filsys -a 1 %s 2>&1; echo rc=$?", img);
+        snprintf(what, sizeof what, "%s: active by default, -a none, -a 1", nested[k]);
+        ok(what, made && off && strstr(out, "rc=0") && active_mask(img) == 1 &&
+           strstr(out, "active: MBR entry 1"));
+    }
+    unlink(img);
+    unlink(copy);
 }
 
 /* A repair prompt with end-of-input stdin (a non-tty, e.g. /dev/null or a
@@ -5418,6 +5493,7 @@ int main(void) {
         damaged_count_tests();
         disklabel_refusal_tests();
         mkfs_number_tests();
+        active_partition_tests();
         dir_hole_test();
         readdir_randomized();
         rename_semantics();

@@ -124,6 +124,8 @@ typedef struct filsys_label {
     struct { uint32_t bad, len, alt; } remap[FILSYS_NREMAP];
     int         floppy;                  /* unixpc: the home block is a floppy's */
     int         iv;                      /* unixpc: 1 + an iv description's index, 0 none */
+    int         active;                  /* the MBR's active entry, 1 to 4; -1 none;
+                                          * 0 no MBR (read) or not given (write) */
     int         big;                     /* read: the label is big-endian */
     uint64_t    at;                      /* read: the label's first byte on the disk */
     uint64_t    base, basesize;          /* read: the MBR partition holding it (sectors), or 0 */
@@ -138,6 +140,11 @@ typedef struct filsys_label {
  * overrides autodetection: only that kind is read, and the BSDs named are
  * looked for in each other's MBR partitions too.  NULL: the kind is found.
  * An unknown name is -EINVAL. */
+
+/* Make MBR entry `entry` (1 to 4) the active partition, or none (-1), in
+ * the table on fd.  Only the four flag bytes change.  -ENOENT: no table, or
+ * no partition in that entry. */
+int filsys_label_active(int fd, int entry, const char **why);
 
 /* Is `name` a kind of label this library reads and writes? */
 int filsys_label_kind_known(const char *name);
