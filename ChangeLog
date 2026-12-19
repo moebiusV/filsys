@@ -1,5 +1,7 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* test_matrix.c (active_partition_tests): compare the files in C;
+	cmp is missing on some Linux images and wc pads on macOS.
 	* label.c: the AT&T 3B2 label (kind 3b2), read and written, its
 	defect map applied.
 	* disklabel.filsys.c, filsys_ops.h: name it.

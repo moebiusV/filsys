@@ -2529,6 +2529,29 @@ static void run_fmt(char *out, size_t n, const char *fmt, ...) {
     tool_out(cmd, out, n);
 }
 
+/* How many bytes of two files of one length differ; -1 when they cannot be
+ * compared.  In C: cmp(1) is not everywhere, and wc(1) pads on some. */
+static long bytes_differing(const char *a, const char *b) {
+    FILE *f = fopen(a, "rb"), *g = fopen(b, "rb");
+    long n = -1;
+    if (f && g) {
+        int x, y;
+        n = 0;
+        do {
+            x = getc(f);
+            y = getc(g);
+            n += x != y;
+        } while (x != EOF && y != EOF);
+        if (x != y)
+            n = -1;
+    }
+    if (f)
+        fclose(f);
+    if (g)
+        fclose(g);
+    return n;
+}
+
 /* disklabel.filsys -a: the MBR's active partition. */
 static void active_partition_tests(void) {
     const char *img = "test_matrix_active.img", *copy = "test_matrix_active.cpy";
@@ -2541,10 +2564,10 @@ static void active_partition_tests(void) {
     run_fmt(out, sizeof out, "./disklabel.filsys -t mbr %s %s 2>&1; echo rc=$?", table, img);
     ok("a relabel without -a keeps the active entry",
        strstr(out, "rc=0") && active_mask(img) == 2);
-    run_fmt(out, sizeof out, "cp %s %s; ./disklabel.filsys -a 1 %s >/dev/null 2>&1; echo rc=$?; "
-        "cmp -l %s %s | wc -l", img, copy, img, copy, img);
+    run_fmt(out, sizeof out, "cp %s %s; ./disklabel.filsys -a 1 %s >/dev/null 2>&1; echo rc=$?",
+        img, copy, img);
     ok("-a 1 alone changes the two flag bytes and nothing else",
-       strstr(out, "rc=0") && strstr(out, "\n2\n") && active_mask(img) == 1);
+       strstr(out, "rc=0") && bytes_differing(copy, img) == 2 && active_mask(img) == 1);
     run_fmt(out, sizeof out, "./disklabel.filsys -a none %s 2>&1; echo rc=$?", img);
     ok("-a none", strstr(out, "rc=0") && active_mask(img) == 0 && strstr(out, "active: none") &&
        strstr(out, "-t mbr -a none "));
