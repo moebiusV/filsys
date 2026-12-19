@@ -17,11 +17,12 @@ MNT=mnt
 
 # Unmount the FUSE filesystem, picking the tool the platform uses: Linux
 # mounts through the setuid fusermount3/fusermount helper, so it unmounts
-# through it too; the BSDs and macOS mount directly and use plain umount.
+# through it too; the BSDs and macOS mount directly and use plain umount (a
+# command of fusermount's name there, as NetBSD's, is not used).
 fs_unmount_once() {
-    if command -v fusermount3 >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Linux ] && command -v fusermount3 >/dev/null 2>&1; then
         fusermount3 -uz "$1" 2>/dev/null || true
-    elif command -v fusermount >/dev/null 2>&1; then
+    elif [ "$(uname -s)" = Linux ] && command -v fusermount >/dev/null 2>&1; then
         fusermount -uz "$1" 2>/dev/null || true
     else
         umount "$HERE/$1" 2>umount.log || umount -f "$HERE/$1" 2>>umount.log ||

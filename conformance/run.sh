@@ -38,8 +38,8 @@ sleep 1
 ./conformance-client "$MNT" "$LOG"
 
 # Unmount with the platform's tool (same selection as test.sh).
-if command -v fusermount3 >/dev/null 2>&1; then fusermount3 -uz "$MNT" 2>/dev/null
-elif command -v fusermount >/dev/null 2>&1; then fusermount -uz "$MNT" 2>/dev/null
+if [ "$(uname -s)" = Linux ] && command -v fusermount3 >/dev/null 2>&1; then fusermount3 -uz "$MNT" 2>/dev/null
+elif [ "$(uname -s)" = Linux ] && command -v fusermount >/dev/null 2>&1; then fusermount -uz "$MNT" 2>/dev/null
 else umount "$MNT" 2>/dev/null; fi
 sleep 1
 kill "$FSPID" 2>/dev/null
