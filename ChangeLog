@@ -1,5 +1,8 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* mkfs.filsys.c (number): new; -o, -m, -n, -B and the block count
+	are whole numbers in range or an error.
+	* test_matrix.c (mkfs_number_tests): new.
 	* disklabel.filsys.c (parse_count): refuse a sign and an overflow.
 	(parse_geometry): new; the same for -g.
 	(main): check the kind before opening; a failed write removes the

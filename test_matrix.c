@@ -2478,6 +2478,26 @@ static void disklabel_refusal_tests(void) {
     unlink(img);
 }
 
+/* mkfs.filsys takes a number whole or not at all. */
+static void mkfs_number_tests(void) {
+    const char *img = "test_matrix_num.img";
+    static const char *const args[] = {
+        "%s 5000000000", "%s 10k", "-- %s -1", "-m 65536 %s 2000", "-n x %s 2000",
+        "-o 18446744073709551615 %s 2000", "-B 4294967808 %s 2000",
+    };
+    char tail[128], cmd[256], out[1024], what[160];
+    struct stat st;
+    for (size_t k = 0; k < sizeof args / sizeof args[0]; k++) {
+        unlink(img);
+        snprintf(tail, sizeof tail, args[k], img);
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 2>&1; echo rc=$?", tail);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "mkfs %s: refused, no file made", tail);
+        ok(what, strstr(out, "rc=1") && strstr(out, "bad ") && stat(img, &st) != 0);
+    }
+    unlink(img);
+}
+
 /* A repair prompt with end-of-input stdin (a non-tty, e.g. /dev/null or a
  * closed pipe) must decline rather than spin forever re-reading EOF.  Run the
  * query in a child bounded by an alarm: if it regresses into a spin the child
@@ -5393,6 +5413,7 @@ int main(void) {
         range_check_test();
         damaged_count_tests();
         disklabel_refusal_tests();
+        mkfs_number_tests();
         dir_hole_test();
         readdir_randomized();
         rename_semantics();
