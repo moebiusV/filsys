@@ -52,7 +52,7 @@ Home: <https://github.com/moebiusV/filsys>
 | OpenBSD | fuse2 (base libfuse; its low-level API from 8.0) | **mounted + tested** |
 | OpenIndiana (illumos) | fuse2 (libfuse 2.7) | **built + core tested** |
 | HardenedBSD | fuse3 (`fusefs-libs3`) | **built + core tested** |
-| DragonFly BSD | fuse3 (`fusefs-libs`) | **built + core tested** |
+| DragonFly BSD | fuse2 (`fusefs-libs`) | **built + mounted**, read-only before 6.6 |
 | MidnightBSD | fuse3 (`fusefs-libs3`) | **built + core tested** |
 | GhostBSD | fuse3 (`fusefs-libs3`) | **built + core tested** |
 | macOS | fuse3 (macFUSE ≥ 5.2) / fuse2 (macFUSE 4.x, FUSE-T) | **built + core tested** (CI); mount is local-only (macFUSE kext) |

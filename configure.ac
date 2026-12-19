@@ -29,7 +29,7 @@ AC_PROG_RANLIB
 # FUSE backend.
 #
 # --with-fuse=auto|fuse3|fuse2 picks the API level; auto prefers fuse3 (every
-# platform but OpenBSD ships it) and falls back to fuse2.  Each level probes in
+# platform but OpenBSD ships it; DragonFly excepted, below) and falls back to fuse2.  Each level probes in
 # order: pkg-config, then a bare header + link search (the only path that finds
 # OpenBSD's base libfuse and NetBSD's librefuse, neither of which ships a .pc
 # file), then -- for fuse3 only -- the local ./fetch.sh headers so a no-root
@@ -50,8 +50,19 @@ have_fuse2=no
 have_fuse_darwin=no
 have_refuse=no
 
+# DragonFly's kernel holds mount(2) until the daemon answers FUSE_INIT, and its
+# libfuse3 waits for mount_fusefs first, so the two deadlock: auto takes fuse2.
+AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#ifndef __DragonFly__
+#error not DragonFly
+#endif
+]])], [is_dragonfly=yes], [is_dragonfly=no])
+want_fuse=$with_fuse
+AS_IF([test "x$want_fuse" = xauto && test "x$is_dragonfly" = xyes],
+    [want_fuse=fuse2])
+
 # fuse3 (explicit, or the first choice under auto).
-AS_IF([test "x$with_fuse" = xauto || test "x$with_fuse" = xfuse3], [
+AS_IF([test "x$want_fuse" = xauto || test "x$want_fuse" = xfuse3], [
     PKG_CHECK_MODULES([FUSE3], [fuse3 >= 3.0],
         [have_fuse3=yes], [have_fuse3=no])
     AS_IF([test "x$have_fuse3" = xno], [
@@ -117,7 +128,7 @@ AS_IF([test "x$with_fuse" = xauto || test "x$with_fuse" = xfuse3], [
 ])
 
 # fuse2 (explicit, or the fallback under auto after fuse3 failed).
-AS_IF([test "x$with_fuse" = xfuse2 || test "x$have_fuse3" = xno], [
+AS_IF([test "x$want_fuse" = xfuse2 || test "x$have_fuse3" = xno], [
     PKG_CHECK_MODULES([FUSE2], [fuse],
         [have_fuse2=yes], [have_fuse2=no])
     AS_IF([test "x$have_fuse2" = xno], [

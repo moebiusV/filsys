@@ -142,9 +142,11 @@ jobs:
 
   dragonflybsd:
     runs-on: ubuntu-latest
+    # No conformance probe: it is FUSE 3, which deadlocks mounting here, and it
+    # writes, which the 6.4 kernel cannot do.
     steps:
       - uses: actions/checkout@v4
-      - name: DragonFly BSD — fuse3
+      - name: DragonFly BSD — fuse2
         uses: vmactions/dragonflybsd-vm@v1
         with:
           usesh: true
@@ -154,16 +156,12 @@ jobs:
           run: |
             curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
-            MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
+            MAKE=gmake ./configure --enable-image-tests
             gmake
             set +e
             gmake check
             rc=$?
             cat test.sh.log test-suite.log 2>/dev/null
-            echo "=== handle-fidelity conformance probe ==="
-            cc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance.c $(pkg-config --cflags --libs fuse3) -o conformance/fuse-conformance && \
-              cc -D_FILE_OFFSET_BITS=64 conformance/conformance-client.c -o conformance/conformance-client && \
-              sh conformance/run.sh
             exit $rc
 
   midnightbsd:

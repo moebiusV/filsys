@@ -80,6 +80,12 @@ grep -q '^root:' "$MNT/etc/passwd" && echo "  ok: read /etc/passwd"
 ls "$MNT/bin" >/dev/null && echo "  ok: list /bin"
 fs_umount "$MNT"; sleep 1
 
+if [ "$(uname -s)" = DragonFly ] && [ "$(sysctl -n kern.osreldate)" -lt 600600 ]; then
+    echo "  skip: the rest: this kernel cannot write to FUSE filesystems"
+    echo PASS
+    exit 0
+fi
+
 echo "== mount read-write on a copy =="
 ./mount.filsys -v v7 -f "$COPY" "$MNT" >mount.log 2>&1 &
 sleep 2

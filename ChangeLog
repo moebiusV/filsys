@@ -1,5 +1,7 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* configure.ac, mount.filsys.c, test.sh: DragonFly: libfuse 2, name a
+	subtype, read-only before 6.6.
 	* test.sh, conformance/run.sh: fusermount only on Linux.
 	* README.md, NEWS, docs, src/openbsd/README: phase 2 is tested.
 	* filsys_mkfs.c (mkfs_common): clear the superblock for every edition.

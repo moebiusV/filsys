@@ -5457,7 +5457,7 @@ fi
 # FUSE backend.
 #
 # --with-fuse=auto|fuse3|fuse2 picks the API level; auto prefers fuse3 (every
-# platform but OpenBSD ships it) and falls back to fuse2.  Each level probes in
+# platform but OpenBSD ships it; DragonFly excepted, below) and falls back to fuse2.  Each level probes in
 # order: pkg-config, then a bare header + link search (the only path that finds
 # OpenBSD's base libfuse and NetBSD's librefuse, neither of which ships a .pc
 # file), then -- for fuse3 only -- the local ./fetch.sh headers so a no-root
@@ -5483,6 +5483,30 @@ have_fuse3=no
 have_fuse2=no
 have_fuse_darwin=no
 have_refuse=no
+
+# DragonFly's kernel holds mount(2) until the daemon answers FUSE_INIT, and its
+# libfuse3 waits for mount_fusefs first, so the two deadlock: auto takes fuse2.
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#ifndef __DragonFly__
+#error not DragonFly
+#endif
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  is_dragonfly=yes
+else case e in #(
+  e) is_dragonfly=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+want_fuse=$with_fuse
+if test "x$want_fuse" = xauto && test "x$is_dragonfly" = xyes
+then :
+  want_fuse=fuse2
+fi
 
 # fuse3 (explicit, or the first choice under auto).
 
@@ -5620,7 +5644,7 @@ fi
 if test -z "$PKG_CONFIG"; then
 	as_fn_error $? "pkg-config not found" "$LINENO" 5
 fi
-if test "x$with_fuse" = xauto || test "x$with_fuse" = xfuse3
+if test "x$want_fuse" = xauto || test "x$want_fuse" = xfuse3
 then :
 
 
@@ -5893,7 +5917,7 @@ fi
 fi
 
 # fuse2 (explicit, or the fallback under auto after fuse3 failed).
-if test "x$with_fuse" = xfuse2 || test "x$have_fuse3" = xno
+if test "x$want_fuse" = xfuse2 || test "x$have_fuse3" = xno
 then :
 
 

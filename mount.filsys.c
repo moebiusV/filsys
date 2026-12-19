@@ -50,6 +50,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __DragonFly__
+#include <sys/param.h>
+#endif
 
 static void usage(const char *p) {
     fprintf(stderr,
@@ -253,6 +256,17 @@ int main(int argc, char *argv[]) {
 
     filsys_t *k = NULL;
     const char *errmsg = NULL;
+#ifdef __DragonFly__
+#if __DragonFly_version < 600600
+    /* DragonFly 6.4's FUSE has writing switched off, while create and mkdir
+     * still arrive: a read-write mount would leave empty files on the disk. */
+    if (!readonly) {
+        fprintf(stderr, "%s: this kernel cannot write to FUSE filesystems: "
+                "mounting read-only\n", argv[0]);
+        readonly = 1;
+    }
+#endif
+#endif
     int rc = filsys_open_disk(&k, det_ver, image, readonly || check, offset,
                               uid >= 0 ? (uid_t)uid : getuid(),
                               gid >= 0 ? (gid_t)gid : getgid(), packing, arch,
@@ -287,6 +301,14 @@ int main(int argc, char *argv[]) {
         if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
         strncat(fuse_opts, "default_permissions", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
     }
+#ifdef __DragonFly__
+    /* DragonFly 6.4's kernel copies the subtype in even when none was given,
+     * and fails the mount with EFAULT: always give one. */
+    if (!strstr(fuse_opts, "subtype=")) {
+        if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        strncat(fuse_opts, "subtype=filsys", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+    }
+#endif
 #if !defined(__OpenBSD__)
     /* The disk's own owners, or no checks: a setuid-root file or a device
      * node of an old disk must not become a live one here. */

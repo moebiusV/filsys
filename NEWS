@@ -1,6 +1,8 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- DragonFly BSD: mounting works (libfuse 2, and a subtype is always named);
+  before 6.6 the kernel cannot write to FUSE filesystems, so read-only.
 - Fixed: mkfs on a used disk left old bytes in the superblock, which could
   make a new V8 or V10 volume unrecognisable.
 - Fixed: with unlinking deferred, as in the OpenBSD driver, a directory
