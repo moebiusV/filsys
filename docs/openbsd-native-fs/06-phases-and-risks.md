@@ -69,6 +69,13 @@ above:
 truncate/persistence) passes against the *native* mount on a V7 image; the
 image is then remountable and `fsck.unixfs` (userspace) reports it clean.
 
+**Done** (2026-12-19), for every edition phase 1 mounts, not V7 alone.
+`src/openbsd/test.sh` passes (721 checks) on OpenBSD 8.0, and `fsck_unixfs`
+is clean after parallel churn on V7, 2.11BSD and V10.  What differs from the
+plan: the engine now renames by directory inode, and one lock per mount covers
+every call into it; the superblock is marked dirty and clean by the engine's
+open and close.  Programs run from the mount.
+
 ## Phase 3, the rest of the editions
 
 - Enable the remaining backends (`v1`, `v6`, `pdp7`, `32V`, `bsd29`,

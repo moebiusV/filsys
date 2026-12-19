@@ -10,8 +10,8 @@ filsys 4.3.0 (unreleased)
   tools/linux-drop.sh.
 - Fixed: opening a disk of zeroes as a V7-family edition did not return.
 - Fixed: V8, V9 and V10 volumes holding device nodes were not recognised.
-- unixfs, the OpenBSD kernel driver, now writes: phase 2, not yet tested on a
-  running system.  mount_unixfs mounts read-write unless -o rdonly is given.
+- unixfs, the OpenBSD kernel driver, now writes: phase 2, tested on OpenBSD
+  8.0.  mount_unixfs mounts read-write unless -o rdonly is given.
   newfs_unixfs and disklabel_unixfs are built with it.
 - A failed write while allocating an inode or freeing blocks is now reported
   to the caller; before, the inode was handed out or the blocks leaked in

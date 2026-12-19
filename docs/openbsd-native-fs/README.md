@@ -1,9 +1,10 @@
 # A native OpenBSD filesystem for filsys, reusing libfilsys as-is
 
-Status: **phase 1 done** (2026-12-04): a read-only driver in `src/openbsd/`,
-built and mounted on OpenBSD 8.0 (§6 says what it does and where it differs
-from this plan).  Phases 2-4: plan.
-Date: 2026-09-17 (plan), 2026-12-04 (phase 1)
+Status: **phases 1 and 2 done** (2026-12-04, 2026-12-19): a driver in
+`src/openbsd/` that reads and writes, tested on OpenBSD 8.0 (§6 says what it
+does and where it differs from this plan).  A read-only Linux driver is in
+`src/linux/`.  Phases 3-4: plan.
+Date: 2026-09-17 (plan), 2026-12-19 (phase 2)
 Audience: filsys maintainers; assumes the reader knows the OpenBSD VFS and the libfilsys engine.
 
 ## TL;DR
