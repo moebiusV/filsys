@@ -1,5 +1,8 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* extract.filsys.c: report a name whose inode is free, instead of
+	making an empty file (seen on AT&T 3B2 floppies).
+	* test_matrix.c (extract_tests): test it.
 	* extract.filsys.c, extract.filsys.1: new; copy a filesystem out
 	of an image into a directory.
 	* filsys.c, filsys.h (filsys_set_disk_owners): new.

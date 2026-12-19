@@ -2620,6 +2620,18 @@ static void extract_tests(void) {
     ok("extract: the trap link", filsys_symlink(fs, "../test_matrix_outside", "/trapAAAA") == 0);
     filsys_mkdir(fs, "/trapBBBB", 0755, 0, 0);
     filsys_create(fs, "/trapBBBB/planted", 0644, 0, 0, NULL);
+    filsys_create(fs, "/cleared", 0644, 0, 0, NULL);
+    uint32_t cleared = 0, child;
+    filsys_iter_t it;
+    const char *name;
+    uint16_t len;
+    uint64_t next;
+    if (!filsys_dir_seek(fs, filsys_rootino(fs), 0, &it)) {
+        while (filsys_dir_next(&it, &child, &name, &len, &next) == 1)
+            if (len == 7 && !memcmp(name, "cleared", 7))
+                cleared = child;
+        filsys_dir_release(&it);
+    }
     filsys_close(fs);
 
     run_fmt(out, sizeof out, "./extract.filsys %s %s 2>&1; echo rc=$?", img, dir);
@@ -2645,6 +2657,20 @@ static void extract_tests(void) {
     run_fmt(out, sizeof out, "./extract.filsys %s %s 2>&1; echo rc=$?", img, dir);
     ok("extract: a destination with files in it is refused",
        strstr(out, "not empty") && strstr(out, "rc=2"));
+
+    /* A name whose inode has been cleared, as on an AT&T 3B2 floppy:
+     * 64-byte inodes from the third 1K block. */
+    static const uint8_t zeros[64];
+    fd = open(img, O_WRONLY);
+    int zapped = fd >= 0 && cleared &&
+                 pwrite(fd, zeros, 64, 2048 + (off_t)(cleared - 1) * 64) == 64;
+    if (fd >= 0)
+        close(fd);
+    run_fmt(out, sizeof out, "rm -rf %s; ./extract.filsys %s %s 2>&1; echo rc=$?", dir, img, dir);
+    snprintf(p, sizeof p, "%s/cleared", dir);
+    ok("extract: a name with a free inode is reported, not made",
+       zapped && strstr(out, "cleared: names a free inode") && strstr(out, "rc=1") &&
+       access(p, F_OK) != 0);
 
     /* A name that climbs out, and a directory named like a symbolic link that
      * points out. */

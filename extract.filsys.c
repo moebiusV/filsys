@@ -158,6 +158,10 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
         fail(x, "cannot read its inode");
         return;
     }
+    if (ip.mode == 0) {
+        fail(x, "names a free inode: skipped");
+        return;
+    }
     struct seen *s = seen_of(x, ino);
     if (!s) {
         fail(x, "inode number out of range");
