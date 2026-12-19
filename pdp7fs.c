@@ -363,32 +363,36 @@ int p7fs_balloc(p7fs_t *fs, uint32_t *bno) {
     return 0;
 }
 
-void p7fs_bfree(p7fs_t *fs, uint32_t bno) {
+int p7fs_bfree(p7fs_t *fs, uint32_t bno) {
     if (bno == 0 || fs->readonly)
-        return;
+        return 0;
     filsys_instr_bfree(bno);
+    /* The list is moved to a block only once the block is written: on a
+     * failure the block is leaked, not put on a list that is not there. */
     uint32_t h = fs->freelist;
     if (h == 0) {
-        fs->freelist = bno;
         uint32_t words[P7_WSIZE] = {0};
-        write_words(fs, bno, words);   /* lone node holding itself */
-        return;
+        int rc = write_words(fs, bno, words);   /* lone node holding itself */
+        if (!rc)
+            fs->freelist = bno;
+        return rc;
     }
     uint32_t words[P7_WSIZE];
     if (read_words(fs, h, words))
-        return;
+        return -EIO;
     for (int i = 1; i <= 9; i++) {
         if (words[i] == 0) {
             words[i] = bno;
-            write_words(fs, h, words);
-            return;
+            return write_words(fs, h, words);
         }
     }
     /* head node full: the freed block becomes a new empty head node */
     uint32_t nw[P7_WSIZE] = {0};
     nw[0] = h;
-    write_words(fs, bno, nw);
-    fs->freelist = bno;
+    int rc = write_words(fs, bno, nw);
+    if (!rc)
+        fs->freelist = bno;
+    return rc;
 }
 
 int p7fs_ialloc(p7fs_t *fs, uint32_t *ino) {
@@ -598,8 +602,10 @@ static uint32_t p7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
     for (uint32_t b = P7_KDATA - 1; b >= P7_DATASTART; b--) {
         uint32_t off = b - P7_DATASTART;
         if (!(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))) {
-            p7fs_bfree(f, b);
-            nfree++;
+            if (p7fs_bfree(f, b))
+                cx->errors++;
+            else
+                nfree++;
         }
     }
     f->fl.tfree = nfree;

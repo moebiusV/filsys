@@ -63,7 +63,7 @@ static inline filsys_fail_class_t filsys_classify(const filsys_check_t *rep) {
 struct filsys_edition;
 typedef struct {
     int  (*balloc)(struct filsys_edition *fs, uint32_t *bno);
-    void (*bfree)(struct filsys_edition *fs, uint32_t bno);
+    int (*bfree)(struct filsys_edition *fs, uint32_t bno);
     int  (*ialloc)(struct filsys_edition *fs, uint32_t *ino);
     void (*ifree)(struct filsys_edition *fs, uint32_t ino);
     int  (*sync)(struct filsys_edition *fs);          /* flush the allocator state */

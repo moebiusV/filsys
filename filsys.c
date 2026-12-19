@@ -191,9 +191,9 @@ static int inode_destroy(filsys_t *fs, uint32_t ino, filsys_inode_t *ip) {
         return rc;
     }
     filsys_blklist_release(bl);       /* cleared inode persisted: drop ownership */
-    filsys_blklist_drain(fs->fs, bl);
+    rc = filsys_blklist_drain(fs->fs, bl);
     ifree(fs, ino);
-    return 0;
+    return rc;    /* the inode is gone either way */
 }
 
 /* Free an orphaned inode (nlink 0, left behind by a deferred unlink/rename):
@@ -691,7 +691,9 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
             return rc;
         }
         filsys_blklist_release(bl);   /* shrunk inode persisted: drop ownership */
-        filsys_blklist_drain(fs->fs, bl);
+        rc = filsys_blklist_drain(fs->fs, bl);
+        if (rc)
+            return rc;
     }
     return n;
 }
@@ -918,7 +920,7 @@ fail:
         nip.mode = 0;
         if (write_inode(fs, nino, &nip) == 0) {
             filsys_blklist_release(bl);   /* cleared inode persisted: drop ownership */
-            filsys_blklist_drain(fs->fs, bl);
+            (void)filsys_blklist_drain(fs->fs, bl);   /* rc is already an error */
             ifree(fs, nino);
         } else {
             filsys_blklist_discard(bl);
@@ -1377,8 +1379,7 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
             return rc;
         }
         filsys_blklist_release(bl);   /* shrunk inode persisted: drop ownership */
-        filsys_blklist_drain(fs->fs, bl);
-        return 0;
+        return filsys_blklist_drain(fs->fs, bl);
     }
 
     ip->size = newsize;

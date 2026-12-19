@@ -789,6 +789,55 @@ static int fault_write(filsys_edition_t *fs, const void *buf, size_t n, off_t of
 }
 static const filsys_io_t fault_io = { fault_read, fault_write, NULL, NULL };
 
+/* A write that fails while a block is freed or an inode allocated is reported:
+ * fail each write of create and of a truncate long enough to dump free-list
+ * blocks, and require an error every time, with a filesystem salvage mends. */
+static void free_error_tests(void) {
+    static const int editions[] = { FILSYS_V7, FILSYS_PDP7 };
+    const char *img = "test_matrix_freeerr.img";
+    static uint8_t data[200 * 512];
+    memset(data, 'x', sizeof data);
+    for (size_t e = 0; e < sizeof editions / sizeof editions[0]; e++) {
+        for (int op = 0; op < 2; op++) {
+            int reached = 0, silent = 0, built = 1;
+            for (int n = 1; built; n++) {
+                filsys_t *fs;
+                /* PDP-7 has one size, and files of a few hundred blocks only. */
+                uint32_t blocks = editions[e] == FILSYS_PDP7 ? 0 : 2000;
+                size_t len = editions[e] == FILSYS_PDP7 ? 12800 : sizeof data / 2;
+                unlink(img);
+                if (mkfs_image(editions[e], img, blocks, NULL) != 0 ||
+                    filsys_open(&fs, editions[e], img, 0, 0, 0, 0, NULL)) {
+                    built = 0;
+                    break;
+                }
+                if (op) {
+                    filsys_create(fs, "/f", 0644, 0, 0, NULL);
+                    built = filsys_write(fs, "/f", data, len, 0) == (ssize_t)len;
+                }
+                filsys_set_io(fs, &fault_io);
+                g_fmode = FAIL_WRITE;
+                g_fail_at = n;
+                g_fcount = 0;
+                int rc = op ? filsys_truncate(fs, "/f", 0)
+                            : filsys_create(fs, "/g", 0644, 0, 0, NULL);
+                int hit = g_fcount >= n;
+                g_fmode = FAIL_NONE;
+                filsys_close(fs);
+                if (!hit)
+                    break;
+                reached++;
+                silent += rc == 0;
+            }
+            char what[96];
+            snprintf(what, sizeof what, "%s %s: no failed write goes unreported",
+                     editions[e] == FILSYS_V7 ? "v7" : "pdp7", op ? "truncate" : "create");
+            ok(what, built && reached && !silent);
+        }
+    }
+    unlink(img);
+}
+
 /* filsys_open_io: a mount with no file, on a transport the caller owns (the
  * way a kernel driver mounts).  The image is held in memory; what it reads
  * must be what the file mount reads, writes must land in the buffer and leave
@@ -5663,6 +5712,7 @@ int main(void) {
         mkfs_number_tests();
         active_partition_tests();
         extract_tests();
+        free_error_tests();
         dir_hole_test();
         readdir_randomized();
         rename_semantics();

@@ -1,5 +1,12 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* alloc_freelist.c (v7fs_ialloc): return a failed inode write.
+	(v7fs_bfree): return -EIO or -ENOMEM.
+	* v1fs.c, pdp7fs.c, alloc_v8bitmap.c: their bfree returns int.
+	* blocktree.c (filsys_blklist_drain): return the first failure.
+	* filsys.c: report it from unlink, truncate and write rollback.
+	* check.h, v7fs.h, v1fs.h, pdp7fs.h: the new type.
+	* test_matrix.c (free_error_tests): new.
 	* test_matrix.c (active_partition_tests): compare the files in C;
 	cmp is missing on some Linux images and wc pads on macOS.
 	* label.c: the AT&T 3B2 label (kind 3b2), read and written, its

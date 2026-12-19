@@ -173,15 +173,22 @@ static int blklist_push(filsys_blklist_t *b, uint32_t bno)
     return 0;
 }
 
-/* Free every collected block, then the list itself. */
-void filsys_blklist_drain(filsys_edition_t *fs, filsys_blklist_t *b)
+/* Free every collected block, then the list itself.  A block that cannot be
+ * freed is leaked (fsck -s recovers it), the rest are still freed, and the
+ * first error is returned. */
+int filsys_blklist_drain(filsys_edition_t *fs, filsys_blklist_t *b)
 {
     if (!b)
-        return;
-    for (size_t i = 0; i < b->n; i++)
-        fs->desc.alloc->bfree(fs, b->blk[i]);
+        return 0;
+    int rc = 0;
+    for (size_t i = 0; i < b->n; i++) {
+        int r = fs->desc.alloc->bfree(fs, b->blk[i]);
+        if (!rc)
+            rc = r;
+    }
     filsys_free(FILSYS_AL_BLKLIST, b->blk, b->cap * sizeof *b->blk);
     filsys_free(FILSYS_AL_BLKLIST, b, sizeof *b);
+    return rc;
 }
 
 /* Mark every collected block released (owned -> allocated-unassigned) for the

@@ -1642,8 +1642,10 @@ static uint32_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
                 continue;
             uint32_t off = (uint32_t)b - dstart;
             if (!(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))) {
-                v7fs_bfree(f, (uint32_t)b);
-                nfree++;
+                if (v7fs_bfree(f, (uint32_t)b))
+                    cx->errors++;
+                else
+                    nfree++;
             }
         }
     }

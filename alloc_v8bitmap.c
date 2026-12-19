@@ -169,15 +169,16 @@ int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno)
     return r;
 }
 
-void v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno)
+int v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno)
 {
     if (bno < fs->v8_base || bno >= fs->v8_base + fs->v8_nbits)
-        return;
+        return 0;
     uint32_t i = bno - fs->v8_base;
     fs->v8_bits[i >> 3] |= (uint8_t)(1u << (i & 7));
     fs->fl.tfree++;
     fs->fl_dirty = 1;
     filsys_instr_bfree(bno);
+    return 0;
 }
 
 /* Flush the bitmap and the superblock totals.  The in-superblock form rides

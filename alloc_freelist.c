@@ -91,12 +91,12 @@ static void copy_cache(uint32_t *cur, size_t cap, const filsys_edition_t *fs) {
     if (fs->fl.free && n)
         memcpy(cur, fs->fl.free, n * sizeof *cur);
 }
-void v7fs_bfree(filsys_edition_t *fs, uint32_t bno);
+int v7fs_bfree(filsys_edition_t *fs, uint32_t bno);
 
-static void v7fs_bfree_buf(filsys_edition_t *fs, uint32_t bno, uint8_t *buf)
+static int v7fs_bfree_buf(filsys_edition_t *fs, uint32_t bno, uint8_t *buf)
 {
     if (bno < v7_data_first(fs) || bno >= fs->fsize)
-        return;   /* badblock */
+        return 0;   /* badblock: nothing to free */
     /* An empty list: the V7 family plants the 0 that ends the chain; Coherent's
      * bfree instead makes the block itself the last chain block, with a count
      * of 0, and counts it free (coh.386/fs2.c, bfree; balloc stops there). */
@@ -118,25 +118,26 @@ static void v7fs_bfree_buf(filsys_edition_t *fs, uint32_t bno, uint8_t *buf)
          * failed dump, leak bno (salvage recovers it) rather than corrupt the
          * cache. */
         if (v7fs_write_block(fs, bno, buf) != 0)
-            return;
+            return -EIO;
         fs->fl.nfree = 0;
     }
     fs->fl.free[fs->fl.nfree++] = bno;
     fs->fl.tfree++;
     filsys_instr_bfree(bno);
+    return 0;
 }
 
 /* v7fs_bfree proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-void v7fs_bfree(filsys_edition_t *fs, uint32_t bno)
+int v7fs_bfree(filsys_edition_t *fs, uint32_t bno)
 {
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
-        return;
+        return -ENOMEM;
     }
-    v7fs_bfree_buf(fs, bno, buf);
+    int rc = v7fs_bfree_buf(fs, bno, buf);
     filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    return rc;
 }
 
 /* A live inode: the edition's "allocated" bit is set if it has one (V6's
@@ -163,7 +164,12 @@ int v7fs_ialloc(filsys_edition_t *fs, uint32_t *ino) {
                 continue;   /* was already allocated; look again */
             memset(&ip, 0, sizeof(ip));
             ip.ino = cand;
-            fs->desc.ops->inode->write_inode(fs, cand, &ip);
+            /* On a failed write the number stays out of the cache: what
+             * reached the disk is unknown, and a leaked inode is safer than a
+             * live one handed out again. */
+            int rc = fs->desc.ops->inode->write_inode(fs, cand, &ip);
+            if (rc)
+                return rc;
             if (fs->fl.tinode) fs->fl.tinode--;
             fs->fl_dirty = 1;   /* inode cache changed: flush before reference */
             filsys_instr_ialloc(cand);
@@ -262,8 +268,10 @@ static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
      * so it is the last to be allocated, and every other block keeps icheck's
      * place in the chain. */
     if (d == f->fsize - 1 && map_free(f, cx, d)) {
-        v7fs_bfree(f, d);
-        nfree++;
+        if (v7fs_bfree(f, d))
+            cx->errors++;
+        else
+            nfree++;
     }
     for (; d > 0; d -= n)
         for (uint32_t i = 0; i < n; i++) {
@@ -271,8 +279,10 @@ static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
                 continue;
             uint32_t blk = d - adr[i];
             if (map_free(f, cx, blk)) {
-                v7fs_bfree(f, blk);
-                nfree++;
+                if (v7fs_bfree(f, blk))
+                    cx->errors++;
+                else
+                    nfree++;
             }
         }
     filsys_free(FILSYS_AL_SCRATCH, flg, MAXFN);
@@ -327,8 +337,10 @@ static uint32_t sysv_fsck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
                 continue;
             uint32_t blk = base - adr[i];
             if (map_free(f, cx, blk)) {
-                v7fs_bfree(f, blk);
-                nfree++;
+                if (v7fs_bfree(f, blk))
+                    cx->errors++;
+                else
+                    nfree++;
             }
         }
     filsys_free(FILSYS_AL_SCRATCH, flg, MAXCYL);
@@ -386,8 +398,10 @@ static uint32_t v7fs_makefree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, uin
             if (off >= cx->nblk)
                 continue;   /* interleave stays within [isize, fsize), but be safe */
             if (!(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))) {
-                v7fs_bfree(f, blk);
-                nfree++;
+                if (v7fs_bfree(f, blk))
+                    cx->errors++;
+                else
+                    nfree++;
             }
         }
     }

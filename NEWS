@@ -1,6 +1,9 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- A failed write while allocating an inode or freeing blocks is now reported
+  to the caller; before, the inode was handed out or the blocks leaked in
+  silence.
 - disklabel.filsys reads and writes the AT&T 3B2 disk label, so 3B2 hard
   disks mount, check and extract by slice with no offset; sectors in the
   disk's defect map are read and written at their replacements.

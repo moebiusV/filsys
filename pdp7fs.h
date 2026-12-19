@@ -102,7 +102,7 @@ int p7fs_write_inode(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip);
 /* ---- allocation (free list) -------------------------------------------- */
 
 int p7fs_balloc(p7fs_t *fs, uint32_t *bno);
-void p7fs_bfree(p7fs_t *fs, uint32_t bno);
+int p7fs_bfree(p7fs_t *fs, uint32_t bno);
 int p7fs_ialloc(p7fs_t *fs, uint32_t *ino);
 void p7fs_ifree(p7fs_t *fs, uint32_t ino);
 

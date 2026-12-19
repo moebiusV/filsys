@@ -480,7 +480,7 @@ int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip);
 
 /* Allocate a free data block into *bno (0 = absent/sparse). */
 int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno);
-void v7fs_bfree(filsys_edition_t *fs, uint32_t bno);
+int v7fs_bfree(filsys_edition_t *fs, uint32_t bno);
 /* Allocate a free inode into *ino. */
 int v7fs_ialloc(filsys_edition_t *fs, uint32_t *ino);
 void v7fs_ifree(filsys_edition_t *fs, uint32_t ino);
@@ -488,7 +488,7 @@ void v7fs_ifree(filsys_edition_t *fs, uint32_t ino);
 /* V8-family bitmap allocator (alloc_v8bitmap.c): the block side of V8/V9/V10
  * free space, behind v8_bitmap_alloc_ops. */
 int  v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno);
-void v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno);
+int v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno);
 int  v8_bitmap_sync(filsys_edition_t *fs);
 
 /* ---- file / directory data --------------------------------------------- */
@@ -563,7 +563,7 @@ void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t
  * the unlinked inode (write_inode) *before* any block returns to the free list. */
 typedef struct filsys_blklist filsys_blklist_t;
 filsys_blklist_t *filsys_blklist_new(void);
-void filsys_blklist_drain(filsys_edition_t *fs, filsys_blklist_t *b);   /* bfree all + free list */
+int filsys_blklist_drain(filsys_edition_t *fs, filsys_blklist_t *b);    /* bfree all + free list */
 void filsys_blklist_release(filsys_blklist_t *b);                        /* mark blocks unowned (instrumentation) */
 void filsys_blklist_discard(filsys_blklist_t *b);                        /* free list, keep blocks */
 

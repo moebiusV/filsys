@@ -84,7 +84,7 @@ int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip);
 /* ---- allocation (bitmap) ------------------------------------------------ */
 
 int v1fs_balloc(v1fs_t *fs, uint32_t *bno);
-void v1fs_bfree(v1fs_t *fs, uint32_t bno);
+int v1fs_bfree(v1fs_t *fs, uint32_t bno);
 int v1fs_ialloc(v1fs_t *fs, uint32_t *ino);
 void v1fs_ifree(v1fs_t *fs, uint32_t ino);
 

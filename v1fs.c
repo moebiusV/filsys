@@ -218,12 +218,13 @@ int v1fs_balloc(v1fs_t *fs, uint32_t *bno) {
     return -ENOSPC;
 }
 
-void v1fs_bfree(v1fs_t *fs, uint32_t bno) {
+int v1fs_bfree(v1fs_t *fs, uint32_t bno) {
     if (bno < v1_data_start(fs->maxino) || bno >= fs->fsize)
-        return;
+        return 0;
     fs->bm.freemap[bno >> 3] |= (uint8_t)(1u << (bno & 7));
     fs->bm.tfree++;
     filsys_instr_bfree(bno);
+    return 0;
 }
 
 int v1fs_ialloc(v1fs_t *fs, uint32_t *ino) {
