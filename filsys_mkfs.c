@@ -300,14 +300,17 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
     if (boot && pblock(fs, 0, boot))
         return -1;
 
-    /* Xenix and System V carry a magic word at a fixed superblock offset (in the
-     * edition's byte order); System V also carries s_type naming the block size.
-     * Write both once, since super_write preserves the bytes it does not
-     * maintain.  System V's superblock is a 512-byte struct at byte 512, not
-     * block 1, whatever the logical block size. */
-    if (fs->desc.magic) {
+    /* The superblock starts empty, whatever the disk held: super_write keeps
+     * the bytes it does not maintain, so an old file system's would stay
+     * (V8's s_fsmnt, which a probe expects to be text).  Xenix and System V
+     * carry a magic word at a fixed offset in it (in the edition's byte
+     * order); System V also carries s_type naming the block size.  System
+     * V's superblock is a 512-byte struct at byte 512, not block 1, whatever
+     * the logical block size. */
+    {
         uint8_t sb[V7_MAXBSIZE] = {0};
-        fs->desc.bo->put32(sb + fs->desc.magic_off, fs->desc.magic);
+        if (fs->desc.magic)
+            fs->desc.bo->put32(sb + fs->desc.magic_off, fs->desc.magic);
         if (fs->desc.dyn_bsize) {
             uint32_t st = fs->desc.bsize == 512 ? V7_SYSV_Fs1b
                         : fs->desc.bsize == 1024 ? V7_SYSV_Fs2b

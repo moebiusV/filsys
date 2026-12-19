@@ -5756,6 +5756,52 @@ static void test_rename_over_dir_deferred(void) {
     }
 }
 
+/* mkfs on a used disk leaves nothing of what was there in the superblock: an
+ * old one's numbers, in fields mkfs does not set (V8's s_fsmnt among them),
+ * made the new file system unrecognisable. */
+static void test_mkfs_used_disk(void) {
+    static const int eds[] = {
+        FILSYS_V6, FILSYS_V7, FILSYS_32V, FILSYS_BSD29, FILSYS_BSD211,
+        FILSYS_V8, FILSYS_V10
+    };
+    const char *img = "test_matrix_used.img";
+    for (size_t i = 0; i < sizeof(eds) / sizeof(eds[0]); i++) {
+        filsys_desc_t desc = filsys_getformat(eds[i]);
+        uint64_t size = 2000 * (uint64_t)desc.bsize;
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        uint8_t junk[512];
+        memset(junk, 0x0e, sizeof junk);
+        int made = fd >= 0;
+        for (uint64_t at = 0; made && at < size; at += sizeof junk)
+            made = write(fd, junk, sizeof junk) == (ssize_t)sizeof junk;
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 2000;
+        uint64_t written = 0;
+        const char *err = NULL;
+        made = made && filsys_mkfs(eds[i], &filsys_io_file, fd, 0, &opts,
+                                   &written, &err) == 0;
+        ok("mkfs on a used disk: made", made);
+        uint8_t sb[512];
+        /* The last 14 bytes of V8's mount name, and all around it. */
+        if (made && (eds[i] == FILSYS_V8 || eds[i] == FILSYS_V10)) {
+            made = pread(fd, sb, sizeof sb, (off_t)desc.bsize) == (ssize_t)sizeof sb;
+            int clear = made;
+            for (int k = 0; clear && k < 14; k++)
+                clear = sb[230 + k] == 0;
+            ok("mkfs on a used disk: no old mount name", clear);
+        }
+        if (fd >= 0)
+            close(fd);
+        filsys_t *fs = NULL;
+        ok("mkfs on a used disk: clean",
+           filsys_open(&fs, eds[i], img, 1, 0, 0, 0, NULL) == 0 &&
+           filsys_check(fs) == 0);
+        if (fs)
+            filsys_close(fs);
+        unlink(img);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -5769,6 +5815,7 @@ int main(void) {
     test_zero_image();
     test_detect_devices();
     test_rename_over_dir_deferred();
+    test_mkfs_used_disk();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

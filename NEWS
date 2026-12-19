@@ -1,6 +1,8 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- Fixed: mkfs on a used disk left old bytes in the superblock, which could
+  make a new V8 or V10 volume unrecognisable.
 - Fixed: with unlinking deferred, as in the OpenBSD driver, a directory
   renamed over was never freed.
 - Fixed: mkfs made a volume larger than the device it was given.

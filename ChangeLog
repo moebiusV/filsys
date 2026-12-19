@@ -1,5 +1,7 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_mkfs.c (mkfs_common): clear the superblock for every edition.
+	* test_matrix.c: mkfs on a used disk.
 	* filsys.c (filsys_rename_in): free a replaced directory at once, even
 	with defer; it was left allocated and unreachable.
 	* src/openbsd (unixfs_rename): refuse a removed source directory.
