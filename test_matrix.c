@@ -5269,12 +5269,47 @@ static void label_named_tests(char *cmd, size_t ncmd, char *out, size_t nout) {
     unlink(img);
 }
 
+/* A sector the 3B2 label's defect map replaces is read and written at its
+ * replacement: here the one holding the slice's superblock. */
+static void label_3b2_defect_tests(void) {
+    const char *img = "test_matrix_b32.img";
+    char out[2048];
+    int made = label_blank(img, 8 << 20, "-t 3b2 -g 256/2/32 -s 0:128:8000");
+    /* The map in sector 4: sector 129 (cylinder 2, head 0, sector 1) is
+     * replaced by sector 70 (cylinder 1, head 0, sector 6). */
+    uint8_t where[8] = { 0, 0, 0, 4, 0, 0, 2, 0 }, map[512], a[512], b[512];
+    static const uint8_t entry[8] = { 0, 2, 0, 1, 0, 1, 0, 6 }, zero[512];
+    memset(map, 0xff, sizeof map);
+    memcpy(map, entry, sizeof entry);
+    int fd = open(img, O_RDWR);
+    made = made && fd >= 0 && pwrite(fd, where, 8, 60) == 8 &&
+           pwrite(fd, map, sizeof map, 4 * 512) == 512;
+    run_fmt(out, sizeof out, "./mkfs.filsys -v v7 -S 0 %s 2>&1 && ./fsck.filsys %s 2>&1; "
+            "echo rc=$?", img, img);
+    ok("3b2 label: a filesystem over a replaced sector", made && strstr(out, "rc=0"));
+    ok("3b2 label: written at the replacement, not at the bad sector",
+       made && pread(fd, a, 512, 70 * 512) == 512 && pread(fd, b, 512, 129 * 512) == 512 &&
+       memcmp(a, zero, 512) && !memcmp(b, zero, 512));
+    run_fmt(out, sizeof out, "./disklabel.filsys %s 2>&1", img);
+    ok("3b2 label: the replacement is listed",
+       strstr(out, "bad sector 129 replaced by 70") != NULL);
+    map[3] = 40;                                  /* no such sector on a track */
+    made = made && pwrite(fd, map, sizeof map, 4 * 512) == 512;
+    run_fmt(out, sizeof out, "./disklabel.filsys %s 2>&1; echo rc=$?", img);
+    ok("3b2 label: an entry outside the geometry is refused",
+       made && strstr(out, "does not fit") && strstr(out, "rc=1"));
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 static void label_family_tests(void) {
     static const struct {
         const char *kind, *args;
         int slice;
         uint64_t sum;            /* a byte the label's checksum covers */
     } k[] = {
+        { "3b2",       "-t 3b2 -g 256/2/32 -s 0:128:8000:2 -s 1:8128::4", 0, 65 * 512 + 12 },
         { "smi",       "-t smi -g 256/2/32 -s 0:4c:4096 -s 1:200c:", 0, 444 },
         { "solaris",   "-t solaris -g 256/2/32 -s 0:200:4096 -s 1:5000:", 0, 33 * 512 + 76 },
         { "bsd",       "-t bsd -s 0:64:8000 -s 1:8064:", 0, 512 + 148 },
@@ -5523,6 +5558,7 @@ static void sector_io_tests(void) {
 
 static void label_kinds_tests(void) {
     label_family_tests();
+    label_3b2_defect_tests();
     label_e2e("unixpc floppy by disklabel.filsys", "test_matrix_l_upc.img", 40 * 2 * 8 * 512,
               "-t unixpc -g 40/2/8 -s 1:1t:", "-v sysvr2 -a 3b1 -B 1024",
               FILSYS_SVR2, 1);

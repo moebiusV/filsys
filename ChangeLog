@@ -1,5 +1,10 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c: the AT&T 3B2 label (kind 3b2), read and written, its
+	defect map applied.
+	* disklabel.filsys.c, filsys_ops.h: name it.
+	* disklabel.filsys.1, filsys.5, mount.filsys.1: document it.
+	* test_matrix.c: test it.
 	* extract.filsys.c: report a name whose inode is free, instead of
 	making an empty file (seen on AT&T 3B2 floppies).
 	* test_matrix.c (extract_tests): test it.

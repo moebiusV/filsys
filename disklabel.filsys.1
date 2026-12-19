@@ -144,6 +144,18 @@ floppy table: slice 1 from track 1 to the end.  Any other disk is named
 .BR WINCHE ,
 as the 3B1's Diagnostic Disk names the hard disks it initializes.
 .TP
+.B 3b2
+The AT&T 3B2 label: the physical description in sector 0 and the VTOC in
+logical sector 1, with no partition table.  Slices 0 to 15, given in sectors
+of the disk; the type is the VTOC tag (2 root, 3 swap, 4 usr).  A new label
+needs
+.BR \-g ,
+and puts logical sector 0 one cylinder in, before which no slice starts.
+Over an existing label, logical sector 0, the defect map and the rest of the
+description are kept.  Sectors the defect map replaces are listed, and are
+read and written at their replacements.  Takes no
+.BR \-b .
+.TP
 .B smi
 The Sun label of SPARC machines (SunOS, Solaris, and the BSDs on SPARC),
 big-endian, in sector 0.  Needs

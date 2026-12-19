@@ -236,8 +236,8 @@ for no label), which overrides autodetection.  The image may be a disk
 itself: its size comes from its system (Linux, the BSDs, macOS, illumos),
 and a raw disk that takes only whole sectors is read and written in whole
 sectors.
-These kinds are known: the AT&T UNIX PC / 3B1 volume home block, the Sun SMI
-label, the 2.11BSD disklabel, the SVR4 i386 VTOC, the Solaris x86 VTOC, the
+These kinds are known: the AT&T UNIX PC / 3B1 volume home block, the AT&T 3B2
+VTOC, the Sun SMI label, the 2.11BSD disklabel, the SVR4 i386 VTOC, the Solaris x86 VTOC, the
 FreeBSD, OpenBSD and NetBSD disklabels in their MBR partitions, DragonFly's
 disklabel64, the 4.4BSD disklabel on a disk with no MBR (in either byte order,
 wherever its port puts it), and the PC MBR.  `disklabel.filsys` prints a label
