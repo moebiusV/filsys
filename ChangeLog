@@ -1,5 +1,11 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c (write_bsd211): refuse a geometry over 16 bits.
+	(write_mbr): refuse a type over 0xff or an extended one.
+	(vtoc_alts): sum the alternates in 64 bits.
+	* findfs.filsys.c: 64-bit block numbers.
+	* disklabel.filsys.c (set_incore), label_incore_openbsd.c: check a
+	slice against the disk without overflow.
 	* mkfs.filsys.c (number): new; -o, -m, -n, -B and the block count
 	are whole numbers in range or an error.
 	* test_matrix.c (mkfs_number_tests): new.

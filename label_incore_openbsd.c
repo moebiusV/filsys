@@ -82,13 +82,13 @@ int filsys_label_incore(int fd, const filsys_label_t *t, const int *edition,
         part[s] = -1;
         if (!(t->mask & (1 << s)))
             continue;
-        if (t->start[s] % per || t->size[s] % per) {
-            snprintf(msg, sizeof msg, "slice %d is not in whole %u-byte sectors", s, ss);
+        if (t->start[s] > dsize * per || t->size[s] > dsize * per - t->start[s]) {
+            snprintf(msg, sizeof msg, "slice %d runs past the end of the disk", s);
             *why = msg;
             return -EINVAL;
         }
-        if ((t->start[s] + t->size[s]) / per > dsize) {
-            snprintf(msg, sizeof msg, "slice %d runs past the end of the disk", s);
+        if (t->start[s] % per || t->size[s] % per) {
+            snprintf(msg, sizeof msg, "slice %d is not in whole %u-byte sectors", s, ss);
             *why = msg;
             return -EINVAL;
         }

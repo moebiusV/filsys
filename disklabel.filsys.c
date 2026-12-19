@@ -239,6 +239,13 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
         t = *spec;
         t.kind = "-s";
         for (int s = 0; s < FILSYS_NSLICE; s++) {
+            if ((t.mask & (1 << s)) &&
+                (t.start[s] >= size / 512 || t.size[s] > size / 512 - t.start[s])) {
+                fprintf(stderr, "disklabel.filsys: %s: slice %d does not fit on the disk\n",
+                        path, s);
+                close(fd);
+                return 1;
+            }
             if (!(t.mask & (1 << s)) || t.size[s])
                 continue;
             uint64_t end = size / 512;

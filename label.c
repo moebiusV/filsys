@@ -175,8 +175,8 @@ static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
         int seen = 0;
         for (unsigned k = 0; k < n; k++)
             seen |= bo_get32le(a + 1036 + 4 * k) == b;
-        if (!seen && remap_add(t, b, 1, sbase + n))
-            return lfail(why, "VTOC: too many alternates", -EINVAL);
+        if (!seen && ((uint64_t)sbase + n > UINT32_MAX || remap_add(t, b, 1, sbase + n)))
+            return lfail(why, "VTOC: too many alternates, or one past the disk", -EINVAL);
     }
     for (unsigned n = 0; n < tused; n++) {
         uint32_t tr = bo_get32le(a + 16 + 4 * n);
@@ -191,8 +191,12 @@ static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
             uint32_t b = bo_get32le(a + 1036 + 4 * k);
             skip |= b != 0xffffffffu && b / nsecs == tr;
         }
-        if (!skip && remap_add(t, tr * nsecs, nsecs, tbase + n * nsecs))
-            return lfail(why, "VTOC: too many alternates", -EINVAL);
+        if (skip)
+            continue;
+        uint64_t bad = (uint64_t)tr * nsecs, alt = tbase + (uint64_t)n * nsecs;
+        if (bad > UINT32_MAX || alt > UINT32_MAX ||
+            remap_add(t, (uint32_t)bad, nsecs, (uint32_t)alt))
+            return lfail(why, "VTOC: too many alternates, or one past the disk", -EINVAL);
     }
     t->remap_mask = ~1;
     return remap_finish(t, disk / SECT, why);
@@ -1347,6 +1351,12 @@ static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     for (int i = 1; i <= 4; i++)
         if ((t->mask & (1 << i)) && t->start[i] == 0)
             return lfail(why, "an MBR slice cannot start at sector 0", -EINVAL);
+    for (int i = 1; i <= 4; i++) {
+        unsigned type = (t->mask & (1 << i)) ? t->type[i] : 0;
+        if (type > 0xff || type == 0x05 || type == 0x0f || type == 0x85)
+            return lfail(why, "an MBR type is one byte, and not an extended partition's "
+                         "(5, 0x0f, 0x85)", -EINVAL);
+    }
     int rc = resolve(t, disk, 5, why);
     if (rc || (rc = check32(t, 5, why)))
         return rc;
@@ -1438,6 +1448,10 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
 
 /* Sector 1, as a PDP-11 stores it. */
 static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    /* d_nsectors, d_ntracks, d_ncylinders and d_secpercyl are 16-bit words. */
+    if (t->cyls > 0xffff || t->heads > 0xffff || t->sects > 0xffff ||
+        (uint64_t)t->heads * t->sects > 0xffff)
+        return lfail(why, "the 2.11BSD label cannot hold this geometry", -EINVAL);
     int rc = resolve(t, disk, 8, why);
     if (rc || (rc = check32(t, 8, why)))
         return rc;
