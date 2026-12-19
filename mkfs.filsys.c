@@ -49,6 +49,8 @@
 #include "pdp7fs.h"
 #include "badblocks_list.h"
 
+static const char *prog = "mkfs.filsys";
+
 enum { A_MAGIC1 = 0407 };  /* V7 normal a.out magic (boot block) */
 
 static int fd;
@@ -176,7 +178,7 @@ static uint64_t number(const char *what, const char *s, uint64_t max) {
     errno = 0;
     unsigned long long v = *s >= '0' && *s <= '9' ? strtoull(s, &end, 0) : 0;
     if (!end || *end || errno || v > max) {
-        fprintf(stderr, "mkfs.filsys: bad %s '%s'\n", what, s);
+        fprintf(stderr, "%s: bad %s '%s'\n", prog, what, s);
         exit(1);
     }
     return v;
@@ -184,6 +186,10 @@ static uint64_t number(const char *what, const char *s, uint64_t max) {
 
 int main(int argc, char **argv)
 {
+    /* newfs_unixfs, when built into OpenBSD. */
+    const char *slash = strrchr(argv[0], '/');
+    prog = slash ? slash + 1 : argv[0];
+
     const char *path;
     const char *bootfile = NULL;
     uint32_t blocks = 0;
@@ -204,7 +210,7 @@ int main(int argc, char **argv)
     while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:L:l:c")) != -1) {
         switch (c) {
         case 'v':
-            edition = filsys_parse_edition("mkfs.filsys", optarg);
+            edition = filsys_parse_edition(prog, optarg);
             if (edition < 0)
                 return 1;
             break;
@@ -217,7 +223,7 @@ int main(int argc, char **argv)
             char *end = NULL;
             long v = strtol(optarg, &end, 10);
             if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
-                fprintf(stderr, "mkfs.filsys: bad slice '%s'\n", optarg);
+                fprintf(stderr, "%s: bad slice '%s'\n", prog, optarg);
                 return 1;
             }
             slice = (int)v;
@@ -233,18 +239,18 @@ int main(int argc, char **argv)
         case 'l': badfile = optarg; break;
         case 'c': scan = 1; break;
         default:
-            fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
-                            "  editions: %s\n", filsys_editions_usage());
+            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+                            "  editions: %s\n", prog, filsys_editions_usage());
             return 1;
         }
     }
     if (optind >= argc) {
-        fprintf(stderr, "usage: mkfs.filsys -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
-                        "  editions: %s\n", filsys_editions_usage());
+        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+                        "  editions: %s\n", prog, filsys_editions_usage());
         return 1;
     }
     if (edition < 0) {
-        fprintf(stderr, "mkfs.filsys: no filesystem version given; use -v <edition>\n");
+        fprintf(stderr, "%s: no filesystem version given; use -v <edition>\n", prog);
         return 1;
     }
     path = argv[optind];
@@ -263,17 +269,17 @@ int main(int argc, char **argv)
     if (geom_spec) {
         const char *gerr = NULL;
         if (parse_geom(geom_spec, &geom, &gerr)) {
-            fprintf(stderr, "mkfs.filsys: %s\n", gerr ? gerr : "bad geometry");
+            fprintf(stderr, "%s: %s\n", prog, gerr ? gerr : "bad geometry");
             return 1;
         }
     }
     if (user_bsize) {
         if (!fmt.dyn_bsize) {
-            fprintf(stderr, "mkfs.filsys: -B block size is System-V-only\n");
+            fprintf(stderr, "%s: -B block size is System-V-only\n", prog);
             return 1;
         }
         if (user_bsize != 512 && user_bsize != 1024 && user_bsize != 2048) {
-            fprintf(stderr, "mkfs.filsys: bad block size %u (want 512, 1024 or 2048)\n",
+            fprintf(stderr, "%s: bad block size %u (want 512, 1024 or 2048)\n", prog,
                     user_bsize);
             return 1;
         }
@@ -284,12 +290,12 @@ int main(int argc, char **argv)
     /* A slice of a labelled disk (-S): the label says where it is and how
      * long; the image is not grown, and the size defaults to the slice. */
     if (label && slice == FILSYS_SLICE_NONE) {
-        fprintf(stderr, "mkfs.filsys: -L names the label of the slice -S gives\n");
+        fprintf(stderr, "%s: -L names the label of the slice -S gives\n", prog);
         return 1;
     }
     if (slice != FILSYS_SLICE_NONE) {
         if (off_set) {
-            fprintf(stderr, "mkfs.filsys: -S cannot be combined with -o\n");
+            fprintf(stderr, "%s: -S cannot be combined with -o\n", prog);
             return 1;
         }
         fd = open(path, O_RDWR);
@@ -339,7 +345,7 @@ int main(int argc, char **argv)
         filsys_io_release(&ed);
         close(fd);
         if (rc) {
-            fprintf(stderr, "mkfs.filsys: %s: %s", path, err ? err : "failed");
+            fprintf(stderr, "%s: %s: %s", prog, path, err ? err : "failed");
             return 1;
         }
         printf("%s: filesystem written in slice %d\n", path, slice);
@@ -351,7 +357,7 @@ int main(int argc, char **argv)
     if (edition == FILSYS_PDP7) {
         const word_codec_t *word = fmt.word;
         if (packing && !(word = filsys_word_codec_by_name(packing))) {
-            fprintf(stderr, "mkfs.filsys: unknown packing '%s'\n", packing);
+            fprintf(stderr, "%s: unknown packing '%s'\n", prog, packing);
             return 1;
         }
         fd = open_image(path);
@@ -387,7 +393,7 @@ int main(int argc, char **argv)
     uint64_t written = 0;
     const char *err = NULL;
     if (filsys_mkfs(edition, &filsys_io_file, fd, base, &opts, &written, &err)) {
-        fprintf(stderr, "mkfs.filsys: %s: %s", path, err ? err : "failed");
+        fprintf(stderr, "%s: %s: %s", prog, path, err ? err : "failed");
         close(fd);
         return 1;
     }

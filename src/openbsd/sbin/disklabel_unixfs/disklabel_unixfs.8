@@ -1,0 +1,43 @@
+.\" disklabel_unixfs.8 - SPDX-License-Identifier: ISC
+.\" Copyright (c) 2026 David Walther
+.Dd $Mdocdate: December 19 2026 $
+.Dt DISKLABEL_UNIXFS 8
+.Os
+.Sh NAME
+.Nm disklabel_unixfs
+.Nd read and write the labels of old disks
+.Sh SYNOPSIS
+.Nm disklabel_unixfs
+.Op Fl L Ar kind
+.Ar image
+.Nm disklabel_unixfs
+.Fl t Ar kind
+.Op Fl g Ar geometry
+.Fl s Ar slice : Ns Ar start ...
+.Ar image
+.Nm disklabel_unixfs
+.Fl k
+.Op Fl L Ar kind | Fl s Ar slice : Ns Ar start ...
+.Ar special
+.Sh DESCRIPTION
+.Nm
+reads and writes the disk labels of other systems, and with
+.Fl k
+makes their slices partitions of the disk label the
+.Ox
+kernel holds in memory, so that
+.Xr mount_unixfs 8
+can reach them.
+It is filsys's
+.Xr disklabel.filsys 1 ,
+whose manual describes the kinds and the options.
+It is not
+.Xr disklabel 8 ,
+which edits
+.Ox Ns 's
+own labels.
+.Sh SEE ALSO
+.Xr disklabel.filsys 1 ,
+.Xr mount_unixfs 8 ,
+.Xr newfs_unixfs 8 ,
+.Xr disklabel 8

@@ -1,6 +1,6 @@
 .\" mount_unixfs.8 - SPDX-License-Identifier: ISC
 .\" Copyright (c) 2026 David Walther
-.Dd $Mdocdate: December 4 2026 $
+.Dd $Mdocdate: December 19 2026 $
 .Dt MOUNT_UNIXFS 8
 .Os
 .Sh NAME
@@ -26,9 +26,15 @@ A disk image is mounted by first attaching it to a
 .Xr vnd 4
 device with
 .Xr vnconfig 8 .
-The file system is mounted read-only; a read-write mount
-.Pq Fl o Cm rw
-is refused.
+The file system is mounted read-write;
+.Fl o Cm rdonly
+mounts it read-only.
+.Xr mount 8 Fl u
+changes a mount from one to the other.
+Every change is written to the disk as it is made.
+A mount that is not unmounted cleanly is checked with
+.Xr fsck_unixfs 8
+before it is mounted again.
 .Pp
 This command is invoked by
 .Xr mount 8
@@ -77,8 +83,9 @@ are not mounted by the driver yet.
 .El
 .Pp
 Files are shown with the owners and modes recorded on the disk.
-Device special files, FIFOs and sockets on the disk are listed but cannot be
-opened.
+Device special files, FIFOs and sockets on the disk are listed, and device
+files and FIFOs can be made, but none can be opened.
+File flags and advisory locks are not supported.
 .Sh EXAMPLES
 Mount the Seventh Edition disk image
 .Pa rp06-0.disk
@@ -94,13 +101,14 @@ exits 0 on success and 1 on an error.
 If the kernel refuses the mount as an invalid argument, either the edition is
 not one the driver mounts or the disk does not hold a file system of that
 edition; the console then often says which.
-A read-write mount, or an update to read-write, is refused as a read-only
-file system.
 .Sh SEE ALSO
 .Xr mount.filsys 1 ,
 .Xr mount 2 ,
 .Xr vnd 4 ,
 .Xr fstab 5 ,
+.Xr disklabel_unixfs 8 ,
+.Xr fsck_unixfs 8 ,
+.Xr newfs_unixfs 8 ,
 .Xr mount 8 ,
 .Xr umount 8 ,
 .Xr vnconfig 8

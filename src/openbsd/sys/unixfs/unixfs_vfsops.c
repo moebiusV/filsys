@@ -20,6 +20,8 @@
 #include <sys/specdev.h>
 #include <sys/vnode.h>
 
+#include <uvm/uvm_extern.h>
+
 #include <unixfs/engine/filsys_ops.h>
 #include <unixfs/unixfs.h>
 
@@ -39,6 +41,8 @@ int	unixfs_init(struct vfsconf *);
 int	unixfs_checkexp(struct mount *, struct mbuf *, int *, struct ucred **);
 
 static int unixfs_mountfs(struct vnode *, struct mount *, int, struct proc *);
+static int unixfs_engine_open(struct unixfs_mount *, int, filsys_t **);
+static int unixfs_remount(struct mount *, int, struct proc *);
 
 const struct vfsops unixfs_vfsops = {
 	.vfs_mount	= unixfs_mount,
@@ -78,17 +82,17 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 	char edname[16];
 	int edition, error;
 
-	/* Phase 1 is read-only. */
-	if ((mp->mnt_flag & MNT_RDONLY) == 0)
-		return EROFS;
 	if (mp->mnt_flag & MNT_ROOTFS)
 		return EOPNOTSUPP;
-	/* An update keeps MNT_RDONLY set and asks for writing with
-	 * MNT_WANTRDWR, which vfs_syscalls.c would turn into a read-write
-	 * mount: refused.  An update to read-only has nothing to do. */
 	if (mp->mnt_flag & MNT_UPDATE) {
-		if (mp->mnt_flag & MNT_WANTRDWR)
-			return EROFS;
+		struct unixfs_mount *ump = unixfs_ump(mp);
+
+		/* To read-only, MNT_RDONLY is already set; to read-write, it
+		 * stays set until this returns and MNT_WANTRDWR asks. */
+		if (ump->um_writable && (mp->mnt_flag & MNT_RDONLY))
+			return unixfs_remount(mp, 0, p);
+		if (!ump->um_writable && (mp->mnt_flag & MNT_WANTRDWR))
+			return unixfs_remount(mp, 1, p);
 		return 0;
 	}
 
@@ -130,13 +134,31 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 	return 0;
 }
 
+/* The engine's handle on the mount's disk, read-write if um_writable. */
+static int
+unixfs_engine_open(struct unixfs_mount *ump, int edition, filsys_t **fsp)
+{
+	const char *why = NULL;
+	int rc;
+
+	rc = filsys_open_io(fsp, edition, &unixfs_io, ump, ump->um_size,
+	    !ump->um_writable, 0, 0, NULL, 0, &why);
+	if (rc != 0) {
+		if (why != NULL)
+			printf("unixfs: %s\n", why);
+		return unixfs_errno(rc);
+	}
+	/* A kernel mount shows the owners on the disk. */
+	filsys_set_disk_owners(*fsp, 1);
+	return 0;
+}
+
 static int
 unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
     struct proc *p)
 {
 	struct unixfs_mount *ump;
-	const char *why = NULL;
-	int error, rc;
+	int error, mode;
 
 	/* One mount per disk, and nobody else using it; then drop what the
 	 * buffer cache remembers of it from before. */
@@ -149,26 +171,22 @@ unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
 	VOP_UNLOCK(devvp);
 	if (error)
 		return error;
-	if ((error = VOP_OPEN(devvp, FREAD, FSCRED, p)) != 0)
+	mode = (mp->mnt_flag & MNT_RDONLY) ? FREAD : FREAD | FWRITE;
+	if ((error = VOP_OPEN(devvp, mode, FSCRED, p)) != 0)
 		return error;
 
 	ump = malloc(sizeof(*ump), M_MISCFSMNT, M_WAITOK | M_ZERO);
 	ump->um_mountp = mp;
 	ump->um_devvp = devvp;
 	ump->um_dev = devvp->v_rdev;
+	ump->um_writable = (mode & FWRITE) != 0;
 	rw_init(&ump->um_lock, "unixfs");
 	mtx_init(&ump->um_hashmtx, IPL_NONE);
 
 	if ((error = unixfs_disk_size(devvp, p, &ump->um_size)) != 0)
 		goto bail;
-	rc = filsys_open_io(&ump->um_fs, edition, &unixfs_io, ump, ump->um_size,
-	    1, 0, 0, NULL, 0, &why);
-	if (rc != 0) {
-		if (why != NULL)
-			printf("unixfs: %s\n", why);
-		error = unixfs_errno(rc);
+	if ((error = unixfs_engine_open(ump, edition, &ump->um_fs)) != 0)
 		goto bail;
-	}
 	ump->um_rootino = filsys_rootino(ump->um_fs);
 	ump->um_hashtbl = hashinit(UNIXFS_HASHSIZE, M_MISCFSMNT, M_WAITOK,
 	    &ump->um_hashmask);
@@ -177,7 +195,7 @@ unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
 	mp->mnt_stat.f_fsid.val[0] = devvp->v_rdev;
 	mp->mnt_stat.f_fsid.val[1] = mp->mnt_vfc->vfc_typenum;
 	mp->mnt_stat.f_namemax = filsys_namemax(ump->um_fs);
-	/* Device nodes on the disk are listed but not opened (phase 1). */
+	/* Device nodes on the disk are listed and made but not opened. */
 	mp->mnt_flag |= MNT_LOCAL | MNT_NODEV;
 	devvp->v_specmountpoint = mp;
 	return 0;
@@ -185,8 +203,55 @@ unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
 bail:
 	free(ump, M_MISCFSMNT, sizeof(*ump));
 	vn_lock(devvp, LK_EXCLUSIVE | LK_RETRY);
-	VOP_CLOSE(devvp, FREAD, FSCRED, p);
+	VOP_CLOSE(devvp, mode, FSCRED, p);
 	VOP_UNLOCK(devvp);
+	return error;
+}
+
+/* mount -u: change between read-only and read-write.  The engine opens a disk
+ * one way or the other, so a second handle is opened and the first closed; a
+ * failure leaves the mount as it was. */
+static int
+unixfs_remount(struct mount *mp, int writable, struct proc *p)
+{
+	struct unixfs_mount *ump = unixfs_ump(mp);
+	filsys_t *old, *new;
+	int edition, error, rc;
+
+	if (writable) {
+		if ((error = VOP_OPEN(ump->um_devvp, FREAD | FWRITE, FSCRED,
+		    p)) != 0)
+			return error;
+	} else {
+		/* Refuses while a file is open for writing. */
+		error = vflush(mp, NULL, WRITECLOSE |
+		    ((mp->mnt_flag & MNT_FORCE) ? FORCECLOSE : 0));
+		if (error)
+			return error;
+	}
+
+	rw_enter_write(&ump->um_lock);
+	old = ump->um_fs;
+	edition = filsys_edition(old);
+	rc = filsys_sync(old);
+	if (rc != 0) {
+		error = unixfs_errno(rc);
+	} else {
+		ump->um_writable = writable;
+		error = unixfs_engine_open(ump, edition, &new);
+		if (error) {
+			ump->um_writable = !writable;
+		} else {
+			/* Closing a writable handle writes: let it. */
+			ump->um_writable = 1;
+			rc = filsys_close(old);
+			ump->um_writable = writable;
+			ump->um_fs = new;
+			ump->um_gen++;
+			error = unixfs_errno(rc);
+		}
+	}
+	rw_exit_write(&ump->um_lock);
 	return error;
 }
 
@@ -195,7 +260,7 @@ unixfs_unmount(struct mount *mp, int mntflags, struct proc *p)
 {
 	struct unixfs_mount *ump = unixfs_ump(mp);
 	struct vnode *devvp = ump->um_devvp;
-	int error, flags = 0;
+	int error, rc, flags = 0;
 
 	if (mntflags & MNT_FORCE)
 		flags |= FORCECLOSE;
@@ -203,13 +268,17 @@ unixfs_unmount(struct mount *mp, int mntflags, struct proc *p)
 		return error;
 
 	rw_enter_write(&ump->um_lock);
-	filsys_close(ump->um_fs);
+	rc = filsys_close(ump->um_fs);
 	ump->um_fs = NULL;
 	rw_exit_write(&ump->um_lock);
+	if (rc != 0)
+		printf("unixfs: final write failed, error %d\n",
+		    unixfs_errno(rc));
 
 	vn_lock(devvp, LK_EXCLUSIVE | LK_RETRY);
 	vinvalbuf(devvp, V_SAVE, NOCRED, p, 0, INFSLP);
-	(void)VOP_CLOSE(devvp, FREAD, NOCRED, p);
+	(void)VOP_CLOSE(devvp, ump->um_writable ? FREAD | FWRITE : FREAD,
+	    NOCRED, p);
 	VOP_UNLOCK(devvp);
 	devvp->v_specmountpoint = NULL;
 	vrele(devvp);
@@ -262,7 +331,14 @@ int
 unixfs_sync(struct mount *mp, int waitfor, int stall, struct ucred *cred,
     struct proc *p)
 {
-	return 0;
+	struct unixfs_mount *ump = unixfs_ump(mp);
+	int rc = 0;
+
+	rw_enter_write(&ump->um_lock);
+	if (ump->um_writable && ump->um_fs != NULL)
+		rc = filsys_sync(ump->um_fs);
+	rw_exit_write(&ump->um_lock);
+	return unixfs_errno(rc);
 }
 
 /* ---- the inode cache ---------------------------------------------------- */
@@ -282,6 +358,7 @@ unixfs_vget(struct mount *mp, ino_t ino, struct vnode **vpp)
 	struct vnode *vp;
 	filsys_inode_t di;
 	filsys_stat_t st;
+	uint64_t gen;
 	u_int vpid;
 	int error, rc;
 
@@ -302,7 +379,7 @@ again:
 			goto again;
 		if (error)
 			return error;
-		if (vpid != vp->v_id) {
+		if (vpid != vp->v_id || unixfs_np(vp)->un_dead) {
 			vput(vp);
 			goto again;
 		}
@@ -317,6 +394,7 @@ again:
 	rc = filsys_read_inode(ump->um_fs, (uint32_t)ino, &di);
 	if (rc == 0)
 		rc = filsys_stat_inode(ump->um_fs, &di, &st);
+	gen = ump->um_gen;
 	rw_exit_write(&ump->um_lock);
 	if (rc != 0)
 		return unixfs_errno(rc);
@@ -331,10 +409,7 @@ again:
 	np->un_ump = ump;
 	np->un_ino = (uint32_t)ino;
 	np->un_st = st;
-	/* The engine reports the mounting user as owner (what a FUSE mount
-	 * shows); a kernel mount shows the owners on the disk. */
-	np->un_uid = (uint16_t)di.uid;
-	np->un_gid = (uint16_t)di.gid;
+	np->un_gen = gen;
 	vp->v_data = np;
 	vp->v_type = IFTOVT(st.mode);
 	if (np->un_ino == ump->um_rootino)
@@ -358,6 +433,7 @@ again:
 	LIST_INSERT_HEAD(unixfs_hashhead(ump, ino), np, un_hash);
 	np->un_hashed = 1;
 	mtx_leave(&ump->um_hashmtx);
+	uvm_vnp_setsize(vp, st.size);
 	*vpp = vp;
 	return 0;
 }

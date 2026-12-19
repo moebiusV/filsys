@@ -10,13 +10,14 @@
 #   src/openbsd/sys/unixfs        -> SRC/sys/unixfs
 #   the engine (MANIFEST.kernel)  -> SRC/sys/unixfs/engine, with the manifest
 #   src/openbsd/sbin/mount_unixfs -> SRC/sbin/mount_unixfs
-#   src/openbsd/sbin/fsck_unixfs  -> SRC/sbin/fsck_unixfs, with the filsys
-#                                    files its Makefile names
+#   src/openbsd/sbin/{fsck,newfs,disklabel}_unixfs
+#                                 -> SRC/sbin, each with the filsys files
+#                                    its Makefile names
 #
 # and applies src/openbsd/registration.diff unless it is applied already.  Run
 # it again after changing filsys: the copies are refreshed, the diff left alone.
 #
-# --build (on OpenBSD) then builds a kernel and the two programs.  The kernel
+# --build (on OpenBSD) then builds a kernel and the programs.  The kernel
 # is BASE (GENERIC.MP; --kernel GENERIC for one processor), which has option
 # UNIXFS after the diff, built under a name of its own, UNIXFS.MP (UNIXFS), so
 # that the release's GENERIC.MP relink kit in /usr/share/relink/kernel, which
@@ -26,8 +27,8 @@
 # a member of wsrc and wobj.
 #
 # --install builds, then installs, as root: the kernel as /bsd (the old one
-# kept as /obsd, as the kernel's own make install does), mount_unixfs and
-# fsck_unixfs with their manuals, and the two changed headers, sys/mount.h and
+# kept as /obsd, as the kernel's own make install does), the programs
+# with their manuals, and the two changed headers, sys/mount.h and
 # sys/vnode.h, in /usr/include/sys.  Reboot to run the new kernel.
 set -e
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -94,14 +95,15 @@ done
 for f in MANIFEST.kernel $(grep -v '^#' "$top/MANIFEST.kernel"); do
     put "$top/$f" "$src/sys/unixfs/engine/$f"
 done
-for d in mount_unixfs fsck_unixfs; do
+programs="mount_unixfs fsck_unixfs newfs_unixfs disklabel_unixfs"
+for d in $programs; do
     for f in "$top"/src/openbsd/sbin/$d/*; do
         put "$f" "$src/sbin/$d/$(basename "$f")"
     done
-done
-mk=$top/src/openbsd/sbin/fsck_unixfs/Makefile
-for f in $(mkvar FILSYS_SRCS "$mk") $(mkvar FILSYS_HDRS "$mk"); do
-    put "$top/$f" "$src/sbin/fsck_unixfs/$f"
+    mk=$top/src/openbsd/sbin/$d/Makefile
+    for f in $(mkvar FILSYS_SRCS "$mk") $(mkvar FILSYS_HDRS "$mk"); do
+        put "$top/$f" "$src/sbin/$d/$f"
+    done
 done
 
 diff=$top/src/openbsd/registration.diff
@@ -133,7 +135,7 @@ EOF
 ncpu=$(sysctl -n hw.ncpuonline)
 echo "building the $conf kernel"
 (cd "$src/sys/arch/$m/compile/$conf" && make obj >/dev/null && make config && make -j"$ncpu")
-for d in mount_unixfs fsck_unixfs; do
+for d in $programs; do
     echo "building $d"
     (cd "$src/sbin/$d" && make obj >/dev/null && make)
 done
@@ -144,8 +146,8 @@ done
 
 # ---- the installation -----------------------------------------------------
 (cd "$src/sys/arch/$m/compile/$conf" && make install)
-for d in mount_unixfs fsck_unixfs; do
+for d in $programs; do
     (cd "$src/sbin/$d" && make install)
 done
 install -o root -g bin -m 444 "$src/sys/sys/mount.h" "$src/sys/sys/vnode.h" /usr/include/sys/
-echo "installed the $conf kernel as /bsd (the old one is /obsd), mount_unixfs and fsck_unixfs: reboot to run it"
+echo "installed the $conf kernel as /bsd (the old one is /obsd), the unixfs programs: reboot to run it"

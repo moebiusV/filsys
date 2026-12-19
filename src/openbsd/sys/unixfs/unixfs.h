@@ -6,8 +6,9 @@
  * this driver is the VFS side: the mount, the vnodes and their operations, and
  * the kernel arms of the engine's seams (unixfs_kern.c).
  *
- * Phase 1 (docs/openbsd-native-fs/06-phases-and-risks.md): read-only, the
- * editions the engine mounts on a transport (V6, V7 and the V7 family).
+ * Phases 1 and 2 (docs/openbsd-native-fs/06-phases-and-risks.md): read and
+ * write, the editions the engine mounts on a transport (V6, V7 and the V7
+ * family).
  *
  * SPDX-License-Identifier: ISC */
 #ifndef UNIXFS_UNIXFS_H
@@ -18,7 +19,11 @@
 /* One mounted file system. */
 struct unixfs_mount {
 	struct mount	*um_mountp;
-	struct vnode	*um_devvp;	/* the disk, opened FREAD */
+	struct vnode	*um_devvp;	/* the disk */
+	int		 um_writable;	/* the transport may write */
+	/* Counts changes made through the engine; a node's cached attributes
+	 * are current while its un_gen matches.  Under um_lock. */
+	uint64_t	 um_gen;
 	dev_t		 um_dev;
 	uint64_t	 um_size;	/* bytes on the disk */
 	filsys_t	*um_fs;		/* the engine's handle */
@@ -33,8 +38,7 @@ struct unixfs_mount {
 	u_long		 um_hashmask;
 };
 
-/* One inode in use: the vnode's private part.  The file system is read-only,
- * so the attributes are read once, when the node is made. */
+/* One inode in use: the vnode's private part. */
 struct unixfs_node {
 	LIST_ENTRY(unixfs_node) un_hash;
 	struct vnode	*un_vnode;
@@ -43,8 +47,10 @@ struct unixfs_node {
 	uint32_t	 un_ino;
 	int		 un_hashed;	/* on um_hashtbl (not a loser of the
 					 * race in unixfs_vget) */
-	filsys_stat_t	 un_st;		/* mode, size, times, from the engine */
-	uint32_t	 un_uid, un_gid; /* the owners recorded on the disk */
+	filsys_stat_t	 un_st;		/* attributes, from the engine */
+	uint64_t	 un_gen;	/* um_gen when un_st was read */
+	int		 un_dead;	/* the inode has been freed; its number
+					 * may now be another file's */
 };
 
 static inline struct unixfs_mount *
@@ -67,6 +73,12 @@ unixfs_errno(int rc)
 }
 
 extern const struct vops unixfs_vops;
+
+static inline int
+unixfs_rdonly(struct vnode *vp)
+{
+	return (vp->v_mount->mnt_flag & MNT_RDONLY) != 0;
+}
 
 /* unixfs_vfsops.c */
 int	unixfs_vget(struct mount *, ino_t, struct vnode **);
@@ -93,6 +105,15 @@ int	unixfs_reclaim(void *);
 int	unixfs_lock(void *);
 int	unixfs_unlock(void *);
 int	unixfs_islocked(void *);
+int	unixfs_create(void *);
+int	unixfs_mknod(void *);
+int	unixfs_mkdir(void *);
+int	unixfs_symlink(void *);
+int	unixfs_link(void *);
+int	unixfs_remove(void *);
+int	unixfs_rmdir(void *);
+int	unixfs_rename(void *);
+int	unixfs_write(void *);
 int	unixfs_pathconf(void *);
 int	unixfs_print(void *);
 

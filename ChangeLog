@@ -1,5 +1,12 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* src/openbsd (unixfs): read-write (phase 2): every mutating vnode
+	operation, a transport that writes, vfs_sync, mount -u both ways.
+	* src/openbsd/sbin/newfs_unixfs, disklabel_unixfs: new.
+	* src/openbsd/test.sh: new.
+	* src/openbsd/sbin/mount_unixfs: read-write by default.
+	* mkfs.filsys.c, disklabel.filsys.c: name themselves as they were run.
+	* tools/openbsd-drop.sh, registration.diff: the new programs.
 	* .github/workflows/bsd.yml: run the mount test (--enable-image-tests)
 	in the HardenedBSD, DragonFly, MidnightBSD, GhostBSD and OpenIndiana
 	jobs too.

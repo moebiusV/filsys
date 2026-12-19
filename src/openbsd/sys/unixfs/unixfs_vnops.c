@@ -1,10 +1,16 @@
-/* unixfs_vnops.c - the vnode operations of a read-only unixfs mount.
+/* unixfs_vnops.c - the vnode operations of a unixfs mount.
  *
  * Every call into the engine holds the mount's um_lock.  What the engine gives
  * back (file data, directory entries, a link's target) is copied into a kernel
  * buffer under the lock and handed to uiomove(9) after the lock is dropped: a
  * uiomove can fault, and the fault can read a page of a file on this same
- * mount, which must not find the lock held.
+ * mount, which must not find the lock held.  Writes go the other way, into a
+ * buffer before the lock is taken.
+ *
+ * The engine does each change to the namespace whole, under the lock, looking
+ * the names up again itself, so no vnode locks are needed to keep it
+ * consistent; rename in particular takes none.  A file unlinked while open is
+ * left as an inode with no links, and freed when its vnode goes inactive.
  *
  * Modelled on sys/isofs/udf/udf_vnops.c; the ".." order in lookup is
  * cd9660's (unlock the directory before taking its parent).
@@ -18,12 +24,15 @@
 #include <sys/malloc.h>
 #include <sys/mount.h>
 #include <sys/namei.h>
+#include <sys/pool.h>
 #include <sys/proc.h>
 #include <sys/rwlock.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <sys/unistd.h>
 #include <sys/vnode.h>
+
+#include <uvm/uvm_extern.h>
 
 #include <unixfs/engine/filsys_ops.h>
 #include <unixfs/unixfs.h>
@@ -52,25 +61,102 @@ const struct vops unixfs_vops = {
 	.vop_pathconf	= unixfs_pathconf,
 	.vop_print	= unixfs_print,
 
-	/* Read-only: lookup refuses CREATE, DELETE and RENAME of a last
-	 * component with EROFS, so none of these is reached. */
-	.vop_abortop	= NULL,
+	.vop_abortop	= vop_generic_abortop,
 	.vop_advlock	= NULL,
 	.vop_bmap	= NULL,
 	.vop_bwrite	= NULL,
-	.vop_create	= NULL,
-	.vop_link	= NULL,
-	.vop_mknod	= NULL,
-	.vop_remove	= NULL,
-	.vop_rename	= NULL,
+	.vop_create	= unixfs_create,
+	.vop_link	= unixfs_link,
+	.vop_mknod	= unixfs_mknod,
+	.vop_remove	= unixfs_remove,
+	.vop_rename	= unixfs_rename,
 	.vop_revoke	= NULL,
-	.vop_mkdir	= NULL,
-	.vop_rmdir	= NULL,
+	.vop_mkdir	= unixfs_mkdir,
+	.vop_rmdir	= unixfs_rmdir,
 	.vop_strategy	= NULL,
-	.vop_symlink	= NULL,
-	.vop_write	= NULL,
+	.vop_symlink	= unixfs_symlink,
+	.vop_write	= unixfs_write,
 	.vop_kqfilter	= NULL,
 };
+
+/* The node's attributes, read again if anything has changed since. */
+static int
+unixfs_refresh(struct unixfs_node *np)
+{
+	struct unixfs_mount *ump = np->un_ump;
+	filsys_stat_t st;
+	int rc = 0;
+
+	rw_enter_write(&ump->um_lock);
+	if (np->un_dead) {
+		np->un_st.nlink = 0;
+	} else if (np->un_gen != ump->um_gen) {
+		rc = filsys_stat_ino(ump->um_fs, np->un_ino, &st);
+		if (rc == 0) {
+			np->un_st = st;
+			np->un_gen = ump->um_gen;
+		}
+	}
+	rw_exit_write(&ump->um_lock);
+	return unixfs_errno(rc);
+}
+
+/* A component name as a string.  The engine refuses one too long for the
+ * edition. */
+static int
+unixfs_name(struct componentname *cnp, char *name)
+{
+	if (cnp->cn_namelen > NAME_MAX)
+		return ENAMETOOLONG;
+	memcpy(name, cnp->cn_nameptr, cnp->cn_namelen);
+	name[cnp->cn_namelen] = '\0';
+	return 0;
+}
+
+/* The path buffer lookup asked namei to keep (SAVENAME). */
+static void
+unixfs_freename(struct componentname *cnp)
+{
+	if ((cnp->cn_flags & (HASBUF | SAVESTART)) == HASBUF)
+		pool_put(&namei_pool, cnp->cn_pnbuf);
+}
+
+/* After a name was removed, with um_lock held: if the engine freed the inode,
+ * its node must not be found again; returns nonzero if instead the inode is
+ * left with no links, to be freed when its vnode goes inactive. */
+static int
+unixfs_removed(struct unixfs_mount *ump, uint32_t ino)
+{
+	struct unixfs_node *np;
+	filsys_inode_t di;
+
+	if (ino == 0 || filsys_read_inode(ump->um_fs, ino, &di) != 0)
+		return 0;
+	if (di.mode != 0)
+		return di.nlink <= 0;
+	mtx_enter(&ump->um_hashmtx);
+	LIST_FOREACH(np, &ump->um_hashtbl[ino & ump->um_hashmask], un_hash)
+		if (np->un_ino == ino)
+			break;
+	if (np != NULL) {
+		np->un_dead = 1;
+		np->un_hashed = 0;
+		LIST_REMOVE(np, un_hash);
+	}
+	mtx_leave(&ump->um_hashmtx);
+	return 0;
+}
+
+/* Free an orphan whose vnode the caller does not hold: take it and let it go,
+ * and unixfs_inactive does the rest. */
+static void
+unixfs_reap(struct mount *mp, uint32_t ino)
+{
+	struct vnode *vp;
+
+	if (unixfs_vget(mp, ino, &vp) == 0)
+		vput(vp);
+}
 
 int
 unixfs_lookup(void *v)
@@ -83,25 +169,30 @@ unixfs_lookup(void *v)
 	struct unixfs_mount *ump = dp->un_ump;
 	u_long nameiop = cnp->cn_nameiop, flags = cnp->cn_flags;
 	int lockparent = flags & LOCKPARENT;
+	int last = (flags & ISLASTCN) != 0;
+	int removing = last && (nameiop == DELETE || nameiop == RENAME);
 	char name[NAME_MAX + 1];
 	uint32_t ino;
 	int error, rc;
 
 	*vpp = NULL;
+	cnp->cn_flags &= ~PDIRUNLOCK;
 	if (dvp->v_type != VDIR)
 		return ENOTDIR;
 	if ((error = VOP_ACCESS(dvp, VEXEC, cnp->cn_cred, cnp->cn_proc)) != 0)
 		return error;
-	if ((flags & ISLASTCN) && (nameiop == DELETE || nameiop == RENAME))
+	if (removing && unixfs_rdonly(dvp))
 		return EROFS;
+	if (dp->un_dead)
+		return ENOENT;
 	if ((error = cache_lookup(dvp, vpp, cnp)) >= 0)
 		return error;
 
-	if (cnp->cn_namelen > NAME_MAX)
-		return ENAMETOOLONG;
-	memcpy(name, cnp->cn_nameptr, cnp->cn_namelen);
-	name[cnp->cn_namelen] = '\0';
+	if ((error = unixfs_name(cnp, name)) != 0)
+		return error;
 	if (cnp->cn_namelen == 1 && name[0] == '.') {
+		if (last && nameiop == RENAME)
+			return EISDIR;
 		vref(dvp);
 		*vpp = dvp;
 		return 0;
@@ -111,8 +202,19 @@ unixfs_lookup(void *v)
 	rc = filsys_walk(ump->um_fs, dp->un_ino, name, &ino);
 	rw_exit_write(&ump->um_lock);
 	if (rc == -ENOENT) {
-		if ((flags & ISLASTCN) && nameiop == CREATE)
-			return EROFS;
+		if (last && (nameiop == CREATE || nameiop == RENAME)) {
+			if (unixfs_rdonly(dvp))
+				return EROFS;
+			if ((error = VOP_ACCESS(dvp, VWRITE, cnp->cn_cred,
+			    cnp->cn_proc)) != 0)
+				return error;
+			cnp->cn_flags |= SAVENAME;
+			if (!lockparent) {
+				VOP_UNLOCK(dvp);
+				cnp->cn_flags |= PDIRUNLOCK;
+			}
+			return EJUSTRETURN;
+		}
 		if ((flags & MAKEENTRY) && nameiop != CREATE)
 			cache_enter(dvp, NULL, cnp);
 		return ENOENT;
@@ -120,11 +222,20 @@ unixfs_lookup(void *v)
 	if (rc != 0)
 		return unixfs_errno(rc);
 
+	if (removing) {
+		if ((error = VOP_ACCESS(dvp, VWRITE, cnp->cn_cred,
+		    cnp->cn_proc)) != 0)
+			return error;
+		cnp->cn_flags |= SAVENAME;
+	}
+
 	if (ino == dp->un_ino) {
 		/* A directory that is its own parent (a root's ".."). */
 		vref(dvp);
 		*vpp = dvp;
-	} else if (flags & ISDOTDOT) {
+		return 0;
+	}
+	if (flags & ISDOTDOT) {
 		/* The parent is locked after the child everywhere else, so the
 		 * child (dvp) is let go before the parent is taken. */
 		VOP_UNLOCK(dvp);
@@ -135,30 +246,327 @@ unixfs_lookup(void *v)
 				cnp->cn_flags &= ~PDIRUNLOCK;
 			return error;
 		}
-		if (lockparent && (flags & ISLASTCN)) {
+		if (lockparent && last) {
 			if ((error = vn_lock(dvp, LK_EXCLUSIVE)) != 0) {
 				vput(tdp);
 				return error;
 			}
 			cnp->cn_flags &= ~PDIRUNLOCK;
 		}
-		*vpp = tdp;
 	} else {
 		if ((error = unixfs_vget(dvp->v_mount, ino, &tdp)) != 0)
 			return error;
-		if (!lockparent || !(flags & ISLASTCN)) {
+		/* A sticky directory: only the owner of it or of the file, or
+		 * the superuser, removes a name. */
+		if (removing && (dp->un_st.mode & S_ISTXT) &&
+		    cnp->cn_cred->cr_uid != 0 &&
+		    cnp->cn_cred->cr_uid != dp->un_st.uid &&
+		    cnp->cn_cred->cr_uid != unixfs_np(tdp)->un_st.uid) {
+			vput(tdp);
+			return EPERM;
+		}
+		if (!lockparent || !last) {
 			VOP_UNLOCK(dvp);
 			cnp->cn_flags |= PDIRUNLOCK;
 		}
-		*vpp = tdp;
 	}
+	*vpp = tdp;
 	if (flags & MAKEENTRY)
 		cache_enter(dvp, *vpp, cnp);
 	return 0;
 }
 
-/* Device nodes, FIFOs and sockets on the disk are listed and stat-able but
- * not opened in phase 1. */
+/* Make `name` in dvp, of the type vap asks for (a symbolic link to `target`),
+ * and return its vnode, locked.  The caller keeps dvp. */
+static int
+unixfs_makenode(struct vnode *dvp, struct vnode **vpp,
+    struct componentname *cnp, struct vattr *vap, const char *target)
+{
+	struct unixfs_node *dp = unixfs_np(dvp);
+	struct unixfs_mount *ump = dp->un_ump;
+	uid_t uid = cnp->cn_cred->cr_uid;
+	mode_t mode = vap->va_mode & ALLPERMS;
+	char name[NAME_MAX + 1];
+	uint32_t ino = 0, rdev = 0;
+	gid_t gid;
+	int error, rc;
+
+	*vpp = NULL;
+	if ((error = unixfs_name(cnp, name)) != 0 ||
+	    (error = unixfs_refresh(dp)) != 0)
+		goto out;
+	if (dp->un_dead) {
+		error = ENOENT;
+		goto out;
+	}
+	gid = dp->un_st.gid;		/* the directory's group, as BSD does */
+	if (vap->va_type == VCHR || vap->va_type == VBLK) {
+		/* The disk's device word has a byte for each. */
+		if (major(vap->va_rdev) > 0xff || minor(vap->va_rdev) > 0xff) {
+			error = EINVAL;
+			goto out;
+		}
+		rdev = major(vap->va_rdev) << 8 | minor(vap->va_rdev);
+	}
+
+	rw_enter_write(&ump->um_lock);
+	switch (vap->va_type) {
+	case VREG:
+		rc = filsys_create_in(ump->um_fs, dp->un_ino, name,
+		    S_IFREG | mode, uid, gid, NULL);
+		break;
+	case VDIR:
+		rc = filsys_mkdir_in(ump->um_fs, dp->un_ino, name, mode, uid,
+		    gid);
+		break;
+	case VLNK:
+		rc = filsys_symlink_in(ump->um_fs, target, dp->un_ino, name);
+		break;
+	case VCHR:
+	case VBLK:
+	case VFIFO:
+		rc = filsys_mknod_in(ump->um_fs, dp->un_ino, name,
+		    (vap->va_type == VCHR ? S_IFCHR :
+		    vap->va_type == VBLK ? S_IFBLK : S_IFIFO) | mode,
+		    rdev, uid, gid);
+		break;
+	default:
+		rc = -EOPNOTSUPP;
+		break;
+	}
+	if (rc == 0)
+		rc = filsys_walk(ump->um_fs, dp->un_ino, name, &ino);
+	/* The engine's symlink takes no owner. */
+	if (rc == 0 && vap->va_type == VLNK)
+		rc = filsys_chown_ino(ump->um_fs, ino, uid, gid);
+	ump->um_gen++;
+	rw_exit_write(&ump->um_lock);
+
+	error = rc ? unixfs_errno(rc) : unixfs_vget(dvp->v_mount, ino, vpp);
+out:
+	if (error || !(cnp->cn_flags & SAVESTART))
+		pool_put(&namei_pool, cnp->cn_pnbuf);
+	return error;
+}
+
+int
+unixfs_create(void *v)
+{
+	struct vop_create_args *ap = v;
+
+	return unixfs_makenode(ap->a_dvp, ap->a_vpp, ap->a_cnp, ap->a_vap,
+	    NULL);
+}
+
+int
+unixfs_mknod(void *v)
+{
+	struct vop_mknod_args *ap = v;
+	int error;
+
+	error = unixfs_makenode(ap->a_dvp, ap->a_vpp, ap->a_cnp, ap->a_vap,
+	    NULL);
+	if (error == 0) {
+		vput(*ap->a_vpp);
+		*ap->a_vpp = NULL;
+	}
+	return error;
+}
+
+int
+unixfs_mkdir(void *v)
+{
+	struct vop_mkdir_args *ap = v;
+	int error;
+
+	error = unixfs_makenode(ap->a_dvp, ap->a_vpp, ap->a_cnp, ap->a_vap,
+	    NULL);
+	vput(ap->a_dvp);
+	return error;
+}
+
+int
+unixfs_symlink(void *v)
+{
+	struct vop_symlink_args *ap = v;
+	int error;
+
+	ap->a_vap->va_type = VLNK;
+	error = unixfs_makenode(ap->a_dvp, ap->a_vpp, ap->a_cnp, ap->a_vap,
+	    ap->a_target);
+	vput(ap->a_dvp);
+	if (error == 0)
+		vput(*ap->a_vpp);
+	return error;
+}
+
+int
+unixfs_link(void *v)
+{
+	struct vop_link_args *ap = v;
+	struct vnode *dvp = ap->a_dvp, *vp = ap->a_vp;
+	struct componentname *cnp = ap->a_cnp;
+	struct unixfs_node *dp = unixfs_np(dvp), *np = unixfs_np(vp);
+	struct unixfs_mount *ump = dp->un_ump;
+	char name[NAME_MAX + 1];
+	int error, rc;
+
+	if (dvp == vp || vp->v_type == VDIR) {
+		VOP_ABORTOP(dvp, cnp);
+		vput(dvp);
+		return EPERM;
+	}
+	if ((error = vn_lock(vp, LK_EXCLUSIVE)) != 0) {
+		VOP_ABORTOP(dvp, cnp);
+		vput(dvp);
+		return error;
+	}
+	if ((error = unixfs_name(cnp, name)) == 0) {
+		rw_enter_write(&ump->um_lock);
+		rc = filsys_link_in(ump->um_fs, np->un_ino, dp->un_ino, name);
+		ump->um_gen++;
+		rw_exit_write(&ump->um_lock);
+		error = unixfs_errno(rc);
+	}
+	unixfs_freename(cnp);
+	VOP_UNLOCK(vp);
+	vput(dvp);
+	return error;
+}
+
+/* VOP_REMOVE releases dvp and vp itself. */
+int
+unixfs_remove(void *v)
+{
+	struct vop_remove_args *ap = v;
+	struct vnode *dvp = ap->a_dvp, *vp = ap->a_vp;
+	struct componentname *cnp = ap->a_cnp;
+	struct unixfs_node *dp = unixfs_np(dvp), *np = unixfs_np(vp);
+	struct unixfs_mount *ump = dp->un_ump;
+	char name[NAME_MAX + 1];
+	uint32_t ino = 0;
+	int error, rc, orphan = 0;
+
+	if (vp->v_type == VDIR) {
+		error = EPERM;
+		goto out;
+	}
+	if ((error = unixfs_name(cnp, name)) != 0)
+		goto out;
+	rw_enter_write(&ump->um_lock);
+	rc = filsys_walk(ump->um_fs, dp->un_ino, name, &ino);
+	if (rc == 0)
+		rc = filsys_unlink_in(ump->um_fs, dp->un_ino, name, 1);
+	if (rc == 0)
+		orphan = unixfs_removed(ump, ino);
+	ump->um_gen++;
+	rw_exit_write(&ump->um_lock);
+	error = unixfs_errno(rc);
+	cache_purge(vp);
+	/* Another file took the name since it was looked up. */
+	if (orphan && ino != np->un_ino)
+		unixfs_reap(dvp->v_mount, ino);
+out:
+	unixfs_freename(cnp);
+	return error;
+}
+
+int
+unixfs_rmdir(void *v)
+{
+	struct vop_rmdir_args *ap = v;
+	struct vnode *dvp = ap->a_dvp, *vp = ap->a_vp;
+	struct componentname *cnp = ap->a_cnp;
+	struct unixfs_node *dp = unixfs_np(dvp);
+	struct unixfs_mount *ump = dp->un_ump;
+	char name[NAME_MAX + 1];
+	uint32_t ino = 0;
+	int error, rc;
+
+	if ((error = unixfs_name(cnp, name)) != 0)
+		goto out;
+	if (strcmp(name, "..") == 0) {
+		error = ENOTEMPTY;
+		goto out;
+	}
+	rw_enter_write(&ump->um_lock);
+	rc = filsys_walk(ump->um_fs, dp->un_ino, name, &ino);
+	if (rc == 0)
+		rc = filsys_rmdir_in(ump->um_fs, dp->un_ino, name);
+	if (rc == 0)
+		(void)unixfs_removed(ump, ino);
+	ump->um_gen++;
+	rw_exit_write(&ump->um_lock);
+	error = unixfs_errno(rc);
+	cache_purge(dvp);
+	cache_purge(vp);
+out:
+	unixfs_freename(cnp);
+	vput(dvp);
+	vput(vp);
+	return error;
+}
+
+int
+unixfs_rename(void *v)
+{
+	struct vop_rename_args *ap = v;
+	struct vnode *fdvp = ap->a_fdvp, *fvp = ap->a_fvp;
+	struct vnode *tdvp = ap->a_tdvp, *tvp = ap->a_tvp;
+	struct componentname *fcnp = ap->a_fcnp, *tcnp = ap->a_tcnp;
+	struct unixfs_mount *ump = unixfs_np(fdvp)->un_ump;
+	char from[NAME_MAX + 1], to[NAME_MAX + 1];
+	uint32_t old = 0, held = 0;
+	int error, rc, orphan = 0;
+
+	if (fvp->v_mount != tdvp->v_mount ||
+	    (tvp != NULL && fvp->v_mount != tvp->v_mount)) {
+		error = EXDEV;
+		goto release;
+	}
+	if ((error = unixfs_name(fcnp, from)) != 0 ||
+	    (error = unixfs_name(tcnp, to)) != 0)
+		goto release;
+	if (tvp != NULL)
+		held = unixfs_np(tvp)->un_ino;
+
+	rw_enter_write(&ump->um_lock);
+	if (filsys_walk(ump->um_fs, unixfs_np(tdvp)->un_ino, to, &old) != 0)
+		old = 0;
+	rc = filsys_rename_in(ump->um_fs, unixfs_np(fdvp)->un_ino, from,
+	    unixfs_np(tdvp)->un_ino, to, 0, 1);
+	if (rc == 0 && old != unixfs_np(fvp)->un_ino)
+		orphan = unixfs_removed(ump, old);
+	ump->um_gen++;
+	rw_exit_write(&ump->um_lock);
+	error = unixfs_errno(rc);
+
+	cache_purge(fdvp);
+	cache_purge(fvp);
+	cache_purge(tdvp);
+	if (tvp != NULL)
+		cache_purge(tvp);
+release:
+	/* The caller handed over: tdvp and tvp locked, all four referenced. */
+	if (tvp == tdvp)
+		vrele(tdvp);
+	else
+		vput(tdvp);
+	if (tvp != NULL) {
+		if (tvp == tdvp)
+			vrele(tvp);
+		else
+			vput(tvp);
+	}
+	vrele(fdvp);
+	vrele(fvp);
+	if (orphan && old != held)
+		unixfs_reap(ump->um_mountp, old);
+	return error;
+}
+
+/* Device nodes, FIFOs and sockets on the disk are listed, stat-able and
+ * made, but not opened. */
 int
 unixfs_open(void *v)
 {
@@ -186,8 +594,9 @@ unixfs_access(void *v)
 	struct vop_access_args *ap = v;
 	struct vnode *vp = ap->a_vp;
 	struct unixfs_node *np = unixfs_np(vp);
+	int error;
 
-	if (ap->a_mode & VWRITE) {
+	if ((ap->a_mode & VWRITE) && unixfs_rdonly(vp)) {
 		switch (vp->v_type) {
 		case VDIR:
 		case VLNK:
@@ -197,8 +606,10 @@ unixfs_access(void *v)
 			break;
 		}
 	}
-	return vaccess(vp->v_type, np->un_st.mode & ALLPERMS, np->un_uid,
-	    np->un_gid, ap->a_mode, ap->a_cred);
+	if ((error = unixfs_refresh(np)) != 0)
+		return error;
+	return vaccess(vp->v_type, np->un_st.mode & ALLPERMS, np->un_st.uid,
+	    np->un_st.gid, ap->a_mode, ap->a_cred);
 }
 
 int
@@ -209,12 +620,15 @@ unixfs_getattr(void *v)
 	struct vattr *vap = ap->a_vap;
 	struct unixfs_node *np = unixfs_np(vp);
 	const filsys_stat_t *st = &np->un_st;
+	int error;
 
+	if ((error = unixfs_refresh(np)) != 0)
+		return error;
 	vap->va_type = vp->v_type;
 	vap->va_mode = st->mode & ALLPERMS;
 	vap->va_nlink = st->nlink;
-	vap->va_uid = np->un_uid;
-	vap->va_gid = np->un_gid;
+	vap->va_uid = st->uid;
+	vap->va_gid = st->gid;
 	vap->va_fsid = np->un_ump->um_dev;
 	vap->va_fileid = np->un_ino;
 	vap->va_size = st->size;
@@ -238,10 +652,199 @@ unixfs_getattr(void *v)
 	return 0;
 }
 
+/* The rules are ufs_setattr's. */
 int
 unixfs_setattr(void *v)
 {
-	return EROFS;
+	struct vop_setattr_args *ap = v;
+	struct vnode *vp = ap->a_vp;
+	struct vattr *vap = ap->a_vap;
+	struct ucred *cred = ap->a_cred;
+	struct unixfs_node *np = unixfs_np(vp);
+	struct unixfs_mount *ump = np->un_ump;
+	const filsys_stat_t *st = &np->un_st;
+	int chown, chmod, times, error, rc = 0;
+
+	if (vap->va_type != VNON || vap->va_nlink != VNOVAL ||
+	    vap->va_fsid != VNOVAL || vap->va_fileid != VNOVAL ||
+	    vap->va_blocksize != VNOVAL || vap->va_rdev != VNOVAL ||
+	    vap->va_gen != VNOVAL || (int)vap->va_bytes != VNOVAL)
+		return EINVAL;
+	if (vap->va_flags != VNOVAL)
+		return EOPNOTSUPP;
+	chown = vap->va_uid != (uid_t)VNOVAL || vap->va_gid != (gid_t)VNOVAL;
+	chmod = vap->va_mode != (mode_t)VNOVAL;
+	times = vap->va_atime.tv_nsec != VNOVAL ||
+	    vap->va_mtime.tv_nsec != VNOVAL ||
+	    (vap->va_vaflags & VA_UTIMES_CHANGE);
+	if ((chown || chmod || times) && unixfs_rdonly(vp))
+		return EROFS;
+	if ((error = unixfs_refresh(np)) != 0)
+		return error;
+	if (np->un_dead)
+		return ENOENT;
+
+	if (vap->va_size != VNOVAL) {
+		if (vp->v_type == VDIR)
+			return EISDIR;
+		if (vp->v_type == VREG) {
+			if (unixfs_rdonly(vp))
+				return EROFS;
+			rw_enter_write(&ump->um_lock);
+			rc = filsys_truncate_ino(ump->um_fs, np->un_ino,
+			    vap->va_size);
+			ump->um_gen++;
+			rw_exit_write(&ump->um_lock);
+			if (rc != 0)
+				return unixfs_errno(rc);
+			uvm_vnp_setsize(vp, vap->va_size);
+			uvm_vnp_uncache(vp);
+		}
+	}
+	if (chown) {
+		uid_t uid = vap->va_uid == (uid_t)VNOVAL ? st->uid : vap->va_uid;
+		gid_t gid = vap->va_gid == (gid_t)VNOVAL ? st->gid : vap->va_gid;
+		mode_t mode = st->mode & ALLPERMS, clear = 0;
+
+		if ((cred->cr_uid != st->uid || uid != st->uid ||
+		    (gid != st->gid && !groupmember(gid, cred))) &&
+		    !vnoperm(vp) && (error = suser_ucred(cred)))
+			return error;
+		if (cred->cr_uid != 0 && !vnoperm(vp)) {
+			if (uid != st->uid)
+				clear |= S_ISUID;
+			if (gid != st->gid)
+				clear |= S_ISGID;
+		}
+		rw_enter_write(&ump->um_lock);
+		/* VNOVAL is the engine's "leave it" too, so an owner too
+		 * large for the disk's own word is never written back. */
+		rc = filsys_chown_ino(ump->um_fs, np->un_ino, vap->va_uid,
+		    vap->va_gid);
+		if (rc == 0 && (mode & clear))
+			rc = filsys_chmod_ino(ump->um_fs, np->un_ino,
+			    mode & ~clear);
+		ump->um_gen++;
+		rw_exit_write(&ump->um_lock);
+		if (rc != 0)
+			return unixfs_errno(rc);
+		if ((error = unixfs_refresh(np)) != 0)
+			return error;
+	}
+	if (chmod) {
+		if (cred->cr_uid != st->uid && !vnoperm(vp) &&
+		    (error = suser_ucred(cred)))
+			return error;
+		if (cred->cr_uid != 0 && !vnoperm(vp)) {
+			if (vp->v_type != VDIR && (vap->va_mode & S_ISTXT))
+				return EFTYPE;
+			if (!groupmember(st->gid, cred) &&
+			    (vap->va_mode & S_ISGID))
+				return EPERM;
+		}
+		rw_enter_write(&ump->um_lock);
+		rc = filsys_chmod_ino(ump->um_fs, np->un_ino,
+		    vap->va_mode & ALLPERMS);
+		ump->um_gen++;
+		rw_exit_write(&ump->um_lock);
+		if (rc != 0)
+			return unixfs_errno(rc);
+	}
+	if (times) {
+		int64_t tv[2];
+
+		if (cred->cr_uid != st->uid && !vnoperm(vp) &&
+		    (error = suser_ucred(cred)) &&
+		    ((vap->va_vaflags & VA_UTIMES_NULL) == 0 ||
+		    (error = VOP_ACCESS(vp, VWRITE, cred, ap->a_p))))
+			return error;
+		/* The disk's times are unsigned: nothing before 1970. */
+		tv[0] = vap->va_atime.tv_nsec == VNOVAL ? FILSYS_UTIME_OMIT :
+		    vap->va_atime.tv_sec < 0 ? 0 : vap->va_atime.tv_sec;
+		tv[1] = vap->va_mtime.tv_nsec == VNOVAL ? FILSYS_UTIME_OMIT :
+		    vap->va_mtime.tv_sec < 0 ? 0 : vap->va_mtime.tv_sec;
+		rw_enter_write(&ump->um_lock);
+		rc = filsys_utimens_ino(ump->um_fs, np->un_ino, tv);
+		ump->um_gen++;
+		rw_exit_write(&ump->um_lock);
+	}
+	return unixfs_errno(rc);
+}
+
+int
+unixfs_write(void *v)
+{
+	struct vop_write_args *ap = v;
+	struct vnode *vp = ap->a_vp;
+	struct uio *uio = ap->a_uio;
+	struct unixfs_node *np = unixfs_np(vp);
+	struct unixfs_mount *ump = np->un_ump;
+	ssize_t overrun;
+	uint64_t size;
+	uint8_t *buf;
+	int wrote = 0, error;
+
+	if (vp->v_type == VDIR)
+		return EISDIR;
+	if (vp->v_type != VREG)
+		return EOPNOTSUPP;
+	if (unixfs_rdonly(vp))
+		return EROFS;
+	if (uio->uio_resid == 0)
+		return 0;
+	if ((error = unixfs_refresh(np)) != 0)
+		return error;
+	size = np->un_st.size;
+	if (ap->a_ioflag & IO_APPEND)
+		uio->uio_offset = size;
+	if (uio->uio_offset < 0)
+		return EINVAL;
+	if ((error = vn_fsizechk(vp, uio, ap->a_ioflag, &overrun)) != 0)
+		return error;
+
+	buf = malloc(UNIXFS_READ_CHUNK, M_TEMP, M_WAITOK);
+	while (error == 0 && uio->uio_resid > 0) {
+		size_t n = ulmin(uio->uio_resid, UNIXFS_READ_CHUNK);
+		off_t off = uio->uio_offset;
+		ssize_t got;
+
+		if ((error = uiomove(buf, n, uio)) != 0)
+			break;
+		rw_enter_write(&ump->um_lock);
+		got = filsys_write_ino(ump->um_fs, np->un_ino, buf, n, off);
+		ump->um_gen++;
+		rw_exit_write(&ump->um_lock);
+		if (got != (ssize_t)n) {
+			/* What did not reach the disk was not written. */
+			size_t lost = n - (got > 0 ? got : 0);
+
+			uio->uio_offset -= lost;
+			uio->uio_resid += lost;
+			error = got < 0 ? unixfs_errno((int)got) : ENOSPC;
+		}
+		if (got > 0) {
+			wrote = 1;
+			if ((uint64_t)off + got > size) {
+				size = (uint64_t)off + got;
+				uvm_vnp_setsize(vp, size);
+			}
+		}
+	}
+	free(buf, M_TEMP, UNIXFS_READ_CHUNK);
+	if (wrote) {
+		uvm_vnp_uncache(vp);
+		/* A write by another than the superuser ends a set-id file. */
+		if (ap->a_cred->cr_uid != 0 && !vnoperm(vp) &&
+		    (np->un_st.mode & (S_ISUID | S_ISGID))) {
+			rw_enter_write(&ump->um_lock);
+			(void)filsys_chmod_ino(ump->um_fs, np->un_ino,
+			    np->un_st.mode & ALLPERMS & ~(S_ISUID | S_ISGID));
+			ump->um_gen++;
+			rw_exit_write(&ump->um_lock);
+		}
+	}
+	uio->uio_resid += overrun;
+	return error;
 }
 
 int
@@ -252,7 +855,7 @@ unixfs_read(void *v)
 	struct uio *uio = ap->a_uio;
 	struct unixfs_node *np = unixfs_np(vp);
 	struct unixfs_mount *ump = np->un_ump;
-	uint64_t size = np->un_st.size;
+	uint64_t size;
 	uint8_t *buf;
 	int error = 0;
 
@@ -262,6 +865,9 @@ unixfs_read(void *v)
 		return EOPNOTSUPP;
 	if (uio->uio_offset < 0)
 		return EINVAL;
+	if ((error = unixfs_refresh(np)) != 0)
+		return error;
+	size = np->un_st.size;
 	if (uio->uio_resid == 0 || (uint64_t)uio->uio_offset >= size)
 		return 0;
 
@@ -298,7 +904,15 @@ unixfs_ioctl(void *v)
 int
 unixfs_fsync(void *v)
 {
-	return 0;
+	struct vop_fsync_args *ap = v;
+	struct unixfs_mount *ump = unixfs_np(ap->a_vp)->un_ump;
+	int rc = 0;
+
+	rw_enter_write(&ump->um_lock);
+	if (ump->um_writable)
+		rc = filsys_sync(ump->um_fs);
+	rw_exit_write(&ump->um_lock);
+	return unixfs_errno(rc);
 }
 
 /* The directory is read from uio_offset, which is the engine's resume token
@@ -403,7 +1017,26 @@ unixfs_inactive(void *v)
 	struct vop_inactive_args *ap = v;
 	struct vnode *vp = ap->a_vp;
 	struct unixfs_node *np = unixfs_np(vp);
+	filsys_inode_t di;
 
+	/* The last reference to an unlinked file: free it now.  um_fs's
+	 * writability is the test, as a remount flushes before it changes. */
+	if (np != NULL && np->un_hashed) {
+		struct unixfs_mount *ump = np->un_ump;
+
+		rw_enter_write(&ump->um_lock);
+		if (ump->um_writable &&
+		    filsys_read_inode(ump->um_fs, np->un_ino, &di) == 0 &&
+		    di.mode != 0 && di.nlink <= 0) {
+			if (filsys_free_ino(ump->um_fs, np->un_ino) != 0)
+				printf("unixfs: inode %u not freed, run fsck\n",
+				    np->un_ino);
+			np->un_dead = 1;
+			unixfs_hashrem(np);
+			ump->um_gen++;
+		}
+		rw_exit_write(&ump->um_lock);
+	}
 	VOP_UNLOCK(vp);
 	/* A vnode that lost the race in unixfs_vget is of no further use. */
 	if (np == NULL || !np->un_hashed)

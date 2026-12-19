@@ -4,9 +4,9 @@
  *
  * The edition is named as mount.filsys names it: by -v, or by the option
  * version= (so that mount(8) and fstab(5) can give it).  The kernel resolves
- * the name.  Phase 1 mounts read-only: rdonly is the default, and an explicit
- * rw (mount -w, mount -u -w) goes to the kernel, which refuses it with EROFS.
- * An update (-o update) changes no file system and needs no edition.
+ * the name.  As mount.filsys and the other mount helpers, it mounts
+ * read-write unless -o rdonly (mount -r) asks otherwise.  An update
+ * (-o update) changes no file system and needs no edition.
  *
  * SPDX-License-Identifier: ISC */
 #include <sys/types.h>
@@ -46,7 +46,7 @@ main(int argc, char **argv)
 	union mntval val;
 	char node[PATH_MAX];
 	char *edition = NULL, *optp, *list;
-	int ch, flags = MNT_RDONLY;
+	int ch, flags = 0;
 
 	while ((ch = getopt(argc, argv, "o:v:")) != -1)
 		switch (ch) {

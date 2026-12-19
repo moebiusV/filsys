@@ -1,6 +1,9 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- unixfs, the OpenBSD kernel driver, now writes: phase 2, not yet tested on a
+  running system.  mount_unixfs mounts read-write unless -o rdonly is given.
+  newfs_unixfs and disklabel_unixfs are built with it.
 - A failed write while allocating an inode or freeing blocks is now reported
   to the caller; before, the inode was handed out or the blocks leaked in
   silence.

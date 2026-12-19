@@ -4,14 +4,16 @@ diff -ru a/sbin/Makefile b/sbin/Makefile
 @@ -2,10 +2,10 @@
  
  SUBDIR=	atactl badsect bioctl clri dhcp6leased dhcpleased \
- 	disklabel dmesg dump dumpfs fdisk fsck fsck_ext2fs fsck_ffs  \
+-	disklabel dmesg dump dumpfs fdisk fsck fsck_ext2fs fsck_ffs  \
++	disklabel disklabel_unixfs dmesg dump dumpfs fdisk fsck fsck_ext2fs fsck_ffs  \
 -	fsck_msdos fsdb fsirand growfs ifconfig iked init ipsecctl  \
 +	fsck_msdos fsck_unixfs fsdb fsirand growfs ifconfig iked init ipsecctl  \
  	isakmpd kbd ldattach mknod mount \
  	mount_cd9660 mount_ext2fs mount_ffs mount_msdos \
 -	mount_nfs mount_ntfs mount_tmpfs mount_udf \
 +	mount_nfs mount_ntfs mount_tmpfs mount_udf mount_unixfs \
- 	mount_vnd mountd ncheck_ffs newfs newfs_ext2fs newfs_msdos \
+-	mount_vnd mountd ncheck_ffs newfs newfs_ext2fs newfs_msdos \
++	mount_vnd mountd ncheck_ffs newfs newfs_ext2fs newfs_msdos newfs_unixfs \
  	nfsd nologin pdisk pfctl pflogd ping quotacheck \
  	reboot resolvd restore route savecore scan_ffs \
 diff -ru a/sys/conf/GENERIC b/sys/conf/GENERIC

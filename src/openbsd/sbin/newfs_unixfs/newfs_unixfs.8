@@ -1,0 +1,45 @@
+.\" newfs_unixfs.8 - SPDX-License-Identifier: ISC
+.\" Copyright (c) 2026 David Walther
+.Dd $Mdocdate: December 19 2026 $
+.Dt NEWFS_UNIXFS 8
+.Os
+.Sh NAME
+.Nm newfs_unixfs
+.Nd make an early UNIX file system
+.Sh SYNOPSIS
+.Nm newfs_unixfs
+.Fl v Ar edition
+.Op Fl c
+.Op Fl a Ar arch
+.Op Fl B Ar bsize
+.Op Fl b Ar boot
+.Op Fl g Ar geom
+.Op Fl l Ar badlist
+.Op Fl m Ar m
+.Op Fl n Ar n
+.Op Fl o Ar block | Fl S Ar slice Op Fl L Ar label
+.Op Fl P Ar packing
+.Ar special
+.Op Ar blocks
+.Sh DESCRIPTION
+.Nm
+makes an empty file system of an early edition of
+.Ux
+on the raw device or image file
+.Ar special .
+It is filsys's
+.Xr mkfs.filsys 1 ,
+whose manual describes the editions and the options.
+.Sh EXAMPLES
+Make a Seventh Edition file system on a disk image and mount it:
+.Bd -literal -offset indent
+# dd if=/dev/zero of=v7.disk bs=512 count=20000
+# vnconfig vnd0 v7.disk
+# newfs_unixfs -v v7 /dev/rvnd0c 20000
+# mount_unixfs -v v7 /dev/vnd0c /mnt
+.Ed
+.Sh SEE ALSO
+.Xr mkfs.filsys 1 ,
+.Xr disklabel_unixfs 8 ,
+.Xr fsck_unixfs 8 ,
+.Xr mount_unixfs 8

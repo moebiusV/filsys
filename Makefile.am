@@ -100,12 +100,18 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 EXTRA_DIST = grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
-	src/openbsd/README src/openbsd/registration.diff \
+	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
 	src/openbsd/sys/unixfs/unixfs.h src/openbsd/sys/unixfs/unixfs_kern.c \
 	src/openbsd/sys/unixfs/unixfs_vfsops.c src/openbsd/sys/unixfs/unixfs_vnops.c \
 	src/openbsd/sbin/mount_unixfs/Makefile \
 	src/openbsd/sbin/mount_unixfs/mount_unixfs.c \
 	src/openbsd/sbin/mount_unixfs/mount_unixfs.8 \
+	src/openbsd/sbin/newfs_unixfs/Makefile \
+	src/openbsd/sbin/newfs_unixfs/config.h \
+	src/openbsd/sbin/newfs_unixfs/newfs_unixfs.8 \
+	src/openbsd/sbin/disklabel_unixfs/Makefile \
+	src/openbsd/sbin/disklabel_unixfs/config.h \
+	src/openbsd/sbin/disklabel_unixfs/disklabel_unixfs.8 \
 	src/openbsd/sbin/fsck_unixfs/Makefile \
 	src/openbsd/sbin/fsck_unixfs/config.h \
 	src/openbsd/sbin/fsck_unixfs/fsck_unixfs.c \

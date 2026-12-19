@@ -4,8 +4,8 @@
  * in userspace filsys_dev.c and filsys_alloc_user.c fill them, here this file
  * does:
  *
- *   the transport (filsys_io_t): byte reads of the disk through the buffer
- *	cache, bread(9) of fixed UNIXFS_IOSIZE pieces;
+ *   the transport (filsys_io_t): byte reads and writes of the disk through the
+ *	buffer cache, in fixed UNIXFS_IOSIZE pieces;
  *   filsys_alloc/filsys_free: malloc(9), sleeping (M_WAITOK);
  *   filsys_now: gettime(9);
  *   filsys_host_*, filsys_dev_size: the host's files, which a kernel mount
@@ -70,12 +70,41 @@ unixfs_io_read(struct filsys_edition *fs, void *buf, size_t n, off_t off)
 	return 0;
 }
 
-/* Phase 1 is read-only: the engine never writes on a read-only mount, and if
- * it tried this would refuse. */
+/* The engine orders its writes so that a crash leaves what fsck can repair;
+ * bwrite(9) is synchronous, which keeps that order on the disk. */
 static int
 unixfs_io_write(struct filsys_edition *fs, const void *buf, size_t n, off_t off)
 {
-	return -EROFS;
+	struct unixfs_mount *ump = fs->io_state;
+	const uint8_t *p = buf;
+	struct buf *bp;
+	int error;
+
+	if (!ump->um_writable)
+		return -EROFS;
+	if (off < 0 || (uint64_t)off > ump->um_size ||
+	    n > ump->um_size - (uint64_t)off)
+		return -EIO;
+	while (n > 0) {
+		uint64_t base = (uint64_t)off / UNIXFS_IOSIZE * UNIXFS_IOSIZE;
+		uint64_t left = ump->um_size - base;
+		size_t piece = left < UNIXFS_IOSIZE ? (size_t)left : UNIXFS_IOSIZE;
+		size_t in = (size_t)((uint64_t)off - base);
+		size_t take = n < piece - in ? n : piece - in;
+
+		error = bread(ump->um_devvp, btodb(base), piece, &bp);
+		if (error) {
+			brelse(bp);
+			return -error;
+		}
+		memcpy((uint8_t *)bp->b_data + in, p, take);
+		if ((error = bwrite(bp)) != 0)
+			return -error;
+		p += take;
+		off += take;
+		n -= take;
+	}
+	return 0;
 }
 
 const filsys_io_t unixfs_io = {
@@ -151,8 +180,8 @@ filsys_host_lock(int fd, int readonly, uint64_t start, uint64_t len,
 	return -ENODEV;
 }
 
-/* filsys_sync's flush of a host file: there is none (a write-capable mount
- * will flush the buffer cache instead). */
+/* filsys_sync's flush of a host file: there is none, and the transport's
+ * writes are synchronous already. */
 int
 filsys_host_fsync(int fd)
 {
