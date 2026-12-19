@@ -174,7 +174,10 @@ jobs:
         with:
           usesh: true
           prepare: |
-            mport install gmake pkgconf
+            # mport on 4.1 can exit non-zero with the package installed;
+            # configure and gmake fail if one is really missing.
+            mport install gmake || true
+            mport install pkgconf || true
             mport install fusefs-libs3 || true
             kldload fusefs || true
           run: |

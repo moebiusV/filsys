@@ -292,7 +292,13 @@ int main(int argc, char *argv[]) {
      * node of an old disk must not become a live one here. */
     if (disk_owners || noperm) {
         if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+#if defined(__FreeBSD__) || defined(__MidnightBSD__)
+        /* mount_fusefs has no nodev and refuses the mount for it; devices
+         * work only on devfs there. */
+        strncat(fuse_opts, "nosuid", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+#else
         strncat(fuse_opts, "nosuid,nodev", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+#endif
     }
 #endif
 

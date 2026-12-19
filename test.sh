@@ -153,12 +153,13 @@ echo "secret" > "$MNT/tmp/locked" && chmod 000 "$MNT/tmp/locked"
 fs_umount "$MNT"; sleep 1
 ./mount.filsys -v v7 -r -o owners=disk -f "$COPY" "$MNT" >mount.log 2>&1 &
 sleep 2
-# /etc/passwd belongs to a system account on the V7 disk, never to us.
-owner=$(ls -ln "$MNT/etc/passwd" | awk '{print $3}')
-if [ "$owner" -lt 100 ] && [ "$owner" != "$(id -u)" ]; then
+# /etc/init belongs to bin (3) on the V7 disk.  Not /etc/passwd: root's, and
+# these tests run as root on some hosts.
+owner=$(ls -ln "$MNT/etc/init" | awk '{print $3}')
+if [ "$owner" = 3 ]; then
     echo "  ok: owners=disk shows the disk's owner ($owner)"
 else
-    echo "  FAIL: owners=disk shows $owner"; exit 1
+    echo "  FAIL: owners=disk shows $owner"; cat mount.log; exit 1
 fi
 fs_umount "$MNT"; sleep 1
 ./mount.filsys -v v7 -o noperm -f "$COPY" "$MNT" >mount.log 2>&1 &

@@ -160,7 +160,10 @@ this copies a whole disk, owners shown, without being root.  Note that with
 .B allow_other
 every user can then read every file.  Both options also mount
 .BR nosuid,nodev ,
-except on OpenBSD, where the kernel's own defaults apply.
+except on OpenBSD, where the kernel's own defaults apply, and on FreeBSD
+and MidnightBSD, which take only
+.B nosuid
+(devices work only on devfs there).
 .TP
 .BI \-o " slice= N"
 Mount slice

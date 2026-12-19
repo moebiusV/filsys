@@ -1,5 +1,10 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* mount.filsys.c: no nodev on FreeBSD or MidnightBSD, where
+	mount_fusefs refuses the mount for it.
+	* mount.filsys.1: say so.
+	* test.sh: check the owner of /etc/init, so the test holds as root.
+	* .github/workflows/bsd.yml (midnightbsd): do not stop on mport.
 	* alloc_freelist.c (v7fs_ialloc): return a failed inode write.
 	(v7fs_bfree): return -EIO or -ENOMEM.
 	* v1fs.c, pdp7fs.c, alloc_v8bitmap.c: their bfree returns int.
