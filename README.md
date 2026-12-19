@@ -50,17 +50,19 @@ Home: <https://github.com/moebiusV/filsys>
 | FreeBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | NetBSD ≥ 10 | fuse3 (librefuse) | **mounted + tested** |
 | OpenBSD | fuse2 (base libfuse; its low-level API from 8.0) | **mounted + tested** |
-| OpenIndiana (illumos) | fuse2 (libfuse 2.7) | **built + core tested** |
-| HardenedBSD | fuse3 (`fusefs-libs3`) | **built + core tested** |
+| OpenIndiana (illumos) | fuse2 (libfuse 2.7) | **built + core tested**; mounting fails |
+| HardenedBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | DragonFly BSD | fuse2 (`fusefs-libs`) | **built + mounted**, read-only before 6.6 |
-| MidnightBSD | fuse3 (`fusefs-libs3`) | **built + core tested** |
-| GhostBSD | fuse3 (`fusefs-libs3`) | **built + core tested** |
+| MidnightBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
+| GhostBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | macOS | fuse3 (macFUSE ≥ 5.2) / fuse2 (macFUSE 4.x, FUSE-T) | **built + core tested** (CI); mount is local-only (macFUSE kext) |
 
 **"Mounted + tested"** means the platform has mounted a real V7 image and passed
 `test.sh` — read/write/mkdir/rename/truncate/persistence — in addition to
 `make check` (the FUSE-free core).  Linux runs this locally and in CI; FreeBSD,
-NetBSD, and OpenBSD run it in CI on every push (vmactions VMs on a real kernel).
+NetBSD, OpenBSD, HardenedBSD, MidnightBSD and GhostBSD run it in CI on every
+push (vmactions VMs on a real kernel).  DragonFly's CI mounts and reads only,
+as its 6.4 kernel cannot write to FUSE filesystems.
 **"Built + core tested"** means the platform compiles and links, `make check`
 passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
 fired at close) runs on a real kernel — but no live image has been mounted on
