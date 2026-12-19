@@ -34,6 +34,7 @@ typedef struct {
      * the number is freed, so a reused number is a new kernel node. */
     uint32_t    *gen;
     uint32_t     ngen;
+    int          noperm;       /* -o noperm: read-only, everything readable */
 } fuse_mount_t;
 
 typedef struct {

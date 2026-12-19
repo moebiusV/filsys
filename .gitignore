@@ -4,6 +4,7 @@ findfs.filsys
 mkfs.filsys
 fsck.filsys
 disklabel.filsys
+extract.filsys
 *.o
 *.a
 /Makefile

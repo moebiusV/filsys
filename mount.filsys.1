@@ -142,6 +142,26 @@ FUSE session and mount are taken, not those of libfuse's path API
 .BR offset= ,
 the filesystem at block 0 is mounted.
 .TP
+.B \-o owners=disk
+Report the owner and group numbers stored in each inode, not the mounting
+user.  The kernel's permission checks then use them, so a file its owner
+alone may read is closed to other users.  Not with
+.B uid=
+or
+.BR gid= .
+.B owners=mounter
+is the default.
+.TP
+.B \-o noperm
+No permission checks: every file can be read, whatever its mode.  The mount
+is read-only.  With
+.B owners=disk
+this copies a whole disk, owners shown, without being root.  Note that with
+.B allow_other
+every user can then read every file.  Both options also mount
+.BR nosuid,nodev ,
+except on OpenBSD, where the kernel's own defaults apply.
+.TP
 .BI \-o " slice= N"
 Mount slice
 .I N

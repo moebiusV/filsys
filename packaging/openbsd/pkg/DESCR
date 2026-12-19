@@ -3,4 +3,5 @@ V10, plus 32V, Coherent, Xenix, 2.9/2.11BSD, System III, and System V)
 filesystem images on a modern host.  Ships mount.filsys
 (the FUSE mount), findfs.filsys (superblock/partition location),
 mkfs.filsys (create a filesystem), fsck.filsys (check one), and
-disklabel.filsys (print or write a disk label).
+disklabel.filsys (print or write a disk label), and extract.filsys (copy
+a filesystem out into a directory).

@@ -17,7 +17,7 @@ dist-hook:
 # FUSE-dependent program, so it is conditional: without a FUSE backend the
 # FUSE-free core (libfilsys.a, mkfs, fsck, findfs, disklabel, test_matrix) still builds and
 # `make check` works.
-bin_PROGRAMS = findfs.filsys mkfs.filsys fsck.filsys disklabel.filsys
+bin_PROGRAMS = findfs.filsys mkfs.filsys fsck.filsys disklabel.filsys extract.filsys
 if HAVE_FUSE
 sbin_PROGRAMS = mount.filsys
 endif
@@ -75,6 +75,10 @@ endif
 EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
 disklabel_filsys_LDADD = libfilsys.a
 
+extract_filsys_SOURCES = extract.filsys.c
+extract_filsys_LDADD = libfilsys.a
+extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
+
 findfs_filsys_SOURCES = findfs.filsys.c
 findfs_filsys_LDADD = libfilsys.a
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
@@ -89,7 +93,7 @@ fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c badblocks_list.c badblocks_list.
 fsck_filsys_LDADD = libfilsys.a
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
+dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1 extract.filsys.1
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
@@ -132,7 +136,7 @@ test_matrix_LDADD = libfilsys.a
 # building the test must also build those tools.  `make check` already gets them
 # via check-am: all-am, but a bare `make test_matrix && ./test_matrix` (the fast
 # developer-iteration path) would otherwise fail for a missing mkfs/fsck/findfs.
-test_matrix_DEPENDENCIES = libfilsys.a mkfs.filsys fsck.filsys findfs.filsys
+test_matrix_DEPENDENCIES = libfilsys.a mkfs.filsys fsck.filsys findfs.filsys extract.filsys
 test_matrix_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # The slow soak (fault injection, crash-prefix enumeration, property sequences)

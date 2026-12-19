@@ -1,4 +1,5 @@
 @bin bin/disklabel.filsys
+@bin bin/extract.filsys
 @bin bin/findfs.filsys
 @bin bin/fsck.filsys
 @bin bin/mkfs.filsys
@@ -9,6 +10,7 @@ include/filsys/filsys_engine.h
 lib/pkgconfig/
 lib/pkgconfig/filsys.pc
 @man man/man1/disklabel.filsys.1
+@man man/man1/extract.filsys.1
 @man man/man1/findfs.filsys.1
 @man man/man1/fsck.filsys.1
 @man man/man1/mkfs.filsys.1

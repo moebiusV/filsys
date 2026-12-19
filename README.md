@@ -141,7 +141,7 @@ never committed) and the build links against that fallback.
 ```sh
 ./configure
 make
-sudo make install    # installs mount.filsys, findfs.filsys, mkfs.filsys, fsck.filsys + manpages
+sudo make install    # installs mount.filsys, findfs.filsys, mkfs.filsys, fsck.filsys, disklabel.filsys, extract.filsys + manpages
 ```
 
 `./configure && make && make install` is the standard GNU flow; `configure` is
@@ -204,11 +204,17 @@ not a fallback.  `mkfs.filsys` has nothing to detect and still requires `-v`.
 | `-o bitmap=SUPER\|BLOCKS` | v10 bitmap location: in-superblock (`super`) or tail blocks (`blocks`) |
 | `-o byteorder=LE\|BE` | V8-family byte order (v9 is `be`; v8/v10 are `le`) |
 | `-o uid=N,gid=N` | override reported ownership (default: you) |
+| `-o owners=disk` | report the owners stored on the disk |
+| `-o noperm` | read-only, with no permission checks: every file can be read |
 | `-o allow_other,...` | pass a FUSE option through |
 | `-r`   | mount read-only                  |
 | `-f`   | stay in foreground               |
 | `-d`   | FUSE debug output                |
 | `-c`   | free-list / inode-table check    |
+
+`extract.filsys image directory` copies a whole filesystem out of an image
+with no mount and no FUSE (see `extract.filsys(1)`; `-p` keeps the disk's
+owners and modes).
 
 `-o arch=` (mount) and `-a arch` (mkfs/fsck) override the byte order the format
 stores its multi-byte fields in.  The V7-family editions fix their own byte
@@ -855,6 +861,7 @@ against corrupting an image the emulator has open.
 - `mount.filsys.c`: FUSE callbacks + the `-v` edition selector.
 - `findfs.filsys.c`: locate filesystem superblocks (partitions) on a raw image.
 - `mkfs.filsys.c`: create a filesystem of any edition in an image.
+- `extract.filsys.c`: copy a filesystem out of an image into a directory.
 - `fsck.filsys.c`: check a filesystem of any edition (dispatches to the
   backend's `*_check()`).
 - `test_matrix.c`, `test_oracle.c`: the regression and oracle tests.

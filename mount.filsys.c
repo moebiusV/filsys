@@ -54,7 +54,8 @@
 static void usage(const char *p) {
     fprintf(stderr,
             "usage: %s -v <%s> [-o offset=N[,version=N][,packing=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
-            "                [-o slice=N][,label=KIND] [-r] [-f] [-d] [-F] <image> <mountpoint>\n"
+            "                [-o slice=N][,label=KIND][,owners=disk][,noperm] [-r] [-f] [-d] [-F]\n"
+            "                <image> <mountpoint>\n"
             "       %s -v <edition> [-o offset=N] -c <image>   # integrity check\n",
             p, filsys_editions_usage(), p);
 }
@@ -64,6 +65,7 @@ int main(int argc, char *argv[]) {
     int no_lock = 0, offset_set = 0, slice = FILSYS_SLICE_NONE;
     uint64_t offset = 0;
     int uid = -1, gid = -1;   /* -1 = report as the mounting user */
+    int disk_owners = 0, noperm = 0;
     char *packing = NULL; /* PDP-7 word container codec (rb09|packed18|rim); strdup'd, owned */
     char *label = NULL;   /* the disk-label kind named (label.c), or NULL: found; owned */
     char *arch = NULL;    /* CPU arch: overrides the edition's byte order (3b2/68k = BE); owned */
@@ -109,6 +111,12 @@ int main(int argc, char *argv[]) {
                     uid = atoi(tok + 4);
                 } else if (!strncmp(tok, "gid=", 4)) {
                     gid = atoi(tok + 4);
+                } else if (!strncmp(tok, "owners=", 7)) {
+                    if (!strcmp(tok + 7, "disk"))         disk_owners = 1;
+                    else if (!strcmp(tok + 7, "mounter")) disk_owners = 0;
+                    else bad = 1;
+                } else if (!strcmp(tok, "noperm")) {
+                    noperm = 1;
                 } else if (!strncmp(tok, "packing=", 8)) {
                     packing = strdup(tok + 8);   /* copy: opts is freed below */
                 } else if (!strncmp(tok, "arch=", 5)) {
@@ -236,6 +244,13 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    if (disk_owners && (uid >= 0 || gid >= 0)) {
+        fprintf(stderr, "%s: -o owners=disk cannot be combined with uid= or gid=\n", argv[0]);
+        return 2;
+    }
+    if (noperm)
+        readonly = 1;     /* with no permission checks, nothing may be written */
+
     filsys_t *k = NULL;
     const char *errmsg = NULL;
     int rc = filsys_open_disk(&k, det_ver, image, readonly || check, offset,
@@ -260,6 +275,7 @@ int main(int argc, char *argv[]) {
         return (crc == 0 && cl == 0) ? 0 : 1;
     }
 
+    filsys_set_disk_owners(k, disk_owners);
     if (readonly) {
         if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
         strncat(fuse_opts, "ro", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
@@ -267,12 +283,23 @@ int main(int argc, char *argv[]) {
     /* Let the kernel enforce the mode bits returned by getattr, so -o allow_other
      * honours them instead of granting blanket access.  A mount option, not a
      * fuse_config field, so it works on both FUSE2 and FUSE3. */
-    if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
-    strncat(fuse_opts, "default_permissions", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+    if (!noperm) {
+        if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        strncat(fuse_opts, "default_permissions", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+    }
+#if !defined(__OpenBSD__)
+    /* The disk's own owners, or no checks: a setuid-root file or a device
+     * node of an old disk must not become a live one here. */
+    if (disk_owners || noperm) {
+        if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        strncat(fuse_opts, "nosuid,nodev", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+    }
+#endif
 
     fuse_mount_t mount;
     memset(&mount, 0, sizeof mount);
     mount.fs = k;
+    mount.noperm = noperm;
 
     fuse_ctx_t ctx;
     ctx.fs = k;

@@ -47,11 +47,13 @@ headers filsys/filsys.h and filsys/filsys_engine.h, and filsys.pc.
 %license COPYING
 %doc README.md AUTHORS NEWS ChangeLog
 %{_bindir}/disklabel.filsys
+%{_bindir}/extract.filsys
 %{_bindir}/findfs.filsys
 %{_bindir}/fsck.filsys
 %{_bindir}/mkfs.filsys
 %{_sbindir}/mount.filsys
 %{_mandir}/man1/disklabel.filsys.1*
+%{_mandir}/man1/extract.filsys.1*
 %{_mandir}/man1/findfs.filsys.1*
 %{_mandir}/man1/fsck.filsys.1*
 %{_mandir}/man1/mkfs.filsys.1*

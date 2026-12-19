@@ -32,6 +32,7 @@ struct filsys {
     uid_t uid;                 /* reported ownership (default: the mounting user) */
     gid_t gid;
     int readonly;
+    int disk_owners;           /* report the inode's uid and gid instead */
 };
 
 /* ---- mode conversion ----------------------------------------------------- */
@@ -510,6 +511,10 @@ int filsys_edition(const filsys_t *fs) {
     return fs->ver;
 }
 
+void filsys_set_disk_owners(filsys_t *fs, int on) {
+    fs->disk_owners = on != 0;
+}
+
 uid_t filsys_uid(const filsys_t *fs) {
     return fs->uid;
 }
@@ -562,8 +567,9 @@ int filsys_stat_inode(filsys_t *fs, const filsys_inode_t *ip, filsys_stat_t *st)
     st->ino   = ip->ino;
     st->mode  = (uint32_t)mode_to_posix(fs->fs, ip);
     st->nlink = (uint32_t)ip->nlink;
-    st->uid   = (uint32_t)fs->uid;
-    st->gid   = (uint32_t)fs->gid;
+    /* The on-disk words are 16-bit and unsigned where they are used. */
+    st->uid   = fs->disk_owners ? (uint16_t)ip->uid : (uint32_t)fs->uid;
+    st->gid   = fs->disk_owners ? (uint16_t)ip->gid : (uint32_t)fs->gid;
     st->size  = ip->size;
     if (mode_is_device(fs->fs, ip))
         /* V7 packs 8-bit major + 8-bit minor into one word; the frontend

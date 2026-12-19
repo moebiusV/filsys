@@ -84,6 +84,9 @@ int filsys_edition(const filsys_t *fs);
  * V7 uids, which are meaningless on the host. */
 uid_t filsys_uid(const filsys_t *fs);
 gid_t filsys_gid(const filsys_t *fs);
+/* Report the owners stored in each inode (on != 0) in place of the mounting
+ * user.  They are numbers of the system that wrote the disk. */
+void filsys_set_disk_owners(filsys_t *fs, int on);
 /* Run the integrity check (icheck+dcheck); reports to stdout.  Returns 0 if
  * clean, -1 if problems were found. */
 int filsys_check(filsys_t *fs);

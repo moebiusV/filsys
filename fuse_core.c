@@ -485,19 +485,21 @@ static int access_ip(fuse_ctx_t *c, const filsys_inode_t *ip, int mask)
     /* Check the same POSIX mode stat() reports, not the raw on-disk word: V1
      * and PDP-7 lay their permission bits out differently (V1's owner-read is
      * 010, not 0400), so shifting ip.mode made access() contradict stat().
-     * The image is reported as owned by the mounting user (fill_stat), so the
-     * caller is compared against that, not the on-disk uids. */
+     * The owners compared are the ones stat() reports: the mounting user's,
+     * or with -o owners=disk the inode's. */
     struct stat st;
     int rc = fill_stat(k, ip, &st);
     if (rc)
         return rc;
     mode_t pm = st.st_mode;
     int bits;
+    if (c->mount->noperm)
+        return 0;     /* writes were refused above: the mount is read-only */
     if (c->uid == 0)   /* root: R/W always; X_OK needs an exec bit */
         return (mask & X_OK) && !(pm & 0111) ? -EACCES : 0;
-    if (c->uid == filsys_uid(k))
+    if (c->uid == st.st_uid)
         bits = (pm >> 6) & 7;               /* owner */
-    else if (c->gid == filsys_gid(k))
+    else if (c->gid == st.st_gid)
         bits = (pm >> 3) & 7;               /* group (primary gid only) */
     else
         bits = pm & 7;                      /* other */

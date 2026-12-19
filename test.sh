@@ -146,5 +146,29 @@ else
 fi
 fs_umount "$MNT"; sleep 1
 
+echo "== owners=disk and noperm =="
+./mount.filsys -v v7 -f "$COPY" "$MNT" >mount.log 2>&1 &
+sleep 2
+echo "secret" > "$MNT/tmp/locked" && chmod 000 "$MNT/tmp/locked"
+fs_umount "$MNT"; sleep 1
+./mount.filsys -v v7 -r -o owners=disk -f "$COPY" "$MNT" >mount.log 2>&1 &
+sleep 2
+# /etc/passwd belongs to a system account on the V7 disk, never to us.
+owner=$(ls -ln "$MNT/etc/passwd" | awk '{print $3}')
+if [ "$owner" -lt 100 ] && [ "$owner" != "$(id -u)" ]; then
+    echo "  ok: owners=disk shows the disk's owner ($owner)"
+else
+    echo "  FAIL: owners=disk shows $owner"; exit 1
+fi
+fs_umount "$MNT"; sleep 1
+./mount.filsys -v v7 -o noperm -f "$COPY" "$MNT" >mount.log 2>&1 &
+sleep 2
+if [ "$(cat "$MNT/tmp/locked")" = "secret" ] && ! (: > "$MNT/tmp/new") 2>/dev/null; then
+    echo "  ok: noperm reads a mode-000 file and refuses writes"
+else
+    echo "  FAIL: noperm"; exit 1
+fi
+fs_umount "$MNT"; sleep 1
+
 rm -f ./ls-off
 echo "PASS"
