@@ -1,3 +1,12 @@
+2026-12-18  David Walther  <david@clearbrookdistillery.com>
+
+	* alloc_freelist.c (v7fs_balloc_buf): refuse a chain block whose
+	count is over nicfree (it indexed past free[]).
+	(v7_walk_free_buf): read a 4-byte count whole before checking it.
+	* dir_bsd211.c (bsd211_slurp): refuse a directory over 16 MiB or
+	larger than its filesystem before allocating.
+	* test_matrix.c (damaged_count_tests): new.
+
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
 	* fsck.filsys.c (fsck_filsys): was main; takes the program's name;

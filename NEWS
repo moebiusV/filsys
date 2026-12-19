@@ -1,6 +1,9 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- A damaged free-list chain block no longer makes the allocator read past
+  its cache, and a 2.11BSD directory with a huge size is an I/O error, not a
+  huge allocation.
 - The engine mounts on a transport the caller supplies, with no file:
   filsys_open_io (filsys_ops.h, not the installed API) takes the
   transport, its state and its size, opens no file, takes no lock and

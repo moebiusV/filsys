@@ -2407,6 +2407,44 @@ static void range_check_test(void) {
     ok("range: unknown size is unchecked", filsys_check_range(&fs, UINT64_MAX, 512) == 0);
 }
 
+/* On-disk numbers that size an array or an allocation are checked: the count
+ * in a free-list chain block, and a 2.11BSD directory's size. */
+static void damaged_count_tests(void) {
+    const char *img = "test_matrix_count.img";
+    filsys_edition_t fs = {0};
+    fs.desc = filsys_getformat(FILSYS_V7);
+    fs.fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    fs.io = &filsys_io_file;
+    fs.isize = 10;
+    fs.fsize = 100;
+    uint32_t *cache = calloc(fs.desc.nicfree, sizeof *cache);
+    uint8_t blk[512];
+    memset(blk, 0xff, sizeof blk);
+    if (fs.fd < 0 || !cache || pwrite(fs.fd, blk, sizeof blk, 50 * 512) != 512) {
+        ok("damaged chain block: setup", 0);
+    } else {
+        fs.fl.free = cache;
+        fs.fl.free[0] = 50;
+        fs.fl.nfree = 1;
+        uint32_t bno = 0;
+        ok("damaged chain block: allocation is -EIO and the list is left as it was",
+           v7fs_balloc(&fs, &bno) == -EIO && fs.fl.nfree == 1 && fs.fl.free[0] == 50);
+    }
+    if (fs.fd >= 0)
+        close(fs.fd);
+    free(cache);
+    unlink(img);
+
+    filsys_edition_t bsd = {0};
+    bsd.desc = filsys_getformat(FILSYS_BSD211);
+    bsd.fsize = 100;
+    v7_inode_t ip = {0};
+    ip.size = 0x7fffffff;
+    uint32_t ino;
+    ok("bsd211: a directory larger than its filesystem is -EIO",
+       bsd211_dir_lookup(&bsd, &ip, "x", &ino) == -EIO);
+}
+
 /* A repair prompt with end-of-input stdin (a non-tty, e.g. /dev/null or a
  * closed pipe) must decline rather than spin forever re-reading EOF.  Run the
  * query in a child bounded by an alarm: if it regresses into a spin the child
@@ -5320,6 +5358,7 @@ int main(void) {
         durability_test();
         instrument_test();
         range_check_test();
+        damaged_count_tests();
         dir_hole_test();
         readdir_randomized();
         rename_semantics();
