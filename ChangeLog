@@ -1,5 +1,6 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* test.sh (fs_umount): wait until the mount is gone.
 	* src/openbsd (unixfs): read-write (phase 2): every mutating vnode
 	operation, a transport that writes, vfs_sync, mount -u both ways.
 	* src/openbsd/sbin/newfs_unixfs, disklabel_unixfs: new.

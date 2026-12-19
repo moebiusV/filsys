@@ -18,7 +18,7 @@ MNT=mnt
 # Unmount the FUSE filesystem, picking the tool the platform uses: Linux
 # mounts through the setuid fusermount3/fusermount helper, so it unmounts
 # through it too; the BSDs and macOS mount directly and use plain umount.
-fs_umount() {
+fs_unmount_once() {
     if command -v fusermount3 >/dev/null 2>&1; then
         fusermount3 -uz "$1" 2>/dev/null || true
     elif command -v fusermount >/dev/null 2>&1; then
@@ -26,6 +26,18 @@ fs_umount() {
     else
         umount "$1" 2>/dev/null || umount -f "$1" 2>/dev/null || true
     fi
+}
+
+# Unmount, and do not go on while the mount is still there: a BSD can refuse
+# for a moment (NetBSD), and the next mount would be tested through the old one.
+fs_umount() {
+    fs_unmount_once "$1"
+    tries=0
+    while mount | grep -q " on $HERE/$1[ (]" && [ $tries -lt 20 ]; do
+        sleep 1
+        fs_unmount_once "$1"
+        tries=$((tries + 1))
+    done
 }
 
 # truncate(1) is GNU coreutils + FreeBSD base + macOS; OpenBSD and NetBSD base
@@ -167,7 +179,7 @@ sleep 2
 if [ "$(cat "$MNT/tmp/locked")" = "secret" ] && ! (: > "$MNT/tmp/new") 2>/dev/null; then
     echo "  ok: noperm reads a mode-000 file and refuses writes"
 else
-    echo "  FAIL: noperm"; exit 1
+    echo "  FAIL: noperm"; mount; cat mount.log; exit 1
 fi
 fs_umount "$MNT"; sleep 1
 
