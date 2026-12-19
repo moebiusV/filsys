@@ -3,14 +3,11 @@ name: bsd
 # Build and test on real BSD (and illumos/Solaris) kernels via the vmactions
 # -vm actions (a QEMU-accelerated VM per job).  Two layers:
 #
-#   - the existing jobs (FreeBSD/OpenBSD/NetBSD) download a real V7 image,
-#     configure with --enable-image-tests and run gmake check once (test_matrix
-#     + test.sh), then run the handle-fidelity conformance probe.
-#   - the roadmap jobs (HardenedBSD/DragonFly/MidnightBSD/OpenIndiana/Solaris)
-#     do the T1 gate (configure + gmake + gmake check, no image tests yet) plus
-#     the conformance probe -- that probe is the Phase 1 go/no-go that measures
-#     whether each platform's FUSE delivers a stable fi->fh and fires release
-#     at close, the assumption the 3.1.0 deferred-free lifecycle rests on.
+# Every job downloads a real V7 image, configures with --enable-image-tests
+# and runs gmake check (test_matrix + test.sh, which mounts the image), then
+# the handle-fidelity conformance probe, which measures whether the platform's
+# FUSE delivers a stable fi->fh and fires release at close, the assumption the
+# 3.1.0 deferred-free lifecycle rests on.
 #
 # The BSDs use GNU make (gmake) for autotools-generated Makefiles.  FUSE is
 # fuse3 on FreeBSD (fusefs-libs3) and NetBSD >= 10 (librefuse), fuse2 on
@@ -129,12 +126,14 @@ jobs:
             pkg install -y gmake pkgconf fusefs-libs3 curl
             kldload fusefs || true
           run: |
-            MAKE=gmake ./configure --with-fuse=fuse3
+            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            gunzip -f rp06-0.disk.gz
+            MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
             set +e
             gmake check
             rc=$?
-            cat test-suite.log 2>/dev/null
+            cat test.sh.log test-suite.log 2>/dev/null
             echo "=== handle-fidelity conformance probe ==="
             cc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance.c $(pkg-config --cflags --libs fuse3) -o conformance/fuse-conformance && \
               cc -D_FILE_OFFSET_BITS=64 conformance/conformance-client.c -o conformance/conformance-client && \
@@ -153,12 +152,14 @@ jobs:
             pkg install -y gmake pkgconf fusefs-libs curl
             kldload fuse || true
           run: |
-            MAKE=gmake ./configure --with-fuse=fuse3
+            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            gunzip -f rp06-0.disk.gz
+            MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
             set +e
             gmake check
             rc=$?
-            cat test-suite.log 2>/dev/null
+            cat test.sh.log test-suite.log 2>/dev/null
             echo "=== handle-fidelity conformance probe ==="
             cc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance.c $(pkg-config --cflags --libs fuse3) -o conformance/fuse-conformance && \
               cc -D_FILE_OFFSET_BITS=64 conformance/conformance-client.c -o conformance/conformance-client && \
@@ -179,14 +180,17 @@ jobs:
             mport install gmake || true
             mport install pkgconf || true
             mport install fusefs-libs3 || true
+            mport install curl || true
             kldload fusefs || true
           run: |
-            MAKE=gmake ./configure --with-fuse=fuse3
+            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            gunzip -f rp06-0.disk.gz
+            MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
             set +e
             gmake check
             rc=$?
-            cat test-suite.log 2>/dev/null
+            cat test.sh.log test-suite.log 2>/dev/null
             echo "=== handle-fidelity conformance probe ==="
             cc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance.c $(pkg-config --cflags --libs fuse3) -o conformance/fuse-conformance && \
               cc -D_FILE_OFFSET_BITS=64 conformance/conformance-client.c -o conformance/conformance-client && \
@@ -204,16 +208,19 @@ jobs:
           prepare: |
             pkg install build-essential pkg-config
             pkg install fuse || true
+            pkg install curl || true
           run: |
-            MAKE=gmake ./configure --with-fuse=fuse2
+            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            gunzip -f rp06-0.disk.gz
+            MAKE=gmake ./configure --with-fuse=fuse2 --enable-image-tests
             gmake
             set +e
             gmake check
             rc=$?
-            cat test-suite.log 2>/dev/null
+            cat test.sh.log test-suite.log 2>/dev/null
             echo "=== handle-fidelity conformance probe (fuse2) ==="
-            cc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance-fuse2.c -lfuse -o conformance/fuse-conformance-fuse2 && \
-              cc -D_FILE_OFFSET_BITS=64 conformance/conformance-client.c -o conformance/conformance-client && \
+            gcc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance-fuse2.c -lfuse -o conformance/fuse-conformance-fuse2 && \
+              gcc -D_FILE_OFFSET_BITS=64 conformance/conformance-client.c -o conformance/conformance-client && \
               sh conformance/run.sh ./fuse-conformance-fuse2 fuse2
             exit $rc
 
@@ -226,15 +233,17 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y gmake pkgconf fusefs-libs3
+            pkg install -y gmake pkgconf fusefs-libs3 curl
             kldload fusefs || true
           run: |
-            MAKE=gmake ./configure --with-fuse=fuse3
+            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            gunzip -f rp06-0.disk.gz
+            MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
             set +e
             gmake check
             rc=$?
-            cat test-suite.log 2>/dev/null
+            cat test.sh.log test-suite.log 2>/dev/null
             echo "=== handle-fidelity conformance probe ==="
             cc -D_FILE_OFFSET_BITS=64 conformance/fuse-conformance.c $(pkg-config --cflags --libs fuse3) -o conformance/fuse-conformance && \
               cc -D_FILE_OFFSET_BITS=64 conformance/conformance-client.c -o conformance/conformance-client && \

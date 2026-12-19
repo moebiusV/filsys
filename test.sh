@@ -57,7 +57,7 @@ cp "$IMG" "$COPY"
 echo "== mount read-only on the pristine image =="
 ./mount.filsys -v v7 -r -f "$IMG" "$MNT" >mount.log 2>&1 &
 sleep 2
-[ -f "$MNT/etc/passwd" ] || { echo "FAIL: cannot read /etc/passwd"; exit 1; }
+[ -f "$MNT/etc/passwd" ] || { echo "FAIL: cannot read /etc/passwd"; cat mount.log; exit 1; }
 grep -q '^root:' "$MNT/etc/passwd" && echo "  ok: read /etc/passwd"
 ls "$MNT/bin" >/dev/null && echo "  ok: list /bin"
 fs_umount "$MNT"; sleep 1

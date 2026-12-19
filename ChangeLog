@@ -1,5 +1,9 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* .github/workflows/bsd.yml: run the mount test (--enable-image-tests)
+	in the HardenedBSD, DragonFly, MidnightBSD, GhostBSD and OpenIndiana
+	jobs too.
+	* test.sh: show the mount log when the first mount fails.
 	* mount.filsys.c: no nodev on FreeBSD or MidnightBSD, where
 	mount_fusefs refuses the mount for it.
 	* mount.filsys.1: say so.
