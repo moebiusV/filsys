@@ -675,6 +675,8 @@ PKG_CONFIG_LIBDIR
 PKG_CONFIG_PATH
 PKG_CONFIG
 RANLIB
+WINDOWS_FALSE
+WINDOWS_TRUE
 ac_ct_AR
 AR
 am__fastdepCC_FALSE
@@ -5348,6 +5350,32 @@ unknown)
   ;;
 esac
 
+# Native Windows (mingw-w64): compat/win supplies the POSIX calls it lacks, ahead
+# of every file, and off_t is 64 bits in every file, config.h or not.
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#ifndef _WIN32
+#error not Windows
+#endif
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  is_windows=yes
+else case e in #(
+  e) is_windows=no ;;
+esac
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+ if test "x$is_windows" = xyes; then
+  WINDOWS_TRUE=
+  WINDOWS_FALSE='#'
+else
+  WINDOWS_TRUE='#'
+  WINDOWS_FALSE=
+fi
+
 if test -n "$ac_tool_prefix"; then
   # Extract the first word of "${ac_tool_prefix}ranlib", so it can be a program name with args.
 set dummy ${ac_tool_prefix}ranlib; ac_word=$2
@@ -6856,6 +6884,10 @@ then :
   enableval=$enable_year2038;
 fi
 
+if test -z "${WINDOWS_TRUE}" && test -z "${WINDOWS_FALSE}"; then
+  as_fn_error $? "conditional \"WINDOWS\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
 if test -z "${HAVE_FUSE_TRUE}" && test -z "${HAVE_FUSE_FALSE}"; then
   as_fn_error $? "conditional \"HAVE_FUSE\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5

@@ -307,7 +307,7 @@ static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
 
 /* The destination: made now, or there and empty.  Its descriptor, or -1. */
 static int open_destination(const char *dir) {
-    if (mkdir(dir, 0777) != 0 && errno != EEXIST)
+    if (mkdirat(AT_FDCWD, dir, 0777) != 0 && errno != EEXIST)
         goto bad;
     DIR *d = opendir(dir);
     if (!d)
@@ -320,7 +320,7 @@ static int open_destination(const char *dir) {
             return -1;
         }
     closedir(d);
-    int fd = open(dir, O_RDONLY | O_DIRECTORY);
+    int fd = openat(AT_FDCWD, dir, O_RDONLY | O_DIRECTORY);
     if (fd >= 0)
         return fd;
 bad:

@@ -1,5 +1,9 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* compat/win, configure.ac, Makefile.am, filsys_sys.h, filsys_dev.c,
+	extract.filsys.c: the library and the disk tools build for native
+	Windows with mingw-w64.
+	* tools/wine-test.sh: check them against the native ones.
 	* configure.ac, mount.filsys.c, test.sh: DragonFly: libfuse 2, name a
 	subtype, read-only before 6.6.
 	* test.sh, conformance/run.sh: fusermount only on Linux.

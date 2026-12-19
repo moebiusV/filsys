@@ -90,6 +90,8 @@ static int dev_query(int fd, uint64_t *size, uint32_t *sect) {
     *size = (uint64_t)m.dki_capacity * m.dki_lbsize;
     *sect = m.dki_lbsize;
     return 0;
+#elif defined(_WIN32)
+    return filsys_win_disk(fd, size, sect);
 #else
     (void)fd;
     (void)size;

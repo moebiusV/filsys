@@ -98,13 +98,14 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 	fsck.filsys$(EXEEXT) disklabel.filsys$(EXEEXT) \
 	extract.filsys$(EXEEXT)
 @HAVE_FUSE_TRUE@sbin_PROGRAMS = mount.filsys$(EXEEXT)
-TESTS = test_matrix$(EXEEXT) $(am__append_1) $(am__EXEEXT_2)
+@WINDOWS_TRUE@am__append_1 = compat/win/posix.c
+TESTS = test_matrix$(EXEEXT) $(am__append_2) $(am__EXEEXT_2)
 check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) $(am__EXEEXT_2)
-@ENABLE_IMAGE_TESTS_TRUE@am__append_1 = test.sh
+@ENABLE_IMAGE_TESTS_TRUE@am__append_2 = test.sh
 # test.sh's fstat/ftruncate-on-unlinked-open probe.  It exercises the FUSE
 # boundary (the layer where that bug lived) through a live mount, so it is built
 # only with the image tests; test.sh runs it while the copy is mounted.
-@ENABLE_IMAGE_TESTS_TRUE@am__append_2 = test_fuse_unlink_open
+@ENABLE_IMAGE_TESTS_TRUE@am__append_3 = test_fuse_unlink_open
 
 # The external-oracle test (test_oracle) writes a hard-linked directory into a
 # V7 image and validates it with the *historical* icheck/dcheck under simh, via
@@ -112,8 +113,8 @@ check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) $(am__EXEEXT_2)
 # rp06-0.disk, prebsd, and the `pdp11` simh binary, so it is a separate opt-in
 # (--enable-oracle-tests); when enabled it *fails* rather than skips on a
 # missing prerequisite, so an explicitly-enabled run cannot pass silently.
-@ENABLE_ORACLE_TESTS_TRUE@am__append_3 = test_oracle
 @ENABLE_ORACLE_TESTS_TRUE@am__append_4 = test_oracle
+@ENABLE_ORACLE_TESTS_TRUE@am__append_5 = test_oracle
 @ENABLE_FUZZING_TRUE@noinst_PROGRAMS = filsys-fuzz$(EXEEXT)
 subdir = .
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
@@ -172,6 +173,16 @@ am__v_AR_1 =
 libfilsys_a_AR = $(AR) $(ARFLAGS)
 libfilsys_a_RANLIB = $(RANLIB)
 libfilsys_a_LIBADD =
+am__libfilsys_a_SOURCES_DIST = filsys.c filsys_path.c filsys.h \
+	filsys_ops.h filsys_common.h filsys_format.c filsys_names.c \
+	filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c \
+	byteorder.h check.c check.h instrument.c instrument.h v1fs.c \
+	v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c \
+	dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c \
+	filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h \
+	unixpc_iv.h compat/win/posix.c
+am__dirstamp = $(am__leading_dot)dirstamp
+@WINDOWS_TRUE@am__objects_1 = compat/win/libfilsys_a-posix.$(OBJEXT)
 am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-filsys_path.$(OBJEXT) \
 	libfilsys_a-filsys_format.$(OBJEXT) \
@@ -188,7 +199,7 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-alloc_v8bitmap.$(OBJEXT) \
 	libfilsys_a-filsys_alloc_user.$(OBJEXT) \
 	libfilsys_a-label.$(OBJEXT) libfilsys_a-filsys_dev.$(OBJEXT) \
-	libfilsys_a-unixpc.$(OBJEXT)
+	libfilsys_a-unixpc.$(OBJEXT) $(am__objects_1)
 libfilsys_a_OBJECTS = $(am_libfilsys_a_OBJECTS)
 am__disklabel_filsys_SOURCES_DIST = disklabel.filsys.c \
 	label_incore_none.c label_incore_openbsd.c
@@ -206,7 +217,6 @@ extract_filsys_DEPENDENCIES = libfilsys.a
 extract_filsys_LINK = $(CCLD) $(extract_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c
-am__dirstamp = $(am__leading_dot)dirstamp
 @ENABLE_FUZZING_TRUE@am_filsys_fuzz_OBJECTS =  \
 @ENABLE_FUZZING_TRUE@	fuzz/filsys_fuzz-filsys-fuzz.$(OBJEXT)
 filsys_fuzz_OBJECTS = $(am_filsys_fuzz_OBJECTS)
@@ -332,6 +342,7 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po \
 	./$(DEPDIR)/test_matrix-test_matrix.Po \
 	./$(DEPDIR)/test_oracle-test_oracle.Po \
+	compat/win/$(DEPDIR)/libfilsys_a-posix.Po \
 	fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
 am__mv = mv -f
 AM_V_lt = $(am__v_lt_@AM_V@)
@@ -356,7 +367,7 @@ SOURCES = $(libfilsys_a_SOURCES) $(disklabel_filsys_SOURCES) \
 	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
 	$(mount_filsys_SOURCES) $(test_fuse_unlink_open_SOURCES) \
 	$(test_matrix_SOURCES) $(test_oracle_SOURCES)
-DIST_SOURCES = $(libfilsys_a_SOURCES) \
+DIST_SOURCES = $(am__libfilsys_a_SOURCES_DIST) \
 	$(am__disklabel_filsys_SOURCES_DIST) \
 	$(EXTRA_disklabel_filsys_SOURCES) $(extract_filsys_SOURCES) \
 	$(am__filsys_fuzz_SOURCES_DIST) $(findfs_filsys_SOURCES) \
@@ -727,8 +738,20 @@ GZIP_ENV = --best -n
 # filsys/filsys.h so it can't collide with a generic <filsys.h>; v7fs.h is the
 # internal per-format layer and stays uninstalled.  filsys.pc lets a
 # consumer find both with a two-line PKG_CHECK_MODULES.
+@WINDOWS_TRUE@AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1 -I$(srcdir) -I$(srcdir)/compat/win \
+@WINDOWS_TRUE@	-include $(srcdir)/compat/win/posix.h
+
+# No runtime DLLs to carry about.
+@WINDOWS_TRUE@AM_LDFLAGS = -static
 lib_LIBRARIES = libfilsys.a
-libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h unixpc_iv.h
+libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h \
+	filsys_common.h filsys_format.c filsys_names.c filsys_detect.c \
+	filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c \
+	check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h \
+	pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c \
+	alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c \
+	unixpc.c unixpc.h unixpc_iv.h $(am__append_1)
+EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
 filsysinclude_HEADERS = filsys.h filsys_engine.h filsys_sys.h
@@ -750,7 +773,7 @@ pkgconfig_DATA = filsys.pc
 # C17, not C23: Microsoft's toolchain tops out at C17, so we match.
 mount_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 # FUSE_USE_VERSION (35 or 26) comes from configure, never from a source file.
-mount_filsys_CPPFLAGS = $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
+mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # FUSE's high-level API runs single-threaded here (main passes -s) because the
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
@@ -778,13 +801,13 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
-EXTRA_DIST = grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
+EXTRA_DIST = $(EXTRA_DIST_WIN) grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
 	src/linux/README src/linux/Kbuild src/linux/unixfs.h src/linux/unixfs.5 \
 	src/linux/unixfs_super.c src/linux/unixfs_inode.c src/linux/unixfs_kern.c \
-	src/linux/test.sh tools/linux-drop.sh \
+	src/linux/test.sh tools/linux-drop.sh tools/wine-test.sh \
 	src/openbsd/sys/unixfs/unixfs.h src/openbsd/sys/unixfs/unixfs_kern.c \
 	src/openbsd/sys/unixfs/unixfs_vfsops.c src/openbsd/sys/unixfs/unixfs_vnops.c \
 	src/openbsd/sbin/mount_unixfs/Makefile \
@@ -1003,6 +1026,14 @@ uninstall-libLIBRARIES:
 
 clean-libLIBRARIES:
 	-$(am__rm_f) $(lib_LIBRARIES)
+compat/win/$(am__dirstamp):
+	@$(MKDIR_P) compat/win
+	@: >>compat/win/$(am__dirstamp)
+compat/win/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) compat/win/$(DEPDIR)
+	@: >>compat/win/$(DEPDIR)/$(am__dirstamp)
+compat/win/libfilsys_a-posix.$(OBJEXT): compat/win/$(am__dirstamp) \
+	compat/win/$(DEPDIR)/$(am__dirstamp)
 
 libfilsys.a: $(libfilsys_a_OBJECTS) $(libfilsys_a_DEPENDENCIES) $(EXTRA_libfilsys_a_DEPENDENCIES) 
 	$(AM_V_at)-rm -f libfilsys.a
@@ -1059,6 +1090,7 @@ test_oracle$(EXEEXT): $(test_oracle_OBJECTS) $(test_oracle_DEPENDENCIES) $(EXTRA
 
 mostlyclean-compile:
 	-rm -f *.$(OBJEXT)
+	-rm -f compat/win/*.$(OBJEXT)
 	-rm -f fuzz/*.$(OBJEXT)
 
 distclean-compile:
@@ -1107,6 +1139,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_matrix.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_oracle-test_oracle.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/win/$(DEPDIR)/libfilsys_a-posix.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po@am__quote@ # am--include-marker
 
 $(am__depfiles_remade):
@@ -1424,6 +1457,20 @@ libfilsys_a-unixpc.obj: unixpc.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='unixpc.c' object='libfilsys_a-unixpc.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-unixpc.obj `if test -f 'unixpc.c'; then $(CYGPATH_W) 'unixpc.c'; else $(CYGPATH_W) '$(srcdir)/unixpc.c'; fi`
+
+compat/win/libfilsys_a-posix.o: compat/win/posix.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT compat/win/libfilsys_a-posix.o -MD -MP -MF compat/win/$(DEPDIR)/libfilsys_a-posix.Tpo -c -o compat/win/libfilsys_a-posix.o `test -f 'compat/win/posix.c' || echo '$(srcdir)/'`compat/win/posix.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/win/$(DEPDIR)/libfilsys_a-posix.Tpo compat/win/$(DEPDIR)/libfilsys_a-posix.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/win/posix.c' object='compat/win/libfilsys_a-posix.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o compat/win/libfilsys_a-posix.o `test -f 'compat/win/posix.c' || echo '$(srcdir)/'`compat/win/posix.c
+
+compat/win/libfilsys_a-posix.obj: compat/win/posix.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT compat/win/libfilsys_a-posix.obj -MD -MP -MF compat/win/$(DEPDIR)/libfilsys_a-posix.Tpo -c -o compat/win/libfilsys_a-posix.obj `if test -f 'compat/win/posix.c'; then $(CYGPATH_W) 'compat/win/posix.c'; else $(CYGPATH_W) '$(srcdir)/compat/win/posix.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/win/$(DEPDIR)/libfilsys_a-posix.Tpo compat/win/$(DEPDIR)/libfilsys_a-posix.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/win/posix.c' object='compat/win/libfilsys_a-posix.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o compat/win/libfilsys_a-posix.obj `if test -f 'compat/win/posix.c'; then $(CYGPATH_W) 'compat/win/posix.c'; else $(CYGPATH_W) '$(srcdir)/compat/win/posix.c'; fi`
 
 extract_filsys-extract.filsys.o: extract.filsys.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(extract_filsys_CFLAGS) $(CFLAGS) -MT extract_filsys-extract.filsys.o -MD -MP -MF $(DEPDIR)/extract_filsys-extract.filsys.Tpo -c -o extract_filsys-extract.filsys.o `test -f 'extract.filsys.c' || echo '$(srcdir)/'`extract.filsys.c
@@ -2314,6 +2361,8 @@ clean-generic:
 distclean-generic:
 	-$(am__rm_f) $(CONFIG_CLEAN_FILES)
 	-test . = "$(srcdir)" || $(am__rm_f) $(CONFIG_CLEAN_VPATH_FILES)
+	-$(am__rm_f) compat/win/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) compat/win/$(am__dirstamp)
 	-$(am__rm_f) fuzz/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) fuzz/$(am__dirstamp)
 
@@ -2371,6 +2420,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po
 	-rm -f ./$(DEPDIR)/test_matrix-test_matrix.Po
 	-rm -f ./$(DEPDIR)/test_oracle-test_oracle.Po
+	-rm -f compat/win/$(DEPDIR)/libfilsys_a-posix.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
 	-rm -f Makefile
 distclean-am: clean-am distclean-compile distclean-generic \
@@ -2464,6 +2514,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po
 	-rm -f ./$(DEPDIR)/test_matrix-test_matrix.Po
 	-rm -f ./$(DEPDIR)/test_oracle-test_oracle.Po
+	-rm -f compat/win/$(DEPDIR)/libfilsys_a-posix.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
 	-rm -f Makefile
 maintainer-clean-am: distclean-am maintainer-clean-generic

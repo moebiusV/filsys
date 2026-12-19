@@ -29,8 +29,19 @@ endif
 # filsys/filsys.h so it can't collide with a generic <filsys.h>; v7fs.h is the
 # internal per-format layer and stays uninstalled.  filsys.pc lets a
 # consumer find both with a two-line PKG_CHECK_MODULES.
+if WINDOWS
+AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1 -I$(srcdir) -I$(srcdir)/compat/win \
+	-include $(srcdir)/compat/win/posix.h
+# No runtime DLLs to carry about.
+AM_LDFLAGS = -static
+endif
+
 lib_LIBRARIES = libfilsys.a
 libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h unixpc_iv.h
+if WINDOWS
+libfilsys_a_SOURCES += compat/win/posix.c
+endif
+EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
 filsysinclude_HEADERS = filsys.h filsys_engine.h filsys_sys.h
@@ -61,7 +72,7 @@ endif
 # C17, not C23: Microsoft's toolchain tops out at C17, so we match.
 mount_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 # FUSE_USE_VERSION (35 or 26) comes from configure, never from a source file.
-mount_filsys_CPPFLAGS = $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
+mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # FUSE's high-level API runs single-threaded here (main passes -s) because the
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
@@ -97,13 +108,13 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
-EXTRA_DIST = grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
+EXTRA_DIST = $(EXTRA_DIST_WIN) grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
 	src/linux/README src/linux/Kbuild src/linux/unixfs.h src/linux/unixfs.5 \
 	src/linux/unixfs_super.c src/linux/unixfs_inode.c src/linux/unixfs_kern.c \
-	src/linux/test.sh tools/linux-drop.sh \
+	src/linux/test.sh tools/linux-drop.sh tools/wine-test.sh \
 	src/openbsd/sys/unixfs/unixfs.h src/openbsd/sys/unixfs/unixfs_kern.c \
 	src/openbsd/sys/unixfs/unixfs_vfsops.c src/openbsd/sys/unixfs/unixfs_vnops.c \
 	src/openbsd/sbin/mount_unixfs/Makefile \

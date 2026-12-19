@@ -23,6 +23,14 @@ AC_USE_SYSTEM_EXTENSIONS
 # image on a 32-bit host; also AC_COMPILE_IFELSEs, hence after the extensions.
 AC_SYS_LARGEFILE
 AM_PROG_AR
+# Native Windows (mingw-w64): compat/win supplies the POSIX calls it lacks, ahead
+# of every file, and off_t is 64 bits in every file, config.h or not.
+AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#ifndef _WIN32
+#error not Windows
+#endif
+]])], [is_windows=yes], [is_windows=no])
+AM_CONDITIONAL([WINDOWS], [test "x$is_windows" = xyes])
 AC_PROG_RANLIB
 
 # ---------------------------------------------------------------------------

@@ -48,6 +48,16 @@ int puts(const char *str);
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#ifdef _WIN32
+/* mingw-w64 lacks these; its own file-type bits have the Unix values. */
+typedef unsigned int uid_t;
+typedef unsigned int gid_t;
+enum { S_IFLNK = 0120000, S_IFSOCK = 0140000,
+       S_ISUID = 04000, S_ISGID = 02000, S_ISVTX = 01000 };
+/* A number mingw-w64's <errno.h> leaves free. */
+enum { ESTALE = 151 };
+static inline int S_ISLNK(unsigned m) { return (m & 0170000) == S_IFLNK; }
+#endif
 #endif
 
 #endif /* FILSYS_SYS_H */
