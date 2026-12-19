@@ -1,5 +1,6 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* test.sh: unmount by the full path, and say why if it cannot.
 	* src/openbsd (unixfs_remount): do not open the mounted disk again; mount
 	-u to read-write failed with EBUSY.
 	* mkfs.filsys.c: refuse a volume that does not fit on a device.

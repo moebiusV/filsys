@@ -39,6 +39,7 @@ fuselib2/
 __pycache__/
 mnt/
 mount.log
+umount.log
 testcopy.disk
 ls-off
 core

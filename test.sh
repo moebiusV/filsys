@@ -24,7 +24,8 @@ fs_unmount_once() {
     elif command -v fusermount >/dev/null 2>&1; then
         fusermount -uz "$1" 2>/dev/null || true
     else
-        umount "$1" 2>/dev/null || umount -f "$1" 2>/dev/null || true
+        umount "$HERE/$1" 2>umount.log || umount -f "$HERE/$1" 2>>umount.log ||
+            true
     fi
 }
 
@@ -38,6 +39,10 @@ fs_umount() {
         fs_unmount_once "$1"
         tries=$((tries + 1))
     done
+    if [ $tries -ge 20 ]; then
+        echo "FAIL: $1 will not unmount:" && cat umount.log 2>/dev/null
+        exit 1
+    fi
 }
 
 # truncate(1) is GNU coreutils + FreeBSD base + macOS; OpenBSD and NetBSD base
