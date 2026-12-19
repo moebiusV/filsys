@@ -1,6 +1,7 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- Fixed: a relative mount point did not mount on illumos (OpenIndiana).
 - The disk tools (mkfs, fsck, findfs, disklabel, extract) build as native
   Windows programs (mingw-w64).  Mounting on Windows is not there yet.
 - DragonFly BSD: mounting works (libfuse 2, and a subtype is always named);

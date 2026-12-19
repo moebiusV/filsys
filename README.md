@@ -50,7 +50,7 @@ Home: <https://github.com/moebiusV/filsys>
 | FreeBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | NetBSD ≥ 10 | fuse3 (librefuse) | **mounted + tested** |
 | OpenBSD | fuse2 (base libfuse; its low-level API from 8.0) | **mounted + tested** |
-| OpenIndiana (illumos) | fuse2 (libfuse 2.7) | **built + core tested**; mounting fails |
+| OpenIndiana (illumos) | fuse2 (libfuse 2.7) | **mounted + tested** |
 | HardenedBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | DragonFly BSD | fuse2 (`fusefs-libs`) | **built + mounted**, read-only before 6.6 |
 | MidnightBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
@@ -60,8 +60,8 @@ Home: <https://github.com/moebiusV/filsys>
 **"Mounted + tested"** means the platform has mounted a real V7 image and passed
 `test.sh` — read/write/mkdir/rename/truncate/persistence — in addition to
 `make check` (the FUSE-free core).  Linux runs this locally and in CI; FreeBSD,
-NetBSD, OpenBSD, HardenedBSD, MidnightBSD and GhostBSD run it in CI on every
-push (vmactions VMs on a real kernel).  DragonFly's CI mounts and reads only,
+NetBSD, OpenBSD, HardenedBSD, MidnightBSD, GhostBSD and OpenIndiana run it in
+CI on every push (vmactions VMs on a real kernel).  DragonFly's CI mounts and reads only,
 as its 6.4 kernel cannot write to FUSE filesystems.
 **"Built + core tested"** means the platform compiles and links, `make check`
 passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
@@ -81,8 +81,7 @@ of a hard link share one node; configure picks it wherever libfuse has that
 API: libfuse 3 on Linux, the FreeBSD family and macFUSE (compiled with
 `FUSE_DARWIN_ENABLE_EXTENSIONS=0` so macFUSE takes the plain libfuse types),
 and FUSE 2's form of it on OpenBSD 8.0 and later, whose base libfuse gained
-it in 2026 (and in any libfuse 2 that has it: illumos's has not been
-mounted).
+it in 2026 (and in any libfuse 2 that has it, illumos's among them).
 FreeBSD's fusefs cannot make a hard link without it ("Server assigned wrong
 inode for a hard link").  On macOS it has been built but not yet mounted:
 until a mount on a Mac has passed `test.sh`, `./configure

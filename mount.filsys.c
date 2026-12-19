@@ -337,12 +337,17 @@ int main(int argc, char *argv[]) {
 
     fuse_mount_opts_t mopts;
     mopts.argv0 = argv[0];
-    mopts.mountpoint = mountpoint;
+    /* Absolute: illumos refuses a relative one, and going into the background
+     * changes directory before the unmount.  Left as given if it will not
+     * resolve, for libfuse to report. */
+    char *absolute = realpath(mountpoint, NULL);
+    mopts.mountpoint = absolute ? absolute : mountpoint;
     mopts.foreground = foreground;
     mopts.debug = debug;
     mopts.fuse_opts = fuse_opts;
 
     rc = fuse_run(&ctx, &mopts);
+    free(absolute);
 
     int cl = filsys_close(k);
     if (cl) {

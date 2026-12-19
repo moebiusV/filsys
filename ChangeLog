@@ -1,5 +1,6 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* mount.filsys.c: make the mount point absolute.
 	* compat/win, configure.ac, Makefile.am, filsys_sys.h, filsys_dev.c,
 	extract.filsys.c: the library and the disk tools build for native
 	Windows with mingw-w64.
