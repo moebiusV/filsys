@@ -533,8 +533,13 @@ unixfs_rename(void *v)
 	rw_enter_write(&ump->um_lock);
 	if (filsys_walk(ump->um_fs, unixfs_np(tdvp)->un_ino, to, &old) != 0)
 		old = 0;
-	rc = filsys_rename_in(ump->um_fs, unixfs_np(fdvp)->un_ino, from,
-	    unixfs_np(tdvp)->un_ino, to, 0, 1);
+	/* The source directory is not locked: it may have been removed, and
+	 * its number given to another. */
+	if (unixfs_np(fdvp)->un_dead || unixfs_np(tdvp)->un_dead)
+		rc = -ENOENT;
+	else
+		rc = filsys_rename_in(ump->um_fs, unixfs_np(fdvp)->un_ino,
+		    from, unixfs_np(tdvp)->un_ino, to, 0, 1);
 	if (rc == 0 && old != unixfs_np(fvp)->un_ino)
 		orphan = unixfs_removed(ump, old);
 	ump->um_gen++;

@@ -5731,6 +5731,31 @@ static void test_detect_devices(void) {
     }
 }
 
+/* A directory renamed over is freed at once, deferred unlinking or not: only a
+ * file is kept for a holder that still has it open.  Left allocated it was a
+ * directory no name reached. */
+static void test_rename_over_dir_deferred(void) {
+    static const int eds[] = { FILSYS_V6, FILSYS_V7, FILSYS_BSD211, FILSYS_V10 };
+    const char *img = "test_matrix_redir.img";
+    for (size_t i = 0; i < sizeof(eds) / sizeof(eds[0]); i++) {
+        filsys_t *fs = NULL;
+        int made = mkfs_image(eds[i], img, 2000, NULL) == 0 &&
+                   filsys_open(&fs, eds[i], img, 0, 0, 0, 0, NULL) == 0;
+        ok("rename over a directory: made", made);
+        if (!made)
+            continue;
+        uint32_t root = filsys_rootino(fs);
+        ok("rename over a directory: two made",
+           filsys_mkdir(fs, "/a", 0755, 0, 0) == 0 &&
+           filsys_mkdir(fs, "/b", 0755, 0, 0) == 0);
+        ok("rename over a directory: renamed",
+           filsys_rename_in(fs, root, "a", root, "b", 0, 1) == 0);
+        ok("rename over a directory: clean", filsys_check(fs) == 0);
+        filsys_close(fs);
+        unlink(img);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -5743,6 +5768,7 @@ int main(void) {
     g_mut  = getenv("FILSYS_MUT");
     test_zero_image();
     test_detect_devices();
+    test_rename_over_dir_deferred();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

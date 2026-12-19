@@ -1,5 +1,9 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.c (filsys_rename_in): free a replaced directory at once, even
+	with defer; it was left allocated and unreachable.
+	* src/openbsd (unixfs_rename): refuse a removed source directory.
+	* test_matrix.c, src/openbsd/test.sh: rename over an empty directory.
 	* test.sh: unmount by the full path, and say why if it cannot.
 	* src/openbsd (unixfs_remount): do not open the mounted disk again; mount
 	-u to read-write failed with EBUSY.

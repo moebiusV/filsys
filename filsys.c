@@ -1307,13 +1307,14 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
      * the replaced target we orphaned above (tip_saved still holds its blocks).
      * On a failure here it stays an orphan -- a recoverable leak, not aliasing. */
     if (free_target) {
-        if (defer) {
+        if (defer && !tisdir) {
             /* hard_remove: the replaced target is still open.  Its nlink is
              * already persisted at 0 (for a file), so keep its mode non-zero --
              * mode != 0 is the on-disk invariant that stops ialloc from handing
              * the number back out -- and defer the block/inode free to a later
              * filsys_free_ino.  Clearing mode here would let the next create()
-             * alias the still-open handle. */
+             * alias the still-open handle.  A directory is not deferred: it
+             * goes now, as with rmdir, so nothing can be made inside it. */
             ;
         } else {
             /* commit: tear the orphaned target down.  On failure it stays an

@@ -86,6 +86,10 @@ for ed in $editions; do
     check "rename over a file" mv "$mnt/s" "$mnt/t"
     same "the new contents" new "$(cat "$mnt/t")"
     refuse "rename into itself" mv "$mnt/e" "$mnt/e/sub/e"
+    mkdir "$mnt/r1" "$mnt/r2"
+    check "rename a directory over an empty one" \
+        perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' "$mnt/r1" "$mnt/r2"
+    rmdir "$mnt/r2"
     refuse "rmdir not empty" rmdir "$mnt/e"
     check "rmdir" rmdir "$mnt/g"
     mkdir "$mnt/g"
