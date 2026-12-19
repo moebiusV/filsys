@@ -2577,6 +2577,115 @@ static void active_partition_tests(void) {
     unlink(copy);
 }
 
+/* Overwrite every run of bytes `from` in the image with `to`, of one length. */
+static int patch_bytes(const char *img, const char *from, const char *to, size_t n) {
+    int fd = open(img, O_RDWR), hits = 0;
+    off_t end = fd < 0 ? 0 : lseek(fd, 0, SEEK_END);
+    uint8_t *d = end > 0 ? malloc((size_t)end) : NULL;
+    if (d && pread(fd, d, (size_t)end, 0) == (ssize_t)end)
+        for (off_t i = 0; i + (off_t)n <= end; i++)
+            if (!memcmp(d + i, from, n))
+                hits += pwrite(fd, to, n, i) == (ssize_t)n;
+    free(d);
+    if (fd >= 0)
+        close(fd);
+    return hits;
+}
+
+/* extract.filsys: the tree comes out as it is on the disk, and an image built
+ * to write outside the destination does not. */
+static void extract_tests(void) {
+    const char *img = "test_matrix_extract.img", *dir = "test_matrix_extract.out";
+    char out[2048], p[128];
+    struct stat a, b;
+    run_fmt(out, sizeof out, "rm -rf %s test_matrix_outside", dir);
+    filsys_t *fs = NULL;
+    uint8_t data[3000];
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (uint8_t)(i % 251);
+    if (mkfs_image(FILSYS_BSD211, img, 4000, NULL) != 0 ||
+        filsys_open(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL)) {
+        ok("extract: image", 0);
+        return;
+    }
+    filsys_mkdir(fs, "/d", 0755, 0, 0);
+    filsys_create(fs, "/d/f", 0640, 0, 0, NULL);
+    filsys_write(fs, "/d/f", data, sizeof data, 0);
+    filsys_link(fs, "/d/f", "/d/g");
+    filsys_create(fs, "/sparse", 0, 0, 0, NULL);
+    filsys_write(fs, "/sparse", "end", 3, 100000);
+    filsys_symlink(fs, "d/f", "/s");
+    /* what the hostile names are made of */
+    filsys_create(fs, "/qqqqqqqq", 0644, 0, 0, NULL);
+    ok("extract: the trap link", filsys_symlink(fs, "../test_matrix_outside", "/trapAAAA") == 0);
+    filsys_mkdir(fs, "/trapBBBB", 0755, 0, 0);
+    filsys_create(fs, "/trapBBBB/planted", 0644, 0, 0, NULL);
+    filsys_create(fs, "/cleared", 0644, 0, 0, NULL);
+    uint32_t cleared = 0, child;
+    filsys_iter_t it;
+    const char *name;
+    uint16_t len;
+    uint64_t next;
+    if (!filsys_dir_seek(fs, filsys_rootino(fs), 0, &it)) {
+        while (filsys_dir_next(&it, &child, &name, &len, &next) == 1)
+            if (len == 7 && !memcmp(name, "cleared", 7))
+                cleared = child;
+        filsys_dir_release(&it);
+    }
+    filsys_close(fs);
+
+    run_fmt(out, sizeof out, "./extract.filsys %s %s 2>&1; echo rc=$?", img, dir);
+    ok("extract: a clean image", strstr(out, "rc=0") != NULL);
+    uint8_t back[3000];
+    snprintf(p, sizeof p, "%s/d/f", dir);
+    int fd = open(p, O_RDONLY);
+    ok("extract: a file's bytes", fd >= 0 && read(fd, back, sizeof back) == sizeof back &&
+       !memcmp(back, data, sizeof data));
+    if (fd >= 0)
+        close(fd);
+    int have = stat(p, &a) == 0;
+    snprintf(p, sizeof p, "%s/d/g", dir);
+    ok("extract: a hard link is one file, its mode kept",
+       have && stat(p, &b) == 0 && a.st_ino == b.st_ino && (a.st_mode & 0777) == 0640);
+    snprintf(p, sizeof p, "%s/sparse", dir);
+    ok("extract: a sparse file of mode 0 can be read, at its size",
+       stat(p, &a) == 0 && a.st_size == 100003 && (a.st_mode & 0600) == 0600);
+    snprintf(p, sizeof p, "%s/s", dir);
+    char target[64] = "";
+    ok("extract: a symbolic link", readlink(p, target, sizeof target - 1) == 3 &&
+       !strcmp(target, "d/f"));
+    run_fmt(out, sizeof out, "./extract.filsys %s %s 2>&1; echo rc=$?", img, dir);
+    ok("extract: a destination with files in it is refused",
+       strstr(out, "not empty") && strstr(out, "rc=2"));
+
+    /* A name whose inode has been cleared, as on an AT&T 3B2 floppy:
+     * 64-byte inodes from the third 1K block. */
+    static const uint8_t zeros[64];
+    fd = open(img, O_WRONLY);
+    int zapped = fd >= 0 && cleared &&
+                 pwrite(fd, zeros, 64, 2048 + (off_t)(cleared - 1) * 64) == 64;
+    if (fd >= 0)
+        close(fd);
+    run_fmt(out, sizeof out, "rm -rf %s; ./extract.filsys %s %s 2>&1; echo rc=$?", dir, img, dir);
+    snprintf(p, sizeof p, "%s/cleared", dir);
+    ok("extract: a name with a free inode is reported, not made",
+       zapped && strstr(out, "cleared: names a free inode") && strstr(out, "rc=1") &&
+       access(p, F_OK) != 0);
+
+    /* A name that climbs out, and a directory named like a symbolic link that
+     * points out. */
+    int made = patch_bytes(img, "qqqqqqqq", "../../zz", 8) > 0 &&
+               patch_bytes(img, "trapBBBB", "trapAAAA", 8) > 0;
+    run_fmt(out, sizeof out, "rm -rf %s; mkdir test_matrix_outside; "
+            "./extract.filsys %s %s 2>&1; echo rc=$?; ls -A test_matrix_outside", dir, img, dir);
+    ok("extract: a name with '/' and a name used twice are refused, nothing outside",
+       made && strstr(out, "no file can have") && strstr(out, "trapAAAA: File exists") &&
+       strstr(out, "rc=1") &&
+       !strstr(out, "planted") && access("../zz", F_OK) != 0);
+    run_fmt(out, sizeof out, "rm -rf %s test_matrix_outside", dir);
+    unlink(img);
+}
+
 /* A repair prompt with end-of-input stdin (a non-tty, e.g. /dev/null or a
  * closed pipe) must decline rather than spin forever re-reading EOF.  Run the
  * query in a child bounded by an alarm: if it regresses into a spin the child
@@ -5494,6 +5603,7 @@ int main(void) {
         disklabel_refusal_tests();
         mkfs_number_tests();
         active_partition_tests();
+        extract_tests();
         dir_hole_test();
         readdir_randomized();
         rename_semantics();

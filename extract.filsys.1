@@ -1,0 +1,98 @@
+.\" extract.filsys.1 - part of filsys 4.3.0
+.TH EXTRACT.FILSYS 1 "December 18, 2026" "filsys 4.3.0" "File Format and Disk Utilities"
+.SH NAME
+extract.filsys \- copy a filesystem out of a disk image into a directory
+.SH SYNOPSIS
+.B extract.filsys
+.RB [ \-v
+.IR edition ]
+.RB [ \-o
+.I block
+|
+.B \-S
+.IR slice ]
+.RB [ \-L
+.IR label ]
+.RB [ \-P
+.IR packing ]
+.RB [ \-a
+.IR arch ]
+.RB [ \-pV ]
+.I image directory
+.SH DESCRIPTION
+.B extract.filsys
+reads the filesystem on
+.I image
+and copies all of it into
+.IR directory ,
+which it makes; one that is already there must be empty.  Nothing is mounted
+and FUSE is not needed.  The image is only read.  The edition and the slice
+are found as
+.BR mount.filsys (1)
+finds them.
+.PP
+Files, directories, symbolic links, hard links and named pipes are made, with
+their access and modification times.  Holes, and runs of zeros, are left as
+holes.  Everything belongs to the user running the program, its owner can
+read and write it (and enter the directories), and the set-user-id,
+set-group-id and sticky bits are dropped; see
+.BR \-p .
+.PP
+An image is not trusted.  Nothing is written outside
+.IR directory :
+no symbolic link is followed, a name holding a slash is skipped, a name used
+twice is made once, and a directory with two names is entered once.  Device
+files are listed with their numbers and not made.  A file that cannot all be
+read is extracted with zeros in the parts that cannot, and reported.
+.SH OPTIONS
+.TP
+.BI \-v " edition"
+The filesystem edition, as for
+.BR mount.filsys (1).
+Without it, the edition is found.
+.TP
+.BI \-o " block"
+The filesystem starts at this 512-byte block of the image.
+.TP
+.BI \-S " slice"
+The filesystem in this slice of a labelled disk.
+.TP
+.BI \-L " label"
+The kind of disk label, or
+.BR none ;
+see
+.BR disklabel.filsys (1).
+.TP
+.BI \-P " packing"
+The PDP-7 word packing: rb09, packed18 or rim.
+.TP
+.BI \-a " arch"
+The CPU whose byte order the filesystem has.
+.TP
+.B \-p
+Keep the owners stored on the disk, the set-id and sticky bits and the exact
+modes.  Setting another user's ownership needs root; where it fails, the
+set-id bits of that file are dropped.  The owners are the numbers of the
+system that wrote the disk, and a set-user-id program of number 0 becomes
+one of this machine's root: use it only on a disk you trust.
+.TP
+.B \-V
+Name each file as it is extracted.
+.SH EXIT STATUS
+0 when everything was extracted (device files aside), 1 when something could
+not be, 2 when the image or the directory could not be opened.
+.SH EXAMPLES
+.nf
+.RS
+extract.filsys rp06\-0.disk root
+extract.filsys \-o 18392 rp06\-0.disk usr
+extract.filsys \-S 2 3b1\-hd.img unixpc
+.RE
+.fi
+.SH SEE ALSO
+.BR mount.filsys (1),
+.BR findfs.filsys (1),
+.BR disklabel.filsys (1),
+.BR filsys (5)
+.SH AUTHOR
+David Walther.

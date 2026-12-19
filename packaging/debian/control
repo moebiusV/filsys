@@ -27,10 +27,11 @@ Description: FUSE driver and utilities for Research Unix filesystem images
  so files can be copied on and off the image for use with a simulator such as
  SIMH pdp11.
  .
- It ships five tools: mount.filsys (the FUSE mount), mkfs.filsys (create a
+ It ships six tools: mount.filsys (the FUSE mount), mkfs.filsys (create a
  filesystem), fsck.filsys (check and repair one), findfs.filsys (locate
- a filesystem superblock on raw media), and disklabel.filsys (print or write
- a disk label: UNIX PC, 2.11BSD, SVR4 VTOC or PC MBR).
+ a filesystem superblock on raw media), disklabel.filsys (print or write
+ a disk label: UNIX PC, 2.11BSD, SVR4 VTOC or PC MBR), and extract.filsys
+ (copy a filesystem out into a directory).
  .
  It understands the on-disk format exactly — middle-endian byte order and the
  kernel's own free-list allocation discipline — so files staged with it are

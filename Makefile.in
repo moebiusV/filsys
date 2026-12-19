@@ -95,7 +95,8 @@ NORMAL_UNINSTALL = :
 PRE_UNINSTALL = :
 POST_UNINSTALL = :
 bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
-	fsck.filsys$(EXEEXT) disklabel.filsys$(EXEEXT)
+	fsck.filsys$(EXEEXT) disklabel.filsys$(EXEEXT) \
+	extract.filsys$(EXEEXT)
 @HAVE_FUSE_TRUE@sbin_PROGRAMS = mount.filsys$(EXEEXT)
 TESTS = test_matrix$(EXEEXT) $(am__append_1) $(am__EXEEXT_2)
 check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) $(am__EXEEXT_2)
@@ -199,6 +200,11 @@ am__disklabel_filsys_SOURCES_DIST = disklabel.filsys.c \
 @HAVE_OPENBSD_DISKLABEL_TRUE@	label_incore_openbsd.$(OBJEXT)
 disklabel_filsys_OBJECTS = $(am_disklabel_filsys_OBJECTS)
 disklabel_filsys_DEPENDENCIES = libfilsys.a
+am_extract_filsys_OBJECTS = extract_filsys-extract.filsys.$(OBJEXT)
+extract_filsys_OBJECTS = $(am_extract_filsys_OBJECTS)
+extract_filsys_DEPENDENCIES = libfilsys.a
+extract_filsys_LINK = $(CCLD) $(extract_filsys_CFLAGS) $(CFLAGS) \
+	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c
 am__dirstamp = $(am__leading_dot)dirstamp
 @ENABLE_FUZZING_TRUE@am_filsys_fuzz_OBJECTS =  \
@@ -284,6 +290,7 @@ DEFAULT_INCLUDES = -I.@am__isrc@
 depcomp = $(SHELL) $(top_srcdir)/build-aux/depcomp
 am__maybe_remake_depfiles = depfiles
 am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
+	./$(DEPDIR)/extract_filsys-extract.filsys.Po \
 	./$(DEPDIR)/findfs_filsys-findfs.filsys.Po \
 	./$(DEPDIR)/fsck_filsys-badblocks_list.Po \
 	./$(DEPDIR)/fsck_filsys-fsck.filsys.Po \
@@ -344,14 +351,14 @@ am__v_CCLD_ = $(am__v_CCLD_@AM_DEFAULT_V@)
 am__v_CCLD_0 = @echo "  CCLD    " $@;
 am__v_CCLD_1 = 
 SOURCES = $(libfilsys_a_SOURCES) $(disklabel_filsys_SOURCES) \
-	$(EXTRA_disklabel_filsys_SOURCES) $(filsys_fuzz_SOURCES) \
-	$(findfs_filsys_SOURCES) $(fsck_filsys_SOURCES) \
-	$(mkfs_filsys_SOURCES) $(mount_filsys_SOURCES) \
-	$(test_fuse_unlink_open_SOURCES) $(test_matrix_SOURCES) \
-	$(test_oracle_SOURCES)
+	$(EXTRA_disklabel_filsys_SOURCES) $(extract_filsys_SOURCES) \
+	$(filsys_fuzz_SOURCES) $(findfs_filsys_SOURCES) \
+	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
+	$(mount_filsys_SOURCES) $(test_fuse_unlink_open_SOURCES) \
+	$(test_matrix_SOURCES) $(test_oracle_SOURCES)
 DIST_SOURCES = $(libfilsys_a_SOURCES) \
 	$(am__disklabel_filsys_SOURCES_DIST) \
-	$(EXTRA_disklabel_filsys_SOURCES) \
+	$(EXTRA_disklabel_filsys_SOURCES) $(extract_filsys_SOURCES) \
 	$(am__filsys_fuzz_SOURCES_DIST) $(findfs_filsys_SOURCES) \
 	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
 	$(am__mount_filsys_SOURCES_DIST) \
@@ -752,6 +759,9 @@ mount_filsys_LDADD = $(FUSE_LIBS) libfilsys.a
 @HAVE_OPENBSD_DISKLABEL_TRUE@disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_openbsd.c
 EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
 disklabel_filsys_LDADD = libfilsys.a
+extract_filsys_SOURCES = extract.filsys.c
+extract_filsys_LDADD = libfilsys.a
+extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 findfs_filsys_SOURCES = findfs.filsys.c
 findfs_filsys_LDADD = libfilsys.a
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
@@ -764,7 +774,7 @@ mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
 fsck_filsys_LDADD = libfilsys.a
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
-dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1
+dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1 extract.filsys.1
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
@@ -791,7 +801,7 @@ test_matrix_LDADD = libfilsys.a
 # building the test must also build those tools.  `make check` already gets them
 # via check-am: all-am, but a bare `make test_matrix && ./test_matrix` (the fast
 # developer-iteration path) would otherwise fail for a missing mkfs/fsck/findfs.
-test_matrix_DEPENDENCIES = libfilsys.a mkfs.filsys fsck.filsys findfs.filsys
+test_matrix_DEPENDENCIES = libfilsys.a mkfs.filsys fsck.filsys findfs.filsys extract.filsys
 test_matrix_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # The slow soak (fault injection, crash-prefix enumeration, property sequences)
@@ -993,6 +1003,10 @@ libfilsys.a: $(libfilsys_a_OBJECTS) $(libfilsys_a_DEPENDENCIES) $(EXTRA_libfilsy
 disklabel.filsys$(EXEEXT): $(disklabel_filsys_OBJECTS) $(disklabel_filsys_DEPENDENCIES) $(EXTRA_disklabel_filsys_DEPENDENCIES) 
 	@rm -f disklabel.filsys$(EXEEXT)
 	$(AM_V_CCLD)$(LINK) $(disklabel_filsys_OBJECTS) $(disklabel_filsys_LDADD) $(LIBS)
+
+extract.filsys$(EXEEXT): $(extract_filsys_OBJECTS) $(extract_filsys_DEPENDENCIES) $(EXTRA_extract_filsys_DEPENDENCIES) 
+	@rm -f extract.filsys$(EXEEXT)
+	$(AM_V_CCLD)$(extract_filsys_LINK) $(extract_filsys_OBJECTS) $(extract_filsys_LDADD) $(LIBS)
 fuzz/$(am__dirstamp):
 	@$(MKDIR_P) fuzz
 	@: >>fuzz/$(am__dirstamp)
@@ -1042,6 +1056,7 @@ distclean-compile:
 	-rm -f *.tab.c
 
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/disklabel.filsys.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/extract_filsys-extract.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/findfs_filsys-findfs.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-badblocks_list.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-fsck.filsys.Po@am__quote@ # am--include-marker
@@ -1400,6 +1415,20 @@ libfilsys_a-unixpc.obj: unixpc.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='unixpc.c' object='libfilsys_a-unixpc.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-unixpc.obj `if test -f 'unixpc.c'; then $(CYGPATH_W) 'unixpc.c'; else $(CYGPATH_W) '$(srcdir)/unixpc.c'; fi`
+
+extract_filsys-extract.filsys.o: extract.filsys.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(extract_filsys_CFLAGS) $(CFLAGS) -MT extract_filsys-extract.filsys.o -MD -MP -MF $(DEPDIR)/extract_filsys-extract.filsys.Tpo -c -o extract_filsys-extract.filsys.o `test -f 'extract.filsys.c' || echo '$(srcdir)/'`extract.filsys.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/extract_filsys-extract.filsys.Tpo $(DEPDIR)/extract_filsys-extract.filsys.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='extract.filsys.c' object='extract_filsys-extract.filsys.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(extract_filsys_CFLAGS) $(CFLAGS) -c -o extract_filsys-extract.filsys.o `test -f 'extract.filsys.c' || echo '$(srcdir)/'`extract.filsys.c
+
+extract_filsys-extract.filsys.obj: extract.filsys.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(extract_filsys_CFLAGS) $(CFLAGS) -MT extract_filsys-extract.filsys.obj -MD -MP -MF $(DEPDIR)/extract_filsys-extract.filsys.Tpo -c -o extract_filsys-extract.filsys.obj `if test -f 'extract.filsys.c'; then $(CYGPATH_W) 'extract.filsys.c'; else $(CYGPATH_W) '$(srcdir)/extract.filsys.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/extract_filsys-extract.filsys.Tpo $(DEPDIR)/extract_filsys-extract.filsys.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='extract.filsys.c' object='extract_filsys-extract.filsys.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(extract_filsys_CFLAGS) $(CFLAGS) -c -o extract_filsys-extract.filsys.obj `if test -f 'extract.filsys.c'; then $(CYGPATH_W) 'extract.filsys.c'; else $(CYGPATH_W) '$(srcdir)/extract.filsys.c'; fi`
 
 fuzz/filsys_fuzz-filsys-fuzz.o: fuzz/filsys-fuzz.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz-filsys-fuzz.o -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Tpo -c -o fuzz/filsys_fuzz-filsys-fuzz.o `test -f 'fuzz/filsys-fuzz.c' || echo '$(srcdir)/'`fuzz/filsys-fuzz.c
@@ -2291,6 +2320,7 @@ clean-am: clean-binPROGRAMS clean-checkPROGRAMS clean-generic \
 distclean: distclean-am
 	-rm -f $(am__CONFIG_DISTCLEAN_FILES)
 	-rm -f ./$(DEPDIR)/disklabel.filsys.Po
+	-rm -f ./$(DEPDIR)/extract_filsys-extract.filsys.Po
 	-rm -f ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-badblocks_list.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po
@@ -2383,6 +2413,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f $(am__CONFIG_DISTCLEAN_FILES)
 	-rm -rf $(top_srcdir)/autom4te.cache
 	-rm -f ./$(DEPDIR)/disklabel.filsys.Po
+	-rm -f ./$(DEPDIR)/extract_filsys-extract.filsys.Po
 	-rm -f ./$(DEPDIR)/findfs_filsys-findfs.filsys.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-badblocks_list.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po

@@ -1,5 +1,6 @@
 @comment $NetBSD$
 bin/disklabel.filsys
+bin/extract.filsys
 bin/findfs.filsys
 bin/fsck.filsys
 bin/mkfs.filsys
@@ -8,6 +9,7 @@ include/filsys/filsys_engine.h
 lib/libfilsys.a
 lib/pkgconfig/filsys.pc
 man/man1/disklabel.filsys.1
+man/man1/extract.filsys.1
 man/man1/findfs.filsys.1
 man/man1/fsck.filsys.1
 man/man1/mkfs.filsys.1

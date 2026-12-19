@@ -1,6 +1,10 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- New program extract.filsys copies a whole filesystem out of an image
+  into a directory, with no mount.
+- mount.filsys -o owners=disk reports the owners stored on the disk, and
+  -o noperm mounts read-only with every file readable.
 - disklabel.filsys -a sets the PC partition table's active partition, or
   none: alone on a disk, or with -t.  A printed label shows it, and
   relabelling an mbr disk keeps it.

@@ -1,5 +1,17 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* extract.filsys.c: report a name whose inode is free, instead of
+	making an empty file (seen on AT&T 3B2 floppies).
+	* test_matrix.c (extract_tests): test it.
+	* extract.filsys.c, extract.filsys.1: new; copy a filesystem out
+	of an image into a directory.
+	* filsys.c, filsys.h (filsys_set_disk_owners): new.
+	* mount.filsys.c: -o owners=disk and -o noperm, both nosuid,nodev.
+	* fuse_core.c (access_ip): compare the owners stat reports; allow
+	all under noperm.
+	* fuse_core.h (fuse_mount_t): add noperm.
+	* mount.filsys.1, README.md, Makefile.am, packaging: list them.
+	* test_matrix.c (extract_tests), test.sh: test them.
 	* disklabel.filsys.c (set_active): new; -a entry|none, alone or with
 	-t.  (print_label): show the active entry and give -a.
 	* filsys_ops.h (filsys_label_t): add active.

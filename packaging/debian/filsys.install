@@ -1,9 +1,11 @@
 usr/bin/disklabel.filsys
+usr/bin/extract.filsys
 usr/bin/findfs.filsys
 usr/bin/fsck.filsys
 usr/bin/mkfs.filsys
 usr/sbin/mount.filsys
 usr/share/man/man1/disklabel.filsys.1
+usr/share/man/man1/extract.filsys.1
 usr/share/man/man1/findfs.filsys.1
 usr/share/man/man1/fsck.filsys.1
 usr/share/man/man1/mkfs.filsys.1
