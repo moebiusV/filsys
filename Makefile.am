@@ -101,6 +101,9 @@ EXTRA_DIST = grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
+	src/linux/README src/linux/Kbuild src/linux/unixfs.h src/linux/unixfs.5 \
+	src/linux/unixfs_super.c src/linux/unixfs_inode.c src/linux/unixfs_kern.c \
+	src/linux/test.sh tools/linux-drop.sh \
 	src/openbsd/sys/unixfs/unixfs.h src/openbsd/sys/unixfs/unixfs_kern.c \
 	src/openbsd/sys/unixfs/unixfs_vfsops.c src/openbsd/sys/unixfs/unixfs_vnops.c \
 	src/openbsd/sbin/mount_unixfs/Makefile \

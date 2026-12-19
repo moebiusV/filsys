@@ -5666,6 +5666,71 @@ static void unixpc_tests(void) {
     unixpc_image_env();
 }
 
+/* A disk of zeroes is no file system: the editions say so, and promptly.
+ * (An isize of 0 once set the free-inode count walking four billion inodes.) */
+static void test_zero_image(void) {
+    static const int eds[] = {
+        FILSYS_PDP7, FILSYS_V1, FILSYS_V6, FILSYS_V7, FILSYS_V8, FILSYS_V9,
+        FILSYS_V10, FILSYS_32V, FILSYS_COHERENT, FILSYS_XENIX, FILSYS_BSD29,
+        FILSYS_BSD211, FILSYS_SYSIII, FILSYS_SVR2, FILSYS_SVR4
+    };
+    char path[] = "test_matrix_zero_XXXXXX";
+    int fd = mkstemp(path);
+    ok("zero image: made", fd >= 0 && ftruncate(fd, 4 << 20) == 0);
+    if (fd < 0)
+        return;
+    close(fd);
+    alarm(30);
+    for (size_t i = 0; i < sizeof(eds) / sizeof(eds[0]); i++) {
+        filsys_t *fs = NULL;
+        int rc = filsys_open(&fs, eds[i], path, 1, 0, 0, 0, NULL);
+        char what[48];
+        snprintf(what, sizeof(what), "zero image: edition %d refuses", eds[i]);
+        /* PDP-7 has no geometry in a superblock to find wrong: it only has
+         * to come back. */
+        ok(what, rc != 0 || eds[i] == FILSYS_PDP7);
+        if (rc == 0)
+            filsys_close(fs);
+    }
+    alarm(0);
+    unlink(path);
+}
+
+/* A volume with device nodes is still recognised: their numbers, which lie
+ * where block addresses do, are not taken for blocks outside the data area. */
+static void test_detect_devices(void) {
+    static const int eds[] = { FILSYS_V8, FILSYS_V10 };
+    const char *img = "test_matrix_devices.img";
+    for (size_t i = 0; i < sizeof(eds) / sizeof(eds[0]); i++) {
+        filsys_t *fs = NULL;
+        int made = mkfs_image(eds[i], img, 2000, NULL) == 0 &&
+                   filsys_open(&fs, eds[i], img, 0, 0, 0, 0, NULL) == 0;
+        ok("detect with devices: made", made);
+        if (!made)
+            continue;
+        /* Numbers below the first data block and above the last. */
+        ok("detect with devices: mknod",
+           filsys_mknod(fs, "/b", S_IFBLK | 0644, 0x0003, 0, 0) == 0 &&
+           filsys_mknod(fs, "/c", S_IFCHR | 0644, 0xfffe, 0, 0) == 0);
+        filsys_close(fs);
+        fs = NULL;
+        ok("detect with devices: still recognised",
+           filsys_open(&fs, eds[i], img, 1, 0, 0, 0, NULL) == 0);
+        int fd = open(img, O_RDONLY);
+        filsys_detect_t det;
+        const char *why = NULL;
+        uint64_t size = 0;
+        ok("detect with devices: detector",
+           fd >= 0 && filsys_dev_size(fd, &size) == 0 &&
+           filsys_detect(&det, fd, 0, size, eds[i], &why) == 0);
+        if (fd >= 0)
+            close(fd);
+        if (fs)
+            filsys_close(fs);
+        unlink(img);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -5676,6 +5741,8 @@ int main(void) {
     int slow = slow_env && slow_env[0] && strcmp(slow_env, "0") != 0;
     g_only = getenv("FILSYS_ONLY");
     g_mut  = getenv("FILSYS_MUT");
+    test_zero_image();
+    test_detect_devices();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

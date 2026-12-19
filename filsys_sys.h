@@ -12,8 +12,8 @@
  * (filsys_engine.h).
  *
  * A kernel has those few things under other names, so the one test below
- * picks the OpenBSD kernel's headers when _KERNEL is defined (the kernel's
- * own build defines it) and libc's otherwise.  It is the engine's only
+ * picks the OpenBSD kernel's headers when _KERNEL is defined, Linux's when
+ * __KERNEL__ is (each kernel's own build defines it) and libc's otherwise.  It is the engine's only
  * conditional include (docs/openbsd-native-fs/).
  *
  * SPDX-License-Identifier: ISC */
@@ -26,6 +26,19 @@
 #include <sys/errno.h>
 #include <sys/stat.h>       /* S_IF* */
 #include <sys/stdint.h>     /* the fixed-width types and their limits */
+#elif defined(__KERNEL__)
+#include <linux/errno.h>
+#include <linux/kernel.h>   /* snprintf */
+#include <linux/limits.h>
+#include <linux/stat.h>     /* S_IF* */
+#include <linux/string.h>
+#include <linux/types.h>    /* the fixed-width types, uid_t, off_t, NULL */
+/* libc's names for limits Linux calls by others. */
+enum { INT16_MAX = S16_MAX };
+static const uint32_t UINT32_MAX = U32_MAX;
+/* The Linux frontend's: fsck's messages, to the kernel's log. */
+__printf(1, 2) int printf(const char *fmt, ...);
+int puts(const char *str);
 #else
 #include <errno.h>
 #include <stddef.h>

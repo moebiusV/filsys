@@ -1,0 +1,10 @@
+# unixfs: the Linux kernel driver for the file systems filsys reads.  The
+# engine is filsys's own (MANIFEST.kernel), copied into engine/ beside this
+# file by tools/linux-drop.sh.
+# SPDX-License-Identifier: ISC
+obj-m += unixfs.o
+
+engine := $(patsubst %.c,engine/%.o,$(filter %.c,$(shell grep -v '^\#' $(src)/engine/MANIFEST.kernel)))
+unixfs-y := unixfs_super.o unixfs_inode.o unixfs_kern.o $(engine)
+
+ccflags-y += -I$(src)/engine

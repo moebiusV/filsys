@@ -1,5 +1,12 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* v7fs.c (v7fs_open_buf): count free inodes after the geometry checks;
+	a zeroed superblock hung the open.
+	* v7fs.c (probe_v8_ilist_ok): a device inode holds no block addresses;
+	V8-V10 volumes with device nodes were not recognised.
+	* v7fs.c, filsys_sys.h: what the engine needs to build in Linux.
+	* src/linux, tools/linux-drop.sh: new, a read-only Linux driver.
+	* test_matrix.c: tests for the two fixes.
 	* test.sh (fs_umount): wait until the mount is gone.
 	* src/openbsd (unixfs): read-write (phase 2): every mutating vnode
 	operation, a transport that writes, vfs_sync, mount -u both ways.

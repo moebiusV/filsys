@@ -129,26 +129,6 @@ static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
      * out of bounds. */
     if (fs->fl.nfree > fs->desc.nicfree || fs->fl.ninode > fs->desc.nicinod)
         return open_fail(fs, -EINVAL);
-    /* s_tfree/s_tinode carry the true free-space totals (v7fs_makefree writes
-     * them); the 50/100-entry caches are only the in-core spill.  Read them so
-     * statfs can report real free space rather than the cache depth.  V6 has no
-     * such fields, so its totals are recomputed from the free list + i-list.
-     * The V8-family codec already read them. */
-    if (fs->desc.sb_decode)
-        ;   /* totals already read by v8_sb_decode */
-    else if (fs->desc.isize_count)
-        v6_count_free(fs, &fs->fl.tfree, &fs->fl.tinode);
-    else if ((!fs->desc.pack4 || fs->desc.magic) && !v7_icheck_edition(fs)) {
-        int toff = sb_tfree_off(fs->desc.pack4, fs->desc.nicfree, fs->desc.has_dinfo);
-        fs->fl.tfree  = fs->desc.bo->get32(sb + toff);
-        fs->fl.tinode = fs->desc.bo->get16(sb + toff + 4);
-    } else {
-        /* V7, 32V and System III: the s_tfree/s_tinode words are there but no
-         * kernel of theirs keeps them (only icheck -s and mkfs write them, OB-9),
-         * so statfs would report a stale total; recompute them from the free list
-         * and i-list -- exactly what the V6 branch above does for its layout. */
-        v7_count_free(fs, &fs->fl.tfree, &fs->fl.tinode);
-    }
     if (v7_icheck_edition(fs)) {
         fs->m = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10);
         fs->n = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12);
@@ -174,7 +154,7 @@ static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
      * 512-byte kind, so it is refused rather than misread. */
     if (fs->desc.magic == V7_XEN_MAGIC && !fs->desc.ignore_magic &&
         fs->desc.bo->get32(sb + fs->desc.magic_off + 4) == 1)
-        return open_fail(fs, -ENOTSUP);
+        return open_fail(fs, -EOPNOTSUPP);
 
     /* Reject a superblock that claims more disk than the image file actually
      * holds, one with no data area, or an i-list too small to subtract 2 from
@@ -192,6 +172,30 @@ static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
         (fs->io_state ? end > limit : !filsys_fits_image(end, limit)) ||
         fs->fsize <= v7_data_first(fs))
         return open_fail(fs, -EINVAL);
+
+    /* This comes after the geometry checks: counting walks the i-list, and an
+     * isize of 0 or 1 makes that a walk of four billion inodes.
+     *
+     * s_tfree/s_tinode carry the true free-space totals (v7fs_makefree writes
+     * them); the 50/100-entry caches are only the in-core spill.  Read them so
+     * statfs can report real free space rather than the cache depth.  V6 has no
+     * such fields, so its totals are recomputed from the free list + i-list.
+     * The V8-family codec already read them. */
+    if (fs->desc.sb_decode)
+        ;   /* totals already read by v8_sb_decode */
+    else if (fs->desc.isize_count)
+        v6_count_free(fs, &fs->fl.tfree, &fs->fl.tinode);
+    else if ((!fs->desc.pack4 || fs->desc.magic) && !v7_icheck_edition(fs)) {
+        int toff = sb_tfree_off(fs->desc.pack4, fs->desc.nicfree, fs->desc.has_dinfo);
+        fs->fl.tfree  = fs->desc.bo->get32(sb + toff);
+        fs->fl.tinode = fs->desc.bo->get16(sb + toff + 4);
+    } else {
+        /* V7, 32V and System III: the s_tfree/s_tinode words are there but no
+         * kernel of theirs keeps them (only icheck -s and mkfs write them, OB-9),
+         * so statfs would report a stale total; recompute them from the free list
+         * and i-list -- exactly what the V6 branch above does for its layout. */
+        v7_count_free(fs, &fs->fl.tfree, &fs->fl.tinode);
+    }
     if (!fs->io_state)
         fs->imgsize = end > rawsize ? end : rawsize;
     return 0;
@@ -774,7 +778,10 @@ static int probe_v8_ilist_ok_buf(filsys_edition_t *fmt, const filsys_io_t *io,
             if (ino > maxino)
                 break;
             const uint8_t *ib = blk + s * 64;
-            if (g16(ib + 0) == 0)
+            uint16_t type = g16(ib + 0) & 0170000;
+            /* A device (020000, 060000; multiplexed 030000, 070000) keeps
+             * its number where the others keep block addresses. */
+            if (g16(ib + 0) == 0 || (type & 0020000))
                 continue;
             for (int i = 0; i < 13; i++) {
                 uint32_t a = g24(ib + 12 + 3 * i);

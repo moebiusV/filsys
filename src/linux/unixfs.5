@@ -1,0 +1,38 @@
+.\" SPDX-License-Identifier: ISC
+.Dd December 19, 2026
+.Dt UNIXFS 5
+.Os
+.Sh NAME
+.Nm unixfs
+.Nd Research and early UNIX file systems in the Linux kernel
+.Sh SYNOPSIS
+.Nm mount
+.Fl t Cm unixfs
+.Fl o Cm edition Ns = Ns Ar edition Ns Op Cm ,arch Ns = Ns Ar name
+.Ar device directory
+.Sh DESCRIPTION
+The
+.Nm
+module mounts, read-only, a disk of one of the early UNIX file systems.
+A mount without
+.Cm ro
+is made read-only, and it cannot be remounted read-write.
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Cm edition Ns = Ns Ar edition
+Required:
+.Cm v6 , v7 , vax32 , sysiii , sysvr2 , sysvr4 , bsd29 , bsd211 , v8 , v9 , v10 , coherent
+or
+.Cm xenix .
+.It Cm arch Ns = Ns Ar name
+The processor whose byte order the disk has, where the superblock does not
+say, as for
+.Xr mount.filsys 1 .
+.El
+.Sh CAVEATS
+Files cannot be mapped into memory, so programs cannot be run from the disk.
+Device files are shown and cannot be opened.
+.Sh SEE ALSO
+.Xr mount 8 ,
+.Xr mount.filsys 1 ,
+.Xr filsys 5
