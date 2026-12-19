@@ -1,6 +1,18 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- disklabel.filsys -a sets the PC partition table's active partition, or
+  none: alone on a disk, or with -t.  A printed label shows it, and
+  relabelling an mbr disk keeps it.
+- disklabel.filsys refuses a geometry or MBR type its label cannot hold,
+  and findfs.filsys scans images of 2 TiB and over to the end.
+- mkfs.filsys refuses a number it cannot take whole (10k, 5000000000,
+  -m 65536) instead of cutting it short.
+- disklabel.filsys -t that fails leaves no new file and no longer image;
+  negative and overflowing -s and -g numbers are refused.
+- A damaged free-list chain block no longer makes the allocator read past
+  its cache, and a 2.11BSD directory with a huge size is an I/O error, not a
+  huge allocation.
 - The engine mounts on a transport the caller supplies, with no file:
   filsys_open_io (filsys_ops.h, not the installed API) takes the
   transport, its state and its size, opens no file, takes no lock and

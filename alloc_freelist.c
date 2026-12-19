@@ -29,8 +29,15 @@ static int v7fs_balloc_buf(filsys_edition_t *fs, uint32_t *bno, uint8_t *buf, ui
         /* Just popped the bottom of the stack: it is a free-list block. */
         if (v7fs_read_block(fs, blk, buf))
             return -EIO;
-        fs->fl.nfree = fs->desc.df_nfree_wid == 4 ? fs->desc.bo->get32(buf + 0)
-                                             : fs->desc.bo->get16(buf + 0);
+        uint32_t count = fs->desc.df_nfree_wid == 4 ? fs->desc.bo->get32(buf + 0)
+                                                 : fs->desc.bo->get16(buf + 0);
+        if (count > fs->desc.nicfree) {
+            /* A damaged chain block: free[] holds nicfree entries.  blk
+             * stays on the list, so nothing of the chain is lost. */
+            fs->fl.nfree = 1;
+            return -EIO;
+        }
+        fs->fl.nfree = (uint16_t)count;
         for (int i = 0; i < fs->desc.nicfree; i++)
             fs->fl.free[i] = v7_get_daddr(fs, buf + v7_chain_free_off(fs) + fs->desc.daddr_wid * i);
         /* blk was the on-disk chain head; its contents (the next segment) are
@@ -428,7 +435,7 @@ static void v7_walk_free_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
     uint8_t *seen = filsys_alloc(FILSYS_AL_SCRATCH, f->fsize ? f->fsize : 1, 1);
     if (!seen)
         return;
-    uint16_t n = f->fl.nfree;
+    uint32_t n = f->fl.nfree;
     copy_cache(cur, V8_NICFREE_LARGE, f);
     uint32_t guard = 0;
     while (n > 0) {

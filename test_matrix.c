@@ -23,6 +23,7 @@
 #include "unixpc_iv.h"
 #include "instrument.h"
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2405,6 +2406,175 @@ static void range_check_test(void) {
 
     fs.imgsize = 0;   /* unknown size (mkfs/detect): unchecked */
     ok("range: unknown size is unchecked", filsys_check_range(&fs, UINT64_MAX, 512) == 0);
+}
+
+/* On-disk numbers that size an array or an allocation are checked: the count
+ * in a free-list chain block, and a 2.11BSD directory's size. */
+static void damaged_count_tests(void) {
+    const char *img = "test_matrix_count.img";
+    filsys_edition_t fs = {0};
+    fs.desc = filsys_getformat(FILSYS_V7);
+    fs.fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    fs.io = &filsys_io_file;
+    fs.isize = 10;
+    fs.fsize = 100;
+    uint32_t *cache = calloc(fs.desc.nicfree, sizeof *cache);
+    uint8_t blk[512];
+    memset(blk, 0xff, sizeof blk);
+    if (fs.fd < 0 || !cache || pwrite(fs.fd, blk, sizeof blk, 50 * 512) != 512) {
+        ok("damaged chain block: setup", 0);
+    } else {
+        fs.fl.free = cache;
+        fs.fl.free[0] = 50;
+        fs.fl.nfree = 1;
+        uint32_t bno = 0;
+        ok("damaged chain block: allocation is -EIO and the list is left as it was",
+           v7fs_balloc(&fs, &bno) == -EIO && fs.fl.nfree == 1 && fs.fl.free[0] == 50);
+    }
+    if (fs.fd >= 0)
+        close(fs.fd);
+    free(cache);
+    unlink(img);
+
+    filsys_edition_t bsd = {0};
+    bsd.desc = filsys_getformat(FILSYS_BSD211);
+    bsd.fsize = 100;
+    v7_inode_t ip = {0};
+    ip.size = 0x7fffffff;
+    uint32_t ino;
+    ok("bsd211: a directory larger than its filesystem is -EIO",
+       bsd211_dir_lookup(&bsd, &ip, "x", &ino) == -EIO);
+}
+
+/* disklabel.filsys refuses what it cannot write, and leaves the disk as it
+ * found it: no new file, no longer image. */
+static void disklabel_refusal_tests(void) {
+    const char *img = "test_matrix_refuse.img";
+    static const char *const args[] = {
+        "-t nosuch -g 100/4/17",
+        "-t mbr -g 100/4/17 -s 1:999999:10",
+        "-t mbr -g 100/4/17 -s 1:-1",
+        "-t mbr -g 100/4/17 -s 1:63:18446744073709551615c",
+        "-t mbr -g -1/4/17 -s 1:63",
+        "-t mbr -g 4294967295/65536/65536 -s 1:63",
+        "-t mbr -g 100/4/17 -s 1:63:1000:256",
+        "-t mbr -g 100/4/17 -s 1:63:1000:5",
+        "-t bsd211 -g 70000/4/17 -s 0:0:1000",
+        "-t bsd211 -g 100/300/300 -s 0:0:1000",
+    };
+    char cmd[256], out[1024], what[160];
+    struct stat st;
+    for (size_t k = 0; k < sizeof args / sizeof args[0]; k++) {
+        unlink(img);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys %s %s 2>&1; echo rc=$?", args[k], img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "disklabel %s: refused, no file left", args[k]);
+        ok(what, strstr(out, "rc=1") && stat(img, &st) != 0);
+    }
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    int made = fd >= 0 && ftruncate(fd, 4096) == 0;
+    if (fd >= 0)
+        close(fd);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t unixpc -g 100/4/17 -s 1:3 %s 2>&1; echo rc=$?",
+             img);
+    tool_out(cmd, out, sizeof out);
+    ok("disklabel -t unixpc refused: the image keeps its length",
+       made && strstr(out, "rc=1") && stat(img, &st) == 0 && st.st_size == 4096);
+    unlink(img);
+}
+
+/* mkfs.filsys takes a number whole or not at all. */
+static void mkfs_number_tests(void) {
+    const char *img = "test_matrix_num.img";
+    static const char *const args[] = {
+        "%s 5000000000", "%s 10k", "-- %s -1", "-m 65536 %s 2000", "-n x %s 2000",
+        "-o 18446744073709551615 %s 2000", "-B 4294967808 %s 2000",
+    };
+    char tail[128], cmd[256], out[1024], what[160];
+    struct stat st;
+    for (size_t k = 0; k < sizeof args / sizeof args[0]; k++) {
+        unlink(img);
+        snprintf(tail, sizeof tail, args[k], img);
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 2>&1; echo rc=$?", tail);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "mkfs %s: refused, no file made", tail);
+        ok(what, strstr(out, "rc=1") && strstr(out, "bad ") && stat(img, &st) != 0);
+    }
+    unlink(img);
+}
+
+/* The four boot flags of an image's MBR, as a bit mask of the set entries. */
+static int active_mask(const char *img) {
+    uint8_t s[512];
+    int fd = open(img, O_RDONLY), mask = -1;
+    if (fd >= 0 && pread(fd, s, 512, 0) == 512) {
+        mask = 0;
+        for (int i = 0; i < 4; i++)
+            if (s[446 + 16 * i] == 0x80)
+                mask |= 1 << i;
+    }
+    if (fd >= 0)
+        close(fd);
+    return mask;
+}
+
+/* tool_out of a command made from a format. */
+__attribute__((format(printf, 3, 4)))
+static void run_fmt(char *out, size_t n, const char *fmt, ...) {
+    char cmd[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(cmd, sizeof cmd, fmt, ap);
+    va_end(ap);
+    tool_out(cmd, out, n);
+}
+
+/* disklabel.filsys -a: the MBR's active partition. */
+static void active_partition_tests(void) {
+    const char *img = "test_matrix_active.img", *copy = "test_matrix_active.cpy";
+    char out[2048];
+    const char *table = "-g 100/4/17 -s 1:63:1000 -s 2:1063:1000";
+    unlink(img);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr -a 2 %s %s 2>&1; echo rc=$?", table, img);
+    ok("-a 2 with -t mbr", strstr(out, "rc=0") && active_mask(img) == 2 &&
+       strstr(out, "active: MBR entry 2") && strstr(out, "-t mbr -a 2 "));
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr %s %s 2>&1; echo rc=$?", table, img);
+    ok("a relabel without -a keeps the active entry",
+       strstr(out, "rc=0") && active_mask(img) == 2);
+    run_fmt(out, sizeof out, "cp %s %s; ./disklabel.filsys -a 1 %s >/dev/null 2>&1; echo rc=$?; "
+        "cmp -l %s %s | wc -l", img, copy, img, copy, img);
+    ok("-a 1 alone changes the two flag bytes and nothing else",
+       strstr(out, "rc=0") && strstr(out, "\n2\n") && active_mask(img) == 1);
+    run_fmt(out, sizeof out, "./disklabel.filsys -a none %s 2>&1; echo rc=$?", img);
+    ok("-a none", strstr(out, "rc=0") && active_mask(img) == 0 && strstr(out, "active: none") &&
+       strstr(out, "-t mbr -a none "));
+    run_fmt(out, sizeof out, "./disklabel.filsys -a 3 %s 2>&1; echo rc=$?", img);
+    ok("-a of an empty entry is refused", strstr(out, "rc=1") && active_mask(img) == 0);
+    run_fmt(out, sizeof out, "./disklabel.filsys -a 5 %s 2>&1; echo rc=$?", img);
+    ok("-a 5 is refused", strstr(out, "rc=1") != NULL);
+    unlink(img);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr -a 3 %s %s 2>&1; echo rc=$?", table, img);
+    ok("-t with -a of no slice is refused, no file left",
+       strstr(out, "rc=1") && access(img, F_OK) != 0);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t smi -a 1 -g 100/4/17 %s 2>&1; echo rc=$?", img);
+    ok("-a on a label with no MBR is refused", strstr(out, "no active partition") &&
+       strstr(out, "rc=1") && access(img, F_OK) != 0);
+    static const char *const nested[] = { "vtoc", "solaris", "freebsd", "openbsd", "netbsd",
+                                          "dragonfly" };
+    for (size_t k = 0; k < sizeof nested / sizeof nested[0]; k++) {
+        char what[96];
+        unlink(img);
+        run_fmt(out, sizeof out, "./disklabel.filsys -t %s -g 100/4/17 %s 2>&1; echo rc=$?", nested[k], img);
+        int made = strstr(out, "rc=0") && active_mask(img) == 1;
+        run_fmt(out, sizeof out, "./disklabel.filsys -t %s -a none -g 100/4/17 %s 2>&1; echo rc=$?", nested[k], img);
+        int off = strstr(out, "rc=0") && active_mask(img) == 0 && strstr(out, "-a none ");
+        run_fmt(out, sizeof out, "./disklabel.filsys -a 1 %s 2>&1; echo rc=$?", img);
+        snprintf(what, sizeof what, "%s: active by default, -a none, -a 1", nested[k]);
+        ok(what, made && off && strstr(out, "rc=0") && active_mask(img) == 1 &&
+           strstr(out, "active: MBR entry 1"));
+    }
+    unlink(img);
+    unlink(copy);
 }
 
 /* A repair prompt with end-of-input stdin (a non-tty, e.g. /dev/null or a
@@ -5320,6 +5490,10 @@ int main(void) {
         durability_test();
         instrument_test();
         range_check_test();
+        damaged_count_tests();
+        disklabel_refusal_tests();
+        mkfs_number_tests();
+        active_partition_tests();
         dir_hole_test();
         readdir_randomized();
         rename_semantics();

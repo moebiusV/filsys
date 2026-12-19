@@ -169,6 +169,19 @@ static int parse_geom(const char *spec, filsys_geom_t *g, const char **errmsg)
     return 0;
 }
 
+/* A whole number (decimal, 0x hex or 0 octal) up to `max`, or exit: a size
+ * cut short or half read would make another filesystem than the one asked. */
+static uint64_t number(const char *what, const char *s, uint64_t max) {
+    char *end = NULL;
+    errno = 0;
+    unsigned long long v = *s >= '0' && *s <= '9' ? strtoull(s, &end, 0) : 0;
+    if (!end || *end || errno || v > max) {
+        fprintf(stderr, "mkfs.filsys: bad %s '%s'\n", what, s);
+        exit(1);
+    }
+    return v;
+}
+
 int main(int argc, char **argv)
 {
     const char *path;
@@ -195,7 +208,10 @@ int main(int argc, char **argv)
             if (edition < 0)
                 return 1;
             break;
-        case 'o': offblock = strtoull(optarg, NULL, 0); off_set = 1; break;
+        case 'o':
+            offblock = number("offset", optarg, INT64_MAX / V7_MAXBSIZE);
+            off_set = 1;
+            break;
         case 'L': label = optarg; break;
         case 'S': {
             char *end = NULL;
@@ -208,11 +224,11 @@ int main(int argc, char **argv)
             break;
         }
         case 'b': bootfile = optarg; break;
-        case 'm': m = (uint16_t)strtoul(optarg, NULL, 0); break;
-        case 'n': n = (uint16_t)strtoul(optarg, NULL, 0); break;
+        case 'm': m = (uint16_t)number("-m", optarg, UINT16_MAX); break;
+        case 'n': n = (uint16_t)number("-n", optarg, UINT16_MAX); break;
         case 'P': packing = optarg; break;
         case 'a': arch = optarg; break;
-        case 'B': user_bsize = (uint32_t)strtoul(optarg, NULL, 0); break;
+        case 'B': user_bsize = (uint32_t)number("block size", optarg, UINT32_MAX); break;
         case 'g': geom_spec = optarg; break;
         case 'l': badfile = optarg; break;
         case 'c': scan = 1; break;
@@ -236,7 +252,7 @@ int main(int argc, char **argv)
     if (badfile && badblocks_list_parse(badfile, &bad))
         return 1;
     if (optind + 1 < argc)
-        blocks = (uint32_t)strtoul(argv[optind + 1], NULL, 0);
+        blocks = (uint32_t)number("block count", argv[optind + 1], UINT32_MAX);
 
     filsys_desc_t fmt = filsys_getformat(edition);
 

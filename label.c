@@ -101,6 +101,7 @@ static int mbr_read(filsys_edition_t *fs, uint8_t sec[SECT], filsys_label_t *t,
     disk /= SECT;
     memset(t, 0, sizeof *t);
     *unix_entry = -1;
+    t->active = -1;
     for (int i = 0; i < 4; i++) {
         const uint8_t *e = sec + 446 + 16 * i;
         uint8_t boot = e[0], type = e[4];
@@ -120,6 +121,8 @@ static int mbr_read(filsys_edition_t *fs, uint8_t sec[SECT], filsys_label_t *t,
         t->start[i + 1] = rel;
         t->size[i + 1] = num;
         t->type[i + 1] = type;
+        if (boot == 0x80 && t->active < 0)
+            t->active = i + 1;
         /* SVR4's hd.c uses the active UNIX partition (systid 99). */
         if (type == 99 && (*unix_entry < 0 || boot == 0x80))
             *unix_entry = i + 1;
@@ -128,6 +131,14 @@ static int mbr_read(filsys_edition_t *fs, uint8_t sec[SECT], filsys_label_t *t,
         return -ENOENT;
     protect(t, 0, 1);
     return 0;
+}
+
+/* The active entry of the MBR around a label, or 0 when there is no MBR. */
+static int mbr_active(filsys_edition_t *fs) {
+    uint8_t sec[SECT];
+    filsys_label_t m;
+    int ux;
+    return mbr_read(fs, sec, &m, &ux) ? 0 : m.active;
 }
 
 static int mbr_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
@@ -175,8 +186,8 @@ static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
         int seen = 0;
         for (unsigned k = 0; k < n; k++)
             seen |= bo_get32le(a + 1036 + 4 * k) == b;
-        if (!seen && remap_add(t, b, 1, sbase + n))
-            return lfail(why, "VTOC: too many alternates", -EINVAL);
+        if (!seen && ((uint64_t)sbase + n > UINT32_MAX || remap_add(t, b, 1, sbase + n)))
+            return lfail(why, "VTOC: too many alternates, or one past the disk", -EINVAL);
     }
     for (unsigned n = 0; n < tused; n++) {
         uint32_t tr = bo_get32le(a + 16 + 4 * n);
@@ -191,8 +202,12 @@ static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
             uint32_t b = bo_get32le(a + 1036 + 4 * k);
             skip |= b != 0xffffffffu && b / nsecs == tr;
         }
-        if (!skip && remap_add(t, tr * nsecs, nsecs, tbase + n * nsecs))
-            return lfail(why, "VTOC: too many alternates", -EINVAL);
+        if (skip)
+            continue;
+        uint64_t bad = (uint64_t)tr * nsecs, alt = tbase + (uint64_t)n * nsecs;
+        if (bad > UINT32_MAX || alt > UINT32_MAX ||
+            remap_add(t, (uint32_t)bad, nsecs, (uint32_t)alt))
+            return lfail(why, "VTOC: too many alternates, or one past the disk", -EINVAL);
     }
     t->remap_mask = ~1;
     return remap_finish(t, disk / SECT, why);
@@ -231,6 +246,7 @@ static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why)
         t->size[i] = size;
         t->type[i] = bo_get16le(e);
     }
+    t->active = m.active;
     t->cyls = bo_get32le(pd + 24);
     t->heads = bo_get32le(pd + 28);
     t->sects = bo_get32le(pd + 32);
@@ -475,6 +491,7 @@ static int solaris_table(filsys_edition_t *fs, filsys_label_t *t, const char **w
         t->size[i] = size;
         t->type[i] = bo_get16le(e);
     }
+    t->active = mbr_active(fs);
     t->cyls = bo_get32le(l + 460);
     t->heads = bo_get32le(l + 468);
     t->sects = bo_get32le(l + 472);
@@ -560,6 +577,7 @@ static int bsd_in_mbr(filsys_edition_t *fs, filsys_label_t *t, const uint8_t *ty
             t->start[i] = base + t->start[i] - rel;
         }
     }
+    t->active = mbr_active(fs);
     t->base = base;
     t->basesize = bsize;
     t->at = (base + 1) * SECT;
@@ -672,6 +690,7 @@ static int dragonfly_table(filsys_edition_t *fs, filsys_label_t *t, const char *
     t->base = base;
     t->basesize = bsize;
     t->at = base * SECT + 512;
+    t->active = base ? mbr_active(fs) : 0;
     if (base)
         protect(t, 0, 1);
     protect(t, base + 1, (DL64_LEN - 512 + SECT - 1) / SECT);
@@ -859,6 +878,10 @@ static int named_kind(const char *name) {
 
 static const char *const bad_kind = "unknown disk label kind (unixpc, smi, bsd211, "
     "vtoc, solaris, freebsd, dragonfly, openbsd, netbsd, bsd, mbr or none)";
+
+int filsys_label_kind_known(const char *name) {
+    return named_kind(name) >= 0;
+}
 
 /* The kind whose label is on the image, with its slice mask; -ENOENT if none.
  * A kind the user named (fs->label) is the only one read: autodetection is
@@ -1337,12 +1360,30 @@ static int check32(const filsys_label_t *t, int n, const char **why) {
     return 0;
 }
 
+/* The label of kind `table` already on fd, if any, into *old.  0 if there
+ * is one. */
+static int existing(int fd, int (*table)(filsys_edition_t *, filsys_label_t *, const char **),
+                    filsys_label_t *old) {
+    filsys_edition_t ed;
+    memset(&ed, 0, sizeof ed);
+    ed.fd = fd;
+    ed.io = &filsys_io_file;
+    const char *w = NULL;
+    return table(&ed, old, &w);
+}
+
 static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
     if (t->mask & 1)
         return lfail(why, "MBR slices are 1 to 4", -EINVAL);
     for (int i = 1; i <= 4; i++)
         if ((t->mask & (1 << i)) && t->start[i] == 0)
             return lfail(why, "an MBR slice cannot start at sector 0", -EINVAL);
+    for (int i = 1; i <= 4; i++) {
+        unsigned type = (t->mask & (1 << i)) ? t->type[i] : 0;
+        if (type > 0xff || type == 0x05 || type == 0x0f || type == 0x85)
+            return lfail(why, "an MBR type is one byte, and not an extended partition's "
+                         "(5, 0x0f, 0x85)", -EINVAL);
+    }
     int rc = resolve(t, disk, 5, why);
     if (rc || (rc = check32(t, 5, why)))
         return rc;
@@ -1352,6 +1393,15 @@ static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why)
                 t->start[i] < t->start[j] + t->size[j] &&
                 t->start[j] < t->start[i] + t->size[i])
                 return lfail(why, "MBR slices overlap", -EINVAL);
+    /* Not given: the active entry on the disk stays, if the table keeps it. */
+    int active = t->active;
+    if (active > 0 && !(t->mask & (1 << active)))
+        return lfail(why, "the active partition is not one of the slices", -EINVAL);
+    if (!active) {
+        filsys_label_t old;
+        if (existing(fd, mbr_table, &old) == 0 && old.active > 0)
+            active = old.active;
+    }
     uint8_t sec[SECT];
     read0(fd, sec);
     if ((rc = mbr_boot(t, sec, why)))
@@ -1359,7 +1409,7 @@ static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     memset(sec + 446, 0, 64);
     for (int i = 1; i <= 4; i++)
         if (t->mask & (1 << i))
-            mbr_entry(sec + 446 + 16 * (i - 1), t, 0,
+            mbr_entry(sec + 446 + 16 * (i - 1), t, i == active ? 0x80 : 0,
                       (uint8_t)(t->type[i] ? t->type[i] : 99), t->start[i], t->size[i]);
     bo_put16le(sec + 510, 0xAA55);
     return wr(fd, sec, SECT, 0);
@@ -1395,12 +1445,14 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
             return lfail(why, "a VTOC slice lies outside slice 0", -EINVAL);
         nparts = i + 1;
     }
+    if (t->active > 1)
+        return lfail(why, "a VTOC disk's MBR has one partition, entry 1", -EINVAL);
     uint8_t mbr[SECT];
     read0(fd, mbr);
     if ((rc = mbr_boot(t, mbr, why)))
         return rc;
     memset(mbr + 446, 0, 64);
-    mbr_entry(mbr + 446, t, 0x80, 99, base, t->size[0]);
+    mbr_entry(mbr + 446, t, t->active < 0 ? 0 : 0x80, 99, base, t->size[0]);
     bo_put16le(mbr + 510, 0xAA55);
 
     uint8_t pd[SECT];
@@ -1434,6 +1486,10 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
 
 /* Sector 1, as a PDP-11 stores it. */
 static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    /* d_nsectors, d_ntracks, d_ncylinders and d_secpercyl are 16-bit words. */
+    if (t->cyls > 0xffff || t->heads > 0xffff || t->sects > 0xffff ||
+        (uint64_t)t->heads * t->sects > 0xffff)
+        return lfail(why, "the 2.11BSD label cannot hold this geometry", -EINVAL);
     int rc = resolve(t, disk, 8, why);
     if (rc || (rc = check32(t, 8, why)))
         return rc;
@@ -1498,18 +1554,6 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
 
 /* ---- writing the SMI, Solaris, BSD and DragonFly labels ---------------- */
 
-/* The label of kind `table` already on fd, if any, into *old.  0 if there
- * is one. */
-static int existing(int fd, int (*table)(filsys_edition_t *, filsys_label_t *, const char **),
-                    filsys_label_t *old) {
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
-    const char *w = NULL;
-    return table(&ed, old, &w);
-}
-
 /* The MBR partition a nested label lives in: slice `whole` when the
  * command gives it, else the old label's, else the MBR's partition of one of
  * `types` already there (a label is written into it), else from the second
@@ -1538,9 +1582,20 @@ static int host_part(int fd, const uint8_t *types, filsys_label_t *t,
     return 0;
 }
 
+/* The four active flags: entry `active` (1 to 4) alone, or none (-1). */
+static int set_active(uint8_t sec[SECT], int active, const char **why) {
+    if (active > 0 && !sec[446 + 16 * (active - 1) + 4])
+        return lfail(why, "the active partition's MBR entry is empty", -EINVAL);
+    for (int i = 0; i < 4; i++)
+        sec[446 + 16 * i] = i + 1 == active ? 0x80 : 0;
+    return 0;
+}
+
 /* Sector 0 as an MBR whose partition of system id `type` is [base, size):
  * the old entry of that type (or the first free one) is replaced, entries
- * that do not overlap it are kept, the boot code is kept or replaced by -b. */
+ * that do not overlap it are kept, the boot code is kept or replaced by -b.
+ * t->active says which entry is active; not given, ours is, or the flags
+ * stay when the entry is already there. */
 static int mbr_put(int fd, const filsys_label_t *t, uint8_t type, uint64_t base,
                    uint64_t size, const char **why) {
     uint8_t sec[SECT];
@@ -1553,8 +1608,11 @@ static int mbr_put(int fd, const filsys_label_t *t, uint8_t type, uint64_t base,
      * and the active flags are the disk's own business). */
     for (int i = 0; i < 4 && valid; i++) {
         const uint8_t *e = sec + 446 + 16 * i;
-        if (e[4] == type && bo_get32le(e + 8) == base && bo_get32le(e + 12) == size)
+        if (e[4] == type && bo_get32le(e + 8) == base && bo_get32le(e + 12) == size) {
+            if (t->active && (rc = set_active(sec, t->active, why)))
+                return rc;
             return wr(fd, sec, SECT, 0);
+        }
     }
     for (int i = 0; i < 4; i++) {
         uint8_t *e = sec + 446 + 16 * i;
@@ -1577,6 +1635,8 @@ static int mbr_put(int fd, const filsys_label_t *t, uint8_t type, uint64_t base,
     for (int i = 0; i < 4; i++)
         sec[446 + 16 * i] = 0;   /* ours is the active one */
     mbr_entry(sec + 446 + 16 * slot, t, 0x80, type, base, size);
+    if (t->active && (rc = set_active(sec, t->active, why)))
+        return rc;
     bo_put16le(sec + 510, 0xAA55);
     return wr(fd, sec, SECT, 0);
 }
@@ -1956,6 +2016,11 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
         return lfail(why, "cannot size the disk", -EIO);
     disk /= SECT;
     filsys_label_t t = *spec;
+    if (t.active < -1 || t.active > 4)
+        return lfail(why, "an MBR has entries 1 to 4", -EINVAL);
+    if (t.active && (!strcmp(kind, "unixpc") || !strcmp(kind, "smi") ||
+                     !strcmp(kind, "bsd211") || !strcmp(kind, "bsd")))
+        return lfail(why, "this label has no active partition", -EINVAL);
     if (!strcmp(kind, "unixpc"))
         return write_unixpc(fd, &t, disk, why);
     if (!strcmp(kind, "mbr"))
@@ -1976,4 +2041,22 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
         return write_dragonfly(fd, &t, disk, why);
     return lfail(why, "unknown label kind (unixpc, smi, bsd211, vtoc, solaris, freebsd, "
                  "dragonfly, openbsd, netbsd, bsd, mbr)", -EINVAL);
+}
+
+int filsys_label_active(int fd, int entry, const char **why) {
+    filsys_edition_t ed;
+    memset(&ed, 0, sizeof ed);
+    ed.fd = fd;
+    ed.io = &filsys_io_file;
+    uint8_t sec[SECT];
+    filsys_label_t t;
+    int ux;
+    if (entry != -1 && (entry < 1 || entry > 4))
+        return lfail(why, "an MBR has entries 1 to 4", -EINVAL);
+    if (mbr_read(&ed, sec, &t, &ux))
+        return lfail(why, "no PC partition table (MBR)", -ENOENT);
+    if (entry > 0 && !(t.mask & (1 << entry)))
+        return lfail(why, "that MBR entry is empty or an extended partition", -ENOENT);
+    int rc = set_active(sec, entry, why);
+    return rc ? rc : wr(fd, sec, SECT, 0);
 }

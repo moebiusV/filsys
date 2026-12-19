@@ -67,9 +67,16 @@ static int bsd211_iter_next(bsd211_iter_t *it) {
     return 1;
 }
 
+/* No sound directory is near this: 65535 inodes of 72-byte records are under
+ * 5 MB. */
+enum { BSD211_MAXDIRSZ = 16 * 1024 * 1024 };
+
 /* Read the whole directory into a malloc'd buffer.  *n receives the byte count.
  * The caller frees. */
 static int bsd211_slurp(filsys_edition_t *fs, v7_inode_t *ip, uint8_t **out, size_t *n) {
+    /* The size is the image's word: check it before it sizes an allocation. */
+    if (ip->size > BSD211_MAXDIRSZ || ip->size > (uint64_t)fs->fsize * fs->desc.bsize)
+        return -EIO;
     uint8_t *buf = filsys_alloc(FILSYS_AL_SCRATCH, ip->size ? ip->size : 1, 0);
     if (!buf)
         return -ENOMEM;

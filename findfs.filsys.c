@@ -97,7 +97,7 @@ static int inode_block(const uint8_t *b) {
 /* ---- candidate collection + reporting -------------------------------------- */
 
 struct cand {
-    uint32_t blk;
+    uint64_t blk;
     uint64_t byte;
     char     class_desc[48];
     char     ed[16];
@@ -117,7 +117,7 @@ enum { MAXCAND = 256 };
 static struct cand cands[MAXCAND];
 static int ncand;
 
-static void add_cand(uint32_t blk, uint64_t byte, const char *class, const char *note,
+static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char *note,
                      uint16_t isz, uint32_t fsz, uint32_t segs, int root,
                      int bitmap, int valid, uint64_t end, const char *why) {
     if (ncand >= MAXCAND)
@@ -136,7 +136,7 @@ static void print_cand(const char *image, const struct cand *c) {
     printf("found a %s filesystem", c->class_desc);
     if (c->note[0])
         printf(" (%s)", c->note);
-    printf(" at block %u (byte %llu), isize=%u fsize=%u", c->blk,
+    printf(" at block %llu (byte %llu), isize=%u fsize=%u", (unsigned long long)c->blk,
            (unsigned long long)c->byte, c->isz, c->fsz);
     if (c->bitmap)
         printf(", bitmap free list");
@@ -150,8 +150,8 @@ static void print_cand(const char *image, const struct cand *c) {
 }
 
 static void print_miss(const struct cand *c) {
-    printf("fs @ block %u  (byte %llu)  %s%s%s%s  isize=%u fsize=%u  REJECTED: %s\n",
-           c->blk, (unsigned long long)c->byte, c->class_desc,
+    printf("fs @ block %llu  (byte %llu)  %s%s%s%s  isize=%u fsize=%u  REJECTED: %s\n",
+           (unsigned long long)c->blk, (unsigned long long)c->byte, c->class_desc,
            c->note[0] ? " (" : "", c->note[0] ? c->note : "",
            c->note[0] ? ")" : "", c->isz, c->fsz, c->why);
 }
@@ -327,7 +327,7 @@ int main(int argc, char **argv) {
     if (fd < 0) { perror(image); return 1; }
     uint64_t sz = 0;
     if (filsys_dev_size(fd, &sz) || sz < BSIZE) { fprintf(stderr, "cannot size image\n"); return 1; }
-    uint32_t nblocks = (uint32_t)(sz / BSIZE);
+    uint64_t nblocks = sz / BSIZE;
     uint8_t *sb_buf = malloc(8192);
     if (!sb_buf) { fprintf(stderr, "out of memory\n"); return 1; }
 
@@ -338,16 +338,16 @@ int main(int argc, char **argv) {
      * filesystem stores its superblock at block 1 = byte bsize, so its start is
      * bsize-aligned; each edition's probe is tried only where its block size
      * aligns. */
-    for (uint32_t base512 = 0; base512 < nblocks; base512 += (uint32_t)stride) {
+    for (uint64_t base512 = 0; base512 < nblocks; base512 += (uint64_t)stride) {
         uint64_t base = (uint64_t)base512 * BSIZE;
         if (base < skip_end) {
             /* Jump to the end of the filesystem just found, so that the next
              * one is probed where it starts: the loop's += stride comes after
              * this, and a filesystem beginning right at the end of the last
              * (System V R2's /usr after its root) was skipped by one block. */
-            uint32_t next = (uint32_t)((skip_end + BSIZE - 1) / BSIZE);
-            if (next > base512 + (uint32_t)stride)
-                base512 = next - (uint32_t)stride;
+            uint64_t next = (skip_end + BSIZE - 1) / BSIZE;
+            if (next > base512 + (uint64_t)stride)
+                base512 = next - (uint64_t)stride;
             continue;
         }
 
@@ -411,8 +411,8 @@ int main(int argc, char **argv) {
                 r = 0;
             }
             if (r >= 1 && matches(edition_filter, res.class)) {
-                printf("fs @ block %u  (byte %llu)  %s  isize=%u fsize=%u   [via inode backtrace]\n",
-                       base512, (unsigned long long)base, res.class, res.isize, res.fsize);
+                printf("fs @ block %llu  (byte %llu)  %s  isize=%u fsize=%u   [via inode backtrace]\n",
+                       (unsigned long long)base512, (unsigned long long)base, res.class, res.isize, res.fsize);
                 found++;
             }
         }

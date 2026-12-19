@@ -1,3 +1,37 @@
+2026-12-18  David Walther  <david@clearbrookdistillery.com>
+
+	* disklabel.filsys.c (set_active): new; -a entry|none, alone or with
+	-t.  (print_label): show the active entry and give -a.
+	* filsys_ops.h (filsys_label_t): add active.
+	(filsys_label_active): declare.
+	* label.c (filsys_label_active, set_active, mbr_active): new.
+	(mbr_read and the readers of labels in an MBR): report the active
+	entry.  (write_mbr): set it, or keep the one on the disk.
+	(write_vtoc, mbr_put): set it.
+	* disklabel.filsys.1, filsys.5: document it.
+	* test_matrix.c (active_partition_tests): new.
+	* label.c (write_bsd211): refuse a geometry over 16 bits.
+	(write_mbr): refuse a type over 0xff or an extended one.
+	(vtoc_alts): sum the alternates in 64 bits.
+	* findfs.filsys.c: 64-bit block numbers.
+	* disklabel.filsys.c (set_incore), label_incore_openbsd.c: check a
+	slice against the disk without overflow.
+	* mkfs.filsys.c (number): new; -o, -m, -n, -B and the block count
+	are whole numbers in range or an error.
+	* test_matrix.c (mkfs_number_tests): new.
+	* disklabel.filsys.c (parse_count): refuse a sign and an overflow.
+	(parse_geometry): new; the same for -g.
+	(main): check the kind before opening; a failed write removes the
+	file it made and ungrows the image it grew.
+	* label.c, filsys_ops.h (filsys_label_kind_known): new.
+	* test_matrix.c (disklabel_refusal_tests): new.
+	* alloc_freelist.c (v7fs_balloc_buf): refuse a chain block whose
+	count is over nicfree (it indexed past free[]).
+	(v7_walk_free_buf): read a 4-byte count whole before checking it.
+	* dir_bsd211.c (bsd211_slurp): refuse a directory over 16 MiB or
+	larger than its filesystem before allocating.
+	* test_matrix.c (damaged_count_tests): new.
+
 2026-12-04  David Walther  <david@clearbrookdistillery.com>
 
 	* fsck.filsys.c (fsck_filsys): was main; takes the program's name;

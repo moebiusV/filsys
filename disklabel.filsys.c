@@ -6,7 +6,8 @@
  *     disklabel.filsys [-L kind] image
  *     disklabel.filsys -t kind [-g cyls/heads/sectors] -s slice:start[:size[:type]]... image
  *     disklabel.filsys -d description image
- *     (-b bootfile with either: the boot code, where the kind keeps it)
+ *     disklabel.filsys -a entry|none image
+ *     (-b bootfile with -t or -d: the boot code, where the kind keeps it)
  *     disklabel.filsys -k [-L kind | [-g c/h/s] -s slice:start[:size]...] /dev/rvnd0c
  *
  * With no -t it prints the label the library finds (the kinds of label.c),
@@ -48,8 +49,10 @@ static const char usage[] =
     "       disklabel.filsys -t kind [-g cyls/heads/sectors]\n"
     "                        -s slice:start[:size[:type]] ... image\n"
     "       disklabel.filsys -d iv-description image   (-d list: the descriptions)\n"
+    "       disklabel.filsys -a entry|none image\n"
     "       disklabel.filsys -k [-L kind | -s slice:start[:size] ...] /dev/rvnd0c\n"
     "  -b bootfile with -t or -d: boot code, where the kind of label keeps it\n"
+    "  -a: the MBR's active partition, entry 1 to 4, or none; alone or with -t\n"
     "  -k: the slices as partitions of OpenBSD's in-core disklabel\n"
     "  start and size are sectors of the disk, or tracks (12t) or cylinders (3c)\n"
     "  -L kind: read the label as this kind, not the kind found\n"
@@ -67,6 +70,8 @@ static int parse_count(const char *s, const filsys_label_t *g, uint64_t *out) {
         return 0;
     }
     char *end = NULL;
+    if (*s < '0' || *s > '9')
+        return -1;       /* strtoull would take a sign and wrap it */
     errno = 0;
     unsigned long long v = strtoull(s, &end, 10);
     if (end == s || errno)
@@ -78,9 +83,31 @@ static int parse_count(const char *s, const filsys_label_t *g, uint64_t *out) {
         unit = *end == 't' ? g->sects : (uint64_t)g->heads * g->sects;
         end++;
     }
-    if (*end)
+    if (*end || v > UINT64_MAX / unit)
         return -1;
     *out = v * unit;
+    return 0;
+}
+
+/* -g C/H/S: three positive numbers, heads * sectors in 32 bits and the
+ * disk's bytes in a file offset. */
+static int parse_geometry(const char *s, filsys_label_t *g) {
+    uint64_t v[3];
+    for (int i = 0; i < 3; i++) {
+        char *end = NULL;
+        if (*s < '0' || *s > '9')
+            return -1;
+        errno = 0;
+        v[i] = strtoull(s, &end, 10);
+        if (errno || !v[i] || v[i] > UINT32_MAX || *end != (i < 2 ? '/' : '\0'))
+            return -1;
+        s = end + 1;
+    }
+    if (v[1] * v[2] > UINT32_MAX || v[0] > (uint64_t)INT64_MAX / 512 / (v[1] * v[2]))
+        return -1;
+    g->cyls = (uint32_t)v[0];
+    g->heads = (uint32_t)v[1];
+    g->sects = (uint32_t)v[2];
     return 0;
 }
 
@@ -152,6 +179,11 @@ static int print_label(const char *path, const char *label) {
                (unsigned long long)(t.at % 512), t.big ? "big" : "little");
     if (t.bootlen)
         printf("loader: %u blocks from logical block %u\n", t.bootlen / 1024, t.bootat);
+    char act[16] = "none";
+    if (t.active > 0)
+        snprintf(act, sizeof act, "%d", t.active);
+    if (t.active)
+        printf("active: %s%s\n", t.active > 0 ? "MBR entry " : "", act);
     printf("slice       start        size  type\n");
     for (int i = 0; i < FILSYS_NSLICE; i++)
         if (t.mask & (1 << i))
@@ -170,6 +202,8 @@ static int print_label(const char *path, const char *label) {
         return 0;
     }
     printf("  disklabel.filsys -t %s", t.kind);
+    if (t.active)
+        printf(" -a %s", act);
     if (t.cyls && t.heads && t.sects)
         printf(" -g %u/%u/%u", t.cyls, t.heads, t.sects);
     for (int i = 0; i < FILSYS_NSLICE; i++) {
@@ -182,6 +216,26 @@ static int print_label(const char *path, const char *label) {
     }
     printf(" %s\n", path);
     return 0;
+}
+
+/* -a alone: the active flags of the MBR on path, nothing else. */
+static int set_active(const char *path, int active, const char *label) {
+    int fd = open(path, O_RDWR);
+    if (fd < 0) {
+        fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
+        return 1;
+    }
+    const char *why = NULL;
+    int rc = filsys_label_active(fd, active, &why);
+    if (close(fd) < 0 && !rc) {
+        why = strerror(errno);
+        rc = -EIO;
+    }
+    if (rc) {
+        fprintf(stderr, "disklabel.filsys: %s: %s\n", path, why ? why : "cannot write");
+        return 1;
+    }
+    return print_label(path, label);
 }
 
 /* The canonical name of an edition, or NULL. */
@@ -215,6 +269,13 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
         t = *spec;
         t.kind = "-s";
         for (int s = 0; s < FILSYS_NSLICE; s++) {
+            if ((t.mask & (1 << s)) &&
+                (t.start[s] >= size / 512 || t.size[s] > size / 512 - t.start[s])) {
+                fprintf(stderr, "disklabel.filsys: %s: slice %d does not fit on the disk\n",
+                        path, s);
+                close(fd);
+                return 1;
+            }
             if (!(t.mask & (1 << s)) || t.size[s])
                 continue;
             uint64_t end = size / 512;
@@ -288,9 +349,19 @@ int main(int argc, char **argv) {
     int c;
 
     const char *desc = NULL, *bootfile = NULL;
-    int incore = 0;
-    while ((c = getopt(argc, argv, "t:g:s:d:b:L:k")) != -1) {
+    int incore = 0, active = 0;
+    while ((c = getopt(argc, argv, "t:g:s:d:b:L:ka:")) != -1) {
         switch (c) {
+        case 'a':
+            if (!strcmp(optarg, "none")) {
+                active = -1;
+            } else if (optarg[0] >= '1' && optarg[0] <= '4' && !optarg[1]) {
+                active = optarg[0] - '0';
+            } else {
+                bad("active partition (want 1 to 4, or none)", optarg);
+                return 1;
+            }
+            break;
         case 'k':
             incore = 1;
             break;
@@ -306,19 +377,12 @@ int main(int argc, char **argv) {
         case 'L':
             label = optarg;
             break;
-        case 'g': {
-            unsigned cy, hd, se;
-            char extra;
-            if (sscanf(optarg, "%u/%u/%u%c", &cy, &hd, &se, &extra) != 3 ||
-                !cy || !hd || !se) {
+        case 'g':
+            if (parse_geometry(optarg, &spec)) {
                 bad("geometry (want cyls/heads/sectors)", optarg);
                 return 1;
             }
-            spec.cyls = cy;
-            spec.heads = hd;
-            spec.sects = se;
             break;
-        }
         case 's':
             if (nslices == (int)(sizeof slices / sizeof slices[0])) {
                 bad("slice (too many)", optarg);
@@ -341,9 +405,9 @@ int main(int argc, char **argv) {
     }
     const char *path = argv[optind];
     if (incore) {
-        if (kind || desc || bootfile || (label && nslices)) {
+        if (kind || desc || bootfile || active || (label && nslices)) {
             fprintf(stderr, "disklabel.filsys: -k takes the label found (or -L's), or -s slices; "
-                    "no -t, -d or -b\n");
+                    "no -a, -t, -d or -b\n");
             return 1;
         }
         for (int i = 0; i < nslices; i++)
@@ -353,8 +417,8 @@ int main(int argc, char **argv) {
     }
     if (desc) {
         const char *why = NULL;
-        if ((kind && strcmp(kind, "unixpc")) || nslices || spec.cyls) {
-            fprintf(stderr, "disklabel.filsys: -d gives the whole label: no -g, -s or other -t\n");
+        if ((kind && strcmp(kind, "unixpc")) || nslices || spec.cyls || active) {
+            fprintf(stderr, "disklabel.filsys: -d gives the whole label: no -a, -g, -s or other -t\n");
             return 1;
         }
         if (filsys_label_iv(desc, &spec, &why)) {
@@ -368,7 +432,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "disklabel.filsys: -s, -g and -b need -t or -d to write a label\n");
             return 1;
         }
-        return print_label(path, label);
+        return active ? set_active(path, active, label) : print_label(path, label);
     }
     if (label) {
         fprintf(stderr, "disklabel.filsys: -L reads a label; -t names the kind written\n");
@@ -377,6 +441,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < nslices; i++)
         if (parse_slice(slices[i], &spec))
             return 1;
+    spec.active = active;
     /* The boot code: any file, up to the largest a label holds (a UNIX PC
      * loader area of 65535 blocks). */
     static uint8_t boot[65535u * 1024];
@@ -398,7 +463,18 @@ int main(int argc, char **argv) {
         spec.bootlen = (uint32_t)n;
     }
 
-    int fd = open(path, O_RDWR | O_CREAT, 0666);
+    /* A run that fails leaves no file it made, and no image it grew. */
+    if (!filsys_label_kind_known(kind)) {
+        bad("label kind", kind);
+        return 1;
+    }
+    int created = 0;
+    off_t grown_from = -1;
+    int fd = open(path, O_RDWR);
+    if (fd < 0 && errno == ENOENT) {
+        fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0666);
+        created = fd >= 0;
+    }
     if (fd < 0) {
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
         return 1;
@@ -410,19 +486,27 @@ int main(int argc, char **argv) {
     struct stat st;
     uint64_t want = (uint64_t)spec.cyls * spec.heads * spec.sects * 512;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size < want &&
-        (st.st_size == 0 || !strcmp(kind, "unixpc")) &&
-        ftruncate(fd, (off_t)want) < 0) {
-        fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
-        close(fd);
-        return 1;
+        (st.st_size == 0 || !strcmp(kind, "unixpc"))) {
+        if (ftruncate(fd, (off_t)want) < 0) {
+            fprintf(stderr, "disklabel.filsys: %s: %s\n", path, strerror(errno));
+            close(fd);
+            if (created)
+                unlink(path);
+            return 1;
+        }
+        grown_from = st.st_size;
     }
     const char *why = NULL;
     int rc = filsys_label_write(fd, kind, &spec, &why);
+    if (rc && !created && grown_from >= 0 && ftruncate(fd, grown_from) < 0)
+        fprintf(stderr, "disklabel.filsys: %s: left grown: %s\n", path, strerror(errno));
     if (close(fd) < 0 && !rc) {
         why = strerror(errno);
         rc = -EIO;
     }
     if (rc) {
+        if (created)
+            unlink(path);
         fprintf(stderr, "disklabel.filsys: %s: %s\n", path, why ? why : "cannot write");
         return 1;
     }

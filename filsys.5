@@ -1131,7 +1131,8 @@ Sector 0, little-endian: four 16-byte entries at byte 446 (boot flag, CHS
 start, system id, CHS end, 32-bit first sector, 32-bit sector count) and
 0xAA55 at 510.  Slices 1 to 4 are the entries, as
 .B fdisk
-numbers them.  This is the kind when no label of the kinds above lies in
+numbers them.  The boot flag is 0x80 in the active partition, the one the
+machine's boot code starts, and 0 in the others.  This is the kind when no label of the kinds above lies in
 its partitions.  An extended partition is not a slice; its logical
 partitions are not read.  A sector whose entries are not sane (a bad boot flag, an
 entry past the disk, entries that overlap) is no label.
