@@ -1,5 +1,10 @@
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
+	* src/openbsd (unixfs_remount): do not open the mounted disk again; mount
+	-u to read-write failed with EBUSY.
+	* mkfs.filsys.c: refuse a volume that does not fit on a device.
+	* src/openbsd/test.sh: no truncate(1); keep lost+found; V9 is smaller;
+	no sticky test on V9 and V10.
 	* v7fs.c (v7fs_open_buf): count free inodes after the geometry checks;
 	a zeroed superblock hung the open.
 	* v7fs.c (probe_v8_ilist_ok): a device inode holds no block addresses;

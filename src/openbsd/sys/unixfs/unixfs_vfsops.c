@@ -218,11 +218,9 @@ unixfs_remount(struct mount *mp, int writable, struct proc *p)
 	filsys_t *old, *new;
 	int edition, error, rc;
 
-	if (writable) {
-		if ((error = VOP_OPEN(ump->um_devvp, FREAD | FWRITE, FSCRED,
-		    p)) != 0)
-			return error;
-	} else {
+	/* The disk is not opened again for writing: a mounted one cannot be
+	 * (EBUSY), and, as for FFS, writing goes by the buffer cache. */
+	if (!writable) {
 		/* Refuses while a file is open for writing. */
 		error = vflush(mp, NULL, WRITECLOSE |
 		    ((mp->mnt_flag & MNT_FORCE) ? FORCECLOSE : 0));

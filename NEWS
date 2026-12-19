@@ -1,6 +1,7 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- Fixed: mkfs made a volume larger than the device it was given.
 - A Linux kernel driver, unixfs (src/linux): read-only, built with
   tools/linux-drop.sh.
 - Fixed: opening a disk of zeroes as a V7-family edition did not return.

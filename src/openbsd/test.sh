@@ -38,6 +38,8 @@ refuse() { l=$1; shift; if "$@" >"$work/out" 2>&1; then bad "$l"; else ok "$l"; 
 # same "label" want got
 same() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: want '$2', got '$3'"; fi; }
 
+# OpenBSD has no truncate(1).
+resize() { perl -e 'truncate($ARGV[1], $ARGV[0]) or die "$!\n"' "$1" "$2"; }
 mnt_rw() { mount_unixfs -v "$ed" "/dev/${vnd}c" "$mnt"; }
 fsck_clean() {
     if fsck_unixfs -n "/dev/r${vnd}c" >"$work/fsck" 2>&1; then
@@ -55,7 +57,10 @@ for ed in $editions; do
     rm -f "$img"
     dd if=/dev/zero of="$img" bs=1m count=20 2>/dev/null
     vnd=$(vnconfig "$img") || { bad "vnconfig"; break; }
-    check "newfs_unixfs" newfs_unixfs -v "$ed" "/dev/r${vnd}c" 8000
+    # V9's blocks are 8192 bytes: fewer of them fit the disk.
+    n=8000
+    [ $ed = v9 ] && n=2000
+    check "newfs_unixfs" newfs_unixfs -v "$ed" "/dev/r${vnd}c" $n
     fsck_clean "when new"
     if ! mnt_rw; then
         bad "mount"; vnconfig -u "$vnd"; vnd=; continue
@@ -95,9 +100,9 @@ for ed in $editions; do
     check "set times" touch -t 198001021200 "$mnt/f"
     same "mtime" 198001021200 "$(stat -f %Sm -t %Y%m%d%H%M "$mnt/f")"
 
-    check "truncate shorter" truncate -s 3 "$mnt/t"
+    check "truncate shorter" resize 3 "$mnt/t"
     same "shorter" new "$(cat "$mnt/t")"
-    check "truncate longer" truncate -s 5000 "$mnt/t"
+    check "truncate longer" resize 5000 "$mnt/t"
     same "longer" 5000 "$(stat -f %z "$mnt/t")"
 
     # open, unlink, then write and read through the descriptor
@@ -117,7 +122,13 @@ for ed in $editions; do
     echo mine >"$mnt/pub/root"
     refuse "another user cannot read mode 600" su -s /bin/sh nobody -c "cat $mnt/secret"
     refuse "nor make a file in a 755 directory" su -s /bin/sh nobody -c "touch $mnt/e/n"
-    refuse "sticky: nor remove another's file" su -s /bin/sh nobody -c "rm -f $mnt/pub/root && test ! -e $mnt/pub/root"
+    # On V9 and V10 mode bit 01000 is ICONC (concurrency), not sticky.
+    case $ed in
+    v9|v10) rm "$mnt/pub/root"; echo mine >"$mnt/pub/root" ;;
+    *)
+        refuse "sticky: nor remove another's file" su -s /bin/sh nobody -c "rm -f $mnt/pub/root && test ! -e $mnt/pub/root"
+    ;;
+    esac
 
     if ln -s f "$mnt/sym" 2>/dev/null; then
         same "symlink" f "$(readlink "$mnt/sym")"
@@ -150,7 +161,9 @@ for ed in $editions; do
     mnt_rw
     dd if=/dev/zero of="$mnt/fill" bs=64k 2>/dev/null
     refuse "full disk" sh -c "dd if=/dev/zero of=$mnt/fill2 bs=64k count=1 2>/dev/null && test -s $mnt/fill2"
-    rm -rf "$mnt"/*
+    # lost+found, which some editions' newfs makes, stays: its block is
+    # part of the count.
+    find "$mnt" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +
     check "forced umount with a file open" sh -c "exec 3>$mnt/open; rm $mnt/open; umount -f $mnt"
     fsck_clean "after filling and emptying"
     mnt_rw

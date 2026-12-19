@@ -125,6 +125,16 @@ static uint32_t resolve_blocks(const char *path, uint64_t base, uint32_t bsize,
         if (blocks < 16)
             blocks = 4000;      /* small usable volume */
     }
+
+    /* A file grows to the size asked; a device cannot, and writes past its
+     * end would be lost. */
+    struct stat st;
+    uint64_t dsize = 0;
+    if (fstat(fd, &st) == 0 && !S_ISREG(st.st_mode) &&
+        filsys_dev_size(fd, &dsize) == 0 &&
+        (base > dsize || (uint64_t)blocks * bsize > dsize - base))
+        die("%s: %u blocks of %u bytes do not fit on the device\n", path,
+            blocks, bsize);
     return blocks;
 }
 
