@@ -48,6 +48,17 @@ The order of work:
 5. UFS2 and the modern systems' features.  An image with a journal that
    cannot be replayed, or a feature filsys does not know, is not written to.
 
+## Tape driver
+
+A driver that mounts Unix tapes (details tbd):
+
+- **Tape images**: SIMH's `.tap` container, which keeps the records and the
+  file marks, so each tape file can be shown by itself.
+- **`tap` and `tp`**: the research Unix archivers, a directory followed by the
+  files' blocks.
+- **`dump`**: a filesystem written to tape, inode by inode, in its V7, VAX and
+  BSD forms.
+
 ## Out of scope
 
 - Minix.
