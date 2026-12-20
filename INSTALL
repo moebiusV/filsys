@@ -1,6 +1,54 @@
 Installation Instructions
 *************************
 
+filsys on macOS
+===============
+
+Mounting needs macFUSE, whose system extension macOS will not load until it
+has been approved.  These steps were carried out on macOS 14.8 (Sonoma) and
+15.8 (Sequoia), Intel, with macFUSE 5.5.0.  The tools that do not mount
+(mkfs, fsck, extract and the rest) need only step 1.
+
+  1. Install the compiler and make:
+
+          xcode-select --install
+
+  2. Only if you work over SSH: turn on System Settings > General >
+     Sharing > Remote Login > (i) > "Allow full disk access for remote
+     users".  Do this first.  On 15.8 the macFUSE installer run over SSH
+     fails without it, saying it could not move files into place
+     (/var/log/install.log shows "Operation not permitted" for
+     /Library/Filesystems/macfuse.fs).  On 14.8 it installs, but reading a
+     mounted filsys volume over SSH gives "Operation not permitted".
+
+  3. Install macFUSE from <https://macfuse.github.io/>.
+
+  4. Install pkg-config, from Homebrew ("brew install pkg-config") or by
+     building pkgconf from source.
+
+  5. Build and install:
+
+          export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
+          ./configure
+          make
+          sudo make install
+
+     FUSE 3 is used by default; "./configure --with-fuse=fuse2" builds
+     against macFUSE's FUSE 2 library instead.
+
+  6. Approve the extension.  The first mount puts up "System Extension
+     Blocked".  Open System Settings > Privacy & Security, press "Allow"
+     beside the software from "Benjamin Fleischer", give an administrator's
+     password, and restart.  This has to be done at the Mac's screen.
+
+  7. Check, after "./configure --enable-image-tests" and "make":
+
+          make check
+
+On Apple silicon macFUSE's extension also needs the security policy lowered
+from the recovery system; follow macFUSE's own instructions.  filsys has not
+been tested on Apple silicon.
+
 Basic Installation
 ==================
 

@@ -67,7 +67,8 @@ Home: <https://github.com/moebiusV/filsys>
 NetBSD, OpenBSD, HardenedBSD, MidnightBSD, GhostBSD and OpenIndiana run it in
 CI on every push (vmactions VMs on a real kernel).  Windows runs `test.ps1`, the
 same steps in PowerShell, through WinFsp in CI on every push.  macOS runs it
-in local VMs (macOS 14.8 and 15.8, macFUSE 5.5.0).  DragonFly's CI mounts and reads only,
+in local VMs (macOS 14.8 and 15.8, macFUSE 5.5.0).  INSTALL lists the
+steps macOS needs before it will mount.  DragonFly's CI mounts and reads only,
 as its 6.4 kernel cannot write to FUSE filesystems.
 
 Windows runs filsys natively: `mount.filsys.exe` and the disk tools are built
