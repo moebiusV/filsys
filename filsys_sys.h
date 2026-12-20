@@ -36,6 +36,7 @@
 /* libc's names for limits Linux calls by others. */
 enum { INT16_MAX = S16_MAX };
 static const uint32_t UINT32_MAX = U32_MAX;
+static const uint64_t UINT64_MAX = U64_MAX;
 /* The Linux frontend's: fsck's messages, to the kernel's log. */
 __printf(1, 2) int printf(const char *fmt, ...);
 int puts(const char *str);
