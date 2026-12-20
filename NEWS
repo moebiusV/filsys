@@ -8,8 +8,7 @@ filsys 4.3.0 (unreleased)
   reports it, and mkfs writes it.  Found on a disk written by V8 itself.
 - Fixed: V9 disks written on a Sun-3 were not recognized: their superblock
   has the 68000's 2-byte alignment, not the VAX's.  Images that earlier
-  releases made with -v v9 use the wrong layout and must be made again
-  (-o byteorder=le reads nothing back for them either).
+  releases made with -v v9 use the wrong layout and must be made again.
 - Fixed: fsck and mkfs -o counted filesystem blocks, not the documented
   512-byte blocks, on editions with larger blocks.
 - Fixed: configure accepted an unknown --with-fuse value.
