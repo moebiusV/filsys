@@ -93,8 +93,8 @@ it in 2026 (and in any libfuse 2 that has it, illumos's among them).
 FreeBSD's fusefs cannot make a hard link without it ("Server assigned wrong
 inode for a hard link").  On macOS both FUSE 3 and FUSE 2 builds of it pass
 `test.sh`; `--with-fuse-api=path` builds the older `fuseops_macos.c`, which
-passes all of it but one step: macOS gives the path API no handle to truncate
-a file that was deleted while open.
+passes all of it but one step, work on a file deleted while it is open (with
+FUSE 3 the fstat after truncating it fails, with FUSE 2 the unlink does).
 `fuseops.c` is the FUSE3 path-API adapter, kept for NetBSD's librefuse,
 which has no low-level API; `fuseops_macos.c` is
 macFUSE's path API, whose darwin attribute types differ from Linux's; and
