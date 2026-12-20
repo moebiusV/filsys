@@ -60,12 +60,10 @@ enum { FILSYS_NADDR = 15 };
 typedef struct {
     uint32_t ino;
     uint32_t mode;               /* on-disk mode bits (edition-specific type) */
-    int16_t  nlink;
-    int16_t  uid;
-    int16_t  gid;
-    uint32_t size;               /* bytes; 32-bit by decision -- every edition's
-                                  * on-disk size field is <= 32 bits (V7-family 32,
-                                  * V6 24, V1 16), so a wider field would never fill */
+    int32_t  nlink;
+    uint32_t uid;
+    uint32_t gid;
+    uint64_t size;               /* bytes */
     filsys_bno_t addr[FILSYS_NADDR]; /* block numbers (device number in addr[0]) */
     uint32_t atime, mtime, ctime;
 } filsys_inode_t;

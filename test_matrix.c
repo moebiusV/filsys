@@ -5895,6 +5895,69 @@ static void test_short_v8_image(void) {
     unlink(img);
 }
 
+/* Link counts at their limits.  The byte formats stop at 127 (EMLINK) rather
+ * than wrap the count on disk; a V7 directory with more than 253
+ * subdirectories has a count past a byte, which the check must take in full. */
+static void test_link_limits(void) {
+    static const struct { int edition; const char *name; int subdirs; } t[] = {
+        { FILSYS_V1, "v1", 0 }, { FILSYS_V6, "v6", 0 }, { FILSYS_V7, "v7", 300 },
+    };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        char img[64], what[96], path[32];
+        snprintf(img, sizeof img, "test_matrix_links_%s.img", t[i].name);
+        unlink(img);
+        filsys_t *fs;
+        if (mkfs_image(t[i].edition, img, 4000, NULL) != 0 ||
+            filsys_open(&fs, t[i].edition, img, 0, 0, 0, 0, NULL)) {
+            ok("link limits: image", 0);
+            unlink(img);
+            continue;
+        }
+        uint32_t ino;
+        filsys_inode_t ip;
+        if (!t[i].subdirs) {
+            filsys_create(fs, "/f", 0644, 0, 0, NULL);
+            int rc = 0, n = 1;
+            while (n < 200) {
+                snprintf(path, sizeof path, "/l%d", n);
+                if ((rc = filsys_link(fs, "/f", path)) != 0)
+                    break;
+                n++;
+            }
+            snprintf(what, sizeof what, "%s: the 128th link is EMLINK", t[i].name);
+            ok(what, n == 127 && rc == -EMLINK &&
+                     filsys_lookup(fs, "/f", &ino, &ip) == 0 && ip.nlink == 127);
+            filsys_mkdir(fs, "/d", 0755, 0, 0);
+            for (n = 0; n < 200; n++) {
+                snprintf(path, sizeof path, "/d/%d", n);
+                if ((rc = filsys_mkdir(fs, path, 0755, 0, 0)) != 0)
+                    break;
+            }
+            snprintf(what, sizeof what, "%s: mkdir in a full directory is EMLINK", t[i].name);
+            ok(what, n == 125 && rc == -EMLINK);
+            filsys_mkdir(fs, "/e", 0755, 0, 0);
+            snprintf(what, sizeof what, "%s: rename into a full directory is EMLINK", t[i].name);
+            ok(what, filsys_rename(fs, "/e", "/d/e", 0, 0) == -EMLINK &&
+                     filsys_lookup(fs, "/e", &ino, &ip) == 0);
+        } else {
+            filsys_mkdir(fs, "/d", 0755, 0, 0);
+            int n;
+            for (n = 0; n < t[i].subdirs; n++) {
+                snprintf(path, sizeof path, "/d/%d", n);
+                if (filsys_mkdir(fs, path, 0755, 0, 0) != 0)
+                    break;
+            }
+            snprintf(what, sizeof what, "%s: %d subdirectories", t[i].name, t[i].subdirs);
+            ok(what, n == t[i].subdirs && filsys_lookup(fs, "/d", &ino, &ip) == 0 &&
+                     ip.nlink == t[i].subdirs + 2);
+        }
+        snprintf(what, sizeof what, "%s: the check agrees with the link counts", t[i].name);
+        ok(what, filsys_check(fs) == 0);
+        filsys_close(fs);
+        unlink(img);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -5912,6 +5975,7 @@ int main(void) {
     test_v9_layout();
     test_explicit_edition_geom();
     test_short_v8_image();
+    test_link_limits();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

@@ -165,6 +165,7 @@ typedef struct filsys_desc {
     filsys_bno_t (*ind_get)(const struct filsys_edition *, const uint8_t *buf, uint32_t i);
     void     (*ind_put)(const struct filsys_edition *, uint8_t *buf, uint32_t i, uint32_t v);
     const struct word_codec *word;  /* PDP-7 word container codec (NULL = byte-addressed) */
+    uint32_t    link_max;           /* most links an inode may have (EMLINK past it) */
     uint8_t     max_namlen;         /* longest entry name (8 / 14 / 63) */
     uint8_t     dirent_size;        /* bytes per fixed entry (0 = variable) */
     uint8_t     synth_dot;          /* the iterator synthesizes "." / ".." (PDP-7) */

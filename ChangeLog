@@ -1,5 +1,13 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h (filsys_inode_t): 32-bit nlink, uid, gid; 64-bit size.
+	* check.c: count entries in 32 bits, not 8.
+	* filsys_common.h, filsys_format.c (link_max); filsys.c (links_full):
+	EMLINK.
+	* test_matrix.c (test_link_limits): new.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* badblocks_list.c, tests/comparison/opscript.c: regenerate with
 	hbnf 21449df: numbers are read with strtoll after a range check,
 	not with atoll.

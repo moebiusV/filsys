@@ -154,8 +154,8 @@ int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip) {
     memset(ip, 0, sizeof(*ip));
     ip->ino   = ino;
     ip->mode  = bo_get16le(d + 0);
-    ip->nlink = (int16_t)d[2];        /* char */
-    ip->uid   = (int16_t)d[3];        /* char */
+    ip->nlink = d[2];                 /* char */
+    ip->uid   = d[3];                 /* char */
     ip->gid   = 0;                    /* V1 has no gid */
     ip->size  = bo_get16le(d + 4);
     for (int i = 0; i < V1_NIADDR; i++)

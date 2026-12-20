@@ -273,7 +273,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
     }
 
     /* 5. dcheck: directory link counts. */
-    uint8_t *ecount = filsys_alloc(FILSYS_AL_SCRATCH, maxino + 1, 1);
+    size_t ecsize = ((size_t)maxino + 1) * sizeof(uint32_t);
+    uint32_t *ecount = filsys_alloc(FILSYS_AL_SCRATCH, ecsize, 1);
     /* edges: (directory, subdirectory) pairs, not counting "." and "..", for
      * the reachability check below; names: one directory's names at a time. */
     gvec_t edges = { NULL, 0, 0, 2 * sizeof(uint32_t) };
@@ -318,9 +319,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                         printf("dir %u references free inode %u\n", ino, dno);
                         rep->errors++;
                     }
-                    ecount[dno]++;
-                    if (ecount[dno] == 0)
-                        ecount[dno] = 0377;
+                    if (ecount[dno] < INT32_MAX)
+                        ecount[dno]++;
                 }
                 if (rc < 0) {
                     /* A hole or an unreadable block: the rest of the
@@ -374,7 +374,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
             filsys_inode_t ip;
             if (o->inode->read_inode(fs, ino, &ip))
                 continue;
-            int cnt = ecount[ino] & 0377;
+            int cnt = (int)ecount[ino];
             /* Any allocated inode that is not a directory must carry a directory
              * entry; one with zero entries is an orphan (System III fsck's "UNREF
              * FILE").  Tested by exclusion -- !fs_is_dir -- so it holds for every
@@ -411,7 +411,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         }
         if (mode & (FILSYS_CK_PREEN | FILSYS_CK_YES | FILSYS_CK_ASK))
             filsys_preen(fs, ecount, state, maxino, mode);
-        filsys_free(FILSYS_AL_SCRATCH, ecount, maxino + 1);
+        filsys_free(FILSYS_AL_SCRATCH, ecount, ecsize);
     }
     gvec_free(&edges);
     gvec_free(&names);
@@ -559,7 +559,7 @@ static uint32_t count_links_to(filsys_edition_t *fs, uint32_t target, uint32_t m
  * (named "lostfils" where 8-char names can't hold "lost+found"), clears
  * free-but-referenced inodes, reconnects orphaned regular files, and corrects
  * link counts. */
-void filsys_preen(filsys_edition_t *fs, const uint8_t *ecount, const uint8_t *state,
+void filsys_preen(filsys_edition_t *fs, const uint32_t *ecount, const uint8_t *state,
                   uint32_t maxino, int mode)
 {
     const char *lfname = fs->desc.max_namlen < 10 ? "lostfils" : "lost+found";
@@ -586,7 +586,7 @@ void filsys_preen(filsys_edition_t *fs, const uint8_t *ecount, const uint8_t *st
     }
 
     for (uint32_t ino = 1; ino <= maxino; ino++) {
-        int cnt = ecount[ino] & 0377;
+        int cnt = (int)ecount[ino];
         filsys_inode_t ip;
         if (fs->desc.ops->inode->read_inode(fs, ino, &ip) != 0)
             continue;
@@ -661,7 +661,7 @@ void filsys_preen(filsys_edition_t *fs, const uint8_t *ecount, const uint8_t *st
             int old = ip.nlink;
             if (filsys_query(mode, "fix link count of inode %u from %d to %d",
                              ino, old, cnt)) {
-                ip.nlink = (int16_t)(cnt & 0377);
+                ip.nlink = (int32_t)cnt;
                 fs->desc.ops->inode->write_inode(fs, ino, &ip);
                 printf("inode %u link count %d -> %d\n", ino, old, ip.nlink);
             }
@@ -682,7 +682,7 @@ void filsys_preen(filsys_edition_t *fs, const uint8_t *ecount, const uint8_t *st
             uint32_t want = count_links_to(fs, targets[t], maxino);
             if (want != (uint32_t)ip.nlink) {
                 printf("inode %u link count %d -> %u\n", targets[t], ip.nlink, want);
-                ip.nlink = (int16_t)want;
+                ip.nlink = (int32_t)want;
                 fs->desc.ops->inode->write_inode(fs, targets[t], &ip);
             }
         }
@@ -977,7 +977,7 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
         }
         bip.addr[nd] = ind;
     }
-    bip.size = (uint32_t)((uint64_t)have * bsize);
+    bip.size = (uint64_t)have * bsize;
     if (o->inode->write_inode(fs, badino, &bip)) {
         rc = -EIO;
         goto out;

@@ -153,7 +153,7 @@ static const filsys_desc_t v7 = {
     .inode_size = V7_INODESZ, .ndaddr = V7_NDADDR, .niaddr = V7_NIADDR,
     .addr_width = 3, .daddr_wid = 4, .df_nfree_wid = 2, .nindir = V7_NINDIR, .fmod_back = 2, .has_fmod = 1,
     .rootino = V7_ROOTINO, .badino = V7_BADFIN,
-    .max_namlen = V7_DIRSIZ, .dirent_size = V7_DIRENTSZ,
+    .link_max = 32767, .max_namlen = V7_DIRSIZ, .dirent_size = V7_DIRENTSZ,
     .ifmt = V7_IFMT, .ifdir = V7_IFDIR, .ifreg = V7_IFREG,
     .ifchr = V7_IFCHR, .ifblk = V7_IFBLK, .ifmpc = V7_IFMPC, .ifmpb = V7_IFMPB,
 };
@@ -165,7 +165,7 @@ static const filsys_desc_t v6 = {
     .inode_size = V6_INODESZ, .ndaddr = V6_NDADDR, .niaddr = V6_NIADDR,
     .daddr_wid = 2, .df_nfree_wid = 2, .nindir = V6_NINDIR, .isize_count = 1, .has_fmod = 1, .size_bits = 24, .rootino = V6_ROOTINO,
     .ilarg_mask = V6_ILARG, .iallocated = V6_IALLOC, .large_single = 7, .large_double = 1,
-    .max_namlen = V6_DIRSIZ, .dirent_size = 2 + V6_DIRSIZ,
+    .link_max = 127, .max_namlen = V6_DIRSIZ, .dirent_size = 2 + V6_DIRSIZ,
     .ifmt = V6_IFMT, .ifdir = V6_IFDIR, .ifchr = V6_IFCHR, .ifblk = V6_IFBLK,
 };
 static const filsys_desc_t v1 = {
@@ -175,7 +175,7 @@ static const filsys_desc_t v1 = {
     .inode_size = V1_INODESZ, .ndaddr = V1_NDADDR, .niaddr = V1_NIADDR,
     .daddr_wid = 2, .nindir = V1_NINDIR, .has_fmod = 0, .size_bits = 16,
     .ilarg_mask = V1_ILARG, .large_single = 8, .large_double = 0,
-    .rootino = V1_ROOTINO, .max_namlen = V1_DIRSIZ, .dirent_size = V1_DIRENTSZ,
+    .rootino = V1_ROOTINO, .link_max = 127, .max_namlen = V1_DIRSIZ, .dirent_size = V1_DIRENTSZ,
     .to_posix_mode = v1_to_posix_mode, .is_dir = v1_is_dir,
     .is_device = v1_is_device, .to_disk_mode = v1_to_disk_mode,
     .chmod_mode = v1_chmod_mode,
@@ -187,7 +187,7 @@ static const filsys_desc_t pdp7 = {
     .inode_size = P7_INODESZ, .ndaddr = P7_NIADDR, .niaddr = P7_NIADDR,
     .nindir = P7_NINDIR, .ilarg_mask = P7_ILARG, .large_single = 7, .large_double = 0, .has_fmod = 0,
     .ind_get = p7_ind_get, .ind_put = p7_ind_put, .word = &word_rb09,
-    .max_namlen = P7_DIRSIZ, .dirent_size = P7_DIRENTSZ,
+    .link_max = 131071, .max_namlen = P7_DIRSIZ, .dirent_size = P7_DIRENTSZ,
     .rootino = P7_ROOTINO, .synth_dot = 1,
     .to_posix_mode = p7_to_posix_mode, .is_dir = p7_is_dir,
     .is_device = p7_is_device, .to_disk_mode = p7_to_disk_mode,
@@ -201,7 +201,7 @@ static const filsys_desc_t bsd211 = {
     .inode_size = BSD211_INODESZ, .ndaddr = BSD211_NDADDR, .niaddr = BSD211_NIADDR,
     .addr_width = 4, .daddr_wid = 4, .df_nfree_wid = 2, .nindir = BSD211_NINDIR, .fmod_back = 3, .has_fmod = 0,
     .rootino = BSD211_ROOTINO, .badino = V7_BADFIN,
-    .max_namlen = BSD211_MAXNAMLEN, .dirent_size = 0,
+    .link_max = 32767, .max_namlen = BSD211_MAXNAMLEN, .dirent_size = 0,
     .ifmt = BSD211_IFMT, .ifdir = BSD211_IFDIR, .ifreg = BSD211_IFREG,
     .ifchr = BSD211_IFCHR, .ifblk = BSD211_IFBLK,
     .iflnk = BSD211_IFLNK, .ifsock = BSD211_IFSOCK,
@@ -220,7 +220,7 @@ static const filsys_desc_t v8 = {
     .addr_width = 3, .daddr_wid = 4, .df_nfree_wid = 4, .has_fmod = 1, .nindir = 1024 / 4,
     /* their mkfs.c writes inode 1 as V7's does: the bad-block file */
     .rootino = V7_ROOTINO, .badino = V7_BADFIN,
-    .max_namlen = V7_DIRSIZ, .dirent_size = V7_DIRENTSZ,
+    .link_max = 32767, .max_namlen = V7_DIRSIZ, .dirent_size = V7_DIRENTSZ,
     .freemap = V8_FREEMAP_LIST,
     .sb_decode = v8_sb_decode, .sb_encode = v8_sb_encode,
     .long_align = 4,     /* the VAX */

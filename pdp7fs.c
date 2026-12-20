@@ -282,8 +282,8 @@ int p7fs_read_inode(p7fs_t *fs, uint32_t ino, p7_inode_t *ip) {
     memset(ip, 0, sizeof(*ip));
     ip->ino   = ino;
     ip->mode  = d[0];               /* 18-bit flags */
-    ip->nlink = (int16_t)(-sign18(d[9]));   /* stored negative */
-    ip->uid   = (int16_t)sign18(d[8]);
+    ip->nlink = -sign18(d[9]);              /* stored negative */
+    ip->uid   = (uint16_t)sign18(d[8]);
     ip->gid   = 0;                  /* no gid */
     ip->size  = d[10] * 2;          /* words -> bytes (two chars per word) */
     for (int i = 0; i < P7_NIADDR; i++)

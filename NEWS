@@ -1,6 +1,12 @@
 filsys 4.4.0 (unreleased)
 =========================
 
+- Fixed: fsck counted directory entries only to 255, and "corrected" a
+  larger link count (a V7 directory with over 253 subdirectories) to it.
+- link, mkdir and rename now fail with EMLINK at the link limit (127 on V1
+  to V6, 32767 elsewhere, 131071 on PDP-7) instead of wrapping the count.
+- filsys_inode_t: nlink, uid and gid are 32 bits and size is 64.
+
 - Fixed: mount.filsys -o uid= or gid= with a value that is not a number
   mounted as 0 (root); FUSE options that did not fit were cut short; findfs
   -s took any text.  All are errors now.

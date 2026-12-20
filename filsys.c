@@ -166,6 +166,12 @@ static int bmap(filsys_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create, 
 }
 
 /* Largest file the selected edition can address, in bytes. */
+/* May this inode not be given another link?  The limit is what the on-disk
+ * count can hold, or for the byte formats V6's own refusal at 127. */
+static int links_full(const filsys_t *fs, const filsys_inode_t *ip) {
+    return ip->nlink >= (int32_t)fs->fs->desc.link_max;
+}
+
 static uint64_t maxfile(const filsys_t *fs) {
     return fs->ops->max_file(&fs->fs->desc);
 }
@@ -572,9 +578,8 @@ int filsys_stat_inode(filsys_t *fs, const filsys_inode_t *ip, filsys_stat_t *st)
     st->ino   = ip->ino;
     st->mode  = (uint32_t)mode_to_posix(fs->fs, ip);
     st->nlink = (uint32_t)ip->nlink;
-    /* The on-disk words are 16-bit and unsigned where they are used. */
-    st->uid   = fs->disk_owners ? (uint16_t)ip->uid : (uint32_t)fs->uid;
-    st->gid   = fs->disk_owners ? (uint16_t)ip->gid : (uint32_t)fs->gid;
+    st->uid   = fs->disk_owners ? ip->uid : (uint32_t)fs->uid;
+    st->gid   = fs->disk_owners ? ip->gid : (uint32_t)fs->gid;
     st->size  = ip->size;
     if (mode_is_device(fs->fs, ip))
         /* V7 packs 8-bit major + 8-bit minor into one word; the frontend
@@ -675,7 +680,7 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
     if ((uint64_t)size > lim || (uint64_t)off > lim - (uint64_t)size)
         return -EFBIG;
 
-    uint32_t oldsize = ip.size;
+    uint64_t oldsize = ip.size;
     ssize_t n = file_write(fs, &ip, (const uint8_t *)buf, size, off);
     if (n < 0) {
         /* rollback: a legal-sized write can still fail partway (ENOSPC, EIO) --
@@ -684,7 +689,7 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
          * the free, so a failed write leaves leaks (B, recoverable) rather than
          * aliasing (D). */
         uint32_t bsize = fs->ops->blocksize(&fs->fs->desc);
-        filsys_bno_t first_blk = oldsize ? (oldsize - 1) / bsize + 1 : 0;
+        filsys_bno_t first_blk = oldsize ? filsys_div(oldsize - 1, bsize) + 1 : 0;
         filsys_blklist_t *bl = NULL;
         rc = itrunc_from(fs, &ip, first_blk, &bl);
         if (rc == 0)
@@ -775,8 +780,8 @@ static int inode_create(filsys_t *fs, mode_t mode, uid_t uid, gid_t gid,
     ip->ino = *ino;
     ip->mode = mode_to_disk(fs->fs, mode, type);
     ip->nlink = (type == FILSYS_FT_DIR) ? 2 : 1;
-    ip->uid = (int16_t)uid;
-    ip->gid = (int16_t)gid;
+    ip->uid = (uint32_t)uid;
+    ip->gid = (uint32_t)gid;
     ip->atime = ip->mtime = ip->ctime = (uint32_t)filsys_now();
     if (rdev)
         ip->addr[0] = rdev;
@@ -874,6 +879,8 @@ int filsys_mkdir_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
     if (rc) return rc;
     rc = preflight_create(fs, &ddir, name);
     if (rc) return rc;
+    if (links_full(fs, &ddir))
+        return -EMLINK;
     /* ---- validation/mutation line: no persistent write above ---- */
     uint32_t nino;
     filsys_inode_t nip;
@@ -1118,6 +1125,8 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
         if (a == 1) return -EINVAL;   /* would form a cycle */
         if (a < 0) return a;          /* cannot verify: fail closed */
     }
+    if (links_full(fs, &ip))
+        return -EMLINK;
     /* ---- validation/mutation line: no persistent write above ---- */
     /* The count goes up before the entry it counts is written, as V7's link()
      * does (iupdat before wdir).  A crash between the two leaves the count one
@@ -1184,6 +1193,15 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
      * leaves.  A directory linked elsewhere may have its ".." in a third
      * parent, which keeps it, and neither sdir's count nor tdir's changes. */
     int move_dotdot = isdir && sdir != tdir && dotdot_of(fs, sino) == sdir;
+    /* The new name is added before the old one goes, and a moved ".." adds to
+     * the new parent (unless it replaces a directory there). */
+    if (links_full(fs, &sip))
+        return -EMLINK;
+    if (move_dotdot && links_full(fs, &tdirip)) {
+        uint32_t there;
+        if (dir_lookup(fs, &tdirip, tname, &there) != 0)
+            return -EMLINK;
+    }
 
     /* Overwrite an existing target.  Enforce the POSIX type rules: a directory
      * may only replace another directory (and then only an empty one), and a
@@ -1350,14 +1368,14 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
      * to 1 GiB via the uint32_t cast below (V7's ceiling is ~1.08 GB). */
     if (size < 0 || (uint64_t)size > maxfile(fs))
         return -EFBIG;
-    uint32_t newsize = (uint32_t)size, oldsize = ip->size;
+    uint64_t newsize = (uint64_t)size, oldsize = ip->size;
     if (newsize == oldsize) return 0;
 
     /* Shrink in place: zero the partial tail of the last surviving block, free
      * the blocks strictly past the new end, and leave everything else alone. */
     if (newsize < oldsize) {
         uint32_t bsize = fs->ops->blocksize(&fs->fs->desc);
-        uint32_t last  = newsize ? (newsize - 1) / bsize : 0;
+        filsys_bno_t last = newsize ? filsys_div(newsize - 1, bsize) : 0;
         filsys_bno_t blk_end = newsize ? (last + 1) * bsize : 0;
         filsys_bno_t tail = oldsize < blk_end ? oldsize : blk_end;
         /* Zero the partial tail of the last surviving block through the file
@@ -1528,8 +1546,8 @@ int filsys_chown_ino(filsys_t *fs, uint32_t ino, uid_t uid, gid_t gid) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
-    if (uid != (uid_t)-1) ip.uid = (int16_t)uid;
-    if (gid != (gid_t)-1) ip.gid = (int16_t)gid;
+    if (uid != (uid_t)-1) ip.uid = (uint32_t)uid;
+    if (gid != (gid_t)-1) ip.gid = (uint32_t)gid;
     ip.ctime = (uint32_t)filsys_now();
     return write_inode(fs, ino, &ip);
 }

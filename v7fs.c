@@ -402,9 +402,9 @@ static int v7fs_read_inode_buf(filsys_edition_t *fs, uint32_t ino, v7_inode_t *i
     memset(ip, 0, sizeof(*ip));
     ip->ino   = ino;
     ip->mode  = get16(d + 0);
-    ip->nlink = (int16_t)get16(d + 2);
-    ip->uid   = (int16_t)get16(d + 4);
-    ip->gid   = (int16_t)get16(d + 6);
+    ip->nlink = (int16_t)get16(d + 2);   /* a signed word */
+    ip->uid   = get16(d + 4);
+    ip->gid   = get16(d + 6);
     ip->size  = get32(d + 8);
     for (int i = 0; i < fs->desc.niaddr; i++)
         ip->addr[i] = fs->desc.addr_width == 4
@@ -459,7 +459,7 @@ static int v7fs_write_inode_buf(filsys_edition_t *fs, uint32_t ino, const v7_ino
     put16(d + 2, (uint16_t)ip->nlink);
     put16(d + 4, (uint16_t)ip->uid);
     put16(d + 6, (uint16_t)ip->gid);
-    put32(d + 8, ip->size);
+    put32(d + 8, (uint32_t)ip->size);
     for (int i = 0; i < fs->desc.niaddr; i++) {
         if (fs->desc.addr_width == 4)
             put32(d + 12 + 4 * i, (uint32_t)ip->addr[i]);
@@ -584,7 +584,7 @@ static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const
         done += n;
     }
     if ((uint64_t)off + size > ip->size)
-        ip->size = (uint32_t)((uint64_t)off + size);
+        ip->size = (uint64_t)off + size;
     int rc = fs->desc.ops->inode->write_inode(fs, ip->ino, ip);
     if (rc)
         return rc;   /* the inode write failed: don't report a partial write */
@@ -1583,9 +1583,9 @@ int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
     memset(ip, 0, sizeof(*ip));
     ip->ino   = ino;
     ip->mode  = fs->desc.bo->get16(d + 0);
-    ip->nlink = (int16_t)d[2];        /* char */
-    ip->uid   = (int16_t)d[3];        /* char */
-    ip->gid   = (int16_t)d[4];        /* char */
+    ip->nlink = d[2];                 /* char */
+    ip->uid   = d[3];                 /* char */
+    ip->gid   = d[4];                 /* char */
     ip->size  = ((uint32_t)d[5] << 16) | fs->desc.bo->get16(d + 6);
     for (int i = 0; i < fs->desc.niaddr; i++)
         ip->addr[i] = fs->desc.bo->get16(d + 8 + 2 * i);

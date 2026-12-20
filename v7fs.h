@@ -626,7 +626,7 @@ int filsys_allocated_blocks(filsys_edition_t *fs, const filsys_inode_t *ip,
 
 int filsys_ncheck(filsys_edition_t *fs, uint32_t ino);
 int filsys_clri(filsys_edition_t *fs, uint32_t ino);
-void filsys_preen(filsys_edition_t *fs, const uint8_t *ecount, const uint8_t *state,
+void filsys_preen(filsys_edition_t *fs, const uint32_t *ecount, const uint8_t *state,
                   uint32_t maxino, int mode);
 int filsys_resolve_dups(filsys_edition_t *fs);
 /* fsck -l/-c: put bad blocks (the list, and with scan every block that will
