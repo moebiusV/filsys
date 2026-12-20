@@ -490,7 +490,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             return 1;
         }
     }
-    if (fs.desc.rdonly) {
+    if (fs.desc.nocheck) {
         if (sliced) {
             filsys_io_release(&fs);
             close(fs.fd);

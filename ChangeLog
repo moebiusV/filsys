@@ -1,5 +1,19 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* alloc_ffs.c: new; blocks, fragments and inodes in 4.4BSD cylinder
+	groups, and the fragment tail of a file.
+	* ffs.c: write inodes, blocks, summaries; open for writing only a
+	clean volume with no feature that writing would break.
+	* dir_ffs.c: add and remove entries.
+	* filsys_ops.h: inline_write, widen_tail, trim_tail, drop_tail.
+	* v7fs.c, filsys.c, blocktree.c: call them.
+	* filsys_common.h: rdonly becomes nocheck; uid_max.
+	* filsys_sys.h: on 32-bit machines divide 64 bits by 32 with our own
+	routine, on every system; on 64-bit ones use the hardware.
+	* test_matrix.c, tools/check-ufs.sh: test the division and writing.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* ffs.c, ffs.h, dir_ffs.c: new; UFS1 read-only (edition ufs1).
 	* filsys_ops.h: inline_read inode op; transport flag.
 	* filsys_common.h: rdonly and stat_unit descriptor fields; ffs state.

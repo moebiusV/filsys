@@ -20,6 +20,7 @@ filsys_format.c
 filsys_names.c
 filsys_detect.c
 ffs.c
+alloc_ffs.c
 dir_ffs.c
 ffs.h
 filsys.h

@@ -87,9 +87,8 @@ For V8 to V10 the block size, free list form and byte order are found on the
 disk in either case.
 Berkeley's
 .Cm ufs1
-is mounted only with
-.Fl o Cm rdonly
-so far.
+volumes are read, and those with the 4.4BSD form of cylinder group can be
+written; writing through this driver has not been tested yet.
 The PDP-7 and First Edition formats are not mounted by the driver yet.
 .El
 .Pp

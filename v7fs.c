@@ -606,7 +606,36 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
         filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
         return -ENOMEM;
     }
-    ssize_t r = filsys_file_write_buf(fs, ip, buf, size, off, blk);
+    /* Where the last block may be part of one, a write that grows the file
+     * and reaches that block or past it, or one that fills a hole there,
+     * works on a whole block and cuts it to size after.  A write inside the
+     * file leaves the other fragments of the block as it read them, and needs
+     * no free space (a full volume must still take a directory's removals). */
+    const struct filsys_inode_ops *io = fs->desc.ops->inode;
+    uint64_t oldsize = ip->size;
+    int tail = 0;
+    if (io->widen_tail && off >= 0 && size > 0) {
+        filsys_bno_t last = oldsize ? filsys_div(oldsize - 1, fs->desc.bsize) : 0;
+        uint64_t end = (uint64_t)off + size;
+        if (!oldsize || end > oldsize)
+            tail = !oldsize || end > last * fs->desc.bsize;
+        else
+            tail = end > last * fs->desc.bsize &&
+                   last < (filsys_bno_t)fs->desc.ndaddr && !ip->addr[last];
+    }
+    ssize_t r = tail ? io->widen_tail(fs, ip) : 0;
+    if (r)
+        tail = 0;   /* not widened: trimming would free what is not ours */
+    else
+        r = filsys_file_write_buf(fs, ip, buf, size, off, blk);
+    if (tail) {
+        /* after a failure the size is the old one, and the tail goes back */
+        int rc = io->trim_tail(fs, ip, UINT64_MAX);
+        if (!rc)
+            rc = io->write_inode(fs, ip->ino, ip);
+        if (rc && r >= 0)
+            r = rc;
+    }
     filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
     return r;
 }

@@ -5969,6 +5969,25 @@ static int tio_write(struct filsys_edition *fs, const void *buf, size_t n, off_t
 }
 static const filsys_io_t tio = { tio_read, tio_write, NULL, NULL };
 
+/* The 32-bit machines' division, against the hardware's. */
+static void test_div_32(void) {
+    unsigned long long x = 88172645463325252ULL;
+    int bad = 0;
+    for (long i = 0; i < 200000; i++) {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        unsigned long long n = i % 7 ? x >> (x % 64) : ~0ULL - (unsigned)(i % 100);
+        uint32_t d = (uint32_t)(x >> 29) >> (x % 32);
+        if (i % 11 == 0)
+            d = 0xffffffffu - (uint32_t)(i % 100);
+        if (i % 13 == 0)
+            d = 65534u + (uint32_t)(i % 4);
+        if (!d)
+            d = 1;
+        bad += filsys_div_32(n, d) != n / d;
+    }
+    ok("64-by-32-bit division without the hardware's", !bad);
+}
+
 static void test_open_io_detects(void) {
     static char be[] = "be", le[] = "le";
     static const struct { int edition, blocks; filsys_geom_t geom; int given; } t[] = {
@@ -6040,6 +6059,7 @@ int main(void) {
     test_short_v8_image();
     test_link_limits();
     test_open_io_detects();
+    test_div_32();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

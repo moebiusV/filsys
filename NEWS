@@ -2,7 +2,11 @@ filsys 4.4.0 (unreleased)
 =========================
 
 - New edition ufs1 (also ufs, ffs): the Berkeley Fast File System, 4.2BSD
-  and 4.4BSD forms, either byte order.  Read-only: mount, extract, findfs.
+  and 4.4BSD forms, either byte order: mount, extract, findfs.
+- ufs1 volumes with the 4.4BSD form of cylinder group can be written, with
+  fragments; OpenBSD's fsck_ffs accepts the result.  Not yet: the 4.2BSD
+  form (SunOS, 4.3BSD), fsck and mkfs; writing by the OpenBSD kernel driver
+  is untested.
 - Fixed: names over 63 bytes and block maps past 32 bits, which only UFS
   reaches, would have overflowed.
 - unixfs (Linux and OpenBSD) finds the edition itself when none is given,

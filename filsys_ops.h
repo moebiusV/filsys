@@ -321,6 +321,16 @@ struct filsys_inode_ops {
      * contents are in blocks. */
     int (*inline_read)(filsys_edition_t *fs, const filsys_inode_t *ip,
                        uint8_t *buf, size_t size, off_t off, ssize_t *done);
+    /* Optional: keep a new symlink's target in its inode, if it fits.  1 with
+     * *done = 0 or -errno, or 0 if it goes in blocks. */
+    int (*inline_write)(filsys_edition_t *fs, filsys_inode_t *ip,
+                        const char *target, size_t len, int *done);
+    /* Optional, for a format whose last block may be part of one (NULL
+     * elsewhere): make it whole before the file changes, cut it to the size
+     * afterwards, and free such a part before whole blocks are freed. */
+    int (*widen_tail)(filsys_edition_t *fs, filsys_inode_t *ip);
+    int (*trim_tail)(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held);
+    int (*drop_tail)(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first);
 };
 
 struct filsys_ops {

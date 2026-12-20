@@ -104,8 +104,9 @@ static uint32_t mode_chmod(const filsys_edition_t *f, uint32_t old, mode_t m) {
 /* The on-disk uid/gid is 16-bit; a modern uid like 70000 would silently wrap
  * to 4464 on create.  Reject rather than truncate (mknod already does this for
  * major/minor). */
-static int uidgid_fit(uid_t uid, gid_t gid) {
-    return (uid > INT16_MAX || gid > INT16_MAX) ? -EINVAL : 0;
+static int uidgid_fit(const filsys_t *fs, uid_t uid, gid_t gid) {
+    uint32_t max = fs->fs->desc.uid_max ? fs->fs->desc.uid_max : INT16_MAX;
+    return (uid > max || gid > max) ? -EINVAL : 0;
 }
 
 /* ---- dispatch (internal): forward through the backend ops table ---------- */
@@ -223,7 +224,9 @@ int filsys_free_ino(filsys_t *fs, uint32_t ino) {
  * not stop simh, which does not participate. */
 static int lock_image(filsys_t *fs, const char *path, uint64_t offset) {
     uint64_t start = offset;
-    uint64_t len = (uint64_t)fs->fs->fsize * fs->fs->desc.bsize;
+    /* fsize counts fragments where there are fragments */
+    uint64_t len = (uint64_t)fs->fs->fsize *
+                   (fs->fs->ffs.fsize ? fs->fs->ffs.fsize : fs->fs->desc.bsize);
     /* A slice of a labelled disk need not be contiguous on the image (the
      * UNIX PC skips a spare sector per track): lock the physical span its
      * transport covers.  Another slice of the same disk does not overlap it. */
@@ -380,11 +383,6 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         if (rc)
             return rc;
     }
-    if (fmt.rdonly && !readonly) {
-        if (errmsg)
-            *errmsg = "writing this format is not supported yet: mount it read-only";
-        return -EROFS;
-    }
     filsys_t *fs;
     int rc = open_new(&fs, edition, &fmt, uid, gid, readonly);
     if (rc)
@@ -464,11 +462,6 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
         int grc = filsys_apply_geom(&fmt, edition, &found, errmsg);
         if (grc)
             return grc;
-    }
-    if (fmt.rdonly && !readonly) {
-        if (errmsg)
-            *errmsg = "writing this format is not supported yet: mount it read-only";
-        return -EROFS;
     }
     filsys_t *fs;
     int rc = open_new(&fs, edition, &fmt, uid, gid, readonly);
@@ -881,7 +874,7 @@ static int remove_name(filsys_t *fs, filsys_inode_t *ddir, const char *name,
 
 int filsys_create_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
                      uid_t uid, gid_t gid, uint32_t *ino) {
-    int rc = uidgid_fit(uid, gid);
+    int rc = uidgid_fit(fs, uid, gid);
     if (rc) return rc;
     filsys_inode_t ddir;
     rc = read_inode(fs, dir, &ddir);
@@ -911,7 +904,7 @@ int filsys_create_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
 
 int filsys_mkdir_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
                     uid_t uid, gid_t gid) {
-    int rc = uidgid_fit(uid, gid);
+    int rc = uidgid_fit(fs, uid, gid);
     if (rc) return rc;
     filsys_inode_t ddir;
     rc = read_inode(fs, dir, &ddir);
@@ -982,7 +975,7 @@ fail:
 
 int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
                     uint32_t rdev, uid_t uid, gid_t gid) {
-    if (uidgid_fit(uid, gid))
+    if (uidgid_fit(fs, uid, gid))
         return -EINVAL;
     /* V1 has no device type bits: devices are the fixed inodes 1..40, wired up
      * by the kernel at boot (u0.s), not created with mknod(2). */
@@ -1436,7 +1429,10 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
             return rc;
         }
         ip->size = newsize;
-        rc = write_inode(fs, ino, ip);
+        if (fs->inode->trim_tail)
+            rc = fs->inode->trim_tail(fs->fs, ip, oldsize);
+        if (!rc)
+            rc = write_inode(fs, ino, ip);
         if (rc) {
             filsys_blklist_discard(bl);
             return rc;
@@ -1445,7 +1441,17 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
         return filsys_blklist_drain(fs->fs, bl);
     }
 
+    if (fs->inode->widen_tail) {   /* the old last block stops being it */
+        int rc = fs->inode->widen_tail(fs->fs, ip);
+        if (rc)
+            return rc;
+    }
     ip->size = newsize;
+    if (fs->inode->trim_tail) {
+        int rc = fs->inode->trim_tail(fs->fs, ip, UINT64_MAX);
+        if (rc)
+            return rc;
+    }
     return write_inode(fs, ino, ip);
 }
 
@@ -1538,7 +1544,7 @@ int filsys_symlink_in(filsys_t *fs, const char *target, uint32_t dir,
                       const char *name) {
     if (!fs->fs->desc.iflnk)
         return -ENOSYS;   /* this edition predates symlinks */
-    int rc = uidgid_fit(fs->uid, fs->gid);
+    int rc = uidgid_fit(fs, fs->uid, fs->gid);
     if (rc) return rc;
     filsys_inode_t ddir;
     rc = read_inode(fs, dir, &ddir);
@@ -1550,8 +1556,15 @@ int filsys_symlink_in(filsys_t *fs, const char *target, uint32_t dir,
     filsys_inode_t nip;
     rc = inode_create(fs, 0777, fs->uid, fs->gid, FILSYS_FT_LNK, 0, &nino, &nip);
     if (rc) return rc;
-    /* The target is the file's data (a "slow" symlink): a short write. */
-    ssize_t w = file_write(fs, &nip, (const uint8_t *)target, strlen(target), 0);
+    /* The target is the file's data (a "slow" symlink), unless the format
+     * keeps a short one in the inode. */
+    ssize_t w;
+    int done;
+    if (fs->inode->inline_write &&
+        fs->inode->inline_write(fs->fs, &nip, target, strlen(target), &done))
+        w = done ? done : (ssize_t)strlen(target);
+    else
+        w = file_write(fs, &nip, (const uint8_t *)target, strlen(target), 0);
     if (w != (ssize_t)strlen(target)) {
         /* rollback: inode_destroy truncates before clearing, so the target's
          * blocks go back to the allocator.  The hand-rolled cleanup this
@@ -1580,8 +1593,7 @@ int filsys_chmod_ino(filsys_t *fs, uint32_t ino, mode_t mode) {
 }
 
 int filsys_chown_ino(filsys_t *fs, uint32_t ino, uid_t uid, gid_t gid) {
-    if ((uid != (uid_t)-1 && uid > INT16_MAX) ||
-        (gid != (gid_t)-1 && gid > INT16_MAX))
+    if (uidgid_fit(fs, uid == (uid_t)-1 ? 0 : uid, gid == (gid_t)-1 ? 0 : gid))
         return -EINVAL;
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);

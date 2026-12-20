@@ -131,6 +131,13 @@ typedef struct {
     uint32_t nbfree, nifree, nffree;
     uint32_t time;
     uint8_t  newfmt;            /* 4.4BSD inodes and directory entries */
+    /* writing: */
+    uint32_t cblkno, cgsize, csaddr, cssize, contigsumsize;
+    uint32_t ndir;
+    uint32_t rotor, irotor;     /* the groups last allocated from */
+    uint8_t  *sb;               /* the superblock's sectors */
+    uint8_t  *cs;               /* the summary area, as on disk */
+    uint8_t  dirty;             /* the summaries need writing */
 } ffs_state;
 
 typedef struct filsys_desc {
@@ -181,7 +188,8 @@ typedef struct filsys_desc {
     void     (*ind_put)(const struct filsys_edition *, uint8_t *buf, uint32_t i, uint32_t v);
     const struct word_codec *word;  /* PDP-7 word container codec (NULL = byte-addressed) */
     uint32_t    link_max;           /* most links an inode may have (EMLINK past it) */
-    uint8_t     rdonly;             /* 1 = filsys cannot write or check this format yet */
+    uint8_t     nocheck;            /* 1 = filsys cannot check this format yet */
+    uint32_t    uid_max;            /* largest owner or group (0 = 32767) */
     uint16_t    stat_unit;          /* unit of allocated_blocks (0 = the block size) */
     uint8_t     max_namlen;         /* longest entry name (8 / 14 / 63) */
     uint8_t     dirent_size;        /* bytes per fixed entry (0 = variable) */

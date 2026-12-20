@@ -188,9 +188,9 @@ am__libfilsys_a_SOURCES_DIST = filsys.c filsys_path.c filsys.h \
 	filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c \
 	byteorder.h check.c check.h instrument.c instrument.h v1fs.c \
 	v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c \
-	dir_bsd211.c dir_ffs.c ffs.c ffs.h alloc_freelist.c \
-	alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c \
-	unixpc.c unixpc.h unixpc_iv.h compat/win/posix.c
+	dir_bsd211.c dir_ffs.c ffs.c ffs.h alloc_ffs.c \
+	alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c \
+	filsys_dev.c unixpc.c unixpc.h unixpc_iv.h compat/win/posix.c
 am__dirstamp = $(am__leading_dot)dirstamp
 @WINDOWS_TRUE@am__objects_1 = compat/win/libfilsys_a-posix.$(OBJEXT)
 am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
@@ -205,7 +205,8 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-v7fs.$(OBJEXT) libfilsys_a-pdp7fs.$(OBJEXT) \
 	libfilsys_a-dir_fixed.$(OBJEXT) \
 	libfilsys_a-dir_bsd211.$(OBJEXT) libfilsys_a-dir_ffs.$(OBJEXT) \
-	libfilsys_a-ffs.$(OBJEXT) libfilsys_a-alloc_freelist.$(OBJEXT) \
+	libfilsys_a-ffs.$(OBJEXT) libfilsys_a-alloc_ffs.$(OBJEXT) \
+	libfilsys_a-alloc_freelist.$(OBJEXT) \
 	libfilsys_a-alloc_v8bitmap.$(OBJEXT) \
 	libfilsys_a-filsys_alloc_user.$(OBJEXT) \
 	libfilsys_a-label.$(OBJEXT) libfilsys_a-filsys_dev.$(OBJEXT) \
@@ -320,6 +321,7 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/fsck_filsys-hbnf_conf.Po \
 	./$(DEPDIR)/label_incore_none.Po \
 	./$(DEPDIR)/label_incore_openbsd.Po \
+	./$(DEPDIR)/libfilsys_a-alloc_ffs.Po \
 	./$(DEPDIR)/libfilsys_a-alloc_freelist.Po \
 	./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po \
 	./$(DEPDIR)/libfilsys_a-blocktree.Po \
@@ -766,9 +768,9 @@ libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h \
 	filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c \
 	check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h \
 	pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c dir_ffs.c ffs.c \
-	ffs.h alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c \
-	label.c filsys_dev.c unixpc.c unixpc.h unixpc_iv.h \
-	$(am__append_1)
+	ffs.h alloc_ffs.c alloc_freelist.c alloc_v8bitmap.c \
+	filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h \
+	unixpc_iv.h $(am__append_1)
 EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
@@ -1127,6 +1129,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-hbnf_conf.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/label_incore_none.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/label_incore_openbsd.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-alloc_ffs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-alloc_freelist.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-blocktree.Po@am__quote@ # am--include-marker
@@ -1426,6 +1429,20 @@ libfilsys_a-ffs.obj: ffs.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='ffs.c' object='libfilsys_a-ffs.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-ffs.obj `if test -f 'ffs.c'; then $(CYGPATH_W) 'ffs.c'; else $(CYGPATH_W) '$(srcdir)/ffs.c'; fi`
+
+libfilsys_a-alloc_ffs.o: alloc_ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-alloc_ffs.o -MD -MP -MF $(DEPDIR)/libfilsys_a-alloc_ffs.Tpo -c -o libfilsys_a-alloc_ffs.o `test -f 'alloc_ffs.c' || echo '$(srcdir)/'`alloc_ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-alloc_ffs.Tpo $(DEPDIR)/libfilsys_a-alloc_ffs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='alloc_ffs.c' object='libfilsys_a-alloc_ffs.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-alloc_ffs.o `test -f 'alloc_ffs.c' || echo '$(srcdir)/'`alloc_ffs.c
+
+libfilsys_a-alloc_ffs.obj: alloc_ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-alloc_ffs.obj -MD -MP -MF $(DEPDIR)/libfilsys_a-alloc_ffs.Tpo -c -o libfilsys_a-alloc_ffs.obj `if test -f 'alloc_ffs.c'; then $(CYGPATH_W) 'alloc_ffs.c'; else $(CYGPATH_W) '$(srcdir)/alloc_ffs.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-alloc_ffs.Tpo $(DEPDIR)/libfilsys_a-alloc_ffs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='alloc_ffs.c' object='libfilsys_a-alloc_ffs.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-alloc_ffs.obj `if test -f 'alloc_ffs.c'; then $(CYGPATH_W) 'alloc_ffs.c'; else $(CYGPATH_W) '$(srcdir)/alloc_ffs.c'; fi`
 
 libfilsys_a-alloc_freelist.o: alloc_freelist.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-alloc_freelist.o -MD -MP -MF $(DEPDIR)/libfilsys_a-alloc_freelist.Tpo -c -o libfilsys_a-alloc_freelist.o `test -f 'alloc_freelist.c' || echo '$(srcdir)/'`alloc_freelist.c
@@ -2468,6 +2485,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_conf.Po
 	-rm -f ./$(DEPDIR)/label_incore_none.Po
 	-rm -f ./$(DEPDIR)/label_incore_openbsd.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_freelist.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-blocktree.Po
@@ -2565,6 +2583,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_conf.Po
 	-rm -f ./$(DEPDIR)/label_incore_none.Po
 	-rm -f ./$(DEPDIR)/label_incore_openbsd.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_freelist.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_v8bitmap.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-blocktree.Po

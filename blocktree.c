@@ -505,6 +505,11 @@ int filsys_itrunc(filsys_edition_t *fs, filsys_inode_t *ip, filsys_blklist_t *b)
 {
     if (!is_data_inode(fs, ip))
         return 0;
+    if (fs->desc.ops->inode->drop_tail) {
+        int rc = fs->desc.ops->inode->drop_tail(fs, ip, 0);
+        if (rc)
+            return rc;
+    }
     for (int i = fs->desc.niaddr - 1; i >= 0; i--) {
         filsys_bno_t bn = ip->addr[i];
         if (bn == 0)
@@ -528,6 +533,11 @@ int filsys_itrunc(filsys_edition_t *fs, filsys_inode_t *ip, filsys_blklist_t *b)
 int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first_blk,
                        filsys_blklist_t *b)
 {
+    if (fs->desc.ops->inode->drop_tail && is_data_inode(fs, ip)) {
+        int rc = fs->desc.ops->inode->drop_tail(fs, ip, first_blk);
+        if (rc)
+            return rc;
+    }
     filsys_bno_t lbn = 0;
     for (int i = 0; i < fs->desc.niaddr; i++) {
         int level = filsys_slot_level(fs, ip->mode, i);

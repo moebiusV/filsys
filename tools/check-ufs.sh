@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: ISC
-# Read UFS1 volumes that makefs(8), NetBSD's image maker, wrote: both byte
-# orders and a range of block and fragment sizes; then the refusals, and
+# Read and write UFS1 volumes that makefs(8), NetBSD's image maker, wrote:
+# both byte orders and a range of block and fragment sizes; then the refusals, and
 # damaged volumes, which must not crash the reader.
 # MAKEFS=PATH names the program; without one the test is skipped (77).
 makefs=${MAKEFS:-makefs}
@@ -70,6 +70,160 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
     fi
 fi
 
+# Writing: one set of changes made to a plain directory and to a mounted
+# volume, which must then agree, before and after a remount.  With KEEP=DIR
+# the written volumes are left there for a BSD fsck to judge.
+changes() {
+    d=$1
+    # fragment tails: grow a file a little at a time through every size
+    touch "$d/grow"
+    for n in 1 100 500 700 1500 3000 5000 9000 20000 70000; do
+        head -c $n "$work/rand" >>"$d/grow"
+    done
+    for n in 0 1 511 512 513 4095 4096 4097 8191 8193 98303 98305 300000; do
+        head -c $n "$work/rand" >"$d/s$n"
+    done
+    head -c 5000000 "$work/rand" >"$d/huge"                  # indirect blocks
+    printf abc | dd of="$d/s98305" bs=1 seek=100 conv=notrunc 2>/dev/null
+    printf abc | dd of="$d/s513" bs=1 seek=2000 conv=notrunc 2>/dev/null
+    printf abc | dd of="$d/holes" bs=1 seek=200000 conv=notrunc 2>/dev/null
+    printf abc | dd of="$d/holes" bs=1 seek=40000 conv=notrunc 2>/dev/null
+    truncate -s 3 "$d/s300000"
+    truncate -s 100000 "$d/s511"
+    truncate -s 6000 "$d/huge"
+    truncate -s 0 "$d/s4096"
+    truncate -s 10000 "$d/s8193"
+    truncate -s 70000 "$d/s8193"
+    mkdir "$d/dir" "$d/dir/inner"
+    i=0
+    while [ $i -lt 300 ]; do
+        echo "$i" >"$d/dir/$i-$(printf 'e%.0s' $(seq 1 $((i % 60 + 1))))"
+        i=$((i + 1))
+    done
+    rm "$d"/dir/1?-*                  # holes in directory chunks
+    for i in $(seq 1 20); do touch "$d/dir/again$i"; done
+    ln "$d/grow" "$d/dir/hard"
+    ln -s grow "$d/shortlink"
+    ln -s "$(printf 'y%.0s' $(seq 1 200))" "$d/longlink"
+    mv "$d/s1" "$d/dir/inner/moved"
+    mv "$d/dir/inner" "$d/inner2"
+    mv "$d/s512" "$d/s513"
+    mkdir "$d/gone" && echo x >"$d/gone/x" && rm -r "$d/gone"
+    chmod 600 "$d/grow"
+    rm "$d/s4095" "$d/shortlink"
+    ln -s huge "$d/shortlink"
+}
+listw() {
+    (cd "$1" && find . -mindepth 1 ! -name lost+found ! -path "./lost+found/*" -printf '%p %y %m %n %s %l\n' |
+        awk '$2 == "d" { NF -= 2; print; next } { print }' | LC_ALL=C sort)
+}
+mounted() {   # mounted IMAGE [OPTION]: on $work/mnt, $pid its server
+    "$build/mount.filsys" $2 -f "$1" "$work/mnt" >"$work/fuse.log" 2>&1 &
+    pid=$!
+    n=0
+    while ! mountpoint -q "$work/mnt" && [ $n -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+    mountpoint -q "$work/mnt" && return 0
+    bad "mount: $(cat "$work/fuse.log")"
+    kill $pid 2>/dev/null
+    return 1
+}
+unmounted() {
+    fusermount3 -u "$work/mnt" 2>/dev/null || fusermount -u "$work/mnt"
+    wait $pid || bad "mount.filsys: status $?: $(head -5 "$work/fuse.log")"
+    ! grep -q "Sanitizer\|runtime error" "$work/fuse.log" ||
+        bad "mount.filsys: $(head -8 "$work/fuse.log")"
+}
+agree() {
+    listw "$1" >"$work/want"
+    listw "$work/mnt" >"$work/got"
+    diff "$work/want" "$work/got" >"$work/log" || { bad "$2: listing: $(head -6 "$work/log")"; return; }
+    diff -r --no-dereference -x lost+found "$1" "$work/mnt" >"$work/log" 2>&1 ||
+        bad "$2: contents: $(head -5 "$work/log")"
+}
+if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
+    mkdir -p "$work/mnt" "$work/empty"
+    head -c 6000000 /dev/urandom >"$work/rand"
+    # VOLUMES="FILE ..." writes to copies of those (BSD newfs's own, say)
+    for spec in ${VOLUMES:-$(for e in le be; do
+        for z in 4096:512 8192:1024 16384:2048 32768:4096 65536:8192; do
+            echo "$e:$z"; done; done)}; do
+            what="write $spec"
+            img=$work/w.img
+            rm -rf "$img" "$work/mirror"
+            mkdir "$work/mirror"
+            if [ -f "$spec" ]; then
+                cp "$spec" "$img"
+                name=$(basename "$spec" .img)
+                # what is on it already must still be there afterwards
+                rmdir "$work/mirror"
+                "$build/extract.filsys" "$img" "$work/mirror" >"$work/log" 2>&1 ||
+                    { bad "$what: extract: $(tail -3 "$work/log")"; continue; }
+            else
+                endian=${spec%%:*} sizes=${spec#*:}
+                name=$endian-${sizes%:*}
+                "$makefs" -t ffs -B $endian -s 24m -f 2000 \
+                    -o version=1,bsize=${sizes%:*},fsize=${sizes#*:} \
+                    "$img" "$work/empty" >"$work/log" 2>&1 ||
+                    { bad "$what: makefs"; continue; }
+            fi
+            mounted "$img" || continue
+            chmod 755 "$work/mirror"
+            changes "$work/mirror" 2>"$work/err1"
+            changes "$work/mnt" 2>"$work/err2" || :
+            [ -s "$work/err2" ] && bad "$what: $(head -3 "$work/err2")"
+            agree "$work/mirror" "$what"
+            # fill the volume, then give it all back
+            free=$(stat -f -c %f "$work/mnt")
+            dd if=/dev/zero of="$work/mnt/fill" bs=65536 2>/dev/null &&
+                bad "$what: the volume never filled"
+            rm "$work/mnt/fill" || bad "$what: deleting from a full volume"
+            [ "$(stat -f -c %f "$work/mnt")" = "$free" ] ||
+                bad "$what: free blocks $(stat -f -c %f "$work/mnt") after filling, $free before"
+            # Short files share blocks as fragments.  With no whole block
+            # free, growing one must fail and leave its neighbours alone.
+            for d in "$work/mirror" "$work/mnt"; do
+                for i in $(seq 1 24); do
+                    head -c 700 "$work/rand" >"$d/short$i"
+                done
+            done
+            # (a write that does not fit is undone whole, so finish in small ones)
+            mkdir "$work/mnt/tiny"
+            many=$(($(stat -f -c %d "$work/mnt") - 40))   # free inodes
+            [ $many -le 1200 ] || many=1200
+            for i in $(seq 1 $many); do true >"$work/mnt/tiny/$i"; done
+            dd if=/dev/zero of="$work/mnt/fill" bs=65536 2>/dev/null
+            # then every last fragment, with tiny files in a directory
+            # made big enough beforehand
+            for i in $(seq 1 $many); do
+                head -c 500 "$work/rand" 2>/dev/null >"$work/mnt/tiny/$i" || break
+            done 2>/dev/null
+            for i in $(seq 1 2 23); do
+                if head -c 70000 "$work/rand" 2>/dev/null >>"$work/mnt/short$i"; then
+                    bad "$what: a full volume took more"
+                fi 2>/dev/null
+                cp "$work/mnt/short$i" "$work/mirror/short$i"
+                [ "$(stat -c %s "$work/mnt/short$i")" -eq 700 ] ||
+                    head -c 700 "$work/rand" | cmp -s -n 700 - "$work/mnt/short$i" ||
+                    bad "$what: short$i after a failed append"
+            done
+            rm -r "$work/mnt/fill" "$work/mnt/tiny" ||
+                bad "$what: deleting from a full volume"
+            for d in "$work/mirror" "$work/mnt"; do
+                for i in $(seq 1 24); do
+                    head -c 3000 "$work/rand" >"$d/after$i"
+                done
+            done
+            agree "$work/mirror" "$what, after filling"
+            unmounted
+            if mounted "$img" -r; then
+                agree "$work/mirror" "$what, remounted"
+                unmounted
+            fi
+            [ -z "$KEEP" ] || cp "$img" "$KEEP/$name.img"
+    done
+    img=$work/img
+fi
+
 # nothing writes to the last volume
 cp "$img" "$work/before"
 "$build/fsck.filsys" -v ufs1 "$img" >"$work/log" 2>&1 && bad "fsck of UFS accepted"
@@ -105,6 +259,34 @@ while [ $i -lt 200 ]; do
     elif [ $rc -gt 124 ] || grep -q "Sanitizer\|runtime error" "$work/log"; then
         bad "damaged volume $i: status $rc: $(head -5 "$work/log")"
         break
+    fi
+    # and every fourth one is written to
+    if [ $((i % 4)) -eq 0 ] && [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
+        "$build/mount.filsys" -v ufs1 -f "$work/img" "$work/mnt" >"$work/log" 2>&1 &
+        pid=$!
+        n=0
+        while ! mountpoint -q "$work/mnt" && kill -0 $pid 2>/dev/null && [ $n -lt 50 ]; do
+            sleep 0.05; n=$((n + 1))
+        done
+        if mountpoint -q "$work/mnt"; then
+            (
+                cd "$work/mnt" || exit
+                head -c 70000 "$work/rand" >new
+                head -c 900 "$work/rand" >>new
+                mkdir d && echo x >d/x
+                for f in file1 file2 file3; do head -c 3000 "$work/rand" >>$f; done
+                rm -f file4 file5 new
+                mv file6 d/y
+                rm -r d
+            ) >/dev/null 2>&1
+            fusermount3 -u "$work/mnt" 2>/dev/null || fusermount -u "$work/mnt"
+        fi
+        wait $pid
+        rc=$?
+        if [ $rc -gt 124 ] || grep -q "Sanitizer\|runtime error" "$work/log"; then
+            bad "damaged volume $i written: status $rc: $(head -5 "$work/log")"
+            break
+        fi
     fi
     i=$((i + 1))
 done

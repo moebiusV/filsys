@@ -45,8 +45,9 @@ Decided 2026-12-20:
 
 BSD is in scope, from the earliest release to the modern systems, with
 `mount`, `mkfs`, `fsck` and `findfs` support.  2.9BSD, 2.11BSD and the VAX
-releases from 3BSD to 4.1BSD (`bsd41`) are done.  UFS1 (`ufs1`) is read:
-`mount -r`, `extract` and `findfs`; writing, `fsck` and `mkfs` are next.
+releases from 3BSD to 4.1BSD (`bsd41`) are done.  UFS1 (`ufs1`) is read
+(`mount`, `extract`, `findfs`) and, in the 4.4BSD form of cylinder group,
+written; `fsck` and `mkfs` are next.
 Still to do (details tbd):
 
 - **The Fast File System** (FFS, also called UFS): 4.1cBSD, 4.2BSD, 4.3BSD
@@ -60,7 +61,10 @@ The order of work:
    block I/O, the file's new size passed to `bmap`, and fragment-sized units
    in the checker.  Every existing format and test keeps passing at each step.
 2. UFS1, read-only.
-3. Writing, checked by the native `fsck` of SunOS and the BSDs.
+3. Writing, checked by the native `fsck` of SunOS and the BSDs.  Done for
+   the 4.4BSD form of cylinder group.  Writing the 4.2BSD form (SunOS,
+   4.3BSD) is still to do, and so are testing the OpenBSD kernel driver's
+   writing and packing tails without needing a free block (details tbd).
 4. `mkfs` and `fsck`.
 5. UFS2 and the modern systems' features.  An image with a journal that
    cannot be replayed, or a feature filsys does not know, is not written to.

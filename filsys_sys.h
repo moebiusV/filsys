@@ -65,21 +65,45 @@ enum { UTIME_NOW = 0x3fffffff, UTIME_OMIT = 0x3ffffffe };
 #endif
 #endif
 
-/* Division of a 64-bit number by a 32-bit one.  A 32-bit Linux kernel has no
- * libgcc to do "/" and "%" for it, so the engine divides block numbers and
- * file offsets through these. */
-#if defined(__KERNEL__) && !defined(_KERNEL)
-#include <linux/math64.h>
-static inline unsigned long long filsys_div(unsigned long long n, uint32_t d)
+/* Division of a 64-bit number by a 32-bit one.  A 32-bit kernel may have no
+ * library routine behind "/" and "%" on 64 bits, so on a 32-bit machine the
+ * engine does it with 32-bit divisions: 16 bits at a time for a small divisor,
+ * else by shifting and subtracting.  Shifts are by constants only, which the
+ * compiler does inline. */
+static inline unsigned long long filsys_div_32(unsigned long long n, uint32_t d)
 {
-    return div_u64(n, d);
+    uint32_t hi = (uint32_t)(n >> 32), lo = (uint32_t)n;
+    if (!hi)
+        return lo / d;
+    uint32_t qh = hi / d, r = hi % d, ql = 0;
+    if (d <= 0xffff) {
+        uint32_t t = r << 16 | lo >> 16;
+        ql = t / d << 16;
+        t = t % d << 16 | (lo & 0xffff);
+        ql |= t / d;
+    } else {
+        for (int i = 0; i < 32; i++) {
+            uint32_t carry = r >> 31;
+            r = r << 1 | lo >> 31;
+            lo <<= 1;
+            ql <<= 1;
+            if (carry || r >= d) {
+                r -= d;
+                ql |= 1;
+            }
+        }
+    }
+    return (unsigned long long)qh << 32 | ql;
 }
-#else
+
 static inline unsigned long long filsys_div(unsigned long long n, uint32_t d)
 {
+#if defined(__SIZEOF_POINTER__) && __SIZEOF_POINTER__ >= 8
     return n / d;
-}
+#else
+    return filsys_div_32(n, d);
 #endif
+}
 static inline uint32_t filsys_mod(unsigned long long n, uint32_t d)
 {
     return (uint32_t)(n - filsys_div(n, d) * d);

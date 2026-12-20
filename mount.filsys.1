@@ -52,9 +52,9 @@ the SCO Xenix format (little-endian, 1024-byte blocks, a 100-entry free cache,
 and a magic checked at open); bsd29 and bsd211 select 2.9BSD and 2.11BSD
 (1024-byte blocks; bsd29 keeps V7's 24-bit addresses, bsd211 widens them to
 32 bits and uses variable-length directory entries); ufs1 (also ufs, ffs)
-selects the Berkeley Fast File System (UFS1), which mounts only with
-.B \-r
-so far; sysiii selects System III
+selects the Berkeley Fast File System (UFS1; see
+.BR filsys (5)
+for which volumes can be written); sysiii selects System III
 (V7's on-disk layout under its own name); sysvr2 and sysvr4 select System V
 Release 2/3 and Release 4 (the one 4-byte-aligned s5fs layout, plus a magic and
 a block-size field; R4 additionally stores an s_state clean/dirty word, whose
