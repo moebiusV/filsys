@@ -1,5 +1,11 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* badblocks_list.c, tests/comparison/opscript.c: regenerate with
+	hbnf 21449df: numbers are read with strtoll after a range check,
+	not with atoll.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_mkfs.c (cmp_bno): sort the bad-block list by 64-bit numbers;
 	big-endian hosts were reading their high halves (CI, s390x).
 	* grammars/badblocks.hbnf: filsys_bno_t, as the generated parser has.
