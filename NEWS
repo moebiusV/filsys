@@ -2,8 +2,9 @@ filsys 4.3.0 (unreleased)
 =========================
 
 - Fixed: a relative mount point did not mount on illumos (OpenIndiana).
-- The disk tools (mkfs, fsck, findfs, disklabel, extract) build as native
-  Windows programs (mingw-w64).  Mounting on Windows is not there yet.
+- Windows, natively: mount.filsys mounts through WinFsp, on a drive letter or
+  a directory, and the disk tools build with mingw-w64.  test.ps1 tests it;
+  CI runs it on every push.
 - DragonFly BSD: mounting works (libfuse 2, and a subtype is always named);
   before 6.6 the kernel cannot write to FUSE filesystems, so read-only.
 - Fixed: mkfs on a used disk left old bytes in the superblock, which could

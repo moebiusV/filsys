@@ -1,3 +1,16 @@
+2026-12-19  David Walther  <david@clearbrookdistillery.com>
+
+	* fuseops_winfsp.c: new: the adapter for native Windows, on WinFsp.
+	* fuse_core.c, fuse_core.h: fill core_attr_t and core_vfs_t, the
+	system's struct stat and statvfs except on Windows.
+	* mount.filsys.c: tell the adapter whether an owner was chosen.
+	* compat/win/posix.c, filsys_sys.h: realpath, device numbers, the
+	utimensat markers.
+	* configure.ac, Makefile.am: --with-winfsp; make the delay-import
+	library; test_matrix is not for Windows.
+	* test.ps1, .github/workflows/windows.yml: new.
+	* README.md, mount.filsys.1, NEWS: Windows.
+
 2026-12-18  David Walther  <david@clearbrookdistillery.com>
 
 	* mount.filsys.c: make the mount point absolute.

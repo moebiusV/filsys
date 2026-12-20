@@ -675,6 +675,10 @@ PKG_CONFIG_LIBDIR
 PKG_CONFIG_PATH
 PKG_CONFIG
 RANLIB
+HAVE_WINFSP_FALSE
+HAVE_WINFSP_TRUE
+WINFSP_DLL
+DLLTOOL
 WINDOWS_FALSE
 WINDOWS_TRUE
 ac_ct_AR
@@ -777,6 +781,7 @@ enable_silent_rules
 enable_maintainer_mode
 enable_dependency_tracking
 enable_largefile
+with_winfsp
 with_fuse
 with_fuse_api
 enable_image_tests
@@ -1449,6 +1454,8 @@ Optional Features:
 Optional Packages:
   --with-PACKAGE[=ARG]    use PACKAGE [ARG=yes]
   --without-PACKAGE       do not use PACKAGE (same as --with-PACKAGE=no)
+  --with-winfsp=DIR       Windows: WinFsp's directory, the one holding inc/
+                          (default: where its installer puts it)
   --with-fuse=auto|fuse3|fuse2
                           FUSE API level to build against (default: auto)
   --with-fuse-api=auto|lowlevel|path
@@ -5376,6 +5383,188 @@ else
   WINDOWS_FALSE=
 fi
 
+
+# On Windows the FUSE library is WinFsp's DLL.  Only its headers are needed to
+# build: the import library is made here (delay-loaded, see fuseops_winfsp.c).
+
+# Check whether --with-winfsp was given.
+if test ${with_winfsp+y}
+then :
+  withval=$with_winfsp; with_winfsp=$withval
+else case e in #(
+  e) with_winfsp=auto ;;
+esac
+fi
+
+have_winfsp=no
+winfsp_dir=
+if test "x$is_windows" = xyes && test "x$with_winfsp" != xno
+then :
+
+    case $with_winfsp in #(
+  auto|yes) :
+    for d in "C:/Program Files (x86)/WinFsp" "/c/Program Files (x86)/WinFsp" \
+                              "/mnt/c/Program Files (x86)/WinFsp"; do
+                        if test -f "$d/inc/fuse/fuse.h"
+then :
+  winfsp_dir=$d; break
+fi
+                    done ;; #(
+  *) :
+    if test -f "$with_winfsp/inc/fuse/fuse.h"
+then :
+  winfsp_dir=$with_winfsp
+fi ;;
+esac
+    if test -n "$ac_tool_prefix"; then
+  # Extract the first word of "${ac_tool_prefix}dlltool", so it can be a program name with args.
+set dummy ${ac_tool_prefix}dlltool; ac_word=$2
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $ac_word" >&5
+printf %s "checking for $ac_word... " >&6; }
+if test ${ac_cv_prog_DLLTOOL+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) if test -n "$DLLTOOL"; then
+  ac_cv_prog_DLLTOOL="$DLLTOOL" # Let the user override the test.
+else
+as_save_IFS=$IFS; IFS=$PATH_SEPARATOR
+for as_dir in $PATH
+do
+  IFS=$as_save_IFS
+  case $as_dir in #(((
+    '') as_dir=./ ;;
+    */) ;;
+    *) as_dir=$as_dir/ ;;
+  esac
+    for ac_exec_ext in '' $ac_executable_extensions; do
+  if as_fn_executable_p "$as_dir$ac_word$ac_exec_ext"; then
+    ac_cv_prog_DLLTOOL="${ac_tool_prefix}dlltool"
+    printf "%s\n" "$as_me:${as_lineno-$LINENO}: found $as_dir$ac_word$ac_exec_ext" >&5
+    break 2
+  fi
+done
+  done
+IFS=$as_save_IFS
+
+fi ;;
+esac
+fi
+DLLTOOL=$ac_cv_prog_DLLTOOL
+if test -n "$DLLTOOL"; then
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $DLLTOOL" >&5
+printf "%s\n" "$DLLTOOL" >&6; }
+else
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+fi
+
+
+fi
+if test -z "$ac_cv_prog_DLLTOOL"; then
+  ac_ct_DLLTOOL=$DLLTOOL
+  # Extract the first word of "dlltool", so it can be a program name with args.
+set dummy dlltool; ac_word=$2
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for $ac_word" >&5
+printf %s "checking for $ac_word... " >&6; }
+if test ${ac_cv_prog_ac_ct_DLLTOOL+y}
+then :
+  printf %s "(cached) " >&6
+else case e in #(
+  e) if test -n "$ac_ct_DLLTOOL"; then
+  ac_cv_prog_ac_ct_DLLTOOL="$ac_ct_DLLTOOL" # Let the user override the test.
+else
+as_save_IFS=$IFS; IFS=$PATH_SEPARATOR
+for as_dir in $PATH
+do
+  IFS=$as_save_IFS
+  case $as_dir in #(((
+    '') as_dir=./ ;;
+    */) ;;
+    *) as_dir=$as_dir/ ;;
+  esac
+    for ac_exec_ext in '' $ac_executable_extensions; do
+  if as_fn_executable_p "$as_dir$ac_word$ac_exec_ext"; then
+    ac_cv_prog_ac_ct_DLLTOOL="dlltool"
+    printf "%s\n" "$as_me:${as_lineno-$LINENO}: found $as_dir$ac_word$ac_exec_ext" >&5
+    break 2
+  fi
+done
+  done
+IFS=$as_save_IFS
+
+fi ;;
+esac
+fi
+ac_ct_DLLTOOL=$ac_cv_prog_ac_ct_DLLTOOL
+if test -n "$ac_ct_DLLTOOL"; then
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_ct_DLLTOOL" >&5
+printf "%s\n" "$ac_ct_DLLTOOL" >&6; }
+else
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+fi
+
+  if test "x$ac_ct_DLLTOOL" = x; then
+    DLLTOOL="no"
+  else
+    case $cross_compiling:$ac_tool_warned in
+yes:)
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: using cross tools not prefixed with host triplet" >&5
+printf "%s\n" "$as_me: WARNING: using cross tools not prefixed with host triplet" >&2;}
+ac_tool_warned=yes ;;
+esac
+    DLLTOOL=$ac_ct_DLLTOOL
+  fi
+else
+  DLLTOOL="$ac_cv_prog_DLLTOOL"
+fi
+
+    if test -n "$winfsp_dir" && test "x$DLLTOOL" != xno
+then :
+  have_winfsp=yes
+elif test "x$with_winfsp" != xauto
+then :
+  as_fn_error $? "--with-winfsp: inc/fuse/fuse.h or dlltool was not found" "$LINENO" 5
+fi
+    WINFSP_DLL=winfsp-x86.dll
+    cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#ifndef __x86_64__
+#error not x86-64
+#endif
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  WINFSP_DLL=winfsp-x64.dll
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+    cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#ifndef __aarch64__
+#error not ARM64
+#endif
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  WINFSP_DLL=winfsp-a64.dll
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+
+fi
+
+ if test "x$have_winfsp" = xyes; then
+  HAVE_WINFSP_TRUE=
+  HAVE_WINFSP_FALSE='#'
+else
+  HAVE_WINFSP_TRUE='#'
+  HAVE_WINFSP_FALSE=
+fi
+
 if test -n "$ac_tool_prefix"; then
   # Extract the first word of "${ac_tool_prefix}ranlib", so it can be a program name with args.
 set dummy ${ac_tool_prefix}ranlib; ac_word=$2
@@ -5534,6 +5723,11 @@ want_fuse=$with_fuse
 if test "x$want_fuse" = xauto && test "x$is_dragonfly" = xyes
 then :
   want_fuse=fuse2
+fi
+
+if test "x$is_windows" = xyes
+then :
+  want_fuse=no; have_fuse3=no
 fi
 
 # fuse3 (explicit, or the first choice under auto).
@@ -5945,7 +6139,7 @@ fi
 fi
 
 # fuse2 (explicit, or the fallback under auto after fuse3 failed).
-if test "x$want_fuse" = xfuse2 || test "x$have_fuse3" = xno
+if test "x$want_fuse" = xfuse2 || { test "x$have_fuse3" = xno && test "x$want_fuse" != xno; }
 then :
 
 
@@ -6121,7 +6315,7 @@ fi
 
 fi
 
-if test "x$have_fuse3" = xno && test "x$have_fuse2" = xno
+if test "x$have_fuse3" = xno && test "x$have_fuse2" = xno && test "x$is_windows" = xno
 then :
 
     { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: no FUSE backend found; mount.filsys will not be built (install libfuse3-dev or libfuse-dev, or use --with-fuse=fuse3|fuse2)" >&5
@@ -6129,7 +6323,7 @@ printf "%s\n" "$as_me: WARNING: no FUSE backend found; mount.filsys will not be 
 
 fi
 
- if test "x$have_fuse3" = xyes || test "x$have_fuse2" = xyes; then
+ if test "x$have_fuse3" = xyes || test "x$have_fuse2" = xyes || test "x$have_winfsp" = xyes; then
   HAVE_FUSE_TRUE=
   HAVE_FUSE_FALSE='#'
 else
@@ -6139,7 +6333,14 @@ fi
 
 
 # Normalise onto one variable set, and pick the FUSE_USE_VERSION -D.
-if test "x$have_fuse3" = xyes
+if test "x$have_winfsp" = xyes
+then :
+
+    FUSE_CFLAGS="-I'$winfsp_dir/inc/fuse'"
+    FUSE_LIBS="libwinfsp-delay.a"
+    FUSE_CPPFLAGS="-DFUSE_USE_VERSION=26"
+
+elif test "x$have_fuse3" = xyes
 then :
 
     FUSE_CFLAGS="$FUSE3_CFLAGS"
@@ -6886,6 +7087,10 @@ fi
 
 if test -z "${WINDOWS_TRUE}" && test -z "${WINDOWS_FALSE}"; then
   as_fn_error $? "conditional \"WINDOWS\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${HAVE_WINFSP_TRUE}" && test -z "${HAVE_WINFSP_FALSE}"; then
+  as_fn_error $? "conditional \"HAVE_WINFSP\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${HAVE_FUSE_TRUE}" && test -z "${HAVE_FUSE_FALSE}"; then

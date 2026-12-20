@@ -56,6 +56,9 @@ pkgconfig_DATA = filsys.pc
 # fuseops_macos.c (macFUSE's path API, whose darwin attr types
 # differ from Linux; --with-fuse-api=path), or fuseops.c (the FUSE3 path API:
 # NetBSD's librefuse, or --with-fuse-api=path).
+if HAVE_WINFSP
+mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_winfsp.c
+else
 if HAVE_FUSE_LL
 mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_ll.c
 else
@@ -69,6 +72,7 @@ mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c f
 endif
 endif
 endif
+endif
 # C17, not C23: Microsoft's toolchain tops out at C17, so we match.
 mount_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 # FUSE_USE_VERSION (35 or 26) comes from configure, never from a source file.
@@ -76,7 +80,18 @@ mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # FUSE's high-level API runs single-threaded here (main passes -s) because the
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
-mount_filsys_LDADD = $(FUSE_LIBS) libfilsys.a
+mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS)
+if HAVE_WINFSP
+# The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
+mount_filsys_DEPENDENCIES = libfilsys.a libwinfsp-delay.a
+libwinfsp-delay.a: Makefile
+	{ echo 'LIBRARY $(WINFSP_DLL)'; echo EXPORTS; \
+	  for f in main_real get_context opt_add_arg opt_free_args; do \
+	    echo fsp_fuse_$$f; \
+	  done; } > winfsp-delay.def
+	$(DLLTOOL) -d winfsp-delay.def -y $@
+CLEANFILES = libwinfsp-delay.a winfsp-delay.def
+endif
 
 if HAVE_OPENBSD_DISKLABEL
 disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_openbsd.c
@@ -108,7 +123,7 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
-EXTRA_DIST = $(EXTRA_DIST_WIN) grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
+EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
@@ -144,8 +159,15 @@ EXTRA_DIST = $(EXTRA_DIST_WIN) grammars/badblocks.hbnf grammars/opscript.hbnf te
 # with `./configure --enable-image-tests`; when enabled it *fails* -- rather
 # than skip -- if the image is absent, so the suite can't silently pass having
 # only run half its tests.
+# test_matrix forks, so it does not build for Windows, where tools/wine-test.sh
+# and test.ps1 are the tests.
+if WINDOWS
+TESTS =
+check_PROGRAMS =
+else
 TESTS = test_matrix
 check_PROGRAMS = test_matrix
+endif
 # check_PROGRAMS are not built by `make` (all), which left a stale test_matrix
 # to produce false greens after an edit to the library.  Build the test programs
 # with `all` too, so `make && ./test_matrix` tests the code just built.

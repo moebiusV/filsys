@@ -345,6 +345,7 @@ int main(int argc, char *argv[]) {
     mopts.foreground = foreground;
     mopts.debug = debug;
     mopts.fuse_opts = fuse_opts;
+    mopts.own_files = !disk_owners && uid < 0 && gid < 0;
 
     rc = fuse_run(&ctx, &mopts);
     free(absolute);

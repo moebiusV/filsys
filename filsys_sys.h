@@ -57,6 +57,11 @@ enum { S_IFLNK = 0120000, S_IFSOCK = 0140000,
 /* A number mingw-w64's <errno.h> leaves free. */
 enum { ESTALE = 151 };
 static inline int S_ISLNK(unsigned m) { return (m & 0170000) == S_IFLNK; }
+/* Device numbers as the old disks have them, and utimensat's two markers. */
+static inline unsigned major(unsigned d) { return d >> 8; }
+static inline unsigned minor(unsigned d) { return d & 0xff; }
+static inline unsigned makedev(unsigned hi, unsigned lo) { return hi << 8 | (lo & 0xff); }
+enum { UTIME_NOW = 0x3fffffff, UTIME_OMIT = 0x3ffffffe };
 #endif
 #endif
 

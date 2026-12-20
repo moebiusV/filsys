@@ -31,6 +31,40 @@ AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
 #endif
 ]])], [is_windows=yes], [is_windows=no])
 AM_CONDITIONAL([WINDOWS], [test "x$is_windows" = xyes])
+
+# On Windows the FUSE library is WinFsp's DLL.  Only its headers are needed to
+# build: the import library is made here (delay-loaded, see fuseops_winfsp.c).
+AC_ARG_WITH([winfsp],
+    [AS_HELP_STRING([--with-winfsp=DIR],
+                    [Windows: WinFsp's directory, the one holding inc/ (default: where its installer puts it)])],
+    [with_winfsp=$withval], [with_winfsp=auto])
+have_winfsp=no
+winfsp_dir=
+AS_IF([test "x$is_windows" = xyes && test "x$with_winfsp" != xno], [
+    AS_CASE([$with_winfsp],
+        [auto|yes], [for d in "C:/Program Files (x86)/WinFsp" "/c/Program Files (x86)/WinFsp" \
+                              "/mnt/c/Program Files (x86)/WinFsp"; do
+                        AS_IF([test -f "$d/inc/fuse/fuse.h"], [winfsp_dir=$d; break])
+                    done],
+        [AS_IF([test -f "$with_winfsp/inc/fuse/fuse.h"], [winfsp_dir=$with_winfsp])])
+    AC_CHECK_TOOL([DLLTOOL], [dlltool], [no])
+    AS_IF([test -n "$winfsp_dir" && test "x$DLLTOOL" != xno], [have_winfsp=yes],
+          [test "x$with_winfsp" != xauto],
+          [AC_MSG_ERROR([--with-winfsp: inc/fuse/fuse.h or dlltool was not found])])
+    WINFSP_DLL=winfsp-x86.dll
+    AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#ifndef __x86_64__
+#error not x86-64
+#endif
+]])], [WINFSP_DLL=winfsp-x64.dll])
+    AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#ifndef __aarch64__
+#error not ARM64
+#endif
+]])], [WINFSP_DLL=winfsp-a64.dll])
+])
+AC_SUBST([WINFSP_DLL])
+AM_CONDITIONAL([HAVE_WINFSP], [test "x$have_winfsp" = xyes])
 AC_PROG_RANLIB
 
 # ---------------------------------------------------------------------------
@@ -68,6 +102,8 @@ AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
 want_fuse=$with_fuse
 AS_IF([test "x$want_fuse" = xauto && test "x$is_dragonfly" = xyes],
     [want_fuse=fuse2])
+
+AS_IF([test "x$is_windows" = xyes], [want_fuse=no; have_fuse3=no])
 
 # fuse3 (explicit, or the first choice under auto).
 AS_IF([test "x$want_fuse" = xauto || test "x$want_fuse" = xfuse3], [
@@ -136,7 +172,7 @@ AS_IF([test "x$want_fuse" = xauto || test "x$want_fuse" = xfuse3], [
 ])
 
 # fuse2 (explicit, or the fallback under auto after fuse3 failed).
-AS_IF([test "x$want_fuse" = xfuse2 || test "x$have_fuse3" = xno], [
+AS_IF([test "x$want_fuse" = xfuse2 || { test "x$have_fuse3" = xno && test "x$want_fuse" != xno; }], [
     PKG_CHECK_MODULES([FUSE2], [fuse],
         [have_fuse2=yes], [have_fuse2=no])
     AS_IF([test "x$have_fuse2" = xno], [
@@ -155,14 +191,18 @@ AS_IF([test "x$want_fuse" = xfuse2 || test "x$have_fuse3" = xno], [
     ])
 ])
 
-AS_IF([test "x$have_fuse3" = xno && test "x$have_fuse2" = xno], [
+AS_IF([test "x$have_fuse3" = xno && test "x$have_fuse2" = xno && test "x$is_windows" = xno], [
     AC_MSG_WARN([no FUSE backend found; mount.filsys will not be built (install libfuse3-dev or libfuse-dev, or use --with-fuse=fuse3|fuse2)])
 ])
 
-AM_CONDITIONAL([HAVE_FUSE], [test "x$have_fuse3" = xyes || test "x$have_fuse2" = xyes])
+AM_CONDITIONAL([HAVE_FUSE], [test "x$have_fuse3" = xyes || test "x$have_fuse2" = xyes || test "x$have_winfsp" = xyes])
 
 # Normalise onto one variable set, and pick the FUSE_USE_VERSION -D.
-AS_IF([test "x$have_fuse3" = xyes], [
+AS_IF([test "x$have_winfsp" = xyes], [
+    FUSE_CFLAGS="-I'$winfsp_dir/inc/fuse'"
+    FUSE_LIBS="libwinfsp-delay.a"
+    FUSE_CPPFLAGS="-DFUSE_USE_VERSION=26"
+], [test "x$have_fuse3" = xyes], [
     FUSE_CFLAGS="$FUSE3_CFLAGS"
     FUSE_LIBS="$FUSE3_LIBS"
     FUSE_CPPFLAGS="-DFUSE_USE_VERSION=35"

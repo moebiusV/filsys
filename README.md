@@ -46,7 +46,7 @@ Home: <https://github.com/moebiusV/filsys>
 | platform | FUSE | status |
 |---|---|---|
 | Linux | fuse3 (default) / fuse2 | **mounted + tested** (`make check`, `test.sh`) |
-| Windows (WSL2) | fuse3 (Linux kernel under WSL2) | works |
+| Windows | fuse2 (WinFsp) | **mounted + tested** |
 | FreeBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | NetBSD ≥ 10 | fuse3 (librefuse) | **mounted + tested** |
 | OpenBSD | fuse2 (base libfuse; its low-level API from 8.0) | **mounted + tested** |
@@ -68,8 +68,10 @@ passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
 fired at close) runs on a real kernel — but no live image has been mounted on
 that platform in CI yet.
 
-Windows is supported through WSL2, which runs a real Linux kernel and so takes
-the Linux fuse3 path.  macOS builds against macFUSE's fuse3 and runs `make
+Windows runs filsys natively: `mount.filsys.exe` and the disk tools are built
+with MinGW-w64 and mount through [WinFsp](https://winfsp.dev), on a drive
+letter or a directory; CI mounts the V7 disk and runs `test.ps1` on every push
+(see "Windows" below).  Under WSL2 the Linux build works too.  macOS builds against macFUSE's fuse3 and runs `make
 check` in CI, with both the low-level adapter and the older
 `fuseops_macos.c`, but a live mount needs
 macFUSE's kernel extension, which requires a System Settings approval and
@@ -95,6 +97,29 @@ OpenBSD adapters), **illumos** (libfuse 2.7 — illumos has no fuse3) with
 `--with-fuse-api=path`, and legacy macFUSE 4.x / FUSE-T.  The Linux port additionally builds against a six-distro container
 matrix (Alpine/musl, Debian, Ubuntu, Fedora, openSUSE, Arch) so libc and
 pkg-config drift across Linux families is caught too.
+
+### Windows
+
+Install [WinFsp](https://winfsp.dev) 2.0 or later; to build, its "Developer"
+feature too.  In an MSYS2 UCRT64 shell (with `make`, `autoconf`, `automake`
+and `gcc`), or on Linux with `--host=x86_64-w64-mingw32`:
+
+    ./configure && make
+
+Then, from PowerShell or a command prompt:
+
+    .\mkfs.filsys.exe -v v7 disk.img 20000
+    .\mount.filsys.exe -v v7 disk.img X:
+
+The program stays in the foreground; Ctrl-C unmounts.  A directory, which must
+not exist yet, can stand in place of the drive letter.  Files are shown as
+yours unless `-o owners=disk`, `uid=` or `gid=` says otherwise, and new ones
+are root's on the disk.  Windows has no way here to make hard links, and names
+it cannot hold (with `\ : * ? " < > |`, or ending in a dot) are out of reach.
+
+filsys uses WinFsp - Windows File System Proxy, Copyright (C) Bill
+Zissimopoulos, <https://github.com/winfsp/winfsp>, under the exception its
+licence (GPLv3) makes for free software.
 
 ### Word size and byte order
 

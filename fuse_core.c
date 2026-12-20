@@ -109,8 +109,22 @@ void fuse_gen_bump(fuse_mount_t *m, uint32_t ino) {
     m->gen[ino]++;
 }
 
+static void set_times(core_attr_t *st, int64_t atime, int64_t mtime, int64_t ctime)
+{
+#ifdef _WIN32
+    st->st_atim.tv_sec = atime;
+    st->st_mtim.tv_sec = mtime;
+    st->st_ctim.tv_sec = ctime;
+    st->st_birthtim.tv_sec = mtime;   /* the disks record no creation time */
+#else
+    st->st_atime = atime;
+    st->st_mtime = mtime;
+    st->st_ctime = ctime;
+#endif
+}
+
 /* Fill a POSIX struct stat from the engine's plain-integer attributes. */
-static int fill_stat(filsys_t *fs, const filsys_inode_t *ip, struct stat *st)
+static int fill_stat(filsys_t *fs, const filsys_inode_t *ip, core_attr_t *st)
 {
     filsys_stat_t s;
     int rc = filsys_stat_inode(fs, ip, &s);
@@ -125,15 +139,13 @@ static int fill_stat(filsys_t *fs, const filsys_inode_t *ip, struct stat *st)
     st->st_size  = s.size;
     if (s.rdev)
         st->st_rdev = makedev(s.rdev >> 8, s.rdev & 0xff);
-    st->st_atime   = s.atime;
-    st->st_mtime   = s.mtime;
-    st->st_ctime   = s.ctime;
+    set_times(st, s.atime, s.mtime, s.ctime);
     st->st_blksize = s.blksize;
     st->st_blocks  = (s.bytes + 511) / 512;
     return 0;
 }
 
-static int fill_stat_ino(filsys_t *fs, uint32_t ino, struct stat *st)
+static int fill_stat_ino(filsys_t *fs, uint32_t ino, core_attr_t *st)
 {
     filsys_inode_t ip;
     int rc = filsys_read_inode(fs, ino, &ip);
@@ -142,7 +154,7 @@ static int fill_stat_ino(filsys_t *fs, uint32_t ino, struct stat *st)
     return fill_stat(fs, &ip, st);
 }
 
-int fuse_op_getattr(fuse_ctx_t *c, const char *path, struct stat *st)
+int fuse_op_getattr(fuse_ctx_t *c, const char *path, core_attr_t *st)
 {
     filsys_inode_t ip;
     uint32_t ino;
@@ -152,7 +164,7 @@ int fuse_op_getattr(fuse_ctx_t *c, const char *path, struct stat *st)
     return fill_stat(c->fs, &ip, st);
 }
 
-int fuse_op_getattr_ino(fuse_ctx_t *c, uint64_t fh, struct stat *st)
+int fuse_op_getattr_ino(fuse_ctx_t *c, uint64_t fh, core_attr_t *st)
 {
     return fill_stat_ino(c->fs, (uint32_t)fh, st);
 }
@@ -173,7 +185,7 @@ int fuse_op_readdir(fuse_ctx_t *c, const char *path, fuse_emit_t emit,
     uint16_t namlen;
     uint64_t next_off;
     while ((rc = filsys_dir_next(&it, &eino, &name, &namlen, &next_off)) == 1) {
-        struct stat st;
+        core_attr_t st;
         filsys_inode_t eip;
         if (filsys_read_inode(c->fs, eino, &eip) == 0)
             fill_stat(c->fs, &eip, &st);
@@ -196,7 +208,7 @@ int fuse_op_open(fuse_ctx_t *c, const char *path, int flags, uint64_t *fh)
     int rc = filsys_lookup(c->fs, path, &ino, &ip);
     if (rc)
         return rc;
-    struct stat st;
+    core_attr_t st;
     fill_stat(c->fs, &ip, &st);
     if (S_ISDIR(st.st_mode))
         return -EISDIR;
@@ -365,7 +377,7 @@ int fuse_op_utimens_ino(fuse_ctx_t *c, uint64_t fh, const struct timespec tv[2])
     return filsys_utimens_ino(c->fs, (uint32_t)fh, utimes_of(tv, t));
 }
 
-int fuse_op_statfs(fuse_ctx_t *c, struct statvfs *st)
+int fuse_op_statfs(fuse_ctx_t *c, core_vfs_t *st)
 {
     filsys_statfs_t s;
     int rc = filsys_statfs(c->fs, &s);
@@ -411,7 +423,7 @@ int fuse_op_release(fuse_ctx_t *c, uint64_t fh)
 
 /* ---- node-anchored bodies ------------------------------------------------ */
 
-int fuse_op_lookup(fuse_ctx_t *c, uint32_t dir, const char *name, struct stat *st)
+int fuse_op_lookup(fuse_ctx_t *c, uint32_t dir, const char *name, core_attr_t *st)
 {
     uint32_t ino;
     int rc = filsys_walk(c->fs, dir, name, &ino);
@@ -452,7 +464,7 @@ int fuse_op_readdir_ino(fuse_ctx_t *c, uint32_t ino, uint64_t off,
     uint16_t namlen;
     uint64_t next_off;
     while ((rc = filsys_dir_next(&it, &eino, &name, &namlen, &next_off)) == 1) {
-        struct stat st;
+        core_attr_t st;
         if (fill_stat_ino(c->fs, eino, &st))
             memset(&st, 0, sizeof(st));
         char namebuf[64];
@@ -487,7 +499,7 @@ static int access_ip(fuse_ctx_t *c, const filsys_inode_t *ip, int mask)
      * 010, not 0400), so shifting ip.mode made access() contradict stat().
      * The owners compared are the ones stat() reports: the mounting user's,
      * or with -o owners=disk the inode's. */
-    struct stat st;
+    core_attr_t st;
     int rc = fill_stat(k, ip, &st);
     if (rc)
         return rc;
@@ -517,13 +529,13 @@ int fuse_op_access_ino(fuse_ctx_t *c, uint32_t ino, int mask)
 }
 
 /* The entry for `name` in `dir`, just made. */
-static int entry_of(fuse_ctx_t *c, uint32_t dir, const char *name, struct stat *st)
+static int entry_of(fuse_ctx_t *c, uint32_t dir, const char *name, core_attr_t *st)
 {
     return fuse_op_lookup(c, dir, name, st);
 }
 
 int fuse_op_create_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
-                      struct stat *st)
+                      core_attr_t *st)
 {
     uint32_t ino;
     int rc = filsys_create_in(c->fs, dir, name, mode, c->uid, c->gid, &ino);
@@ -536,14 +548,14 @@ int fuse_op_create_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode
 }
 
 int fuse_op_mkdir_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
-                     struct stat *st)
+                     core_attr_t *st)
 {
     int rc = filsys_mkdir_in(c->fs, dir, name, mode, c->uid, c->gid);
     return rc ? rc : entry_of(c, dir, name, st);
 }
 
 int fuse_op_mknod_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
-                     dev_t rdev, struct stat *st)
+                     dev_t rdev, core_attr_t *st)
 {
     if (major(rdev) > 255 || minor(rdev) > 255)   /* as fuse_op_mknod */
         return -EINVAL;
@@ -553,14 +565,14 @@ int fuse_op_mknod_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
 }
 
 int fuse_op_symlink_in(fuse_ctx_t *c, const char *target, uint32_t dir,
-                       const char *name, struct stat *st)
+                       const char *name, core_attr_t *st)
 {
     int rc = filsys_symlink_in(c->fs, target, dir, name);
     return rc ? rc : entry_of(c, dir, name, st);
 }
 
 int fuse_op_link_in(fuse_ctx_t *c, uint32_t ino, uint32_t dir, const char *name,
-                    struct stat *st)
+                    core_attr_t *st)
 {
     int rc = filsys_link_in(c->fs, ino, dir, name);
     return rc ? rc : fill_stat_ino(c->fs, ino, st);   /* the same inode: one node */

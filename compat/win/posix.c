@@ -306,3 +306,10 @@ int utimensat(int dirfd, const char *name, const struct timespec t[2], int flags
     (void)flags;
     return path_at(dirfd, name, p) ? -1 : path_times(p, t);
 }
+
+char *realpath(const char *path, char *resolved)
+{
+    if (path[0] && path[1] == ':' && !path[2])
+        return strdup(path);
+    return _fullpath(resolved, path, resolved ? MAX_PATH : 0);
+}

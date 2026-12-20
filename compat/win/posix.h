@@ -51,6 +51,10 @@ int fchmod(int fd, mode_t mode);
 int futimens(int fd, const struct timespec t[2]);
 int utimensat(int dirfd, const char *name, const struct timespec t[2], int flags);
 
+/* The absolute form of a path, in memory to free(); a bare drive, "X:", is
+ * left as it is. */
+char *realpath(const char *path, char *resolved);
+
 /* A raw disk's size and sector size, or -1. */
 int filsys_win_disk(int fd, uint64_t *size, uint32_t *sect);
 

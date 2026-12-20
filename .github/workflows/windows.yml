@@ -1,0 +1,55 @@
+name: windows
+
+# Native Windows: built with MinGW-w64 (MSYS2), mounted through WinFsp.  The
+# runner loads WinFsp's signed driver, so this is a live mount of the real V7
+# disk (test.ps1, the steps of test.sh), not only a build.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Keep the sources' line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Install WinFsp, with its headers
+        shell: pwsh
+        run: |
+          $msi = "$env:RUNNER_TEMP\winfsp.msi"
+          Invoke-WebRequest -OutFile $msi https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi
+          $want = '36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19'
+          if ((Get-FileHash $msi).Hash -ne $want) { throw 'WinFsp installer: checksum mismatch' }
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn ADDLOCAL=ALL" -Wait -PassThru
+          if ($p.ExitCode) { throw "msiexec exited $($p.ExitCode)" }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make autoconf-wrapper automake-wrapper mingw-w64-ucrt-x86_64-gcc
+      - name: Build
+        shell: msys2 {0}
+        run: |
+          ./configure || { cat config.log; exit 1; }
+          make
+          make check
+          mkdir programs
+          cp *.filsys.exe programs/
+      - name: Mount and test
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+          if ($LASTEXITCODE) { throw 'cannot fetch the V7 disk' }
+          $in = [IO.File]::OpenRead("$PWD\rp06-0.disk.gz")
+          $out = [IO.File]::Create("$PWD\rp06-0.disk")
+          (New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)).CopyTo($out)
+          $out.Close(); $in.Close()
+          ./test.ps1 -Dir programs -Image rp06-0.disk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: filsys-windows-x64
+          path: |
+            programs/*.exe
+            README.md
+            COPYING
