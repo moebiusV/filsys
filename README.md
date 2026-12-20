@@ -62,9 +62,9 @@ Home: <https://github.com/moebiusV/filsys>
 `make check` (the FUSE-free core).  Linux runs this locally and in CI; FreeBSD,
 NetBSD, OpenBSD, HardenedBSD, MidnightBSD, GhostBSD and OpenIndiana run it in
 CI on every push (vmactions VMs on a real kernel).  Windows runs `test.ps1`, the
-same steps in PowerShell, through WinFsp in CI on every push.  macOS passed
-`test.sh` by hand, on macOS 14.8 with macFUSE 5.5.0; its CI builds and runs
-`make check` only.  DragonFly's CI mounts and reads only,
+same steps in PowerShell, through WinFsp in CI on every push.  macOS runs
+`make check` with `test.sh` in a local VM (macOS 14.8, macFUSE 5.5.0), not in
+CI, which cannot load macFUSE and stops at the FUSE-free core.  DragonFly's CI mounts and reads only,
 as its 6.4 kernel cannot write to FUSE filesystems.
 **"Built + core tested"** means the platform compiles and links, `make check`
 passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
