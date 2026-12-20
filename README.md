@@ -114,7 +114,8 @@ Then, from PowerShell or a command prompt:
 The program stays in the foreground; Ctrl-C unmounts.  A directory, which must
 not exist yet, can stand in place of the drive letter.  Files are shown as
 yours unless `-o owners=disk`, `uid=` or `gid=` says otherwise, and new ones
-are root's on the disk.  Windows has no way here to make hard links, and names
+are root's on the disk (a change of owner from Windows is not recorded).
+Windows has no way here to make hard links, and names
 it cannot hold (with `\ : * ? " < > |`, or ending in a dot) are out of reach.
 
 filsys uses WinFsp - Windows File System Proxy, Copyright (C) Bill

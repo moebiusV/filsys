@@ -207,10 +207,15 @@ static int win_chmod(const char *path, fuse_mode_t mode)
     return fuse_op_chmod(&c, path, (mode_t)mode);
 }
 
+/* Accepted, and nothing recorded.  The numbers are WinFsp's for Windows
+ * accounts, which mean nothing on these disks and need not fit them; and
+ * WinFsp calls this on every create by an elevated user, to give the new file
+ * to Administrators (544). */
 static int win_chown(const char *path, fuse_uid_t uid, fuse_gid_t gid)
 {
+    (void)path; (void)uid; (void)gid;
     fuse_ctx_t c = ctx_of_request();
-    return fuse_op_chown(&c, path, uid, gid);
+    return filsys_is_readonly(c.fs) ? -EROFS : 0;
 }
 
 static int win_truncate(const char *path, fuse_off_t size)
