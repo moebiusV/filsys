@@ -449,6 +449,13 @@ The VAX aligns a long on 4 bytes, so
 is at byte 4; V9's Sun-3 aligns it on 2 bytes, so there
 .I s_fsize
 is at byte 2 and the free list or bitmap union begins at byte 244, not 248.
+.PP
+V9's block size depends on the machine too.
+The Sun-3 kernel uses 8192-byte blocks and a free cache of 946.
+The VAX headers kept with it
+.RI ( sys/h.old )
+have V8's 1024 or 4096 bytes and a cache of 178, so a VAX V9 volume has
+the same layout as a V8 one.
 .SS Coherent
 The Mark Williams Coherent filesystem is V7 with four changes, none of which
 touches the inode or directory entry (they are byte-identical to V7).  The

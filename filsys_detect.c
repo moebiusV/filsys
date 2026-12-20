@@ -42,6 +42,8 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     uint32_t blocksize = res->blocksize;
     int freemap = res->freemap;
     const char *byteorder = res->byteorder;
+    /* little-endian 1K and 4K volumes are also what V9 on a VAX wrote */
+    int v9_vax = byteorder && !strcmp(byteorder, "le") ? FILSYS_V9 : -1;
 
     if (!strcmp(class, "v1, v2 or v3"))      { candidates[0] = FILSYS_V1; blocksize = 512; }
     else if (!strcmp(class, "v4, v5, v6 or usgpg3")) { candidates[0] = FILSYS_V6; blocksize = 512; }
@@ -54,8 +56,8 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     else if (!strcmp(class, "sysvr2 or sysvr3")) { candidates[0] = FILSYS_SVR2; blocksize = 0; byteorder = NULL; }
     else if (!strcmp(class, "sysvr4"))      { candidates[0] = FILSYS_SVR4; blocksize = 0; byteorder = NULL; }
     else if (!strcmp(class, "v9"))          { candidates[0] = FILSYS_V9; blocksize = 8192; }
-    else if (!strcmp(class, "v8 or v10, bs=1024")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; blocksize = 1024; freemap = FILSYS_FREEMAP_LIST; }
-    else if (!strcmp(class, "v8 or v10, bs=4096, bitmap")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; blocksize = 4096; freemap = FILSYS_FREEMAP_BITMAP; }
+    else if (!strcmp(class, "v8 or v10, bs=1024")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; candidates[2] = v9_vax; blocksize = 1024; freemap = FILSYS_FREEMAP_LIST; }
+    else if (!strcmp(class, "v8 or v10, bs=4096, bitmap")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; candidates[2] = v9_vax; blocksize = 4096; freemap = FILSYS_FREEMAP_BITMAP; }
     else if (!strcmp(class, "v10, bs=4096, bigmap")) { candidates[0] = FILSYS_V10; blocksize = 4096; freemap = FILSYS_FREEMAP_BIGMAP; }
     else if (!strcmp(class, "PDP-7"))       { candidates[0] = FILSYS_PDP7; blocksize = 0; }
     else {
@@ -98,8 +100,9 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
         return 1;
     }
     if (f->edition == FILSYS_V9) {
-        sizes[0] = 8192;
-        return 1;
+        sizes[0] = 8192;            /* Sun-3 */
+        sizes[1] = 1024; sizes[2] = 4096;   /* VAX, as V8 */
+        return 3;
     }
     sizes[0] = 1024; sizes[1] = 4096;
     return 2;   /* V8 / V10 */

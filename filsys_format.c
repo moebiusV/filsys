@@ -380,15 +380,17 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
         return -EINVAL;
     }
 
-    if (ed == FILSYS_V9) {
-        if (bs != 8192) {
-            snprintf(msgbuf, sizeof msgbuf, "V9 block size is fixed at 8192 (got %u)", bs);
-            if (errmsg) *errmsg = msgbuf;
-            return -EINVAL;
-        }
-        /* V9 accepts either free-space form at 8192 */
-    } else {
-        /* V8/V10: one device-minor bit selects block size AND free-space form. */
+    /* V9 on a VAX kept V8's blocks and free cache (its sys/h.old); the 8K
+     * blocks are the Sun-3 port's. */
+    int vax_v9 = ed == FILSYS_V9 && bs != 8192;
+    if (vax_v9 && g->byteorder && strcmp(g->byteorder, "le") != 0) {
+        snprintf(msgbuf, sizeof msgbuf,
+                 "%u-byte V9 volumes are the VAX's, little-endian", bs);
+        if (errmsg) *errmsg = msgbuf;
+        return -EINVAL;
+    }
+    if (ed != FILSYS_V9 || vax_v9) {
+        /* V8/V10 (and V9 on a VAX): one device-minor bit selects block size AND free-space form. */
         if (bs == 1024 && fm != V8_FREEMAP_LIST) {
             snprintf(msgbuf, sizeof msgbuf, "1024-byte blocks imply a free list (BITFS clear)");
             if (errmsg) *errmsg = msgbuf;
@@ -417,6 +419,12 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
         /* V9 in the VAX's byte order has the VAX's alignment too */
         if (ed == FILSYS_V9)
             fmt->long_align = fmt->bo == &bo_be ? 2 : 4;
+    }
+
+    if (vax_v9) {
+        fmt->bo = &bo_le;
+        fmt->long_align = 4;
+        fmt->nicfree = V8_NICFREE_SMALL;
     }
 
     fmt->bsize = bs;

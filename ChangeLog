@@ -1,5 +1,12 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_format.c (filsys_apply_geom), filsys_detect.c: -v v9 takes
+	the little-endian 1K and 4K volumes of V9 on a VAX.  Checked against
+	volumes made by V9's mkfs, built and run under V8.
+	* v7fs.c (probe_v8_try): allow a short disk file as the other probes do.
+	* test_matrix.c (test_short_v8_image): pin it.
+	* README.md, filsys.5, NEWS: the two forms of V9.
+
 	* fuseops_ll.c: give ll_ops the forget callback whose count type the
 	header declares.
 	* configure.ac: refuse an unknown --with-fuse value.

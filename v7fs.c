@@ -914,7 +914,7 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
 
     if (fsz <= isz || fsz > (1u << 24))
         return 0;
-    if ((uint64_t)fsz * bsize > nbytes + (uint64_t)bsize)
+    if (!filsys_fits_image(base + (uint64_t)fsz * bsize, nbytes))
         return 0;
 
     *isize = isz; *fsize = fsz;

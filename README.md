@@ -39,7 +39,7 @@ mount.filsys -v sysiii sys3.dsk mnt      # System III (little-endian unless -o a
 mount.filsys -v sysvr2 3b1.hd mnt        # System V Release 2: a UNIX PC / 3B1 disk, by its label
 mount.filsys -v sysvr4 sys5.dsk mnt      # System V Release 4
 mount.filsys -v v8 v8.dsk mnt            # Eighth Edition (1 KB free list, or 4 KB bitmap)
-mount.filsys -v v9 v9.dsk mnt            # Ninth Edition (8 KB blocks, big-endian Sun-3)
+mount.filsys -v v9 v9.dsk mnt            # Ninth Edition (Sun-3, or VAX)
 mount.filsys -v v10 v10.dsk mnt          # Tenth Edition (1 KB free list, or 4 KB bitmap)
 ```
 
@@ -228,7 +228,7 @@ not a fallback.  `mkfs.filsys` has nothing to detect and still requires `-v`.
 | `-v sysvr2`| System V Release 2/3 (s5fs: 4-byte-aligned fields + magic, or 2-byte-aligned on the 68k port; both found from the magic) |
 | `-v sysvr4`| System V Release 4 (same layout + an `s_state` clean/dirty word) |
 | `-v v8` | Eighth Edition (V7 inode, rearranged superblock; 1 KB free list or 4 KB bitmap) |
-| `-v v9` | Ninth Edition (Sun-3 port: 8 KB blocks, big-endian; free list or bitmap) |
+| `-v v9` | Ninth Edition (Sun-3: 8 KB blocks, big-endian; VAX: as V8) |
 | `-v v10`| Tenth Edition (V8 + the out-of-superblock bitmap at 4 KB) |
 | `-v unix`| autodetect any edition (the default when `-v` is omitted) |
 | `-o offset=N` | mount a filesystem at byte offset N (a partition) |
@@ -346,12 +346,13 @@ command line rather than read from disk:
 - **v8** and **v10**: one device bit selects block size *and* free space
   together — 1024 ⇒ free list, 4096 ⇒ bitmap (in-superblock).  A 1 KB bitmap or
   4 KB free list cannot exist, and those combinations are rejected.
-- **v9** is the **Sun-3** port: 8 KB blocks fixed, **big-endian**, and the
-  free-list/bitmap choice is the one place block size does not settle it (both
-  are legal at 8 KB), so `-o freemap=` may be needed.  Its superblock keeps
-  the 68000's alignment, longs on 2-byte boundaries: `s_fsize` is at byte 2,
-  not the VAX's 4.  With `-o byteorder=le`
-  (`-g byteorder=le` for the disk tools) the VAX layout is used.
+- **v9** comes in two forms.  The **Sun-3** port has 8 KB blocks,
+  **big-endian**, and the free-list/bitmap choice is the one place block size
+  does not settle it (both are legal at 8 KB), so `-o freemap=` may be needed.
+  Its superblock keeps the 68000's alignment, longs on 2-byte boundaries:
+  `s_fsize` is at byte 2, not the VAX's 4.  The **VAX** form (V9's
+  `sys/h.old`) has V8's: 1 KB with a free list or 4 KB with a bitmap,
+  little-endian; `-v v9` opens it too.
 - **v10** adds the **out-of-superblock** bitmap: when a 4 KB bitmap volume is
   too large for the 961-longword in-superblock map (data area > 30752 blocks),
   the bitmap lives in trailing blocks (`-o bitmap=blocks`).  v8 and v9 cannot
@@ -530,7 +531,7 @@ and V8-family codecs).
 | 2.9BSD | 1024 | 64 B (16/block) | 7 × 24-bit (ME) | free list | 32-bit | 2 | inode 1 | 16 B |
 | 2.11BSD | 1024 | 64 B (16/block) | 7 × 32-bit (ME) | free list | 32-bit | 2 | inode 1 | variable (≤ 63-char) |
 | V8 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap | 32-bit | 2 | inode 1 | 16 B |
-| V9 | 8192 | 64 B (128/block) | 13 × 24-bit (BE) | free list or bitmap | 32-bit | 2 | inode 1 | 16 B |
+| V9 (Sun-3; VAX as V8) | 8192 | 64 B (128/block) | 13 × 24-bit (BE) | free list or bitmap | 32-bit | 2 | inode 1 | 16 B |
 | V10 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap (or tail-blocks) | 32-bit | 2 | inode 1 | 16 B |
 
 One engine covers the whole range: a `filsys_desc_t` descriptor (plus its

@@ -5846,11 +5846,13 @@ static void test_v9_layout(void) {
 /* Naming the edition must not lose the geometry that detection would find. */
 static void test_explicit_edition_geom(void) {
     static char be[] = "be", le[] = "le";
-    static const int eds[] = { FILSYS_V8, FILSYS_V9, FILSYS_V9, FILSYS_V9, FILSYS_V10 };
+    static const int eds[] = { FILSYS_V8, FILSYS_V9, FILSYS_V9, FILSYS_V9, FILSYS_V10,
+                               FILSYS_V9, FILSYS_V9 };
     const filsys_geom_t geoms[] = {
         { 4096, FILSYS_FREEMAP_BITMAP, le }, { 8192, FILSYS_FREEMAP_BITMAP, be },
         { 8192, FILSYS_FREEMAP_LIST, le },   { 8192, FILSYS_FREEMAP_BITMAP, le },
         { 4096, FILSYS_FREEMAP_BITMAP, le },
+        { 1024, FILSYS_FREEMAP_LIST, le },   { 4096, FILSYS_FREEMAP_BITMAP, le },
     };
     const char *img = "test_matrix_geom.img";
     for (size_t i = 0; i < sizeof eds / sizeof eds[0]; i++) {
@@ -5865,6 +5867,30 @@ static void test_explicit_edition_geom(void) {
             filsys_close(fs);
         unlink(img);
     }
+}
+
+/* A simulator's disk file stops at the last block the guest wrote. */
+static void test_short_v8_image(void) {
+    const char *img = "test_matrix_short.img";
+    filsys_geom_t geom = { 1024, FILSYS_FREEMAP_LIST, NULL };
+    unlink(img);
+    /* mkfs.filsys keeps the root directory in the last block, so rather than
+     * cut the file, claim 65 blocks more than it holds: s_fsize 3065. */
+    static const uint8_t fsize[4] = { 3065 & 0xff, 3065 >> 8, 0, 0 };
+    int made = mkfs_image(FILSYS_V8, img, 3000, &geom) == 0;
+    int fd = made ? open(img, O_RDWR) : -1;
+    if (fd >= 0 && pwrite(fd, fsize, sizeof fsize, 1024 + 4) != (ssize_t)sizeof fsize) {
+        close(fd);
+        fd = -1;
+    }
+    filsys_detect_t det;
+    const char *why = NULL;
+    ok("v8: a disk file a few blocks short is still detected",
+       fd >= 0 && filsys_detect(&det, fd, 0, 3000 * 1024, -1, &why) == 0 &&
+       det.edition == FILSYS_V8);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
 }
 
 int main(void) {
@@ -5883,6 +5909,7 @@ int main(void) {
     test_mkfs_used_disk();
     test_v9_layout();
     test_explicit_edition_geom();
+    test_short_v8_image();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;
