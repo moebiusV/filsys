@@ -1,5 +1,11 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_common.h (filsys_bufsize): block buffers of the shared paths
+	are sized from the volume, for block sizes over 8192.
+	* blocktree.c, check.c, filsys.c, v7fs.c: use it.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_detect.c: detect through a transport (filsys_detect_via), in
 	MANIFEST.kernel; filsys_detect, filsys_detect_io to filsys_dev.c.
 	* filsys.c (filsys_open_io): FILSYS_UNIX and V8-family geometry.

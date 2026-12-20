@@ -62,9 +62,11 @@ static int is_regular(const filsys_edition_t *fs, const filsys_inode_t *ip);
  * state and its chunk buffer are one allocation, freed with filsys_free. */
 static int check_iter_begin(filsys_edition_t *fs, const filsys_inode_t *ip,
                             filsys_iter_state_t **out) {
-    filsys_iter_state_t *st = filsys_alloc(FILSYS_AL_SCRATCH, sizeof(*st) + V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    filsys_iter_state_t *st = filsys_alloc(FILSYS_AL_SCRATCH, sizeof(*st) + bufsz, 0);
     if (!st)
         return -ENOMEM;
+    st->bufsz = bufsz;
     st->fs = fs;
     st->ip = *ip;
     st->buf = (uint8_t *)(st + 1);
@@ -330,7 +332,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                            (unsigned long long)it->next_off, strerror(-rc));
                     rep->errors++;
                 }
-                filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + V7_MAXBSIZE);
+                filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + it->bufsz);
                 /* The same name twice in one directory (System V fsck's
                  * "DUPLICATE ENTRY"): lookup finds only the first. */
                 if (names.n > 1) {
@@ -498,7 +500,7 @@ static void ncheck_dir(filsys_edition_t *fs, uint32_t dirino, const char *prefix
         if (fs->desc.ops->inode->read_inode(fs, eino, &cip) == 0 && fs_is_dir(fs, &cip))
             ncheck_dir(fs, eino, path, target, found, depth + 1);
     }
-    filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + it->bufsz);
 }
 
 int filsys_ncheck(filsys_edition_t *fs, uint32_t ino)
@@ -550,7 +552,7 @@ static uint32_t count_links_to(filsys_edition_t *fs, uint32_t target, uint32_t m
             if (eino == target)
                 cnt++;
         }
-        filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + it->bufsz);
     }
     return cnt;
 }
@@ -784,8 +786,13 @@ int filsys_resolve_dups(filsys_edition_t *fs)
             printf("block %llu dup; inode=%u: out of space\n", blk, ino);
             continue;
         }
-        uint8_t buf[V7_MAXBSIZE];
-        if (fs->desc.ops->read_block(fs, blk, buf) || fs->desc.ops->write_block(fs, nb, buf)) {
+        size_t bufsz = filsys_bufsize(fs);
+        uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
+        int bad = !buf || fs->desc.ops->read_block(fs, blk, buf) ||
+                  fs->desc.ops->write_block(fs, nb, buf);
+        if (buf)
+            filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
+        if (bad) {
             printf("block %llu dup; inode=%u: copy failed\n", blk, ino);
             continue;
         }

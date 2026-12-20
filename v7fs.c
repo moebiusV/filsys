@@ -544,13 +544,14 @@ static ssize_t file_read_buf(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf,
 static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
                          off_t off, int holes_ok)
 {
-    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!blk) {
-        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
         return -ENOMEM;
     }
     ssize_t r = file_read_buf(fs, ip, buf, size, off, holes_ok, blk);
-    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
     return r;
 }
 
@@ -595,13 +596,14 @@ static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off)
 {
-    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!blk) {
-        filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
         return -ENOMEM;
     }
     ssize_t r = filsys_file_write_buf(fs, ip, buf, size, off, blk);
-    filsys_free(FILSYS_AL_BLOCK, blk, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
     return r;
 }
 

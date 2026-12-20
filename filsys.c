@@ -636,8 +636,10 @@ int filsys_dir_seek(filsys_t *fs, uint32_t ino, uint64_t off, filsys_iter_t *it)
     if (!mode_is_dir(fs->fs, &ip)) return -ENOTDIR;
     /* A corrupt di_size must not turn the scan into a multi-gigabyte walk. */
     if (ip.size > maxfile(fs)) return -EFBIG;
-    filsys_iter_state_t *st = filsys_alloc(FILSYS_AL_SCRATCH, sizeof(*st) + V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs->fs);
+    filsys_iter_state_t *st = filsys_alloc(FILSYS_AL_SCRATCH, sizeof(*st) + bufsz, 0);
     if (!st) return -ENOMEM;
+    st->bufsz = bufsz;
     st->fs = fs->fs;
     st->ip = ip;
     st->buf = (uint8_t *)(st + 1);
@@ -655,7 +657,9 @@ int filsys_dir_next(filsys_iter_t *it, uint32_t *ino, const char **name,
 }
 
 int filsys_dir_release(filsys_iter_t *it) {
-    filsys_free(FILSYS_AL_SCRATCH, it->state, sizeof(filsys_iter_state_t) + V7_MAXBSIZE);
+    filsys_iter_state_t *st = it->state;
+    if (st)
+        filsys_free(FILSYS_AL_SCRATCH, st, sizeof(*st) + st->bufsz);
     it->state = NULL;
     return 0;
 }
@@ -1412,7 +1416,7 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
         if (newsize < tail) {
             filsys_bno_t bno;
             if (bmap(fs, ip, last, 0, &bno) == 0 && bno != 0) {
-                memset(zeros, 0, V7_MAXBSIZE);
+                memset(zeros, 0, filsys_bufsize(fs->fs));
                 ssize_t w = file_write(fs, ip, zeros, tail - newsize, newsize);
                 if (w < 0) return (int)w;
             }
@@ -1441,13 +1445,14 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size)
 {
-    uint8_t *zeros = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs->fs);
+    uint8_t *zeros = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!zeros) {
-        filsys_free(FILSYS_AL_BLOCK, zeros, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, zeros, bufsz);
         return -ENOMEM;
     }
     int r = truncate_inode_buf(fs, ino, ip, size, zeros);
-    filsys_free(FILSYS_AL_BLOCK, zeros, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, zeros, bufsz);
     return r;
 }
 

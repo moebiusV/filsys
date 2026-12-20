@@ -154,7 +154,7 @@ typedef struct {
  * requires it. */
 typedef enum {
     FILSYS_AL_MOUNT,    /* filsys_edition_t + its right-sized caches */
-    FILSYS_AL_BLOCK,    /* one logical block, <= V7_MAXBSIZE */
+    FILSYS_AL_BLOCK,    /* one logical block */
     FILSYS_AL_BLKLIST,  /* blocktree's growable block vector */
     FILSYS_AL_SCRATCH,  /* short-lived, variable */
 } filsys_alloc_kind_t;

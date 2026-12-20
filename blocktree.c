@@ -103,14 +103,15 @@ static void filsys_mark_tree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, fils
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t blk, int level)
 {
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
         cx->errors++;
         return;
     }
     filsys_mark_tree_buf(fs, cx, blk, level, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
 }
 
 /* Mark every block referenced by an inode. */
@@ -242,13 +243,14 @@ static int collect_subtree_buf(filsys_edition_t *fs, filsys_bno_t blk, int level
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 static int collect_subtree(filsys_edition_t *fs, filsys_bno_t blk, int level, filsys_blklist_t *b)
 {
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
         return -ENOMEM;
     }
     int r = collect_subtree_buf(fs, blk, level, b, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
     return r;
 }
 
@@ -298,13 +300,14 @@ static int collect_subtree_from_buf(filsys_edition_t *fs, filsys_bno_t blk, int 
 static int collect_subtree_from(filsys_edition_t *fs, filsys_bno_t blk, int level,
                                 filsys_bno_t skip, filsys_blklist_t *b)
 {
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
         return -ENOMEM;
     }
     int r = collect_subtree_from_buf(fs, blk, level, skip, b, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
     return r;
 }
 
@@ -400,13 +403,14 @@ static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, filsys_bno_t lbn,
                            filsys_bno_t *slot, int levels,
                            const uint32_t *indices, int create, filsys_bno_t *out)
 {
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
         return -ENOMEM;
     }
     int r = bmap_ind_follow_buf(fs, ino, lbn, slot, levels, indices, create, out, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
     return r;
 }
 
@@ -430,7 +434,7 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_
         int rc = fs->desc.alloc->balloc(fs, &iblk);
         if (rc)
             return rc;
-        memset(buf, 0, (V7_MAXBSIZE));   /* full container buffer (PDP-7's word block > bsize) */
+        memset(buf, 0, filsys_bufsize(fs));   /* full container buffer (PDP-7's word block > bsize) */
         for (int i = 0; i < fs->desc.ndaddr; i++)
             ind_put(fs, buf, i, (uint32_t)ip->addr[i]);
         if (fs->desc.ops->write_block(fs, iblk, buf))
@@ -484,13 +488,14 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_
 int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
                 filsys_bno_t *bno)
 {
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
         return -ENOMEM;
     }
     int r = filsys_bmap_buf(fs, ip, lbn, create, bno, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
     return r;
 }
 
@@ -598,13 +603,14 @@ static int count_indirect_buf(filsys_edition_t *fs, filsys_bno_t blk, int levels
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 static int count_indirect(filsys_edition_t *fs, filsys_bno_t blk, int levels, uint64_t *out)
 {
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    size_t bufsz = filsys_bufsize(fs);
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
         return -ENOMEM;
     }
     int r = count_indirect_buf(fs, blk, levels, out, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
+    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
     return r;
 }
 

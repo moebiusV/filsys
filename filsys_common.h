@@ -27,7 +27,8 @@ struct filsys_edition;   /* forward: the per-mount state (defined below) */
  * depth).  V7_NICINOD is the on-disk s_inode[] size (every edition stores 100);
  * V8_NICFREE_LARGE is the deepest per-edition free-block cache (V9). */
 enum {
-    V7_MAXBSIZE      = 8192,  /* largest block size the engine supports (512..8192; V9's 8K) */
+    V7_MAXBSIZE      = 8192,  /* the V7 family's largest block (V9's); its codecs'
+                               * buffers, and the least filsys_bufsize gives */
     V7_NICINOD       = 100,   /* free-inode cache depth, and the on-disk s_inode[] size */
     V8_NICFREE_LARGE = 946,   /* deepest free-block cache (V9's 8K superblock) */
 };
@@ -240,7 +241,7 @@ static inline void filsys_io_release(filsys_edition_t *fs) {
 }
 
 /* State of a directory iterator (filsys_dir_seek/next/release).  `buf` is the
- * chunk buffer (up to V7_MAXBSIZE); it is heap-owned and freed by release, so
+ * chunk buffer (filsys_bufsize); it is heap-owned and freed by release, so
  * it never sits on a caller's stack.  The per-format dir_iter reads a chunk on
  * demand and hands back a pointer into buf. */
 typedef struct filsys_iter_state {
@@ -250,6 +251,14 @@ typedef struct filsys_iter_state {
     size_t            buf_n;     /* bytes valid in buf */
     size_t            buf_off;   /* directory byte offset of buf[0] */
     uint64_t          next_off;  /* resume token: the next entry to emit */
+    size_t            bufsz;     /* bytes allocated at buf (filsys_bufsize) */
 } filsys_iter_state_t;
+
+/* The bytes a block buffer for this volume holds: its block size, and never
+ * less than V7_MAXBSIZE (PDP-7's word block is larger than its bsize, and a
+ * superblock is read before the size is known). */
+static inline size_t filsys_bufsize(const filsys_edition_t *fs) {
+    return fs->desc.bsize > V7_MAXBSIZE ? fs->desc.bsize : (size_t)V7_MAXBSIZE;
+}
 
 #endif /* FILSYS_COMMON_H */
