@@ -132,7 +132,7 @@ typedef struct {
     uint32_t time;
     uint8_t  newfmt;            /* 4.4BSD inodes and directory entries */
     /* writing: */
-    uint32_t cblkno, cgsize, csaddr, cssize, contigsumsize;
+    uint32_t cblkno, dblkno, cgsize, csaddr, cssize, contigsumsize;
     uint32_t ndir;
     uint32_t rotor, irotor;     /* the groups last allocated from */
     uint8_t  *sb;               /* the superblock's sectors */
@@ -161,6 +161,7 @@ typedef struct filsys_desc {
     uint16_t    clean_off;          /* superblock byte of a clean flag, 0106 when the
                                      * volume was closed clean and 0 while it is
                                      * being written (Xenix s_clean, 644); 0 = none */
+    uint8_t     repair;             /* fsck: open a volume not closed cleanly */
     uint8_t     ignore_magic;       /* -F: open despite a magic that matches neither order */
     uint8_t     fmod_back;          /* s_fmod sits N bytes before s_time (V7 2, 2.11BSD 3) */
     uint8_t     has_fmod;           /* s_fmod is a reliable clean flag (V6/V7 family; not V1/PDP-7/2.11BSD) */

@@ -26,7 +26,7 @@ enum {
 
 /* Superblock field offsets. */
 enum {
-    SB_SBLKNO = 8, SB_IBLKNO = 16, SB_CGOFFSET = 24, SB_CGMASK = 28,
+    SB_SBLKNO = 8, SB_DBLKNO = 20, SB_IBLKNO = 16, SB_CGOFFSET = 24, SB_CGMASK = 28,
     SB_TIME = 32, SB_SIZE = 36, SB_DSIZE = 40, SB_NCG = 44, SB_BSIZE = 48,
     SB_FSIZE = 52, SB_FRAG = 56, SB_MINFREE = 60, SB_INOPB = 120,
     SB_IPG = 184, SB_FPG = 188, SB_NBFREE = 196, SB_NIFREE = 200,
@@ -40,6 +40,7 @@ enum {
     /* flags that do not stop writing: unclean (checked by fs_clean),
      * soft updates, ACLs, multilabel, updated, trim */
     FLAGS_HARMLESS = 0x01 | 0x02 | 0x10 | 0x20 | 0x80 | 0x400,
+    FLAGS_NEEDSFSCK = 0x04,     /* fsck may open it; writing clears it */
     SB_MAGIC = FFS_MAGIC_OFF - FFS_SBOFF,
 };
 
@@ -79,6 +80,7 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
     f->frag = get32(sb + SB_FRAG);
     f->sblkno = get32(sb + SB_SBLKNO);
     f->iblkno = get32(sb + SB_IBLKNO);
+    f->dblkno = get32(sb + SB_DBLKNO);
     f->cgoffset = get32(sb + SB_CGOFFSET);
     f->cgmask = get32(sb + SB_CGMASK);
     f->ncg = get32(sb + SB_NCG);
@@ -262,7 +264,7 @@ static void put_time(const byte_order_ops_t *bo, uint8_t *di, int at, int nsat,
 
 /* di_blocks: the sectors the inode's blocks take, the tail being only as long
  * as the size needs. */
-static int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t *out) {
+int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t *out) {
     uint64_t blocks;
     int rc = filsys_allocated_blocks(fs, ip, &blocks);
     if (rc)
@@ -433,11 +435,24 @@ static int ffs_set_clean(filsys_edition_t *fs, int clean) {
         return 0;
     fs->ffs.sb[SB_CLEAN] = (uint8_t)clean;
     fs->ffs.sb[SB_FMOD] = 0;
+    if (clean && (fs->ffs.sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED))
+        fs->desc.bo->put32(fs->ffs.sb + SB_FLAGS,
+                           fs->desc.bo->get32(fs->ffs.sb + SB_FLAGS) &
+                               ~(uint32_t)FLAGS_NEEDSFSCK);
+    fs->fmod = !clean;
     fs->ffs.dirty = 1;
     return ffs_flush(fs);
 }
 
+/* Marking it in use, which a mount does once it holds the lock: here an
+ * unclean volume is refused, so that a second writer of one already mounted
+ * hears of the lock instead. */
 static int ffs_mark_dirty(filsys_edition_t *fs) {
+    if (fs->fmod && !fs->desc.repair) {
+        printf("ufs: not writable: it was not unmounted cleanly: check it with "
+               "fsck first\n");
+        return -EROFS;
+    }
     return ffs_set_clean(fs, 0);
 }
 
@@ -445,37 +460,50 @@ static int ffs_mark_clean(filsys_edition_t *fs) {
     return ffs_set_clean(fs, 1);
 }
 
+/* Why this volume's groups cannot be read for writing or checking, or NULL. */
+static const char *ffs_no_maps(const filsys_edition_t *fs, const uint8_t *sb) {
+    const ffs_state *f = &fs->ffs;
+    if (fs->desc.bo->get32(sb + SB_POSTBLFORMAT) != 1)
+        return "the 4.2BSD form of cylinder group is not supported yet";
+    if (!f->cgsize || f->cgsize > fs->desc.bsize || f->cgsize % f->fsize ||
+        f->cssize % f->fsize || f->cssize < (uint64_t)f->ncg * 16 ||
+        f->cssize > (uint64_t)f->ncg * 16 + 65536 ||
+        (uint64_t)f->csaddr + f->cssize / f->fsize > fs->fsize ||
+        f->dblkno < f->iblkno || f->dblkno >= f->fpg)
+        return "its cylinder group sizes do not add up";
+    return NULL;
+}
+
 /* Why this volume may not be written, or NULL. */
 static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb) {
     uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
-    const ffs_state *f = &fs->ffs;
-    if (get32(sb + SB_POSTBLFORMAT) != 1)
-        return "writing the 4.2BSD form of cylinder group is not supported yet";
-    if (sb[SB_CLEAN] != 1)
-        return "it was not unmounted cleanly: check it with fsck first";
-    if ((sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED) &&
-        (get32(sb + SB_FLAGS) & ~(uint32_t)FLAGS_HARMLESS))
+    const char *why = ffs_no_maps(fs, sb);
+    if (why)
+        return why;
+    uint32_t harmless = FLAGS_HARMLESS;
+    if (fs->desc.repair)
+        harmless |= FLAGS_NEEDSFSCK;
+    if ((sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED) && (get32(sb + SB_FLAGS) & ~harmless))
         return "it uses a journal, check hashes or another feature that writing "
                "would break";
     if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
         for (int i = 0; i < SB_NSNAP; i++)
             if (get32(sb + SB_SNAPINUM + 4 * i))
                 return "it has snapshots, which writing would break";
-    if (!f->cgsize || f->cgsize > fs->desc.bsize || f->cgsize % f->fsize ||
-        f->cssize % f->fsize || f->cssize < (uint64_t)f->ncg * 16 ||
-        f->cssize > (uint64_t)f->ncg * 16 + 65536 ||
-        (uint64_t)f->csaddr + f->cssize / f->fsize > fs->fsize)
-        return "its cylinder group sizes do not add up";
     return NULL;
 }
 
-/* Keep the superblock and summaries for writing.  The block size and size of
- * the volume are set. */
-static int ffs_open_write(filsys_edition_t *fs, const uint8_t *sb) {
+/* Keep the superblock and summaries, for writing and checking.  The block
+ * size and size of the volume are set.  A volume whose groups cannot be read
+ * opens read-only, and is not checked. */
+static int ffs_load(filsys_edition_t *fs, const uint8_t *sb) {
     ffs_state *f = &fs->ffs;
-    const char *why = ffs_unwritable(fs, sb);
+    const char *why = fs->readonly ? ffs_no_maps(fs, sb) : ffs_unwritable(fs, sb);
     if (why) {
-        printf("ufs: not writable: %s\n", why);
+        fs->desc.nocheck = 1;
+        if (fs->readonly && !fs->desc.repair)
+            return 0;
+        printf("ufs: not %s: %s\n", fs->readonly ? "checkable" : "writable", why);
         return -EROFS;
     }
     f->sb = filsys_alloc(FILSYS_AL_MOUNT, FFS_SBREAD, 0);
@@ -486,7 +514,7 @@ static int ffs_open_write(filsys_edition_t *fs, const uint8_t *sb) {
     return ffs_bytes(fs, f->cs, f->cssize, (uint64_t)f->csaddr * f->fsize);
 }
 
-static void ffs_forget(filsys_edition_t *fs) {
+void ffs_forget(filsys_edition_t *fs) {
     if (fs->ffs.sb)
         filsys_free(FILSYS_AL_MOUNT, fs->ffs.sb, FFS_SBREAD);
     if (fs->ffs.cs)
@@ -499,6 +527,42 @@ static int ffs_fail(filsys_edition_t *fs, int err) {
     filsys_host_detach(fs);
     filsys_io_release(fs);
     return err;
+}
+
+/* Take on the superblock `sb`: the sizes, and what writing and checking keep.
+ * The byte order is the descriptor's. */
+int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
+    uint32_t bsize = 0;
+    filsys_bno_t size = 0;
+    const char *why = NULL;
+    if (ffs_decode(sb, fs->desc.bo, &fs->ffs, &bsize, &size, &why))
+        return -EINVAL;
+    fs->desc.bsize = bsize;
+    fs->desc.nindir = bsize / 4;
+    fs->fsize = size;
+    fs->maxino = fs->ffs.ncg * fs->ffs.ipg - 1;
+    fs->time = fs->ffs.time;
+    fs->fmod = sb[SB_CLEAN] != 1;
+    return ffs_load(fs, sb);
+}
+
+/* Write the root inode of a volume being made, before its groups exist to
+ * count it in. */
+int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip) {
+    const byte_order_ops_t *bo = fs->desc.bo;
+    uint8_t di[FFS_DINODE];
+    int rc = ffs_dinode(fs, ip->ino, di);
+    if (rc)
+        return rc;
+    bo->put16(di + DI_MODE, (uint16_t)ip->mode);
+    bo->put16(di + DI_NLINK, (uint16_t)ip->nlink);
+    put64(bo, di + DI_SIZE, ip->size);
+    put_time(bo, di, DI_ATIME, DI_ATIMENS, ip->atime);
+    put_time(bo, di, DI_MTIME, DI_MTIMENS, ip->mtime);
+    put_time(bo, di, DI_CTIME, DI_CTIMENS, ip->ctime);
+    bo->put32(di + DI_DB, (uint32_t)ip->addr[0]);
+    bo->put32(di + DI_BLOCKS, fs->ffs.fsize / FFS_SECTOR);
+    return ffs_dinode_put(fs, ip->ino, di);
 }
 
 static int ffs_open(filsys_edition_t *fs, const char *path, int readonly,
@@ -538,13 +602,7 @@ static int ffs_open(filsys_edition_t *fs, const char *path, int readonly,
     if (!bound)
         fs->imgsize = end > rawsize ? end : rawsize;
 
-    fs->desc.bsize = bsize;
-    fs->desc.nindir = bsize / 4;
-    fs->fsize = size;
-    fs->maxino = fs->ffs.ncg * fs->ffs.ipg - 1;
-    fs->time = fs->ffs.time;
-    if (!readonly)
-        rc = ffs_open_write(fs, sb);
+    rc = ffs_bind(fs, sb);
     filsys_free(FILSYS_AL_SCRATCH, sb, FFS_SBREAD);
     return rc ? ffs_fail(fs, rc) : 0;
 }
@@ -623,6 +681,20 @@ static void ffs_statfs(filsys_edition_t *fs, filsys_statfs_t *st) {
     st->ffree = f->nifree;
 }
 
+static uint32_t ffs_maxino(filsys_edition_t *fs) {
+    return fs->maxino;
+}
+
+/* The checker's data area is the whole volume, in fragments. */
+static filsys_bno_t ffs_data_start(filsys_edition_t *fs) {
+    (void)fs;
+    return 0;
+}
+
+static filsys_bno_t ffs_data_end(filsys_edition_t *fs) {
+    return fs->fsize;
+}
+
 static const struct filsys_inode_ops inode_ffs = {
     .read_inode  = ffs_read_inode,
     .write_inode = ffs_write_inode,
@@ -634,6 +706,7 @@ static const struct filsys_inode_ops inode_ffs = {
     .widen_tail = ffs_widen_tail,
     .trim_tail = ffs_trim_tail,
     .drop_tail = ffs_drop_tail,
+    .free_run = ffs_free_run,
 };
 
 const struct filsys_ops ffs_ops = {
@@ -656,6 +729,13 @@ const struct filsys_ops ffs_ops = {
     .ifree       = ffs_ifree,
     .check       = filsys_check_op,
     .is_clean    = filsys_is_clean,
+    .maxino      = ffs_maxino,
+    .data_start  = ffs_data_start,
+    .data_end    = ffs_data_end,
+    .walk_free   = ffs_walk_free,
+    .makefree    = ffs_makefree,
+    .block_units = ffs_block_units,
+    .claim_meta  = ffs_claim_meta,
     .statfs      = ffs_statfs,
     .max_file    = ffs_max_file,
 };

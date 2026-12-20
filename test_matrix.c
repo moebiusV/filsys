@@ -190,6 +190,13 @@ static int fmt_at(size_t i, struct fmt *out) {
     out->edition = f->edition;
     out->name    = f->name;
     out->blocks  = (f->edition == FILSYS_PDP7) ? 0 : 4000;
+    if (f->edition == FILSYS_UFS1) {
+        /* the block size is the volume's: mkfs's default.  `blocks` stays in
+         * 512-byte sectors. */
+        desc.bsize = 16384;
+        desc.nindir = 16384 / 4;
+        out->blocks = 32000;
+    }
     out->nblk    = (f->edition == FILSYS_PDP7) ? P7_KDATA : (uint32_t)out->blocks;
     out->direct  = (uint64_t)desc.ndaddr * desc.bsize;
     out->bsize   = desc.bsize;
@@ -361,8 +368,11 @@ static void run(const struct fmt *f) {
 
         filsys_create(fs, "/s2", 0644, 0, 0, NULL);
         filsys_write(fs, "/s2", b, bsize + 1, 0);
+        /* FFS ends a small file in fragments: a block and one of 2048 */
         ok("st_blocks two blocks",
-           stat_blocks(fs, "/s2") == (long)((2 * bsize + 511) / 512));
+           stat_blocks(fs, "/s2") ==
+               (long)((f->edition == FILSYS_UFS1 ? bsize + 2048
+                                                 : 2 * bsize + 511) / 512));
 
         filsys_create(fs, "/s3", 0644, 0, 0, NULL);
         filsys_truncate(fs, "/s3", 1048576);
@@ -419,8 +429,17 @@ static void run(const struct fmt *f) {
 
     /* Ownership that doesn't fit the 16-bit field must be rejected, not
      * silently truncated (a uid of 70000 would wrap to 4464). */
-    ok("create rejects oversized uid",
-       filsys_create(fs, "/biguid", 0644, 70000, 0, NULL) == -EINVAL);
+    if (filsys_getformat(f->edition).uid_max > 0xffff) {
+        uint32_t ino;
+        filsys_inode_t ip;
+        ok("create keeps a 32-bit uid",
+           filsys_create(fs, "/biguid", 0644, 70000, 0, NULL) == 0 &&
+           filsys_lookup(fs, "/biguid", &ino, &ip) == 0 && ip.uid == 70000);
+        filsys_unlink(fs, "/biguid", 0);
+    } else {
+        ok("create rejects oversized uid",
+           filsys_create(fs, "/biguid", 0644, 70000, 0, NULL) == -EINVAL);
+    }
 
     /* Ino-keyed read/write: an open descriptor reads by inode, not path. */
     {
@@ -537,7 +556,9 @@ static void mkfs_cleanliness(void) {
             char img[64], what[96];
             snprintf(img, sizeof img, "test_matrix_%s_%d.img", f.name, sizes[s]);
             unlink(img);
-            if (mkfs_image(f.edition, img, sizes[s], NULL) != 0) {
+            /* UFS counts 512-byte sectors, and needs more of them */
+            int count = f.edition == FILSYS_UFS1 ? 8 * sizes[s] : sizes[s];
+            if (mkfs_image(f.edition, img, count, NULL) != 0) {
                 snprintf(what, sizeof what, "%s mkfs @ %d blocks", f.name, sizes[s]);
                 ok(what, 0);
                 unlink(img);
@@ -693,7 +714,8 @@ static void namelength(void) {
         char img[64];
         snprintf(img, sizeof img, "test_matrix_nl_%s.img", f->name);
         unlink(img);
-        if (mkfs_image(f->edition, img, f->edition == FILSYS_PDP7 ? 0 : 100, NULL) != 0) {
+        if (mkfs_image(f->edition, img, f->edition == FILSYS_PDP7 ? 0 :
+                       f->edition == FILSYS_UFS1 ? 1000 : 100, NULL) != 0) {
             ok("namelength mkfs", 0); continue;
         }
         filsys_t *fs;
@@ -750,6 +772,10 @@ static void crash_consistency(void) {
         filsys_create(fs, "/big", 0644, 0, 0, NULL);
         int wr = filsys_write(fs, "/big", buf, (size_t)size, 0);
         free(buf);
+        /* FFS writes its group maps at once but the summaries of them at a
+         * sync, as the BSD kernels do; after a crash fsck -p puts them right */
+        if (f.edition == FILSYS_UFS1)
+            filsys_sync(fs);
         snprintf(what, sizeof what, "%s crash-consistency", f.name);
         ok(what, wr == (int)size && fsck_is_clean(f.name, img));
         filsys_close(fs);
@@ -1203,6 +1229,8 @@ static int op_write(filsys_t *fs) {
     return filsys_write(fs, "/f", buf, sizeof buf, 0);
 }
 static int op_truncate(filsys_t *fs) { return filsys_truncate(fs, "/f", 0); }
+/* cut a file within its last block, which FFS holds as fragments */
+static int op_shrink(filsys_t *fs)   { return filsys_truncate(fs, "/f", 100); }
 static int op_unlink(filsys_t *fs)   { return filsys_unlink(fs, "/f", 0); }
 static int op_rmdir(filsys_t *fs)    { return filsys_rmdir(fs, "/d"); }
 static int op_link(filsys_t *fs)     { return filsys_link(fs, "/f", "/g"); }
@@ -1341,6 +1369,8 @@ static void fault_test(void) {
         { "write",    setup_file, op_write,    FILSYS_CK_B },
         { "append_indirect", setup_bigfile, op_append, FILSYS_CK_B },
         { "truncate", setup_file, op_truncate, FILSYS_CK_B },
+        { "shrink",   setup_file, op_shrink,   FILSYS_CK_B },
+        { "shrink_indirect", setup_bigfile, op_shrink, FILSYS_CK_B },
         { "unlink",   setup_file, op_unlink,   FILSYS_CK_B },
         { "rmdir",    setup_dir,  op_rmdir,    FILSYS_CK_B },
         { "link",     setup_file, op_link,     FILSYS_CK_B },
@@ -1494,6 +1524,8 @@ static void crash_prefix_test(void) {
         { "write",    setup_file, op_write,    FILSYS_CK_B },
         { "append_indirect", setup_bigfile, op_append, FILSYS_CK_B },
         { "truncate", setup_file, op_truncate, FILSYS_CK_B },
+        { "shrink",   setup_file, op_shrink,   FILSYS_CK_B },
+        { "shrink_indirect", setup_bigfile, op_shrink, FILSYS_CK_B },
         { "unlink",   setup_file, op_unlink,   FILSYS_CK_B },
         { "rmdir",    setup_dir,  op_rmdir,    FILSYS_CK_B },
         { "link",     setup_file, op_link,     FILSYS_CK_B },
@@ -1891,6 +1923,7 @@ static const char *findfs_name(int edition) {
     case FILSYS_V8:       return "v8";
     case FILSYS_V9:       return "v9";
     case FILSYS_V10:      return "v10";
+    case FILSYS_UFS1:     return "UFS1";
     default:              return NULL;
     }
 }
@@ -2155,7 +2188,8 @@ static void statfs_fsck_agreement(void) {
          * only the allocatable ones.  The free-block invariant is the universal
          * one; the free-inode invariant applies to the editions whose inode space
          * is a single contiguous allocatable range. */
-        if (f.edition != FILSYS_V1 && f.edition != FILSYS_PDP7) {
+        if (f.edition != FILSYS_V1 && f.edition != FILSYS_PDP7 &&
+            f.edition != FILSYS_UFS1) {   /* which keeps inodes 0 and 1 */
             snprintf(what, sizeof what, "%s statfs free inodes == fsck", f.name);
             ok(what, (uint64_t)st.ffree == fi);
         }
@@ -2381,7 +2415,7 @@ static void readdir_randomized(void) {
 
         /* the longest legal name round-trips */
         uint32_t maxnl = filsys_getformat(f.edition).max_namlen;
-        char lname[80], lpath[88];
+        char lname[256], lpath[264];
         for (uint32_t c = 0; c < maxnl; c++)
             lname[c] = (char)('a' + (c % 26));
         lname[maxnl] = 0;

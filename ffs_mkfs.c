@@ -1,0 +1,254 @@
+/* Copyright (C) 2026 David Walther */
+/* SPDX-License-Identifier: ISC */
+/* ffs_mkfs.c - make a UFS1 volume in the 4.4BSD form, with the layout BSD's
+ * newfs -O1 gives: one cylinder to a group, no rotational tables to speak of,
+ * no clustering.
+ *
+ * The superblock, empty inode tables and the root directory are written here;
+ * the group headers, their maps and the summaries are then built by the
+ * checker's rebuild (ffs_makefree), so there is one piece of code that knows
+ * them. */
+#include <config.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "filsys_ops.h"
+#include "check.h"
+#include "ffs.h"
+
+enum {
+    SECTOR = 512,
+    BOOT = 8192,            /* the boot area, then the superblock's */
+    SBAREA = 8192,
+    SBUSED = 1376,          /* bytes of struct fs */
+    DINODE = 128,
+    IPG_MAX = 32767,        /* the group header counts them in 16 bits */
+    CGHDR = 174,            /* the header and its one-cylinder tables */
+    DIRBLK = 512,
+    MINFREE = 5,
+    SYMLINKLEN = 60,
+};
+
+typedef struct {
+    uint32_t bsize, fsize, frag, sblkno, cblkno, iblkno, dblkno;
+    uint32_t ncg, fpg, ipg, cssize, cgsize;
+    uint32_t size;          /* in fragments */
+} geometry;
+
+static uint32_t units(uint64_t n, uint32_t unit) {
+    return (uint32_t)filsys_div(n + unit - 1, unit);
+}
+
+static uint32_t frag_up(uint32_t n, uint32_t unit) {
+    return units(n, unit) * unit;
+}
+
+/* One inode for every four fragments, in whole inode blocks. */
+static uint32_t ipg_for(const geometry *g, uint32_t fpg) {
+    uint32_t inopb = g->bsize / DINODE, ipg = frag_up(units(fpg, 4), inopb);
+    uint32_t max = IPG_MAX / inopb * inopb;
+    return ipg < max ? ipg : max;
+}
+
+static uint32_t cg_bytes(const geometry *g, uint32_t fpg) {
+    return CGHDR + units(ipg_for(g, fpg), 8) + units(fpg, 8);
+}
+
+/* The groups of a volume of `total` fragments, or -1 if it is too small. */
+static int plan(geometry *g, uint64_t total) {
+    g->sblkno = frag_up(units(BOOT + SBAREA, g->fsize), g->frag);
+    g->cblkno = g->sblkno + frag_up(units(SBAREA, g->fsize), g->frag);
+    g->iblkno = g->cblkno + g->frag;
+    if (total > 0x7fffffffu)
+        return -1;
+
+    /* as many fragments as a header of one block can map, but four groups
+     * (their superblock copies) where the volume is big enough for them */
+    uint32_t fpg = 8 * g->bsize / g->frag * g->frag;
+    while (fpg > g->frag && cg_bytes(g, fpg) > g->bsize)
+        fpg -= g->frag;
+    if (total < fpg)
+        fpg = frag_up((uint32_t)total, g->frag);
+    uint32_t quarter = frag_up(units(total, 4), g->frag);
+    if (quarter < fpg &&
+        quarter >= 4 * (g->iblkno + ipg_for(g, quarter) / (g->bsize / DINODE) * g->frag))
+        fpg = quarter;
+    g->fpg = fpg;
+    g->ipg = ipg_for(g, fpg);
+    g->dblkno = g->iblkno + g->ipg / (g->bsize / DINODE) * g->frag;
+    g->ncg = units(total, fpg);
+    /* a last group too short for its own metadata is left off */
+    if (g->ncg > 1 && total - (uint64_t)(g->ncg - 1) * fpg < g->dblkno + g->frag) {
+        g->ncg--;
+        total = (uint64_t)g->ncg * fpg;
+    }
+    g->size = (uint32_t)total;
+    g->cssize = frag_up(g->ncg * 16, g->fsize);
+    g->cgsize = frag_up(cg_bytes(g, fpg), g->fsize);
+    /* room in the first group for the summaries, the root and a block */
+    if (total < (uint64_t)g->dblkno + g->cssize / g->fsize + 2 * g->frag ||
+        g->dblkno + g->cssize / g->fsize + g->frag > fpg)
+        return -1;
+    return 0;
+}
+
+static uint32_t shift_of(uint32_t v) {
+    uint32_t n = 0;
+    while (v >>= 1)
+        n++;
+    return n;
+}
+
+static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
+    bo->put32(p, bo == &bo_be ? (uint32_t)(v >> 32) : (uint32_t)v);
+    bo->put32(p + 4, bo == &bo_be ? (uint32_t)v : (uint32_t)(v >> 32));
+}
+
+static void superblock(const byte_order_ops_t *bo, const geometry *g,
+                       uint8_t *sb) {
+    uint32_t now = (uint32_t)filsys_now();
+    uint32_t nspf = g->fsize / SECTOR, nindir = g->bsize / 4;
+    uint32_t csfrags = g->cssize / g->fsize;
+    uint32_t dsize = g->size - g->sblkno - g->ncg * (g->dblkno - g->sblkno) - csfrags;
+    uint64_t maxfile = (12 + nindir + (uint64_t)nindir * nindir +
+                        (uint64_t)nindir * nindir * nindir) * g->bsize - 1;
+    const struct { uint16_t at; uint32_t v; } word[] = {
+        { 8, g->sblkno }, { 12, g->cblkno }, { 16, g->iblkno }, { 20, g->dblkno },
+        { 28, 0xffffffffu },                    /* cgmask: no rotation */
+        { 32, now }, { 36, g->size }, { 40, dsize }, { 44, g->ncg },
+        { 48, g->bsize }, { 52, g->fsize }, { 56, g->frag }, { 60, MINFREE },
+        { 68, 60 },                             /* rps */
+        { 72, ~(g->bsize - 1) }, { 76, ~(g->fsize - 1) },
+        { 80, shift_of(g->bsize) }, { 84, shift_of(g->fsize) },
+        { 88, 1 }, { 92, nindir }, { 96, shift_of(g->frag) },
+        { 100, shift_of(nspf) },
+        { 104, frag_up(SBUSED, g->fsize) }, { 116, nindir },
+        { 120, g->bsize / DINODE }, { 124, nspf },
+        { 132, g->fpg * nspf }, { 136, 1 },
+        { 144, now }, { 148, now * 2654435761u },  /* the volume's id */
+        { 152, g->dblkno }, { 156, g->cssize }, { 160, g->cgsize },
+        { 168, g->fpg * nspf }, { 172, g->fpg * nspf }, { 176, g->ncg },
+        { 180, 1 }, { 184, g->ipg }, { 188, g->fpg },
+        { 860, g->bsize },
+        { 1196, 16384 }, { 1200, 64 },          /* expected file and dir sizes */
+        { 1320, SYMLINKLEN }, { 1324, 2 },      /* 4.4BSD inodes */
+        { 1356, 1 }, { 1360, 1 },
+        { 1372, FFS_UFS1_MAGIC },
+    };
+    memset(sb, 0, SBUSED);
+    for (size_t i = 0; i < sizeof word / sizeof word[0]; i++)
+        bo->put32(sb + word[i].at, word[i].v);
+    sb[209] = 1;                                /* clean */
+    sb[211] = 0x80;                             /* the fields below are kept */
+    put64(bo, sb + 1000, BOOT);
+    put64(bo, sb + 1072, now);
+    put64(bo, sb + 1080, g->size);
+    put64(bo, sb + 1088, dsize);
+    put64(bo, sb + 1096, g->dblkno);
+    put64(bo, sb + 1328, maxfile);
+    put64(bo, sb + 1336, g->bsize - 1);
+    put64(bo, sb + 1344, g->fsize - 1);
+}
+
+static int put(filsys_edition_t *fs, const void *buf, size_t n, uint64_t off) {
+    return fs->io->write(fs, buf, n, (off_t)(fs->base + off)) ? -EIO : 0;
+}
+
+/* The root's one directory block: "." and "..", which fills the rest. */
+static void root_dir(const byte_order_ops_t *bo, uint8_t *d) {
+    memset(d, 0, DIRBLK);
+    for (int i = 0; i < 2; i++) {
+        uint8_t *e = d + 12 * i;
+        bo->put32(e, FFS_ROOTINO);
+        bo->put16(e + 4, i ? DIRBLK - 12 : 12);
+        e[6] = 4;                       /* DT_DIR */
+        e[7] = (uint8_t)(i + 1);
+        memcpy(e + 8, "..", (size_t)i + 1);
+    }
+}
+
+int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
+             const char **why) {
+    geometry g = { .bsize = bsize ? bsize : 16384 };
+    if (g.bsize < 4096 || g.bsize > 65536 || (g.bsize & (g.bsize - 1))) {
+        *why = "the block size is a power of two from 4096 to 65536";
+        return -EINVAL;
+    }
+    g.fsize = g.bsize / 8;
+    g.frag = 8;
+    if (plan(&g, filsys_div(sectors * SECTOR, g.fsize))) {
+        *why = "the volume is too small, or too large, for UFS1";
+        return -EINVAL;
+    }
+    const byte_order_ops_t *bo = fs->desc.bo;
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, g.bsize, 1);
+    uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, frag_up(SBUSED, SECTOR), 1);
+    size_t mapsize = ((size_t)g.size + 7) / 8;
+    filsys_chkctx_t cx = { 0 };
+    cx.bmap = filsys_alloc(FILSYS_AL_SCRATCH, mapsize, 1);
+    int rc = blk && sb && cx.bmap ? 0 : -ENOMEM;
+
+    /* nothing left of what was there before the first group's header */
+    for (uint32_t at = 0; !rc && at < BOOT + SBAREA; at += 4096)
+        rc = put(fs, blk, 4096, at);
+    /* every group: an empty header block and empty inodes */
+    for (uint32_t cg = 0; !rc && cg < g.ncg; cg++) {
+        uint64_t start = (uint64_t)cg * g.fpg;
+        for (uint32_t f = g.cblkno; !rc && f < g.dblkno; f += g.frag)
+            rc = put(fs, blk, g.bsize, (start + f) * g.fsize);
+    }
+    for (uint32_t f = 0; !rc && f < g.cssize / g.fsize; f++)
+        rc = put(fs, blk, g.fsize, ((uint64_t)g.dblkno + f) * g.fsize);
+
+    uint32_t rootfrag = g.dblkno + g.cssize / g.fsize;
+    if (!rc) {
+        root_dir(bo, blk);
+        rc = put(fs, blk, g.fsize, (uint64_t)rootfrag * g.fsize);
+    }
+    if (!rc) {
+        superblock(bo, &g, sb);
+        rc = put(fs, sb, frag_up(SBUSED, SECTOR), BOOT);
+    }
+    if (!rc) {
+        fs->readonly = 0;
+        fs->desc.repair = 1;
+        rc = ffs_bind(fs, sb);
+    }
+    if (!rc) {
+        filsys_inode_t root = { 0 };
+        root.ino = FFS_ROOTINO;
+        root.mode = fs->desc.ifdir | 0755;
+        root.nlink = 2;
+        root.size = DIRBLK;
+        root.atime = root.mtime = root.ctime = (uint32_t)filsys_now();
+        root.addr[0] = rootfrag;
+        rc = ffs_clear_inode(fs, FFS_ROOTINO);
+        /* not through write_inode: the groups that count it are not made */
+        if (!rc)
+            rc = ffs_put_root(fs, &root);
+    }
+    if (!rc) {
+        ffs_claim_meta(fs, &cx);
+        cx.bmap[rootfrag >> 3] |= (uint8_t)(1u << (rootfrag & 7));
+        if (!ffs_makefree(fs, &cx))
+            rc = -EIO;
+    }
+    /* a copy of the superblock in every group, for fsck -b */
+    if (!rc)
+        rc = fs->io->read(fs, sb, frag_up(SBUSED, SECTOR),
+                          (off_t)(fs->base + BOOT)) ? -EIO : 0;
+    for (uint32_t cg = 0; !rc && cg < g.ncg; cg++)
+        rc = put(fs, sb, frag_up(SBUSED, SECTOR),
+                 ((uint64_t)cg * g.fpg + g.sblkno) * g.fsize);
+    ffs_forget(fs);
+    if (rc)
+        *why = rc == -ENOMEM ? "out of memory" : "write error";
+    if (cx.bmap)
+        filsys_free(FILSYS_AL_SCRATCH, cx.bmap, mapsize);
+    if (sb)
+        filsys_free(FILSYS_AL_SCRATCH, sb, frag_up(SBUSED, SECTOR));
+    if (blk)
+        filsys_free(FILSYS_AL_BLOCK, blk, g.bsize);
+    return rc;
+}

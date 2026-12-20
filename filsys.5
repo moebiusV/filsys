@@ -88,8 +88,20 @@ rotational tables, as SunOS and 4.3BSD make them) is read-only so far.  A
 volume that was not unmounted cleanly, or that has a journal, check hashes,
 snapshots or another feature that writing would break, is mounted only
 read-only.  A change to the fragments at a file's end needs one free block,
-and filsys does not keep the minfree reserve back from anyone.  It cannot be
-checked or made yet.
+and filsys does not keep the minfree reserve back from anyone.
+.PP
+.BR fsck.filsys (1)
+checks the same volumes it can write: the shared passes over files, blocks (as
+fragments) and directories, and then each group's maps, counts, cluster map and
+inode map, the summary area, the superblock's totals and each inode's block
+count.  A repairing run rebuilds what does not follow from the files, a
+destroyed group header included, and marks a volume it leaves whole as clean.
+The group maps are written at once but the summaries of them only at a sync or
+unmount, so a volume that was not unmounted needs
+.B "fsck.filsys \-p"
+before it is written again.  Duplicate blocks are reported, not resolved
+.RB ( \-r ),
+and the backup superblocks are not used.
 The edition is required; there is no default.  A bare number
 .RB ( 0 ,
 .BR 1 ,

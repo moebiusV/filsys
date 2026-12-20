@@ -1,5 +1,23 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* ffs_mkfs.c: new; mkfs for UFS1, as newfs -O1 lays it out.
+	* alloc_ffs.c, blocktree.c, filsys_ops.h: a truncate freed a file's
+	fragments before writing the shortened inode, so a crash between left
+	them free and in use; queue them with the whole blocks.
+	* alloc_ffs.c: check each group against its free map and inodes;
+	rebuild all of them; lay out a group header.
+	* ffs.c, ffs.h: ffs_bind, ffs_put_root; open unclean for fsck (desc
+	repair); an unclean volume is refused when marked in use, after the
+	lock, so that a second writer hears of the lock.
+	* filsys_ops.h: block_units and claim_meta ops.
+	* blocktree.c, check.c: count in fragments; rebuild free maps in a
+	repairing run.
+	* fsck.filsys.c, filsys_mkfs.c, mkfs.filsys.c: ufs1.
+	* tools/check-ufs.sh, test_matrix.c: test them; test_matrix's readdir
+	name buffer was too small for 255 bytes.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* alloc_ffs.c: new; blocks, fragments and inodes in 4.4BSD cylinder
 	groups, and the fragment tail of a file.
 	* ffs.c: write inodes, blocks, summaries; open for writing only a

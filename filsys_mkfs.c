@@ -27,6 +27,7 @@
 #include "v1fs.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
+#include "ffs.h"
 
 static char mkfs_errbuf[256];
 
@@ -742,6 +743,18 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
         const char *gerr = NULL;
         if (filsys_apply_geom(&fs.desc, edition, opts->geom, &gerr))
             return fail("%s\n", gerr ? gerr : "bad geometry");
+    }
+    if (edition == FILSYS_UFS1) {
+        /* blocks are 512-byte sectors here; -B is the file system's own */
+        if (opts->geom || opts->boot || opts->nbad || opts->scan)
+            return fail("ufs1 takes no geometry, boot block or bad-block list\n");
+        if (opts->via && (uint64_t)opts->blocks * 512 > opts->via->imgsize)
+            return fail("the volume does not fit in the slice\n");
+        const char *why = NULL;
+        if (ffs_mkfs(&fs, opts->blocks, opts->bsize, &why))
+            return fail("%s\n", why ? why : "cannot make the file system");
+        *written = (uint64_t)opts->blocks * 512;
+        return 0;
     }
     if (opts->bsize) {
         if (!fs.desc.dyn_bsize)

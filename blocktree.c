@@ -39,13 +39,19 @@ static int is_data_inode(const filsys_edition_t *fs, const filsys_inode_t *ip) {
  * out-of-range (bad) block, 2 for a duplicate (already claimed).  Inode 1 is
  * the V7 bad-block inode (fs->badino): its addresses record gone-bad i-list
  * blocks, so a reference into the i-list region is a record, not an error. */
-int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno)
+/* The same for a run of `n` units starting at `bno`: the fragments of a block
+ * where the format has them, else one block. */
+static int mark_run(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno,
+                    uint32_t n)
 {
     if (bno == 0)
         return 0;
     filsys_bno_t dstart = fs->desc.ops->data_start(fs);
     filsys_bno_t dend   = fs->desc.ops->data_end(fs);
-    if (bno < dstart || bno >= dend) {
+    uint32_t full = fs->desc.ops->block_units
+                        ? fs->desc.ops->block_units(fs, NULL, 0) : 1;
+    if (bno < dstart || bno >= dend || n > dend - bno ||
+        (full > 1 && filsys_mod(bno, full) + n > full)) {
         if (fs->desc.badino && cx->ino == fs->desc.badino && bno >= 2 && bno < dstart)
             return 0;   /* bad-block record: a gone-bad i-list block */
         printf("block %llu bad; inode=%u\n", bno, cx->ino);
@@ -53,22 +59,30 @@ int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bn
         cx->errors++;
         return 1;
     }
-    filsys_bno_t d = bno - dstart;
-    uint8_t  m = (uint8_t)(1u << (d & 7));
-    if (cx->bmap[d >> 3] & m) {
+    for (filsys_bno_t d = bno - dstart, end = d + n; d < end; d++) {
+        uint8_t m = (uint8_t)(1u << (d & 7));
+        if (cx->bmap[d >> 3] & m) {
+            if (cx->owner)
+                printf("block %llu dup; inode=%u (owner %u)\n", bno, cx->ino,
+                       cx->owner[d]);
+            else
+                printf("block %llu dup; inode=%u\n", bno, cx->ino);
+            cx->dup_blocks++;
+            cx->errors++;
+            return 2;
+        }
+        cx->bmap[d >> 3] |= m;
         if (cx->owner)
-            printf("block %llu dup; inode=%u (owner %u)\n", bno, cx->ino, cx->owner[d]);
-        else
-            printf("block %llu dup; inode=%u\n", bno, cx->ino);
-        cx->dup_blocks++;
-        cx->errors++;
-        return 2;
+            cx->owner[d] = cx->ino;
+        cx->used_blocks++;
     }
-    cx->bmap[d >> 3] |= m;
-    if (cx->owner)
-        cx->owner[d] = cx->ino;
-    cx->used_blocks++;
     return 0;
+}
+
+int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno)
+{
+    return mark_run(fs, cx, bno, fs->desc.ops->block_units
+                                     ? fs->desc.ops->block_units(fs, NULL, 0) : 1);
 }
 
 /* Mark an indirect block and everything beneath it.  level 0 = single indirect,
@@ -124,7 +138,9 @@ void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t
         if (a == 0)
             continue;
         int level = filsys_slot_level(fs, ip->mode, i);
-        if (level < 0)
+        if (level < 0 && fs->desc.ops->block_units)
+            mark_run(fs, cx, a, fs->desc.ops->block_units(fs, ip, (filsys_bno_t)i));
+        else if (level < 0)
             filsys_mark_block(fs, cx, a);
         else
             filsys_mark_tree(fs, cx, a, level);
@@ -142,6 +158,14 @@ void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t
 struct filsys_blklist {
     filsys_bno_t *blk;
     size_t n, cap;
+    /* Runs of fragments, freed by the inode ops' free_run.  A truncate leaves
+     * at most two: a tail it drops and a block it cuts to make the new one. */
+    struct {
+        filsys_bno_t bno;
+        uint32_t n;
+        uint8_t whole;   /* all of a file's block: no longer owned */
+    } run[2];
+    unsigned nrun;
 };
 
 filsys_blklist_t *filsys_blklist_new(void)
@@ -150,8 +174,19 @@ filsys_blklist_t *filsys_blklist_new(void)
     if (b) {
         b->blk = NULL;
         b->n = b->cap = 0;
+        b->nrun = 0;
     }
     return b;
+}
+
+int filsys_blklist_run(filsys_blklist_t *b, filsys_bno_t bno, uint32_t n, int whole)
+{
+    if (b->nrun == sizeof b->run / sizeof b->run[0])
+        return -EIO;
+    b->run[b->nrun].bno = bno;
+    b->run[b->nrun].n = n;
+    b->run[b->nrun++].whole = whole != 0;
+    return 0;
 }
 
 static int blklist_push(filsys_blklist_t *b, filsys_bno_t bno)
@@ -187,6 +222,11 @@ int filsys_blklist_drain(filsys_edition_t *fs, filsys_blklist_t *b)
         if (!rc)
             rc = r;
     }
+    for (unsigned i = 0; i < b->nrun; i++) {
+        int r = fs->desc.ops->inode->free_run(fs, b->run[i].bno, b->run[i].n);
+        if (!rc)
+            rc = r;
+    }
     filsys_free(FILSYS_AL_BLKLIST, b->blk, b->cap * sizeof *b->blk);
     filsys_free(FILSYS_AL_BLKLIST, b, sizeof *b);
     return rc;
@@ -203,6 +243,9 @@ void filsys_blklist_release(filsys_blklist_t *b)
         return;
     for (size_t i = 0; i < b->n; i++)
         filsys_instr_release(b->blk[i]);
+    for (unsigned i = 0; i < b->nrun; i++)
+        if (b->run[i].whole)
+            filsys_instr_release(b->run[i].bno);
 }
 
 /* Free the list without freeing the blocks it names (the truncate failed before
@@ -506,7 +549,7 @@ int filsys_itrunc(filsys_edition_t *fs, filsys_inode_t *ip, filsys_blklist_t *b)
     if (!is_data_inode(fs, ip))
         return 0;
     if (fs->desc.ops->inode->drop_tail) {
-        int rc = fs->desc.ops->inode->drop_tail(fs, ip, 0);
+        int rc = fs->desc.ops->inode->drop_tail(fs, ip, 0, b);
         if (rc)
             return rc;
     }
@@ -534,7 +577,7 @@ int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t fi
                        filsys_blklist_t *b)
 {
     if (fs->desc.ops->inode->drop_tail && is_data_inode(fs, ip)) {
-        int rc = fs->desc.ops->inode->drop_tail(fs, ip, first_blk);
+        int rc = fs->desc.ops->inode->drop_tail(fs, ip, first_blk, b);
         if (rc)
             return rc;
     }

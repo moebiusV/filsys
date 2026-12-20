@@ -185,6 +185,10 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         return -1;
     }
     filsys_bno_t nblk = dend - dstart;
+    if (nblk >= SIZE_MAX / sizeof(uint32_t) - 1) {
+        printf("too large to check on this machine\n");
+        return -1;
+    }
 
     filsys_chkctx_t cx;
     memset(&cx, 0, sizeof(cx));
@@ -208,6 +212,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
     }
 
     /* 2. icheck pass 1: mark every block referenced by an inode. */
+    if (o->claim_meta)
+        o->claim_meta(fs, &cx);
     own_pass(fs, maxino, state, &cx, rep);
     rep->errors += cx.errors;
 
@@ -232,6 +238,17 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         return rep->errors ? -1 : 0;
     }
 
+    /* A format with free maps (claim_meta) has them rebuilt by a repairing
+     * run; the rebuild needs the used map as it is before the free walk. */
+    int repair = o->claim_meta && !fs->readonly &&
+                 (mode & (FILSYS_CK_PREEN | FILSYS_CK_YES | FILSYS_CK_ASK));
+    size_t mapsize = (size_t)((nblk + 7) / 8);
+    uint8_t *used = repair ? filsys_alloc(FILSYS_AL_SCRATCH, mapsize, 0) : NULL;
+    if (used)
+        memcpy(used, cx.bmap, mapsize);
+    uint32_t before = rep->errors, filerrs = cx.errors;
+    int rebuilt = 0;
+
     /* 3. walk the allocator exactly as it would hand blocks out, marking free
      * blocks into cx.bmap (a free block already used is a duplicate). */
     o->walk_free(fs, &cx, rep);
@@ -245,6 +262,18 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
 
     rep->used_blocks = cx.used_blocks;
     rep->dup_blocks  = cx.dup_blocks;
+
+    /* Rebuilt before preen, which allocates from these maps.  Not when the
+     * files themselves are in doubt: what they hold is then not known. */
+    if (used) {
+        if (rep->errors > before && !filerrs &&
+            filsys_query(mode, "rebuild the free maps and summaries")) {
+            memcpy(cx.bmap, used, mapsize);
+            o->makefree(fs, &cx);
+            rebuilt = 1;
+        }
+        filsys_free(FILSYS_AL_SCRATCH, used, mapsize);
+    }
 
     /* 4b. superblock free-space totals (System III/V fsck's "FREE BLK COUNT
      * WRONG IN SUPERBLK" / "FREE INODE COUNT WRONG IN SUPERBLK").  Only the
@@ -422,6 +451,19 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
     }
     gvec_free(&edges);
     gvec_free(&names);
+
+    /* Preen clears inodes and leaves their blocks marked: rebuild again. */
+    if (repair && !filerrs && rep->errors &&
+        (rebuilt || (mode & (FILSYS_CK_PREEN | FILSYS_CK_YES)))) {
+        filsys_check_t scratch;
+        memset(&scratch, 0, sizeof scratch);
+        memset(cx.bmap, 0, mapsize);
+        cx.errors = 0;
+        o->claim_meta(fs, &cx);
+        own_pass(fs, maxino, state, &cx, &scratch);
+        if (!cx.errors)
+            o->makefree(fs, &cx);
+    }
 
     filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
     filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
@@ -700,6 +742,10 @@ void filsys_preen(filsys_edition_t *fs, const uint32_t *ecount, const uint8_t *s
  * fresh block and re-point the second reference, then rebuild the free list. */
 int filsys_resolve_dups(filsys_edition_t *fs)
 {
+    if (fs->desc.ops->block_units) {
+        printf("resolving duplicates is not supported on %s\n", fs->desc.name);
+        return -ENOTSUP;
+    }
     uint32_t maxino = fs->desc.ops->maxino(fs);
     filsys_bno_t dstart = fs->desc.ops->data_start(fs);
     filsys_bno_t dend   = fs->desc.ops->data_end(fs);

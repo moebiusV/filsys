@@ -16,12 +16,28 @@ enum {
 /* alloc_ffs.c */
 uint32_t ffs_nfrags(const filsys_edition_t *fs, filsys_bno_t lbn, uint64_t size);
 int ffs_widen_tail(filsys_edition_t *fs, filsys_inode_t *ip);
-int ffs_trim_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held);
-int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first);
+int ffs_trim_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held,
+                  filsys_blklist_t *later);
+int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first,
+                  filsys_blklist_t *later);
+int ffs_free_run(filsys_edition_t *fs, filsys_bno_t bno, uint32_t n);
 int ffs_count_dir(filsys_edition_t *fs, uint32_t ino, int d);
 
 /* ffs.c */
 int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino);
+int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t *out);
+void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep);
+filsys_bno_t ffs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx);
+int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
+                  uint32_t cpg, uint32_t nrpos);
+uint32_t ffs_block_units(filsys_edition_t *fs, const filsys_inode_t *ip,
+                         filsys_bno_t lbn);
+void ffs_claim_meta(filsys_edition_t *fs, filsys_chkctx_t *cx);
+int ffs_bind(filsys_edition_t *fs, const uint8_t *sb);
+void ffs_forget(filsys_edition_t *fs);
+int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip);
+int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
+             const char **why);
 int ffs_flush(filsys_edition_t *fs);
 
 extern const struct filsys_ops ffs_ops;

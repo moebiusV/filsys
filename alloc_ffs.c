@@ -22,7 +22,10 @@ enum {
     CG_NBFREE = 28, CG_NIFREE = 32, CG_NFFREE = 36, CG_ROTOR = 40,
     CG_IROTOR = 48, CG_FRSUM = 52, CG_IUSEDOFF = 92, CG_FREEOFF = 96,
     CG_CLUSTERSUMOFF = 104, CG_CLUSTEROFF = 108, CG_NCLUSTERBLKS = 112,
+    CG_NCYL = 16, CG_NIBLK = 18, CG_BTOTOFF = 84, CG_BOFF = 88,
+    CG_NEXTFREEOFF = 100,
     CG_HDR = 168,
+    SB_OLD_CPG = 180, SB_OLD_NRPOS = 1360,
     CG_MAGIC = 0x090255,
 };
 
@@ -398,7 +401,12 @@ static int pack_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn,
 /* Cut the block that is now the tail of `ip` from what it held when the size
  * was `held` to what the size needs.  `held` of UINT64_MAX means a whole
  * block, which the caller has made sure of. */
-int ffs_trim_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held) {
+int ffs_free_run(filsys_edition_t *fs, filsys_bno_t bno, uint32_t n) {
+    return free_frags(fs, bno, n);
+}
+
+int ffs_trim_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held,
+                  filsys_blklist_t *later) {
     filsys_bno_t lbn = tail_lbn(fs, ip->size);
     if (lbn >= (filsys_bno_t)fs->desc.ndaddr || !ip->addr[lbn])
         return 0;
@@ -410,15 +418,18 @@ int ffs_trim_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held) {
         if (rc != -ENOSPC)
             return rc;
     }
-    int rc = free_frags(fs, ip->addr[lbn] + want, have - want);
+    int rc = later ? filsys_blklist_run(later, ip->addr[lbn] + want, have - want,
+                                        !want)
+                   : free_frags(fs, ip->addr[lbn] + want, have - want);
     if (!rc && !want)
         ip->addr[lbn] = 0;
     return rc;
 }
 
 /* Before the shared code frees blocks [first, ...) as whole blocks: a tail of
- * fragments among them is freed here, as the fragments it is. */
-int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first) {
+ * fragments among them is queued here, as the fragments it is. */
+int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first,
+                  filsys_blklist_t *later) {
     filsys_bno_t lbn = tail_lbn(fs, ip->size);
     if (!ip->size || lbn < first || lbn >= (filsys_bno_t)fs->desc.ndaddr ||
         !ip->addr[lbn])
@@ -426,7 +437,7 @@ int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first) 
     uint32_t n = ffs_nfrags(fs, lbn, ip->size);
     if (n == fs->ffs.frag)
         return 0;
-    int rc = free_frags(fs, ip->addr[lbn], n);
+    int rc = filsys_blklist_run(later, ip->addr[lbn], n, 1);
     if (!rc)
         ip->addr[lbn] = 0;
     return rc;
@@ -491,6 +502,349 @@ int ffs_count_dir(filsys_edition_t *fs, uint32_t ino, int d) {
         return rc;
     count(fs, cg, b, CG_NDIR, CS_NDIR, &fs->ffs.ndir, d);
     return cg_write(fs, cg, b);
+}
+
+/* ---- checking ------------------------------------------------------------ */
+
+/* The group's first fragment of metadata (its copy of the superblock). */
+static filsys_bno_t cg_start(const filsys_edition_t *fs, uint32_t cg) {
+    const ffs_state *f = &fs->ffs;
+    return (filsys_bno_t)cg * f->fpg + (filsys_bno_t)f->cgoffset * (cg & ~f->cgmask);
+}
+
+static uint32_t cg_ndblk(const filsys_edition_t *fs, uint32_t cg) {
+    filsys_bno_t left = fs->fsize - (filsys_bno_t)cg * fs->ffs.fpg;
+    return left < fs->ffs.fpg ? (uint32_t)left : fs->ffs.fpg;
+}
+
+uint32_t ffs_block_units(filsys_edition_t *fs, const filsys_inode_t *ip,
+                         filsys_bno_t lbn) {
+    if (!ip)
+        return fs->ffs.frag;
+    uint32_t n = ffs_nfrags(fs, lbn, ip->size);
+    return n ? n : fs->ffs.frag;   /* a block past the end: all of it */
+}
+
+static void claim(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t from,
+                  filsys_bno_t to) {
+    for (filsys_bno_t i = from; i < to && i < fs->fsize; i++)
+        cx->bmap[i >> 3] |= (uint8_t)(1u << (i & 7));
+}
+
+/* Each group's superblock copy, header and inodes (in the first group also
+ * the boot area before them), and the summary area. */
+void ffs_claim_meta(filsys_edition_t *fs, filsys_chkctx_t *cx) {
+    const ffs_state *f = &fs->ffs;
+    for (uint32_t cg = 0; cg < f->ncg; cg++) {
+        filsys_bno_t start = cg_start(fs, cg);
+        claim(fs, cx, cg ? start + f->sblkno : 0, start + f->dblkno);
+    }
+    claim(fs, cx, f->csaddr, (filsys_bno_t)f->csaddr + f->cssize / f->fsize);
+}
+
+/* The inode map and directory count of group `cg`, from the inodes. */
+static int cg_inodes(filsys_edition_t *fs, uint32_t cg, uint8_t *used,
+                     uint32_t *ndir) {
+    const ffs_state *f = &fs->ffs;
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, fs->desc.bsize, 0);
+    if (!blk)
+        return -ENOMEM;
+    filsys_bno_t at = cg_start(fs, cg) + f->iblkno;
+    int rc = 0;
+    *ndir = 0;
+    memset(used, 0, (f->ipg + 7) / 8);
+    for (uint32_t i = 0; i < f->ipg && !rc; i++) {
+        if (i % f->inopb == 0)
+            rc = fs->desc.ops->read_block(fs, at + i / f->inopb * f->frag, blk)
+                     ? -EIO : 0;
+        if (rc)
+            break;
+        uint32_t mode = fs->desc.bo->get16(blk + i % f->inopb * fs->desc.inode_size);
+        if (mode || (cg == 0 && i < FFS_ROOTINO))
+            bit_put(used, i, 1);
+        if ((mode & fs->desc.ifmt) == fs->desc.ifdir)
+            ++*ndir;
+    }
+    filsys_free(FILSYS_AL_BLOCK, blk, fs->desc.bsize);
+    return rc;
+}
+
+/* Work out the group's counts, fragment runs, cluster map and inode map from
+ * its free map and its inodes. */
+static void recount(filsys_edition_t *fs, uint8_t *b, const uint8_t *iused,
+                    uint32_t ndir) {
+    const ffs_state *f = &fs->ffs;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    const uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+    uint32_t ndblk = g32(fs, b + CG_NDBLK), all = (1u << f->frag) - 1;
+    uint32_t nbfree = 0, nffree = 0, nifree = 0;
+    memset(b + CG_FRSUM, 0, 32);
+    for (uint32_t i = 0; i < ndblk; i += f->frag) {
+        uint32_t m = 0, run = 0;
+        for (uint32_t k = 0; k < f->frag && i + k < ndblk; k++)
+            m |= (uint32_t)bit_get(map, i + k) << k;
+        if (f->contigsumsize && i / f->frag < g32(fs, b + CG_NCLUSTERBLKS))
+            bit_put(b + g32(fs, b + CG_CLUSTEROFF), i / f->frag, m == all);
+        if (m == all) {
+            nbfree++;
+            continue;
+        }
+        for (uint32_t k = 0; k <= f->frag; k++) {
+            if (k < f->frag && (m >> k & 1)) {
+                run++;
+                nffree++;
+            } else if (run) {
+                add32(fs, b + CG_FRSUM + 4 * run, 1);
+                run = 0;
+            }
+        }
+    }
+    if (f->contigsumsize)
+        cluster_sum(fs, b);
+    uint8_t *imap = b + g32(fs, b + CG_IUSEDOFF);
+    for (uint32_t i = 0; i < f->ipg; i++) {
+        bit_put(imap, i, bit_get(iused, i));
+        nifree += !bit_get(iused, i);
+    }
+    /* the old layout's tables of free blocks by cylinder, where a group is one
+     * cylinder with one rotational position */
+    uint32_t btot = g32(fs, b + CG_BTOTOFF), boff = g32(fs, b + CG_BOFF);
+    if (btot == CG_HDR && boff == CG_HDR + 4 &&
+        g32(fs, b + CG_IUSEDOFF) == CG_HDR + 6) {
+        bo->put32(b + btot, nbfree);
+        bo->put16(b + boff, (uint16_t)nbfree);
+    }
+    bo->put32(b + CG_NDIR, ndir);
+    bo->put32(b + CG_NBFREE, nbfree);
+    bo->put32(b + CG_NIFREE, nifree);
+    bo->put32(b + CG_NFFREE, nffree);
+}
+
+/* di_blocks of every inode in use against what it holds; `fix` rewrites the
+ * wrong ones.  Returns how many were wrong. */
+static uint32_t di_blocks(filsys_edition_t *fs, uint32_t cg, const uint8_t *used,
+                          int fix) {
+    const struct filsys_inode_ops *io = fs->desc.ops->inode;
+    uint32_t wrong = 0;
+    for (uint32_t i = 0; i < fs->ffs.ipg; i++) {
+        uint32_t ino = cg * fs->ffs.ipg + i, want = 0;
+        uint64_t have = 0;
+        filsys_inode_t ip;
+        if (!bit_get(used, i) || ino < FFS_ROOTINO ||
+            io->read_inode(fs, ino, &ip) || !ip.mode ||
+            ffs_sectors(fs, &ip, &want) || io->allocated_blocks(fs, &ip, &have) ||
+            want == have)
+            continue;
+        wrong++;
+        if (fix)
+            (void)io->write_inode(fs, ino, &ip);
+        else
+            printf("inode %u block count %llu should be %u\n", ino,
+                   (unsigned long long)have, want);
+    }
+    return wrong;
+}
+
+/* Say what in group `cg` does not follow from its free map and inodes. */
+static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
+                        const uint8_t *iused, uint32_t ndir, filsys_check_t *rep) {
+    const ffs_state *f = &fs->ffs;
+    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, f->cgsize, 0);
+    if (!c) {
+        printf("cylinder group %u: out of memory\n", cg);
+        rep->errors++;
+        return;
+    }
+    memcpy(c, b, f->cgsize);
+    recount(fs, c, iused, ndir);
+    const struct { const char *what; uint32_t at, len; } part[] = {
+        { "counts", CG_NDIR, 16 },
+        { "fragment run counts", CG_FRSUM, 32 },
+        { "inode map", g32(fs, b + CG_IUSEDOFF), (f->ipg + 7) / 8 },
+        { "cluster map", f->contigsumsize ? g32(fs, b + CG_CLUSTEROFF) : 0,
+          f->contigsumsize ? (g32(fs, b + CG_NCLUSTERBLKS) + 7) / 8 : 0 },
+        { "cluster summary",
+          f->contigsumsize ? g32(fs, b + CG_CLUSTERSUMOFF) : 0,
+          f->contigsumsize ? 4 * (f->contigsumsize + 1) : 0 },
+    };
+    for (size_t i = 0; i < sizeof part / sizeof part[0]; i++)
+        if (memcmp(b + part[i].at, c + part[i].at, part[i].len)) {
+            printf("cylinder group %u: %s wrong\n", cg, part[i].what);
+            rep->errors++;
+        }
+    const uint8_t *cs = f->cs + cg * CS_SIZE;
+    for (uint32_t i = 0; i < 4; i++)
+        if (g32(fs, cs + 4 * i) != g32(fs, c + CG_NDIR + 4 * i)) {
+            printf("cylinder group %u: summary area entry wrong\n", cg);
+            rep->errors++;
+            break;
+        }
+    filsys_free(FILSYS_AL_BLOCK, c, f->cgsize);
+}
+
+/* The checker's walk of the free space: mark the free fragments, and check
+ * everything the groups and the superblock say about them. */
+void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep) {
+    const ffs_state *f = &fs->ffs;
+    uint32_t total[4] = { 0, 0, 0, 0 }, shown = 0;
+    uint8_t *iused = filsys_alloc(FILSYS_AL_SCRATCH, (f->ipg + 7) / 8, 0);
+    if (!iused) {
+        rep->errors++;
+        return;
+    }
+    for (uint32_t cg = 0; cg < f->ncg; cg++) {
+        uint8_t *b;
+        uint32_t ndir;
+        if (cg_read(fs, cg, &b)) {
+            printf("cylinder group %u: bad header\n", cg);
+            rep->errors++;
+            continue;
+        }
+        const uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+        filsys_bno_t base = (filsys_bno_t)cg * f->fpg;
+        for (uint32_t i = 0; i < cg_ndblk(fs, cg); i++) {
+            if (!bit_get(map, i))
+                continue;
+            filsys_bno_t at = base + i;
+            uint8_t m = (uint8_t)(1u << (at & 7));
+            if (cx->bmap[at >> 3] & m) {
+                if (shown++ < 10)
+                    printf("fragment %llu is in use and marked free\n", at);
+                cx->dup_blocks++;
+                rep->errors++;
+            } else {
+                cx->bmap[at >> 3] |= m;
+                rep->free_blocks++;
+            }
+        }
+        if (cg_inodes(fs, cg, iused, &ndir)) {
+            printf("cylinder group %u: cannot read its inodes\n", cg);
+            rep->errors++;
+        } else {
+            check_group(fs, cg, b, iused, ndir, rep);
+            rep->errors += di_blocks(fs, cg, iused, 0);
+        }
+        for (int i = 0; i < 4; i++)
+            total[i] += g32(fs, f->cs + cg * CS_SIZE + 4 * (uint32_t)i);
+        cg_drop(fs, b);
+    }
+    if (total[0] != f->ndir || total[1] != f->nbfree || total[2] != f->nifree ||
+        total[3] != f->nffree) {
+        printf("superblock totals wrong\n");
+        rep->errors++;
+    }
+    filsys_free(FILSYS_AL_SCRATCH, iused, (f->ipg + 7) / 8);
+}
+
+/* A new header and empty maps for group `cg` in `b` (cgsize zeroed bytes),
+ * laid out as newfs does: the header, the per-cylinder tables of the old
+ * layout (`cpg` cylinders of `nrpos` rotational positions), the inode map, the
+ * free map, then the cluster summary and map.  -1 if that does not fit. */
+int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
+                  uint32_t cpg, uint32_t nrpos) {
+    const ffs_state *f = &fs->ffs;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    if (cpg > 4096 || nrpos > 64)
+        return -1;
+    uint64_t boff = CG_HDR + 4ull * cpg;
+    uint64_t iused = boff + 2ull * cpg * nrpos;
+    uint64_t free = iused + (f->ipg + 7) / 8;
+    uint64_t next = free + (f->fpg + 7) / 8;
+    uint64_t sum = 0, clu = 0;
+    if (f->contigsumsize) {
+        /* entry 0 of the summary is never used, and overlaps what is before */
+        sum = ((next + 3) & ~(uint64_t)3) - 4;
+        clu = sum + 4ull * (f->contigsumsize + 1);
+        next = clu + (f->fpg / f->frag + 7) / 8;
+    }
+    if (next > f->cgsize)
+        return -1;
+    uint32_t ndblk = cg_ndblk(fs, cg);
+    bo->put32(b + CG_MAGIC_OFF, CG_MAGIC);
+    bo->put32(b + CG_CGX, cg);
+    /* newfs's rule, which fsck_ffs holds the last group to: ncyl % cpg,
+     * nothing where a group is one cylinder */
+    bo->put16(b + CG_NCYL,
+              (uint16_t)(cg == f->ncg - 1 && cpg ? f->ncg % cpg : cpg));
+    bo->put16(b + CG_NIBLK, (uint16_t)f->ipg);
+    bo->put32(b + CG_NDBLK, ndblk);
+    bo->put32(b + CG_BTOTOFF, CG_HDR);
+    bo->put32(b + CG_BOFF, (uint32_t)boff);
+    bo->put32(b + CG_IUSEDOFF, (uint32_t)iused);
+    bo->put32(b + CG_FREEOFF, (uint32_t)free);
+    bo->put32(b + CG_NEXTFREEOFF, (uint32_t)next);
+    bo->put32(b + CG_CLUSTERSUMOFF, (uint32_t)sum);
+    bo->put32(b + CG_CLUSTEROFF, (uint32_t)clu);
+    bo->put32(b + CG_NCLUSTERBLKS, f->contigsumsize ? ndblk / f->frag : 0);
+    return 0;
+}
+
+/* Rebuild every group's maps and counts, the summary area and the superblock
+ * totals from the used map `cx` and the inodes.  Returns the free fragments,
+ * or 0 with nothing written if the files cannot all be read. */
+filsys_bno_t ffs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
+    ffs_state *f = &fs->ffs;
+    for (uint32_t ino = FFS_ROOTINO; ino <= fs->maxino; ino++) {
+        filsys_inode_t ip;
+        if (fs->desc.ops->inode->read_inode(fs, ino, &ip)) {
+            printf("inode %u unreadable: clear it first (-C %u)\n", ino, ino);
+            return 0;
+        }
+    }
+    uint32_t cpg = g32(fs, f->sb + SB_OLD_CPG);
+    uint32_t nrpos = g32(fs, f->sb + SB_OLD_NRPOS);
+    uint8_t *iused = filsys_alloc(FILSYS_AL_SCRATCH, (f->ipg + 7) / 8, 0);
+    uint32_t total[4] = { 0, 0, 0, 0 };
+    int failed = !iused;
+    for (uint32_t cg = 0; cg < f->ncg && !failed; cg++) {
+        uint8_t *b;
+        uint32_t ndir;
+        if (cg_read(fs, cg, &b)) {
+            b = filsys_alloc(FILSYS_AL_BLOCK, f->cgsize, 1);
+            if (b && ffs_cg_layout(fs, cg, b, cpg, nrpos)) {
+                cg_drop(fs, b);
+                b = NULL;
+            }
+        }
+        if (!b || cg_inodes(fs, cg, iused, &ndir)) {
+            if (b)
+                cg_drop(fs, b);
+            failed = 1;
+            break;
+        }
+        uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+        filsys_bno_t base = (filsys_bno_t)cg * f->fpg;
+        uint32_t ndblk = cg_ndblk(fs, cg);
+        for (uint32_t i = 0; i < f->fpg; i++) {
+            filsys_bno_t at = base + i;
+            bit_put(map, i, i < ndblk && !(cx->bmap[at >> 3] >> (at & 7) & 1));
+        }
+        recount(fs, b, iused, ndir);
+        memcpy(f->cs + cg * CS_SIZE, b + CG_NDIR, CS_SIZE);
+        for (int i = 0; i < 4; i++)
+            total[i] += g32(fs, b + CG_NDIR + 4 * i);
+        failed = cg_write(fs, cg, b) != 0;
+    }
+    if (!failed) {
+        f->ndir = total[0];
+        f->nbfree = total[1];
+        f->nifree = total[2];
+        f->nffree = total[3];
+        f->dirty = 1;
+        failed = ffs_flush(fs) != 0;
+    }
+    for (uint32_t cg = 0; cg < f->ncg && !failed; cg++) {
+        uint32_t ndir;
+        if (!cg_inodes(fs, cg, iused, &ndir))
+            (void)di_blocks(fs, cg, iused, 1);
+    }
+    if (iused)
+        filsys_free(FILSYS_AL_SCRATCH, iused, (f->ipg + 7) / 8);
+    if (failed) {
+        printf("rebuilding the free maps failed\n");
+        return 0;
+    }
+    return (filsys_bno_t)f->nbfree * f->frag + f->nffree;
 }
 
 const alloc_ops_t ffs_alloc_ops = {

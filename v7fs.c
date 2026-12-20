@@ -630,7 +630,7 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
         r = filsys_file_write_buf(fs, ip, buf, size, off, blk);
     if (tail) {
         /* after a failure the size is the old one, and the tail goes back */
-        int rc = io->trim_tail(fs, ip, UINT64_MAX);
+        int rc = io->trim_tail(fs, ip, UINT64_MAX, NULL);
         if (!rc)
             rc = io->write_inode(fs, ip->ino, ip);
         if (rc && r >= 0)

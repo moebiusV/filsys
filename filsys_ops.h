@@ -329,8 +329,15 @@ struct filsys_inode_ops {
      * elsewhere): make it whole before the file changes, cut it to the size
      * afterwards, and free such a part before whole blocks are freed. */
     int (*widen_tail)(filsys_edition_t *fs, filsys_inode_t *ip);
-    int (*trim_tail)(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held);
-    int (*drop_tail)(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first);
+    /* What these free must not reach the maps before the inode that no longer
+     * names it reaches disk: they queue it on `later`, which the caller drains
+     * after writing the inode.  trim_tail takes NULL where the inode on disk
+     * does not name what is cut.  free_run frees what was queued. */
+    int (*trim_tail)(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held,
+                     filsys_blklist_t *later);
+    int (*drop_tail)(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first,
+                     filsys_blklist_t *later);
+    int (*free_run)(filsys_edition_t *fs, filsys_bno_t bno, uint32_t n);
 };
 
 struct filsys_ops {
@@ -392,6 +399,14 @@ struct filsys_ops {
                                * (detecting used+free as dup), counting free_blocks */
     filsys_bno_t (*makefree)(filsys_edition_t *fs, filsys_chkctx_t *cx); /* salvage: rebuild free space */
     int      (*is_clean)(filsys_edition_t *fs);            /* 1 = superblock marked clean (fmod==0) */
+    /* Optional, for a format that allocates fragments.  The checker then
+     * counts in fragments.  block_units: how many the block `lbn` of `ip`
+     * takes (ip NULL: a whole block).  claim_meta: mark the format's own
+     * metadata, inside the data area, as used.  Such a format's makefree
+     * rebuilds every free map and summary, and a repairing check runs it. */
+    uint32_t (*block_units)(filsys_edition_t *fs, const filsys_inode_t *ip,
+                            filsys_bno_t lbn);
+    void     (*claim_meta)(filsys_edition_t *fs, filsys_chkctx_t *cx);
 
     /* fill the edition-specific statvfs totals (blocks / free / files / free) */
     void (*statfs)(filsys_edition_t *fs, filsys_statfs_t *st);

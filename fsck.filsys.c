@@ -518,6 +518,41 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         fprintf(stderr, "%s: out of memory\n", path);
         return 2;
     }
+    if (edition == FILSYS_UFS1) {
+        if (badfile || scan) {
+            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
+            return 2;
+        }
+        fs.desc.repair = 1;
+        rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
+        if (rc < 0) {
+            filsys_fl_free(&fs);
+            fprintf(stderr, "%s: %s\n", path, strerror(-rc));
+            return 1;
+        }
+        int err;
+        if (ncheck) {
+            err = filsys_ncheck(&fs, ino);
+        } else if (clri) {
+            err = filsys_clri(&fs, ino);
+        } else if (resolve) {
+            err = filsys_resolve_dups(&fs);
+        } else {
+            filsys_check_t rep;
+            err = filsys_check_common(&fs.desc, &fs, &rep, mode);
+            repaired = err && repairing &&
+                       filsys_check_common(&fs.desc, &fs, &rep, again) == 0;
+            /* clean now, so it may be written to again */
+            if (repairing && (!err || repaired) && fs.fmod &&
+                fs.desc.ops->mark_clean(&fs) == 0)
+                printf("marked clean\n");
+        }
+        int cl = fs.desc.ops->close(&fs);
+        if (cl)
+            fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
+        filsys_fl_free(&fs);
+        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
+    }
     rc = v7fs_open(&fs, path, readonly, &fs.desc, offblock * 512);
     if (rc < 0) {
         filsys_fl_free(&fs);

@@ -1,12 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: ISC
-# Read and write UFS1 volumes that makefs(8), NetBSD's image maker, wrote:
-# both byte orders and a range of block and fragment sizes; then the refusals, and
-# damaged volumes, which must not crash the reader.
-# MAKEFS=PATH names the program; without one the test is skipped (77).
+# Make, read, write, damage, check and repair UFS1 volumes, in both byte
+# orders and a range of block sizes: mkfs.filsys's own, and those makefs(8),
+# NetBSD's image maker, writes.  Then damaged volumes, which must not crash
+# anything.  MAKEFS=PATH names the program; without one the parts that need it
+# are left out.
 makefs=${MAKEFS:-makefs}
-command -v "$makefs" >/dev/null 2>&1 || { echo "no makefs: skipped"; exit 77; }
-find --version >/dev/null 2>&1 || { echo "needs GNU tools: skipped"; exit 77; }
+command -v "$makefs" >/dev/null 2>&1 || makefs=
+[ "$(uname -s)" = Linux ] && find --version >/dev/null 2>&1 ||
+    { echo "needs Linux and GNU tools: skipped"; exit 77; }
 build=${builddir:-.}
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
@@ -25,6 +27,7 @@ ln "$t/f" "$t/sub/hard"
 echo long >"$t/sub/$(printf 'n%.0s' $(seq 1 255))"
 for i in $(seq 1 200); do : >"$t/sub/file$i"; done
 
+if [ -n "$makefs" ]; then
 for endian in le be; do
     for sizes in 4096:512 8192:1024 16384:2048 32768:4096 65536:8192; do
         what="$endian $sizes"
@@ -68,6 +71,7 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
         bad "mount: $(cat "$work/fuse.log")"
         kill $pid 2>/dev/null
     fi
+fi
 fi
 
 # Writing: one set of changes made to a plain directory and to a mounted
@@ -140,11 +144,90 @@ agree() {
     diff -r --no-dereference -x lost+found "$1" "$work/mnt" >"$work/log" 2>&1 ||
         bad "$2: contents: $(head -5 "$work/log")"
 }
+# Checking: a volume filsys wrote is clean; each kind of damage to the maps,
+# the counts and the clean flag is reported, repaired and then gone.
+fsck() {   # fsck IMAGE OPTION...
+    f=$1; shift
+    timeout 120 "$build/fsck.filsys" -v ufs1 "$@" "$f" >"$work/fsck.log" 2>&1
+    rc=$?
+    [ $rc -le 2 ] && ! grep -q "Sanitizer\|runtime error" "$work/fsck.log" ||
+        bad "fsck $*: status $rc: $(head -8 "$work/fsck.log")"
+    return $rc
+}
+u32() {    # u32 IMAGE OFFSET, in the volume's byte order
+    od -An -tu4 --endian=$order -j "$2" -N4 "$1" | tr -d ' '
+}
+smash() {  # smash OFFSET COUNT: random bytes into $work/bad
+    head -c "$2" /dev/urandom |
+        dd of="$work/bad" bs=1 seek="$1" conv=notrunc 2>/dev/null
+}
+damage_and_repair() {   # damage_and_repair IMAGE WHAT
+    fsck "$1" -f ||
+        { bad "$2: not clean: $(head -8 "$work/fsck.log")"; return; }
+    order=little
+    [ "$(u32 "$1" 9564)" = 72020 ] || order=big
+    fsize=$(u32 "$1" 8244) ncg=$(u32 "$1" 8236)
+    cg=$(($(u32 "$1" 8204) * fsize))
+    cs=$(($(u32 "$1" 8344) * fsize))
+    ino=$(($(u32 "$1" 8208) * fsize))
+    iused=$((cg + $(u32 "$1" $((cg + 92)))))
+    free=$((cg + $(u32 "$1" $((cg + 96)))))
+    clu=$((cg + $(u32 "$1" $((cg + 108)))))
+    for kind in totals:$((8192 + 192)):16 summary:$cs:16 counts:$((cg + 24)):16 \
+                runs:$((cg + 52)):32 inodes:$iused:16 free:$free:64 \
+                clusters:$clu:8 header:$((cg + 4)):4 blocks:$((ino + 360)):4; do
+        at=${kind#*:}
+        [ "${kind%%:*}" != clusters ] || [ "$clu" -gt "$cg" ] || continue
+        cp "$1" "$work/bad"
+        smash "${at%:*}" "${at#*:}"
+        fsck "$work/bad" -f && bad "$2: damage to ${kind%%:*} not seen"
+        fsck "$work/bad" -f -y
+        fsck "$work/bad" -f ||
+            bad "$2: damage to ${kind%%:*} left: $(head -8 "$work/fsck.log")"
+    done
+    # all of the maps at once, and the files are still what they were
+    cp "$1" "$work/bad"
+    smash $((8192 + 192)) 16; smash $cs 16; smash $iused 16; smash $free 256
+    fsck "$work/bad" -s
+    fsck "$work/bad" -f ||
+        bad "$2: salvage left: $(head -8 "$work/fsck.log")"
+    rm -rf "$work/out"
+    "$build/extract.filsys" "$work/bad" "$work/out" >"$work/log" 2>&1 &&
+        diff -r --no-dereference -x lost+found "$work/mirror" "$work/out" \
+            >"$work/log" 2>&1 ||
+        bad "$2: files changed by repair: $(head -5 "$work/log")"
+}
+crash() {   # crash IMAGE WHAT: the server dies while writing
+    cp "$1" "$work/bad"
+    mounted "$work/bad" || return
+    (
+        i=0
+        while head -c 30000 "$work/rand" >"$work/mnt/c$i" 2>/dev/null; do
+            mkdir "$work/mnt/d$i" && mv "$work/mnt/c$i" "$work/mnt/d$i/f" &&
+                rm -r "$work/mnt/d$((i / 2))"
+            i=$((i + 1))
+        done
+    ) >/dev/null 2>&1 &
+    writer=$!
+    sleep "0.$(($(od -An -N1 -tu1 /dev/urandom) % 8 + 1))"
+    kill -9 $pid
+    wait $pid 2>/dev/null
+    kill $writer 2>/dev/null
+    wait $writer 2>/dev/null
+    fusermount3 -u -z "$work/mnt" 2>/dev/null || fusermount -u -z "$work/mnt"
+    "$build/mount.filsys" -f "$work/bad" "$work/mnt" >"$work/log" 2>&1 &&
+        bad "$2: a crashed volume mounted for writing"
+    fsck "$work/bad" -f -y
+    fsck "$work/bad" -f ||
+        { bad "$2: after a crash: $(head -8 "$work/fsck.log")"; return; }
+    [ -z "$KEEP" ] || cp "$work/bad" "$KEEP/crash-$name.img"
+    mounted "$work/bad" && unmounted
+}
 if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
     mkdir -p "$work/mnt" "$work/empty"
     head -c 6000000 /dev/urandom >"$work/rand"
     # VOLUMES="FILE ..." writes to copies of those (BSD newfs's own, say)
-    for spec in ${VOLUMES:-$(for e in le be; do
+    for spec in ${VOLUMES:-$(for e in le be ${makefs:+made-le made-be}; do
         for z in 4096:512 8192:1024 16384:2048 32768:4096 65536:8192; do
             echo "$e:$z"; done; done)}; do
             what="write $spec"
@@ -161,10 +244,23 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
             else
                 endian=${spec%%:*} sizes=${spec#*:}
                 name=$endian-${sizes%:*}
-                "$makefs" -t ffs -B $endian -s 24m -f 2000 \
-                    -o version=1,bsize=${sizes%:*},fsize=${sizes#*:} \
-                    "$img" "$work/empty" >"$work/log" 2>&1 ||
-                    { bad "$what: makefs"; continue; }
+                case $endian in
+                le) a=x86 ;;
+                be) a=sparc ;;
+                esac
+                case $endian in
+                made-*)
+                    "$makefs" -t ffs -B ${endian#made-} -s 24m -f 2000 \
+                        -o version=1,bsize=${sizes%:*},fsize=${sizes#*:} \
+                        "$img" "$work/empty" >"$work/log" 2>&1 ||
+                        { bad "$what: makefs"; continue; } ;;
+                *)
+                    "$build/mkfs.filsys" -v ufs1 -a $a -B ${sizes%:*} \
+                        "$img" 49152 >"$work/log" 2>&1 ||
+                        { bad "$what: mkfs: $(tail -3 "$work/log")"; continue; }
+                    fsck "$img" -f ||
+                        bad "$what: new: $(head -8 "$work/fsck.log")" ;;
+                esac
             fi
             mounted "$img" || continue
             chmod 755 "$work/mirror"
@@ -220,16 +316,24 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
                 unmounted
             fi
             [ -z "$KEEP" ] || cp "$img" "$KEEP/$name.img"
+            damage_and_repair "$img" "$what"
+            crash "$img" "$what"
     done
     img=$work/img
 fi
 
-# nothing writes to the last volume
-cp "$img" "$work/before"
-"$build/fsck.filsys" -v ufs1 "$img" >"$work/log" 2>&1 && bad "fsck of UFS accepted"
-"$build/fsck.filsys" -v ufs1 -y "$img" >"$work/log" 2>&1 && bad "fsck -y of UFS accepted"
-"$build/mkfs.filsys" -v ufs1 "$img" 1000 >"$work/log" 2>&1 && bad "mkfs of UFS accepted"
-cmp -s "$img" "$work/before" || bad "a refusal changed the volume"
+# what mkfs refuses, it does not write
+for args in "100" "-B 1000 20000" "-B 131072 20000"; do
+    rm -f "$work/no.img"
+    "$build/mkfs.filsys" -v ufs1 $(echo "$args" | sed "s,[0-9]*$,,") \
+        "$work/no.img" "${args##* }" >"$work/log" 2>&1 && bad "mkfs $args accepted"
+done
+
+[ -n "$makefs" ] || {
+    [ $fails -eq 0 ] || { echo "FAIL: $fails check(s)"; exit 1; }
+    echo PASS
+    exit 0
+}
 
 # damaged volumes: any answer will do, but no crash and no hang
 "$makefs" -t ffs -s 4m -o version=1,bsize=4096,fsize=512 "$work/good" "$t/sub" \
@@ -248,6 +352,18 @@ while [ $i -lt 200 ]; do
             conv=notrunc 2>/dev/null
         j=$((j + 1))
     done
+    if [ $((i % 4)) -eq 1 ]; then
+        cp "$work/img" "$work/bad"
+        for opt in -f -y; do
+            timeout 20 "$build/fsck.filsys" -v ufs1 $opt "$work/bad" \
+                >"$work/log" 2>&1
+            rc=$?
+            if [ $rc -gt 2 ] && [ $rc -ne 124 ] ||
+               grep -q "Sanitizer\|runtime error" "$work/log"; then
+                bad "damaged volume $i fsck $opt: status $rc: $(head -5 "$work/log")"
+            fi
+        done
+    fi
     rm -rf "$work/out"
     timeout 10 "$build/extract.filsys" -v ufs1 "$work/img" "$work/out" \
         >"$work/log" 2>&1

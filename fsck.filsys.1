@@ -45,6 +45,27 @@ free-block list against that map, flagging blocks that are both used and free;
 reports blocks that are neither used nor free ("missing"); and compares each
 inode's link count with the number of directory entries that reference it.
 .PP
+On
+.B ufs1
+(the Berkeley Fast File System, in the 4.4BSD form of cylinder group) blocks are
+counted in fragments, and the free space is each cylinder group's maps and
+counts, the summary area and the superblock's totals, which are compared with
+what the files and inodes imply, as is each inode's block count.
+.B \-p
+and
+.B \-y
+rebuild them, preen as for the other editions, and mark clean a volume they
+leave without errors;
+.B \-s
+rebuilds them only.
+.BR \-r ,
+.B \-l
+and
+.B \-c
+are not available.  A volume in the 4.2BSD form, or one using a journal, check
+hashes or snapshots, can at most be read; see
+.BR filsys (5).
+.PP
 The Seventh Edition had no single
 .I fsck
 command: storage consistency was checked with

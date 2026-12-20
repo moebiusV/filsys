@@ -1430,7 +1430,7 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
         }
         ip->size = newsize;
         if (fs->inode->trim_tail)
-            rc = fs->inode->trim_tail(fs->fs, ip, oldsize);
+            rc = fs->inode->trim_tail(fs->fs, ip, oldsize, bl);
         if (!rc)
             rc = write_inode(fs, ino, ip);
         if (rc) {
@@ -1448,7 +1448,7 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
     }
     ip->size = newsize;
     if (fs->inode->trim_tail) {
-        int rc = fs->inode->trim_tail(fs->fs, ip, UINT64_MAX);
+        int rc = fs->inode->trim_tail(fs->fs, ip, UINT64_MAX, NULL);
         if (rc)
             return rc;
     }

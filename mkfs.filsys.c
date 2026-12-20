@@ -288,7 +288,7 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (user_bsize) {
+    if (user_bsize && edition != FILSYS_UFS1) {
         if (!fmt.dyn_bsize) {
             fprintf(stderr, "%s: -B block size is System-V-only\n", prog);
             return 1;
@@ -299,7 +299,8 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    uint32_t bsize = user_bsize ? user_bsize : fmt.bsize;
+    /* UFS counts its size in sectors, whatever its block size */
+    uint32_t bsize = user_bsize && edition != FILSYS_UFS1 ? user_bsize : fmt.bsize;
     uint64_t base = offblock * 512;    /* -o counts 512-byte blocks */
 
     /* A slice of a labelled disk (-S): the label says where it is and how

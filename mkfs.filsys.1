@@ -47,6 +47,27 @@ already exist.
 may be a regular file or a block (or character) device; a device is used at
 its own size and is never resized.
 .PP
+.B ufs1
+is made differently: a Berkeley Fast File System in the 4.4BSD form, as
+.BR "newfs \-O1" (8)
+makes it, with cylinder groups, backup superblocks and an empty root; see
+.BR filsys (5).
+Its
+.I blocks
+are 512-byte sectors, whatever the filesystem's block size.
+.B \-B
+gives that block size, a power of two from 4096 to 65536 (default 16384); the
+fragment is an eighth of it.
+.B \-a
+gives the byte order (little-endian unless it says otherwise), and there is one
+inode for every four fragments.
+.B \-b
+.BR \-l ,
+.B \-c
+and
+.B \-g
+do not apply.
+.PP
 The edition of the filesystem is selected with
 .BR \-v :
 pdp7 selects the word-addressed PDP-7 filesystem; v1, v2, or v3 select the First
@@ -250,7 +271,9 @@ and PDP-11 middle-endian
 Logical block size for a System V filesystem: 512, 1024, or 2048 bytes
 (stored in the superblock
 .I s_type
-field).  Only applies to
+field).  For
+.B ufs1
+see above.  Otherwise it applies only to
 .BR sysvr2 " and " sysvr4 ,
 which read their block size from the superblock; every other edition has a
 fixed block size.  Defaults to 512.

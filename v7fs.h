@@ -601,6 +601,7 @@ typedef struct filsys_blklist filsys_blklist_t;
 filsys_blklist_t *filsys_blklist_new(void);
 int filsys_blklist_drain(filsys_edition_t *fs, filsys_blklist_t *b);    /* bfree all + free list */
 void filsys_blklist_release(filsys_blklist_t *b);                        /* mark blocks unowned (instrumentation) */
+int filsys_blklist_run(filsys_blklist_t *b, filsys_bno_t bno, uint32_t n, int whole);
 void filsys_blklist_discard(filsys_blklist_t *b);                        /* free list, keep blocks */
 
 /* Collect every block of an inode (truncate to length 0) into *b. */
