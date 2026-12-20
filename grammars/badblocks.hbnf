@@ -49,7 +49,7 @@ action list {
     }
     if (list->n == list->cap) {
         size_t cap = list->cap ? 2 * list->cap : 64;
-        uint32_t *b = realloc(list->block, cap * sizeof *b);
+        filsys_bno_t *b = realloc(list->block, cap * sizeof *b);
         if (b == NULL) {
             bind_error("out of memory");
             return;
@@ -57,7 +57,7 @@ action list {
         list->block = b;
         list->cap = cap;
     }
-    list->block[list->n++] = (uint32_t)v;
+    list->block[list->n++] = (filsys_bno_t)v;
 }
 
 ; -- lexical rules (RFC 5234 appendix B.1 classes; obconf's comment and blank rules) --------

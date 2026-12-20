@@ -619,9 +619,9 @@ static int mkfs_pdp7(filsys_edition_t *fs, const word_codec_t *word)
 static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
                     const filsys_mkfs_opts_t *opts, uint64_t *written);
 
-static int cmp_u32(const void *a, const void *b)
+static int cmp_bno(const void *a, const void *b)
 {
-    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    filsys_bno_t x = *(const filsys_bno_t *)a, y = *(const filsys_bno_t *)b;
     return x < y ? -1 : x > y;
 }
 
@@ -662,7 +662,7 @@ static int bad_list(filsys_edition_t *fs, const struct mkfs_fmt *hook,
             mkfs_bad[mkfs_nbad++] = b;
         }
     }
-    qsort(mkfs_bad, mkfs_nbad, sizeof *mkfs_bad, cmp_u32);
+    qsort(mkfs_bad, mkfs_nbad, sizeof *mkfs_bad, cmp_bno);
     uint32_t n = 0;
     for (uint32_t i = 0; i < mkfs_nbad; i++)
         if (n == 0 || mkfs_bad[n - 1] != mkfs_bad[i])

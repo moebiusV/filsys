@@ -1,5 +1,11 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_mkfs.c (cmp_bno): sort the bad-block list by 64-bit numbers;
+	big-endian hosts were reading their high halves (CI, s390x).
+	* grammars/badblocks.hbnf: filsys_bno_t, as the generated parser has.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* mount.filsys.c (add_opt, need_opt, parse_id): replace strncat and
 	atoi.  findfs.filsys.c: check -s.
 	* fsck.filsys.c, mkfs.filsys.c, test_matrix.c: strtok_r.
