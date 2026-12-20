@@ -62,14 +62,9 @@ Home: <https://github.com/moebiusV/filsys>
 `make check` (the FUSE-free core).  Linux runs this locally and in CI; FreeBSD,
 NetBSD, OpenBSD, HardenedBSD, MidnightBSD, GhostBSD and OpenIndiana run it in
 CI on every push (vmactions VMs on a real kernel).  Windows runs `test.ps1`, the
-same steps in PowerShell, through WinFsp in CI on every push.  macOS runs
-`make check` with `test.sh` in a local VM (macOS 14.8, macFUSE 5.5.0), not in
-CI, which cannot load macFUSE and stops at the FUSE-free core.  DragonFly's CI mounts and reads only,
+same steps in PowerShell, through WinFsp in CI on every push.  macOS runs it
+in a local VM (macOS 14.8, macFUSE 5.5.0).  DragonFly's CI mounts and reads only,
 as its 6.4 kernel cannot write to FUSE filesystems.
-**"Built + core tested"** means the platform compiles and links, `make check`
-passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
-fired at close) runs on a real kernel — but no live image has been mounted on
-that platform in CI yet.
 
 Windows runs filsys natively: `mount.filsys.exe` and the disk tools are built
 with MinGW-w64 and mount through [WinFsp](https://winfsp.dev), on a drive
@@ -78,7 +73,7 @@ letter or a directory; CI mounts the V7 disk and runs `test.ps1` on every push
 check` in CI, with both the low-level adapter and the older
 `fuseops_macos.c`, but a live mount needs
 macFUSE's kernel extension, which requires a System Settings approval and
-reboot that no CI runner can grant — so macOS is mounted by hand.  Over SSH,
+reboot that no CI runner can grant, so its mount test runs in a local VM.  Over SSH,
 macOS also refuses to read a FUSE mount ("Operation not permitted") until
 "Allow full disk access for remote users" is on (System Settings, General,
 Sharing, Remote Login).
