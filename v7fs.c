@@ -495,6 +495,10 @@ static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, siz
                          off_t off, int holes_ok);
 
 ssize_t filsys_file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size, off_t off) {
+    ssize_t done;
+    if (fs->desc.ops->inode->inline_read &&
+        fs->desc.ops->inode->inline_read(fs, ip, buf, size, off, &done))
+        return done;
     return file_read(fs, ip, buf, size, off, 1);
 }
 
@@ -1467,6 +1471,7 @@ const struct filsys_ops v7fs_ops = {
     .inode       = &inode_64,
     .blocksize   = v7fs_blocksize_op,
     .probe       = v7_probe,
+    .transport   = 1,
     .open        = v7fs_open,
     .close       = v7fs_close,
     .sync        = v7fs_sync,
@@ -1533,6 +1538,7 @@ const struct filsys_ops bsd211fs_ops = {
     .probe       = v7_probe,
     .inode       = &inode_64_32addr,
     .blocksize   = v7fs_blocksize_op,
+    .transport   = 1,
     .open        = v7fs_open,
     .close       = v7fs_close,
     .sync        = v7fs_sync,
@@ -1707,6 +1713,7 @@ const struct filsys_ops v6fs_ops = {
     .probe       = probe_v6,
     .inode       = &inode_32,
     .blocksize   = v7fs_blocksize_op,
+    .transport   = 1,
     .open        = v7fs_open,
     .close       = v7fs_close,
     .sync        = v7fs_sync,

@@ -146,6 +146,11 @@ static int name_cmp(const void *a, const void *b) {
 int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                         filsys_check_t *rep, int mode)
 {
+    if (fs->desc.rdonly) {   /* no allocator walk for this format yet */
+        memset(rep, 0, sizeof *rep);
+        printf("checking %s is not supported yet\n", fs->desc.name);
+        return -1;
+    }
     const struct filsys_ops *o = fmt->ops;
     memset(rep, 0, sizeof(*rep));
 

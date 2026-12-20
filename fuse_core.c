@@ -191,7 +191,7 @@ int fuse_op_readdir(fuse_ctx_t *c, const char *path, fuse_emit_t emit,
             fill_stat(c->fs, &eip, &st);
         else
             memset(&st, 0, sizeof(st));
-        char namebuf[64];
+        char namebuf[FILSYS_NAMEBUF];
         memcpy(namebuf, name, namlen);
         namebuf[namlen] = 0;
         if (emit(arg, namebuf, &st, next_off))
@@ -467,7 +467,7 @@ int fuse_op_readdir_ino(fuse_ctx_t *c, uint32_t ino, uint64_t off,
         core_attr_t st;
         if (fill_stat_ino(c->fs, eino, &st))
             memset(&st, 0, sizeof(st));
-        char namebuf[64];
+        char namebuf[FILSYS_NAMEBUF];
         memcpy(namebuf, name, namlen);
         namebuf[namlen] = 0;
         if (emit(arg, namebuf, &st, next_off))

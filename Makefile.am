@@ -37,7 +37,7 @@ AM_LDFLAGS = -static
 endif
 
 lib_LIBRARIES = libfilsys.a
-libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h unixpc_iv.h
+libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c dir_ffs.c ffs.c ffs.h alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h unixpc_iv.h
 if WINDOWS
 libfilsys_a_SOURCES += compat/win/posix.c
 endif
@@ -124,7 +124,7 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
 EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
-	tools/regen-parsers.sh tools/check-kernel-includes.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
+	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
 	src/linux/README src/linux/Kbuild src/linux/unixfs.h src/linux/unixfs.5 \
@@ -186,7 +186,7 @@ test_matrix_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 # -- the var via --enable-slow-tests, so `make check` is a fast gate by default.
 AM_TESTS_ENVIRONMENT = $(SLOW_TESTS_ENV) $(FUSE_TEST_ENV)
 
-TESTS += tools/check-kernel-includes.sh
+TESTS += tools/check-kernel-includes.sh tools/check-ufs.sh
 
 if ENABLE_IMAGE_TESTS
 TESTS += test.sh

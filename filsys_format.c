@@ -15,6 +15,7 @@
 #include "filsys.h"
 #include "v7fs.h"
 #include "filsys_ops.h"
+#include "ffs.h"
 #include "v1fs.h"
 #include "pdp7fs.h"
 
@@ -228,6 +229,23 @@ static const filsys_desc_t v8 = {
     .ifchr = V7_IFCHR, .ifblk = V7_IFBLK, .iflnk = V8_IFLNK,
 };
 
+/* The block size is the volume's own, set by ffs_open; 512 here is only what
+ * a probe's start offsets must be a multiple of.  The magic word is 8192+1372
+ * bytes in, and magic_byte_offset adds bsize. */
+static const filsys_desc_t ufs1 = {
+    .ops = &ffs_ops, .alloc = &ffs_alloc_ops,
+    .state_size = sizeof(filsys_edition_t), .name = "ufs1",
+    .bsize = 512, .bo = &bo_le,
+    .magic = FFS_UFS1_MAGIC, .magic_off = FFS_MAGIC_OFF - 512,
+    .inode_size = 128, .ndaddr = 12, .niaddr = 15, .addr_width = 4,
+    .daddr_wid = 4, .nindir = 512 / 4,
+    .rootino = FFS_ROOTINO, .link_max = 32767, .max_namlen = FFS_MAXNAMLEN,
+    .rdonly = 1, .nomkfs = 1, .stat_unit = 512,
+    .ifmt = V7_IFMT, .ifdir = V7_IFDIR, .ifreg = V7_IFREG,
+    .ifchr = V7_IFCHR, .ifblk = V7_IFBLK, .iflnk = V8_IFLNK,
+    .ifsock = BSD211_IFSOCK, .ififo = V7_IFIFO,
+};
+
 filsys_desc_t filsys_getformat(int edition) {
     switch (edition) {
     case FILSYS_PDP7:   return pdp7;
@@ -235,6 +253,7 @@ filsys_desc_t filsys_getformat(int edition) {
     case FILSYS_V6:     return v6;
     case FILSYS_BSD211: return bsd211;
     case FILSYS_V7:     return v7;
+    case FILSYS_UFS1:   return ufs1;
     case FILSYS_V8:     return v8;
     case FILSYS_V9: {
         /* Ninth Edition: the Sun-3 port, 8K blocks, big-endian.  NICFREE 946

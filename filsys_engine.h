@@ -32,6 +32,7 @@ enum {
     FILSYS_SVR2   = 38,   /* System V Release 2 s5fs: 2-byte-aligned; byte order from -o arch */
     FILSYS_SVR4   = 39,   /* System V Release 4 s5fs: 4-byte-aligned + s_pad2; byte order from -o arch */
     FILSYS_BSD41 = 41,   /* 3BSD to 4.1BSD: 32V's superblock, 1024-byte blocks */
+    FILSYS_UFS1  = 42,   /* Berkeley FFS, 4.2BSD and 4.4BSD forms (read-only) */
     FILSYS_UNIX   = 40    /* not a format: autodetect across every edition (a -v mode) */
 };
 
@@ -56,6 +57,9 @@ typedef unsigned long long filsys_bno_t;
 /* Address slots in an inode: the Fast File System has 12 direct and 3
  * indirect; the other formats use the first 13 or fewer. */
 enum { FILSYS_NADDR = 15 };
+
+/* Room for the longest entry name of any edition and its NUL. */
+enum { FILSYS_NAMEBUF = 256 };
 
 typedef struct {
     uint32_t ino;

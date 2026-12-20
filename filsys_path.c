@@ -62,7 +62,7 @@ static int path_lookup(filsys_t *fs, const char *path, uint32_t *ino,
             p++;
             continue;
         }
-        char name[64];
+        char name[FILSYS_NAMEBUF];
         if (len >= sizeof(name))
             return -ENAMETOOLONG;
         memcpy(name, p, len);
@@ -111,7 +111,7 @@ ssize_t filsys_write(filsys_t *fs, const char *path, const void *buf, size_t siz
 
 int filsys_create(filsys_t *fs, const char *path, mode_t mode, uid_t uid, gid_t gid,
                   uint32_t *ino) {
-    char name[64];
+    char name[FILSYS_NAMEBUF];
     uint32_t dino;
     filsys_inode_t ddir;
     int rc = resolve_parent(fs, path, &dino, &ddir, name);
@@ -121,7 +121,7 @@ int filsys_create(filsys_t *fs, const char *path, mode_t mode, uid_t uid, gid_t 
 }
 
 int filsys_mkdir(filsys_t *fs, const char *path, mode_t mode, uid_t uid, gid_t gid) {
-    char name[64];
+    char name[FILSYS_NAMEBUF];
     uint32_t dino;
     filsys_inode_t ddir;
     int rc = resolve_parent(fs, path, &dino, &ddir, name);
@@ -134,7 +134,7 @@ int filsys_mknod(filsys_t *fs, const char *path, mode_t mode, uint32_t rdev,
                  uid_t uid, gid_t gid) {
     if ((mode & S_IFMT) == S_IFREG)
         return filsys_create(fs, path, mode & 07777, uid, gid, NULL);
-    char name[64];
+    char name[FILSYS_NAMEBUF];
     uint32_t dino;
     filsys_inode_t ddir;
     int rc = resolve_parent(fs, path, &dino, &ddir, name);
@@ -144,7 +144,7 @@ int filsys_mknod(filsys_t *fs, const char *path, mode_t mode, uint32_t rdev,
 }
 
 int filsys_unlink(filsys_t *fs, const char *path, int defer) {
-    char dir[PATH_MAX], name[64];
+    char dir[PATH_MAX], name[FILSYS_NAMEBUF];
     int rc = split_path(path, dir, sizeof(dir), name, filsys_namemax(fs) + 1);
     if (rc)
         return rc;
@@ -164,7 +164,7 @@ int filsys_unlink(filsys_t *fs, const char *path, int defer) {
 }
 
 int filsys_rmdir(filsys_t *fs, const char *path) {
-    char name[64];
+    char name[FILSYS_NAMEBUF];
     uint32_t dino;
     filsys_inode_t ddir;
     int rc = resolve_parent(fs, path, &dino, &ddir, name);
@@ -178,7 +178,7 @@ int filsys_link(filsys_t *fs, const char *from, const char *to) {
     int rc = path_lookup(fs, from, &ino, NULL);
     if (rc)
         return rc;
-    char name[64];
+    char name[FILSYS_NAMEBUF];
     uint32_t dino;
     filsys_inode_t ddir;
     rc = resolve_parent(fs, to, &dino, &ddir, name);
@@ -190,11 +190,11 @@ int filsys_link(filsys_t *fs, const char *from, const char *to) {
 int filsys_rename(filsys_t *fs, const char *from, const char *to, unsigned int flags, int defer) {
     /* the same path twice is a no-op only if it exists: filsys_rename_in
      * looks the name up first */
-    char fdir[PATH_MAX], fname[64];
+    char fdir[PATH_MAX], fname[FILSYS_NAMEBUF];
     int rc = split_path(from, fdir, sizeof(fdir), fname, filsys_namemax(fs) + 1);
     if (rc)
         return rc;
-    char tdir[PATH_MAX], tname[64];
+    char tdir[PATH_MAX], tname[FILSYS_NAMEBUF];
     rc = split_path(to, tdir, sizeof(tdir), tname, filsys_namemax(fs) + 1);
     if (rc)
         return rc;
@@ -212,7 +212,7 @@ int filsys_rename(filsys_t *fs, const char *from, const char *to, unsigned int f
 }
 
 int filsys_symlink(filsys_t *fs, const char *target, const char *linkpath) {
-    char name[64];
+    char name[FILSYS_NAMEBUF];
     uint32_t dino;
     filsys_inode_t ddir;
     int rc = resolve_parent(fs, linkpath, &dino, &ddir, name);

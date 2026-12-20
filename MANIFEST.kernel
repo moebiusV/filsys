@@ -19,6 +19,9 @@ filsys.c
 filsys_format.c
 filsys_names.c
 filsys_detect.c
+ffs.c
+dir_ffs.c
+ffs.h
 filsys.h
 filsys_sys.h
 filsys_engine.h

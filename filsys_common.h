@@ -119,6 +119,20 @@ typedef struct {
 extern const alloc_ops_t freelist_alloc_ops;
 extern const alloc_ops_t v8_bitmap_alloc_ops;
 
+/* The Fast File System's part of a mount, from its superblock (ffs.c). */
+typedef struct {
+    uint32_t fsize, frag;       /* fragment bytes; fragments in a block */
+    uint32_t sblkno, iblkno;    /* fragments into a cylinder group */
+    uint32_t cgoffset, cgmask;  /* the group's metadata is staggered by these */
+    uint32_t ncg, ipg, fpg;     /* groups; inodes and fragments in each */
+    uint32_t inopb;             /* inodes in a block */
+    uint32_t maxsymlinklen;     /* a shorter symlink is held in its inode */
+    uint32_t dsize, minfree;    /* data fragments; percent reserved */
+    uint32_t nbfree, nifree, nffree;
+    uint32_t time;
+    uint8_t  newfmt;            /* 4.4BSD inodes and directory entries */
+} ffs_state;
+
 typedef struct filsys_desc {
     /* ---- format descriptor (static; set by filsys_getformat) ---- */
     const struct filsys_ops *ops;   /* backend vtable */
@@ -167,6 +181,8 @@ typedef struct filsys_desc {
     void     (*ind_put)(const struct filsys_edition *, uint8_t *buf, uint32_t i, uint32_t v);
     const struct word_codec *word;  /* PDP-7 word container codec (NULL = byte-addressed) */
     uint32_t    link_max;           /* most links an inode may have (EMLINK past it) */
+    uint8_t     rdonly;             /* 1 = filsys cannot write or check this format yet */
+    uint16_t    stat_unit;          /* unit of allocated_blocks (0 = the block size) */
     uint8_t     max_namlen;         /* longest entry name (8 / 14 / 63) */
     uint8_t     dirent_size;        /* bytes per fixed entry (0 = variable) */
     uint8_t     synth_dot;          /* the iterator synthesizes "." / ".." (PDP-7) */
@@ -218,6 +234,7 @@ typedef struct filsys_edition {
     uint16_t   m;              /* s_m interleave factor (coherent) */
     uint16_t   n;              /* s_n interleave factor (coherent) */
     uint32_t   unique;         /* s_unique (coherent) */
+    ffs_state  ffs;
     int        fmod;           /* s_fmod: superblock modified flag (dirty) */
     int        fl_dirty;       /* the free list has unflushed allocations: the
                                   superblock must be flushed before an inode that

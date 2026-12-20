@@ -1,6 +1,10 @@
 filsys 4.4.0 (unreleased)
 =========================
 
+- New edition ufs1 (also ufs, ffs): the Berkeley Fast File System, 4.2BSD
+  and 4.4BSD forms, either byte order.  Read-only: mount, extract, findfs.
+- Fixed: names over 63 bytes and block maps past 32 bits, which only UFS
+  reaches, would have overflowed.
 - unixfs (Linux and OpenBSD) finds the edition itself when none is given,
   and finds the V8-V10 block size, free list form and byte order.
 - Fixed: fsck counted directory entries only to 255, and "corrected" a

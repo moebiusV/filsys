@@ -225,6 +225,7 @@ not a fallback.  `mkfs.filsys` has nothing to detect and still requires `-v`.
 | `-v bsd41`| 3BSD to 4.1BSD on the VAX (32V's layout, 1 KB blocks, 178-entry free cache) |
 | `-v bsd29`| 2.9BSD format (V7 inode, 1 KB blocks, 4+3 addresses) |
 | `-v bsd211`| 2.11BSD format (32-bit inode, variable 63-char dirs) |
+| `-v ufs1`| Berkeley Fast File System, UFS1: the 4.2BSD form (also 4.3BSD, SunOS) and the 4.4BSD form, either byte order.  **Read-only so far**: mount, extract and findfs; writing, fsck and mkfs are to come |
 | `-v sysiii`| System III format (32V's on-disk layout; PDP-11 packed form via `-a pdp11`) |
 | `-v sysvr2`| System V Release 2/3 (s5fs: 4-byte-aligned fields + magic, or 2-byte-aligned on the 68k port; both found from the magic) |
 | `-v sysvr4`| System V Release 4 (same layout + an `s_state` clean/dirty word) |

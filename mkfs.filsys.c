@@ -272,6 +272,10 @@ int main(int argc, char **argv)
         blocks = (uint32_t)number("block count", argv[optind + 1], UINT32_MAX);
 
     filsys_desc_t fmt = filsys_getformat(edition);
+    if (fmt.nomkfs) {
+        fprintf(stderr, "mkfs.filsys: making %s is not supported yet\n", fmt.name);
+        return 2;
+    }
 
     /* Resolve the geometry spec and the -B block size the way the library will,
      * so the byte offset and default block count are computed in the final

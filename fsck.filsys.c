@@ -490,6 +490,15 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             return 1;
         }
     }
+    if (fs.desc.rdonly) {
+        if (sliced) {
+            filsys_io_release(&fs);
+            close(fs.fd);
+        }
+        fprintf(stderr, "fsck.filsys: %s: checking %s is not supported yet\n",
+                path, fs.desc.name);
+        return 2;
+    }
     rc = filsys_resolve_byteorder(&fs.desc, path, offblock * 512,
                                   arch, force_arch, &errmsg, sliced ? &fs : NULL);
     if (rc < 0) {

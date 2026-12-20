@@ -316,10 +316,16 @@ struct filsys_inode_ops {
      * caller must not silently under-count a st_blocks total it cannot know). */
     int (*allocated_blocks)(filsys_edition_t *fs, const filsys_inode_t *ip,
                             uint64_t *out);
+    /* Optional: the contents of an inode that keeps them in itself (a short
+     * FFS symlink).  1 with *done = bytes read or -errno, or 0 if this inode's
+     * contents are in blocks. */
+    int (*inline_read)(filsys_edition_t *fs, const filsys_inode_t *ip,
+                       uint8_t *buf, size_t size, off_t off, ssize_t *done);
 };
 
 struct filsys_ops {
     const char *name;
+    uint8_t transport;   /* opens through a transport bound before it */
     const struct filsys_dir_ops   *dir;    /* fixed-16 | variable | v1-10byte */
     const struct filsys_inode_ops *inode;  /* 32-byte | 64-byte | 64+32bit-addr */
     uint32_t (*blocksize)(const filsys_desc_t *fs);  /* logical block size in bytes */

@@ -76,6 +76,14 @@ and
 .B bsd211
 select 2.9BSD and 2.11BSD (1024-byte blocks; bsd29 keeps V7's 24-bit addresses,
 bsd211 widens them to 32 bits and uses variable-length directory entries).
+.B ufs1
+(also
+.BR ufs ,
+.BR ffs )
+selects the Berkeley Fast File System, UFS1: the 4.2BSD form (also 4.3BSD and
+SunOS) and the 4.4BSD form, told apart by the superblock, in either byte
+order.  It is read-only so far: it cannot be mounted for writing, checked or
+made yet.
 The edition is required; there is no default.  A bare number
 .RB ( 0 ,
 .BR 1 ,

@@ -59,6 +59,7 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     else if (!strcmp(class, "v8 or v10, bs=1024")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; candidates[2] = v9_vax; blocksize = 1024; freemap = FILSYS_FREEMAP_LIST; }
     else if (!strcmp(class, "v8 or v10, bs=4096, bitmap")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; candidates[2] = v9_vax; blocksize = 4096; freemap = FILSYS_FREEMAP_BITMAP; }
     else if (!strcmp(class, "v10, bs=4096, bigmap")) { candidates[0] = FILSYS_V10; blocksize = 4096; freemap = FILSYS_FREEMAP_BIGMAP; }
+    else if (!strcmp(class, "UFS1"))        { candidates[0] = FILSYS_UFS1; blocksize = 0; }
     else if (!strcmp(class, "PDP-7"))       { candidates[0] = FILSYS_PDP7; blocksize = 0; }
     else {
         if (why)
@@ -131,9 +132,8 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                 continue;
             if ((pass == 0) != edition_is_strong(f))
                 continue;
-            /* A bound slice opens only through the V7 family's open
-             * (filsys_open_disk): do not report an edition it cannot open. */
-            if (io_state && desc->desc.ops->open != v7fs_open)
+            /* Do not report an edition that cannot be opened in a slice. */
+            if (io_state && !desc->desc.ops->transport)
                 continue;
             if (f->edition == FILSYS_PDP7) {
                 /* word-addressed: only a surface-0 image is reachable here */
@@ -155,7 +155,8 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
             int ns = edition_bsizes(f, sizes);
             for (int b = 0; b < ns; b++) {
                 int bsize = sizes[b];
-                if (offset % (uint64_t)bsize != 0 || offset + (uint64_t)bsize > size)
+                if (filsys_mod(offset, (uint32_t)bsize) != 0 ||
+                    offset + (uint64_t)bsize > size)
                     continue;
                 desc->fd = fd;
                 desc->io = io;

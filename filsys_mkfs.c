@@ -695,6 +695,10 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
                 const char **errmsg)
 {
     mkfs_errbuf[0] = '\0';
+    if (filsys_getformat(edition).nomkfs) {
+        *errmsg = "making this format is not supported yet";
+        return -1;
+    }
     *written = 0;
     int rc = mkfs_run(edition, io, fd, base, opts, written);
     if (errmsg)

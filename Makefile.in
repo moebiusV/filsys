@@ -102,9 +102,11 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 @HAVE_WINFSP_FALSE@mount_filsys_DEPENDENCIES = libfilsys.a \
 @HAVE_WINFSP_FALSE@	$(am__DEPENDENCIES_1)
 @WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) \
-@WINDOWS_FALSE@	tools/check-kernel-includes.sh $(am__append_2) \
+@WINDOWS_FALSE@	tools/check-kernel-includes.sh \
+@WINDOWS_FALSE@	tools/check-ufs.sh $(am__append_2) \
 @WINDOWS_FALSE@	$(am__EXEEXT_2)
-@WINDOWS_TRUE@TESTS = tools/check-kernel-includes.sh $(am__append_2) \
+@WINDOWS_TRUE@TESTS = tools/check-kernel-includes.sh \
+@WINDOWS_TRUE@	tools/check-ufs.sh $(am__append_2) \
 @WINDOWS_TRUE@	$(am__EXEEXT_2)
 @WINDOWS_FALSE@check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) \
 @WINDOWS_FALSE@	$(am__EXEEXT_2)
@@ -186,9 +188,9 @@ am__libfilsys_a_SOURCES_DIST = filsys.c filsys_path.c filsys.h \
 	filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c \
 	byteorder.h check.c check.h instrument.c instrument.h v1fs.c \
 	v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c \
-	dir_bsd211.c alloc_freelist.c alloc_v8bitmap.c \
-	filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h \
-	unixpc_iv.h compat/win/posix.c
+	dir_bsd211.c dir_ffs.c ffs.c ffs.h alloc_freelist.c \
+	alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c \
+	unixpc.c unixpc.h unixpc_iv.h compat/win/posix.c
 am__dirstamp = $(am__leading_dot)dirstamp
 @WINDOWS_TRUE@am__objects_1 = compat/win/libfilsys_a-posix.$(OBJEXT)
 am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
@@ -202,8 +204,8 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-instrument.$(OBJEXT) libfilsys_a-v1fs.$(OBJEXT) \
 	libfilsys_a-v7fs.$(OBJEXT) libfilsys_a-pdp7fs.$(OBJEXT) \
 	libfilsys_a-dir_fixed.$(OBJEXT) \
-	libfilsys_a-dir_bsd211.$(OBJEXT) \
-	libfilsys_a-alloc_freelist.$(OBJEXT) \
+	libfilsys_a-dir_bsd211.$(OBJEXT) libfilsys_a-dir_ffs.$(OBJEXT) \
+	libfilsys_a-ffs.$(OBJEXT) libfilsys_a-alloc_freelist.$(OBJEXT) \
 	libfilsys_a-alloc_v8bitmap.$(OBJEXT) \
 	libfilsys_a-filsys_alloc_user.$(OBJEXT) \
 	libfilsys_a-label.$(OBJEXT) libfilsys_a-filsys_dev.$(OBJEXT) \
@@ -324,7 +326,9 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/libfilsys_a-byteorder.Po \
 	./$(DEPDIR)/libfilsys_a-check.Po \
 	./$(DEPDIR)/libfilsys_a-dir_bsd211.Po \
+	./$(DEPDIR)/libfilsys_a-dir_ffs.Po \
 	./$(DEPDIR)/libfilsys_a-dir_fixed.Po \
+	./$(DEPDIR)/libfilsys_a-ffs.Po \
 	./$(DEPDIR)/libfilsys_a-filsys.Po \
 	./$(DEPDIR)/libfilsys_a-filsys_alloc_user.Po \
 	./$(DEPDIR)/libfilsys_a-filsys_detect.Po \
@@ -761,9 +765,10 @@ libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h \
 	filsys_common.h filsys_format.c filsys_names.c filsys_detect.c \
 	filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c \
 	check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h \
-	pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c alloc_freelist.c \
-	alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c \
-	unixpc.c unixpc.h unixpc_iv.h $(am__append_1)
+	pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c dir_ffs.c ffs.c \
+	ffs.h alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c \
+	label.c filsys_dev.c unixpc.c unixpc.h unixpc_iv.h \
+	$(am__append_1)
 EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
@@ -819,7 +824,7 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
 EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
-	tools/regen-parsers.sh tools/check-kernel-includes.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
+	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
 	src/linux/README src/linux/Kbuild src/linux/unixfs.h src/linux/unixfs.5 \
@@ -1128,7 +1133,9 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-byteorder.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-check.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-dir_bsd211.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-dir_ffs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-dir_fixed.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-ffs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-filsys_alloc_user.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-filsys_detect.Po@am__quote@ # am--include-marker
@@ -1391,6 +1398,34 @@ libfilsys_a-dir_bsd211.obj: dir_bsd211.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='dir_bsd211.c' object='libfilsys_a-dir_bsd211.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-dir_bsd211.obj `if test -f 'dir_bsd211.c'; then $(CYGPATH_W) 'dir_bsd211.c'; else $(CYGPATH_W) '$(srcdir)/dir_bsd211.c'; fi`
+
+libfilsys_a-dir_ffs.o: dir_ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-dir_ffs.o -MD -MP -MF $(DEPDIR)/libfilsys_a-dir_ffs.Tpo -c -o libfilsys_a-dir_ffs.o `test -f 'dir_ffs.c' || echo '$(srcdir)/'`dir_ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-dir_ffs.Tpo $(DEPDIR)/libfilsys_a-dir_ffs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='dir_ffs.c' object='libfilsys_a-dir_ffs.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-dir_ffs.o `test -f 'dir_ffs.c' || echo '$(srcdir)/'`dir_ffs.c
+
+libfilsys_a-dir_ffs.obj: dir_ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-dir_ffs.obj -MD -MP -MF $(DEPDIR)/libfilsys_a-dir_ffs.Tpo -c -o libfilsys_a-dir_ffs.obj `if test -f 'dir_ffs.c'; then $(CYGPATH_W) 'dir_ffs.c'; else $(CYGPATH_W) '$(srcdir)/dir_ffs.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-dir_ffs.Tpo $(DEPDIR)/libfilsys_a-dir_ffs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='dir_ffs.c' object='libfilsys_a-dir_ffs.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-dir_ffs.obj `if test -f 'dir_ffs.c'; then $(CYGPATH_W) 'dir_ffs.c'; else $(CYGPATH_W) '$(srcdir)/dir_ffs.c'; fi`
+
+libfilsys_a-ffs.o: ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-ffs.o -MD -MP -MF $(DEPDIR)/libfilsys_a-ffs.Tpo -c -o libfilsys_a-ffs.o `test -f 'ffs.c' || echo '$(srcdir)/'`ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-ffs.Tpo $(DEPDIR)/libfilsys_a-ffs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='ffs.c' object='libfilsys_a-ffs.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-ffs.o `test -f 'ffs.c' || echo '$(srcdir)/'`ffs.c
+
+libfilsys_a-ffs.obj: ffs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-ffs.obj -MD -MP -MF $(DEPDIR)/libfilsys_a-ffs.Tpo -c -o libfilsys_a-ffs.obj `if test -f 'ffs.c'; then $(CYGPATH_W) 'ffs.c'; else $(CYGPATH_W) '$(srcdir)/ffs.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-ffs.Tpo $(DEPDIR)/libfilsys_a-ffs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='ffs.c' object='libfilsys_a-ffs.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-ffs.obj `if test -f 'ffs.c'; then $(CYGPATH_W) 'ffs.c'; else $(CYGPATH_W) '$(srcdir)/ffs.c'; fi`
 
 libfilsys_a-alloc_freelist.o: alloc_freelist.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-alloc_freelist.o -MD -MP -MF $(DEPDIR)/libfilsys_a-alloc_freelist.Tpo -c -o libfilsys_a-alloc_freelist.o `test -f 'alloc_freelist.c' || echo '$(srcdir)/'`alloc_freelist.c
@@ -2151,6 +2186,13 @@ tools/check-kernel-includes.sh.log: tools/check-kernel-includes.sh
 	--log-file $$b.log --trs-file $$b.trs \
 	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
 	"$$tst" $(AM_TESTS_FD_REDIRECT)
+tools/check-ufs.sh.log: tools/check-ufs.sh
+	@p='tools/check-ufs.sh'; \
+	b='tools/check-ufs.sh'; \
+	$(am__check_pre) $(LOG_DRIVER) --test-name "$$f" \
+	--log-file $$b.log --trs-file $$b.trs \
+	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
+	"$$tst" $(AM_TESTS_FD_REDIRECT)
 test.sh.log: test.sh
 	@p='test.sh'; \
 	b='test.sh'; \
@@ -2432,7 +2474,9 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-byteorder.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-check.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_bsd211.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-dir_ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_fixed.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_alloc_user.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_detect.Po
@@ -2527,7 +2571,9 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-byteorder.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-check.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_bsd211.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-dir_ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_fixed.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_alloc_user.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-filsys_detect.Po

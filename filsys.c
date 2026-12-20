@@ -364,9 +364,8 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
     filsys_desc_t fmt = filsys_getformat(edition);
     if (!fmt.ops)
         return -EINVAL;
-    /* Only the V7 family's open reads through a transport bound before it;
-     * V1 and the PDP-7 open their own file. */
-    if (sliced && fmt.ops->open != v7fs_open) {
+    /* V1 and the PDP-7 open their own file, not a bound transport. */
+    if (sliced && !fmt.ops->transport) {
         if (errmsg)
             *errmsg = "this edition cannot be opened in a slice";
         return -EINVAL;
@@ -380,6 +379,11 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         int rc = filsys_apply_geom(&fmt, edition, &g, errmsg);
         if (rc)
             return rc;
+    }
+    if (fmt.rdonly && !readonly) {
+        if (errmsg)
+            *errmsg = "writing this format is not supported yet: mount it read-only";
+        return -EROFS;
     }
     filsys_t *fs;
     int rc = open_new(&fs, edition, &fmt, uid, gid, readonly);
@@ -451,8 +455,7 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
         }
     }
     filsys_desc_t fmt = filsys_getformat(edition);
-    /* Only the V7 family's open reads through a transport bound before it. */
-    if (!fmt.ops || fmt.ops->open != v7fs_open) {
+    if (!fmt.ops || !fmt.ops->transport) {
         if (errmsg)
             *errmsg = "this edition cannot be mounted on a transport";
         return -EINVAL;
@@ -461,6 +464,11 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
         int grc = filsys_apply_geom(&fmt, edition, &found, errmsg);
         if (grc)
             return grc;
+    }
+    if (fmt.rdonly && !readonly) {
+        if (errmsg)
+            *errmsg = "writing this format is not supported yet: mount it read-only";
+        return -EROFS;
     }
     filsys_t *fs;
     int rc = open_new(&fs, edition, &fmt, uid, gid, readonly);
@@ -625,7 +633,7 @@ int filsys_stat_inode(filsys_t *fs, const filsys_inode_t *ip, filsys_stat_t *st)
     int rc = fs->inode->allocated_blocks(fs->fs, ip, &blocks);
     if (rc)
         return rc;
-    st->bytes = blocks * blksize;
+    st->bytes = blocks * (fs->fs->desc.stat_unit ? fs->fs->desc.stat_unit : blksize);
     return 0;
 }
 

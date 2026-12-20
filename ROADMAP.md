@@ -25,11 +25,28 @@ per [VERSIONING.md](VERSIONING.md).
   the disk images and boot scripts live.  filsys does not ship disk images;
   the oracle fixtures and the test that exercised them moved to prebsd.
 
+## Order of work
+
+Decided 2026-12-20: first the FUSE tools are made correct for every format
+version (mount, `mkfs`, `fsck`, `findfs`), then the kernel drivers.
+
+## Rules
+
+Decided 2026-12-20:
+
+- **Never violate OpenBSD security policies**, in the kernel driver or in the
+  tools.
+- **Use skalibs wherever it can be used** (details pending).  It cannot go
+  into the engine, which the kernels compile, or into the tools built as part
+  of OpenBSD, whose base system takes no outside library; skalibs does not
+  build on Windows.
+
 ## BSD filesystems
 
 BSD is in scope, from the earliest release to the modern systems, with
 `mount`, `mkfs`, `fsck` and `findfs` support.  2.9BSD, 2.11BSD and the VAX
-releases from 3BSD to 4.1BSD (`bsd41`) are done.
+releases from 3BSD to 4.1BSD (`bsd41`) are done.  UFS1 (`ufs1`) is read:
+`mount -r`, `extract` and `findfs`; writing, `fsck` and `mkfs` are next.
 Still to do (details tbd):
 
 - **The Fast File System** (FFS, also called UFS): 4.1cBSD, 4.2BSD, 4.3BSD

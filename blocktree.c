@@ -313,9 +313,9 @@ static int collect_subtree_from(filsys_edition_t *fs, filsys_bno_t blk, int leve
 
 /* The number of logical blocks a slot at `level` covers (level 0 = single =
  * nindir, 1 = nindir^2, ...); direct slots are handled by the caller. */
-static uint32_t slot_span(const filsys_edition_t *fs, int level)
+static uint64_t slot_span(const filsys_edition_t *fs, int level)
 {
-    uint32_t span = 1;
+    uint64_t span = 1;
     for (int l = 0; l <= level; l++)
         span *= fs->desc.nindir;
     return span;
@@ -447,10 +447,10 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_
     }
 
     /* Walk the address slots to find the one lbn falls in. */
-    uint32_t base = 0;
+    uint64_t base = 0;
     for (int slot = 0; slot < fs->desc.niaddr; slot++) {
         int level = filsys_slot_level(fs, ip->mode, slot);
-        uint32_t span = (level < 0) ? 1u : slot_span(fs, level);
+        uint64_t span = (level < 0) ? 1u : slot_span(fs, level);
         if (lbn < base + span) {
             filsys_bno_t r = lbn - base;
             if (level < 0) {
@@ -531,7 +531,7 @@ int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t fi
     filsys_bno_t lbn = 0;
     for (int i = 0; i < fs->desc.niaddr; i++) {
         int level = filsys_slot_level(fs, ip->mode, i);
-        uint32_t span = (level < 0) ? 1u : slot_span(fs, level);
+        uint64_t span = (level < 0) ? 1u : slot_span(fs, level);
         filsys_bno_t a = ip->addr[i];
         if (lbn + span <= first_blk) {   /* entirely kept */
             lbn += span;

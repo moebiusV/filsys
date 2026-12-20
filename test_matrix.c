@@ -686,7 +686,7 @@ static void namelength(void) {
         if (!f)
             break;
         filsys_desc_t desc = filsys_getformat(f->edition);
-        if (!desc.ops)
+        if (!desc.ops || desc.nomkfs)
             continue;
         size_t max = desc.max_namlen;
 

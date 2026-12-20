@@ -1,5 +1,18 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* ffs.c, ffs.h, dir_ffs.c: new; UFS1 read-only (edition ufs1).
+	* filsys_ops.h: inline_read inode op; transport flag.
+	* filsys_common.h: rdonly and stat_unit descriptor fields; ffs state.
+	* blocktree.c: 64-bit block spans.
+	* fuse_core.c, filsys_path.c: room for 255-byte names.
+	* filsys_mkfs.c, mkfs.filsys.c, fsck.filsys.c, check.c: refuse a
+	format that cannot be written yet.
+	* tools/check-ufs.sh: new test, against makefs.
+	* filsys_detect.c: no 64-bit remainder, which a 32-bit kernel cannot
+	link.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_common.h (filsys_bufsize): block buffers of the shared paths
 	are sized from the volume, for block sizes over 8192.
 	* blocktree.c, check.c, filsys.c, v7fs.c: use it.
