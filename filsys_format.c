@@ -260,6 +260,15 @@ filsys_desc_t filsys_getformat(int edition) {
         f.name = "vax32"; f.bo = &bo_le; f.pack4 = 1;
         return f;
     }
+    case FILSYS_BSD41: {
+        /* The VAX releases from 3BSD to 4.1BSD: 32V with clustered 1K blocks
+         * (their sys/h/param.h, CLSIZE 2) and an int df_nfree in fblk. */
+        filsys_desc_t f; memcpy(&f, &v7, sizeof f);
+        f.name = "bsd41"; f.bo = &bo_le; f.pack4 = 1;
+        f.bsize = 1024; f.nindir = 1024 / 4;
+        f.nicfree = V7_BSD41_NICFREE; f.df_nfree_wid = 4;
+        return f;
+    }
     case FILSYS_COHERENT: {
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
         f.name = "coherent"; f.ififo = V7_IFIFO; f.nicfree = V7_COH_NICFREE; f.interleave = 1;

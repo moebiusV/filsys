@@ -1,5 +1,12 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h, filsys_names.c, filsys_format.c: new edition
+	bsd41, 3BSD to 4.1BSD.
+	* v7fs.h, v7fs.c, filsys_detect.c, findfs.filsys.c,
+	label_incore_openbsd.c: keep its totals and detect it.
+	* test_matrix.c: include it.
+	Checked with 4.1BSD's mkfs, icheck and dcheck, built under V8.
+
 	* README.md, INSTALL, NEWS: macOS 26.7 mounts and passes test.sh.
 
 	* test.sh: wait for the first mount, which may have to load the FUSE

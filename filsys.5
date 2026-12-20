@@ -41,7 +41,7 @@ does not mount; it walks the free list and the inode table and reports any
 integrity problems on standard output.
 .SH OPTIONS
 .TP
-.B \-v <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd29|bsd211>
+.B \-v <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211>
 Select the on-disk edition.
 .B pdp7
 is the word-addressed PDP-7;
@@ -68,6 +68,9 @@ selects the Coherent format;
 .B xenix
 selects SCO Xenix (little-endian, 1024-byte blocks, a 100-entry free cache, and
 a magic at superblock offset 1016 validated at open);
+.B bsd41
+selects the VAX releases from 3BSD to 4.1BSD: 32V's layout with 1024-byte
+blocks and a 178-entry free cache;
 .B bsd29
 and
 .B bsd211

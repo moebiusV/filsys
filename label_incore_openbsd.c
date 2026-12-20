@@ -29,7 +29,7 @@ static uint8_t fstype_of(int edition) {
         return FS_V6;
     case FILSYS_V7: case FILSYS_32V: case FILSYS_COHERENT: case FILSYS_XENIX:
         return FS_V7;
-    case FILSYS_BSD29: case FILSYS_BSD211:
+    case FILSYS_BSD41: case FILSYS_BSD29: case FILSYS_BSD211:
         return FS_V71K;
     case FILSYS_V8: case FILSYS_V9: case FILSYS_V10:
         return FS_V8;

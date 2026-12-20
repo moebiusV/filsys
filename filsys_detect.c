@@ -51,6 +51,7 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     else if (!strcmp(class, "32V or sysiii")) { candidates[0] = FILSYS_32V; candidates[1] = FILSYS_SYSIII; blocksize = 512; }
     else if (!strcmp(class, "Coherent"))    { candidates[0] = FILSYS_COHERENT; blocksize = 512; }
     else if (!strcmp(class, "Xenix"))       { candidates[0] = FILSYS_XENIX; blocksize = 1024; }
+    else if (!strcmp(class, "3BSD to 4.1BSD")) { candidates[0] = FILSYS_BSD41; blocksize = 1024; }
     else if (!strcmp(class, "2.9BSD"))      { candidates[0] = FILSYS_BSD29; blocksize = 1024; }
     else if (!strcmp(class, "2.11BSD"))     { candidates[0] = FILSYS_BSD211; blocksize = 1024; }
     else if (!strcmp(class, "sysvr2 or sysvr3")) { candidates[0] = FILSYS_SVR2; blocksize = 0; byteorder = NULL; }

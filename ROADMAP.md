@@ -28,12 +28,10 @@ per [VERSIONING.md](VERSIONING.md).
 ## BSD filesystems
 
 BSD is in scope, from the earliest release to the modern systems, with
-`mount`, `mkfs`, `fsck` and `findfs` support.  2.9BSD and 2.11BSD are done.
+`mount`, `mkfs`, `fsck` and `findfs` support.  2.9BSD, 2.11BSD and the VAX
+releases from 3BSD to 4.1BSD (`bsd41`) are done.
 Still to do (details tbd):
 
-- **Before the Fast File System**: the VAX releases from 3BSD to 4.1BSD,
-  which descend from 32V.  Which variants they need is to be checked against
-  their sources and disk images.
 - **The Fast File System** (FFS, also called UFS): 4.1cBSD, 4.2BSD, 4.3BSD
   and SunOS, 4.4BSD, and FreeBSD, OpenBSD, NetBSD and DragonFly, in both the
   UFS1 and UFS2 forms and either byte order.

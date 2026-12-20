@@ -1051,17 +1051,20 @@ static int probe_v7_family_buf(filsys_edition_t *fmt, const filsys_io_t *io,
                          fmt->desc.bo->get16, fmt->desc.bo->get32, fb_free, &s, &why) < 0) {
         res->why = why; res->isize = isz; res->fsize = fsz; res->segs = s;
         res->class = fmt->desc.nicfree == V7_COH_NICFREE ? "Coherent"
+                   : fmt->desc.nicfree == V7_BSD41_NICFREE ? "3BSD to 4.1BSD"
                    : fmt->desc.pack4 ? "32V or sysiii" : "v7, sysiii or sysvr1";
         return 2;
     }
     if (probe_root_ok(fmt, io, base, bsize, fmt->desc.bo->get16, fmt->desc.bo->get32, &why) < 0) {
         res->why = why; res->isize = isz; res->fsize = fsz; res->segs = s;
         res->class = fmt->desc.nicfree == V7_COH_NICFREE ? "Coherent"
+                   : fmt->desc.nicfree == V7_BSD41_NICFREE ? "3BSD to 4.1BSD"
                    : fmt->desc.pack4 ? "32V or sysiii" : "v7, sysiii or sysvr1";
         return 2;
     }
     res->class = fmt->desc.nicfree == V7_COH_NICFREE ? "Coherent"
-               : fmt->desc.pack4 ? "32V or sysiii" : "v7, sysiii or sysvr1";
+               : fmt->desc.nicfree == V7_BSD41_NICFREE ? "3BSD to 4.1BSD"
+                   : fmt->desc.pack4 ? "32V or sysiii" : "v7, sysiii or sysvr1";
     res->isize = isz; res->fsize = fsz; res->segs = s;
     res->blocksize = bsize;
     res->conf = FILSYS_PROBE_STRUCTURAL;
@@ -1437,7 +1440,7 @@ static int v7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
         return probe_xenix(fmt, io, base, bsize, nbytes, res);
     if (fmt->desc.magic == V7_SYSV_MAGIC)
         return probe_sysv(fmt, io, base, bsize, nbytes, res);
-    if (fmt->desc.bsize == 1024)
+    if (fmt->desc.bsize == 1024 && !fmt->desc.pack4)
         return probe_bsd29(fmt, io, base, bsize, nbytes, res);
     return probe_v7_family(fmt, io, base, bsize, nbytes, res);
 }

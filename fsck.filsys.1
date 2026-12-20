@@ -5,7 +5,7 @@ fsck.filsys \- filesystem storage and directory consistency check
 .SH SYNOPSIS
 .B fsck.filsys
 .RB [ \-v
-.IR <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd29|bsd211|sysiii|sysvr2|sysvr4> ]
+.IR <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211|sysiii|sysvr2|sysvr4> ]
 .RB [ \-o
 .IR block ]
 .RB [ \-S
@@ -175,11 +175,11 @@ read, as with
 .BR \-l .
 Worth doing on a real disk; an image file reads whole.
 .TP
-.BI \-v " <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd29|bsd211|sysiii|sysvr2|sysvr4>"
+.BI \-v " <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211|sysiii|sysvr2|sysvr4>"
 Filesystem edition.  pdp7 is the word-addressed PDP-7; v1, v2 and v3 are one
 format (First through Third Edition); v4, v5 and v6 are byte-identical (the V6
 format); v7 is V7; vax32 is 32V; coherent is the Coherent format; xenix is SCO
-Xenix; bsd29 is 2.9BSD; bsd211 is 2.11BSD; sysiii is System III; sysvr2 is
+Xenix; bsd41 is 3BSD to 4.1BSD; bsd29 is 2.9BSD; bsd211 is 2.11BSD; sysiii is System III; sysvr2 is
 System V Release 2; sysvr4 is System V Release 4.
 Required (there is no default).  A bare number
 .RB ( 0 ,

@@ -1882,6 +1882,7 @@ static const char *findfs_name(int edition) {
     case FILSYS_32V:      return "32V";
     case FILSYS_COHERENT: return "Coherent";
     case FILSYS_XENIX:    return "Xenix";
+    case FILSYS_BSD41:    return "3BSD";
     case FILSYS_BSD29:    return "2.9BSD";
     case FILSYS_BSD211:   return "2.11BSD";
     case FILSYS_SYSIII:   return "32V";
@@ -5681,7 +5682,7 @@ static void test_zero_image(void) {
     static const int eds[] = {
         FILSYS_PDP7, FILSYS_V1, FILSYS_V6, FILSYS_V7, FILSYS_V8, FILSYS_V9,
         FILSYS_V10, FILSYS_32V, FILSYS_COHERENT, FILSYS_XENIX, FILSYS_BSD29,
-        FILSYS_BSD211, FILSYS_SYSIII, FILSYS_SVR2, FILSYS_SVR4
+        FILSYS_BSD211, FILSYS_BSD41, FILSYS_SYSIII, FILSYS_SVR2, FILSYS_SVR4
     };
     char path[] = "test_matrix_zero_XXXXXX";
     int fd = mkstemp(path);
@@ -5770,7 +5771,7 @@ static void test_rename_over_dir_deferred(void) {
  * made the new file system unrecognisable. */
 static void test_mkfs_used_disk(void) {
     static const int eds[] = {
-        FILSYS_V6, FILSYS_V7, FILSYS_32V, FILSYS_BSD29, FILSYS_BSD211,
+        FILSYS_V6, FILSYS_V7, FILSYS_32V, FILSYS_BSD41, FILSYS_BSD29, FILSYS_BSD211,
         FILSYS_V8, FILSYS_V10
     };
     const char *img = "test_matrix_used.img";

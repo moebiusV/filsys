@@ -57,6 +57,7 @@ const char *canonical_token(const char *class) {
     if (!strncmp(class, "32V", 3))         return "vax32";
     if (!strcmp(class, "Coherent"))        return "coherent";
     if (!strcmp(class, "Xenix"))           return "xenix";
+    if (!strcmp(class, "3BSD to 4.1BSD"))  return "bsd41";
     if (!strcmp(class, "2.9BSD"))          return "bsd29";
     if (!strcmp(class, "2.11BSD"))         return "bsd211";
     if (!strcmp(class, "sysvr4"))          return "sysvr4";

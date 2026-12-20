@@ -194,10 +194,10 @@ mount.filsys -v <edition> -c <image>   # integrity check (no mount)
 `-v` takes the Unix edition: `pdp7` (the word-addressed PDP-7), `v1`/`v2`/`v3`,
 `v4`/`v5`/`v6`, `v7`, `v8` (Eighth Edition), `v9` (Ninth Edition), `v10`
 (Tenth Edition), `vax32` (32V), `coherent` (Mark Williams Co.), `xenix`
-(early V7-derived Xenix), `bsd29` (2.9BSD), `bsd211` (2.11BSD), `sysiii` (System III),
+(early V7-derived Xenix), `bsd41` (3BSD to 4.1BSD), `bsd29` (2.9BSD), `bsd211` (2.11BSD), `sysiii` (System III),
 `sysvr2` (System V Release 2), or `sysvr4` (System V Release 4).  A bare number — `0`,
 `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `10`, `32`, `33`, `34`, `35`,
-`36` — is also accepted, and `v0`/`p7` spell the PDP-7.  `v1`, `v2` and `v3`
+`36`, `41` — is also accepted, and `v0`/`p7` spell the PDP-7.  `v1`, `v2` and `v3`
 are one on-disk format, and `v4` and `v5` are byte-identical to `v6`, so the
 seven pre-V7 editions collapse onto two code paths.  `usgpg3` (USG Program
 Generic Issue 3) resolves to `v6`, and `sysvr1` (System V Release 1) to `v7`,
@@ -222,6 +222,7 @@ not a fallback.  `mkfs.filsys` has nothing to detect and still requires `-v`.
 | `-v vax32`| 32V format (little-endian V7)     |
 | `-v coherent`| Coherent format (middle-endian V7, 64-entry free cache, interleave) |
 | `-v xenix`| early V7-derived Xenix (little-endian, 1 KB blocks, 100-entry free cache, magic `0x2b5544`) |
+| `-v bsd41`| 3BSD to 4.1BSD on the VAX (32V's layout, 1 KB blocks, 178-entry free cache) |
 | `-v bsd29`| 2.9BSD format (V7 inode, 1 KB blocks, 4+3 addresses) |
 | `-v bsd211`| 2.11BSD format (32-bit inode, variable 63-char dirs) |
 | `-v sysiii`| System III format (32V's on-disk layout; PDP-11 packed form via `-a pdp11`) |

@@ -55,6 +55,7 @@ enum {
     V7_NICFREE  = 50,          /* superblock free-block cache size (V7/32V) */
     V7_COH_NICFREE = 64,       /* Coherent free-block cache size */
     V7_XEN_NICFREE = 100,      /* Xenix free-block cache size */
+    V7_BSD41_NICFREE = 178,    /* 3BSD to 4.1BSD: 1K blocks (CLSIZE 2) */
     V7_XEN_MAGIC   = 0x2b5544, /* Xenix superblock magic (offset 1016) */
     V7_COH_MAXINTN  = 255,     /* Coherent interleave bound (fsck MAXINTN) */
     V7_ROOTINO  = 2,
@@ -434,7 +435,8 @@ static inline uint32_t v7_data_first(const filsys_edition_t *fs) {
 static inline int v7_icheck_edition(const filsys_edition_t *fs) {
     return fs->desc.freemap == V8_FREEMAP_LIST && !fs->desc.isize_count &&
            !fs->desc.sb_decode && !fs->desc.magic && !fs->desc.has_dinfo &&
-           !fs->desc.interleave && fs->desc.bsize == 512;
+           !fs->desc.interleave &&
+           (fs->desc.bsize == 512 || fs->desc.nicfree == V7_BSD41_NICFREE);
 }
 /* System V Release 2 and 4: s_dinfo[0] and s_dinfo[1] are the free list's gap
  * and cylinder size, in 512-byte sectors, as mkfs writes them and fsck -s reads

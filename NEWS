@@ -1,6 +1,8 @@
 filsys 4.3.0 (unreleased)
 =========================
 
+- New: -v bsd41, the VAX releases from 3BSD to 4.1BSD (32V's layout with
+  1 KB blocks and a 178-entry free cache).
 - Fixed: a relative mount point did not mount on illumos (OpenIndiana).
 - macOS: mounting is tested (macOS 14.8, 15.8 and 26.7, macFUSE 5.5.0).
 - Fixed: the FUSE 2 low-level adapter did not compile on macOS.
