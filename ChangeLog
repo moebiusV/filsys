@@ -5,6 +5,7 @@
 	* configure.ac: refuse an unknown --with-fuse value.
 	* README.md, NEWS: macOS mounts and passes test.sh.
 	* INSTALL: the steps macOS needs before it will mount.
+	* ROADMAP.md: the BSD filesystems, FFS included, are in scope.
 	* filsys_format.c (v8), filsys_mkfs.c: inode 1 is the bad-block file
 	in the V8 family.
 	* fsck.filsys.c, mkfs.filsys.c: -o counts 512-byte blocks.

@@ -25,6 +25,32 @@ per [VERSIONING.md](VERSIONING.md).
   the disk images and boot scripts live.  filsys does not ship disk images;
   the oracle fixtures and the test that exercised them moved to prebsd.
 
+## BSD filesystems
+
+BSD is in scope, from the earliest release to the modern systems, with
+`mount`, `mkfs`, `fsck` and `findfs` support.  2.9BSD and 2.11BSD are done.
+Still to do (details tbd):
+
+- **Before the Fast File System**: the VAX releases from 3BSD to 4.1BSD,
+  which descend from 32V.  Which variants they need is to be checked against
+  their sources and disk images.
+- **The Fast File System** (FFS, also called UFS): 4.1cBSD, 4.2BSD, 4.3BSD
+  and SunOS, 4.4BSD, and FreeBSD, OpenBSD, NetBSD and DragonFly, in both the
+  UFS1 and UFS2 forms and either byte order.
+
+The order of work:
+
+1. Widen the engine, with no FFS code yet: 15 block addresses of 64 bits,
+   wider owner, link count and size fields, blocks up to 64 KB, a length on
+   block I/O, the file's new size passed to `bmap`, and fragment-sized units
+   in the checker.  Every existing format and test keeps passing at each step.
+2. UFS1, read-only.
+3. Writing, checked by the native `fsck` of SunOS and the BSDs.
+4. `mkfs` and `fsck`.
+5. UFS2 and the modern systems' features.  An image with a journal that
+   cannot be replayed, or a feature filsys does not know, is not written to.
+
 ## Out of scope
 
-- BSD FFS (4.1cBSD and later) and Minix.
+- Minix.
+- ZFS, HAMMER and HAMMER2: designs of their own, not of this family.
