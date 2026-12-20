@@ -88,14 +88,24 @@ for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix
     sync; echo 3 >/proc/sys/vm/drop_caches
     check "parallel reads" sh -c "for i in 1 2 3 4; do (ls -lR $m >/dev/null && cat $m/dir/big >/dev/null) & p=\"\$p \$!\"; done; for q in \$p; do wait \$q || exit 1; done"
     check "umount" umount "$m"
+    # no edition: the driver finds it, and the tree is the same
+    if mount -t unixfs -o loop,ro "$work/img" "$m" 2>"$work/err"; then
+        ok
+        check "shows the edition found" grep -q "$m unixfs .*edition=" /proc/mounts
+        listing >"$work/auto.list" 2>&1
+        check "autodetected listing" cmp -s "$work/fuse.list" "$work/auto.list"
+        check "umount" umount "$m"
+    else
+        bad "autodetect: $(cat "$work/err"; dmesg | tail -2)"
+    fi
 done
 
 echo "== refusals"
-refused "no edition" mount -t unixfs -o loop,ro "$work/img" "$m"
 refused "unknown edition" mount -t unixfs -o loop,ro,edition=v99 "$work/img" "$m"
 refused "an edition with no kernel mount" mount -t unixfs -o loop,ro,edition=pdp7 "$work/img" "$m"
 head -c 4M /dev/urandom >"$work/junk"
 refused "a disk of noise" mount -t unixfs -o loop,ro,edition=v7 "$work/junk" "$m"
+refused "noise, no edition given" mount -t unixfs -o loop,ro "$work/junk" "$m"
 truncate -s 4M "$work/junk2"
 refused "a disk of zeroes" mount -t unixfs -o loop,ro,edition=v7 "$work/junk2" "$m"
 # damaged images: any answer will do, but no crash

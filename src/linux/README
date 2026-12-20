@@ -10,9 +10,10 @@ V10, Coherent, Xenix).  Built and tested on Linux 6.12 (Debian 13, amd64).
     insmod /some/build/dir/unixfs.ko
     mount -t unixfs -o loop,edition=v7 disk.img /mnt
 
-The edition is always given; arch=NAME chooses a byte order as it does for
-mount.filsys.  There is no autodetection and no page cache, so no mmap: a
-program on the disk cannot be run from it.  Device files are listed but not
+Without edition= (or with edition=unix) the driver looks at the disk, and
+mount(8) shows what it found; arch=NAME chooses a byte order as it does for
+mount.filsys.  There is no page cache, so no mmap: a program on the disk
+cannot be run from it.  Device files are listed but not
 opened.  See unixfs.5.
 
 Files: unixfs_super.c (mounting), unixfs_inode.c (inodes, directories,

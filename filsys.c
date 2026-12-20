@@ -428,12 +428,39 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
                    gid_t gid, const char *arch, int force, const char **errmsg) {
     if (!io || !io->read || !io_state)
         return -EINVAL;
+    /* "unix": look at the volume.  For the V8 family, whose block size, free
+     * space form and byte order the edition does not fix, look in any case. */
+    filsys_geom_t found = { 0, -1, NULL };
+    int v8fam = edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10;
+    if (edition == FILSYS_UNIX || (v8fam && !force)) {
+        filsys_detect_t det;
+        const char *why = NULL;
+        int any = edition == FILSYS_UNIX;
+        if (filsys_detect_via(&det, io, -1, io_state, size, 0, size, edition,
+                              any ? &why : NULL) == 0) {
+            edition = det.edition;
+            v8fam = edition == FILSYS_V8 || edition == FILSYS_V9 ||
+                    edition == FILSYS_V10;
+            found.blocksize = det.blocksize;
+            found.freemap = det.freemap;
+            found.byteorder = (char *)det.byteorder;
+        } else if (any) {
+            if (errmsg)
+                *errmsg = why;
+            return -EINVAL;
+        }
+    }
     filsys_desc_t fmt = filsys_getformat(edition);
     /* Only the V7 family's open reads through a transport bound before it. */
     if (!fmt.ops || fmt.ops->open != v7fs_open) {
         if (errmsg)
             *errmsg = "this edition cannot be mounted on a transport";
         return -EINVAL;
+    }
+    if (v8fam) {
+        int grc = filsys_apply_geom(&fmt, edition, &found, errmsg);
+        if (grc)
+            return grc;
     }
     filsys_t *fs;
     int rc = open_new(&fs, edition, &fmt, uid, gid, readonly);

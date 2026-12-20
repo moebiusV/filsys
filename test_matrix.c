@@ -5958,6 +5958,69 @@ static void test_link_limits(void) {
     }
 }
 
+/* A kernel mount's way in: filsys_open_io, asked for "unix" (and, for the V8
+ * family, to find the geometry), on a transport that is not the file one. */
+static int tio_read(struct filsys_edition *fs, void *buf, size_t n, off_t off) {
+    return pread(*(int *)fs->io_state, buf, n, off) == (ssize_t)n ? 0 : -EIO;
+}
+static int tio_write(struct filsys_edition *fs, const void *buf, size_t n, off_t off) {
+    (void)fs; (void)buf; (void)n; (void)off;
+    return -EROFS;
+}
+static const filsys_io_t tio = { tio_read, tio_write, NULL, NULL };
+
+static void test_open_io_detects(void) {
+    static char be[] = "be", le[] = "le";
+    static const struct { int edition, blocks; filsys_geom_t geom; int given; } t[] = {
+        { FILSYS_V6, 2000, {0, -1, NULL}, 0 },   { FILSYS_V7, 2000, {0, -1, NULL}, 0 },
+        { FILSYS_BSD29, 2000, {0, -1, NULL}, 0 }, { FILSYS_BSD211, 2000, {0, -1, NULL}, 0 },
+        { FILSYS_SVR2, 2000, {0, -1, NULL}, 0 }, { FILSYS_SVR4, 2000, {0, -1, NULL}, 0 },
+        { FILSYS_V8, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 0 },
+        { FILSYS_V9, 1000, {8192, FILSYS_FREEMAP_LIST, be}, 1 },
+        { FILSYS_V9, 1000, {8192, FILSYS_FREEMAP_LIST, le}, 1 },
+        { FILSYS_V9, 2000, {1024, FILSYS_FREEMAP_LIST, le}, 1 },
+        { FILSYS_V10, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 1 },
+    };
+    const char *img = "test_matrix_openio.img";
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        char what[96];
+        unlink(img);
+        int made = mkfs_image(t[i].edition, img, t[i].blocks,
+                              t[i].geom.blocksize ? &t[i].geom : NULL) == 0;
+        int fd = made ? open(img, O_RDONLY) : -1;
+        uint64_t size = fd >= 0 ? (uint64_t)lseek(fd, 0, SEEK_END) : 0;
+        filsys_detect_t det;
+        const char *why = NULL;
+        int found = fd >= 0 && filsys_detect(&det, fd, 0, size, FILSYS_UNIX, &why) == 0;
+        /* given: the V8 family named, its geometry left to be found */
+        int ask = t[i].given ? t[i].edition : FILSYS_UNIX;
+        filsys_t *fs = NULL;
+        int rc = found ? filsys_open_io(&fs, ask, &tio, &fd, size, 1, 0, 0, NULL, 0, &why) : -1;
+        snprintf(what, sizeof what, "open through a transport, case %zu: found and clean", i);
+        ok(what, rc == 0 && filsys_edition(fs) == (t[i].given ? ask : det.edition) &&
+                 filsys_check(fs) == 0);
+        if (rc == 0)
+            filsys_close(fs);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+    /* noise is nobody's */
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    uint8_t junk[4096];
+    memset(junk, 0x5a, sizeof junk);
+    for (int i = 0; i < 64; i++)
+        if (write(fd, junk, sizeof junk) != (ssize_t)sizeof junk)
+            break;
+    filsys_t *fs = NULL;
+    const char *why = NULL;
+    ok("open through a transport: a disk of noise is refused",
+       filsys_open_io(&fs, FILSYS_UNIX, &tio, &fd, 64 * sizeof junk, 1, 0, 0, NULL, 0, &why) == -EINVAL &&
+       why != NULL);
+    close(fd);
+    unlink(img);
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -5976,6 +6039,7 @@ int main(void) {
     test_explicit_edition_geom();
     test_short_v8_image();
     test_link_limits();
+    test_open_io_detects();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

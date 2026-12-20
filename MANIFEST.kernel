@@ -18,6 +18,7 @@ byteorder.c
 filsys.c
 filsys_format.c
 filsys_names.c
+filsys_detect.c
 filsys.h
 filsys_sys.h
 filsys_engine.h

@@ -147,9 +147,8 @@ struct. Two mount modes:
   userspace. With the transport build-selected (§0), `ops->probe` drops its
   `filsys_io_t *` argument and reads through `filsys_read_bytes` directly, a
   signature change to one vtable slot, but the conclusion holds: in-kernel
-  detection is still feasible and still wants no fd. Prefer `mount_unixfs`
-  probing in userspace and passing the resolved edition in `unixfs_args`, it
-  keeps the kernel driver small, but in-kernel detection is equally feasible.
+  detection is still feasible and still wants no fd.  Decided 2026-12-20:
+  detection is in the kernel (`filsys_detect_via`, through the transport).
   The choice is size, not feasibility.
 
 There is no third option: OpenBSD has no kernel-to-userspace helper (nothing

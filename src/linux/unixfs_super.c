@@ -1,12 +1,13 @@
 /* unixfs_super.c - mounting:
  *
- *	mount -t unixfs -o edition=v7[,arch=NAME] DEVICE DIR
+ *	mount -t unixfs [-o edition=v7][,arch=NAME] DEVICE DIR
  *
  * SPDX-License-Identifier: ISC */
 #include <linux/blkdev.h>
 #include <linux/fs_context.h>
 #include <linux/fs_parser.h>
 #include <linux/module.h>
+#include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/statfs.h>
 
@@ -89,9 +90,26 @@ static void unixfs_put_super(struct super_block *sb)
 	sb->s_fs_info = NULL;
 }
 
+/* The edition mounted, which need not have been given: mount(8) lists it. */
+static int unixfs_show_options(struct seq_file *m, struct dentry *root)
+{
+	struct unixfs_sb *u = root->d_sb->s_fs_info;
+	int edition = filsys_edition(u->fs);
+	const filsys_format_t *f;
+	size_t i;
+
+	for (i = 0; (f = filsys_format_nth(i)) != NULL; i++)
+		if (f->edition == edition) {
+			seq_printf(m, ",edition=%s", f->name);
+			break;
+		}
+	return 0;
+}
+
 static const struct super_operations unixfs_sops = {
 	.statfs		= unixfs_statfs,
 	.put_super	= unixfs_put_super,
+	.show_options	= unixfs_show_options,
 };
 
 static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
@@ -103,10 +121,6 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 	unsigned int nofs;
 	int rc;
 
-	if (o->edition < 0) {
-		errorf(fc, "unixfs: give the edition: -o edition=v7");
-		return -EINVAL;
-	}
 	if (!sb_min_blocksize(sb, 512))
 		return -EINVAL;
 	sb->s_flags |= SB_RDONLY | SB_NOATIME;
@@ -201,7 +215,7 @@ static int unixfs_init_fs_context(struct fs_context *fc)
 
 	if (!o)
 		return -ENOMEM;
-	o->edition = -1;
+	o->edition = FILSYS_UNIX;	/* look at the disk */
 	fc->fs_private = o;
 	fc->ops = &unixfs_context_ops;
 	return 0;

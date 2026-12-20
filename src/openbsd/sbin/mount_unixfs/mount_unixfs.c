@@ -1,6 +1,6 @@
 /* mount_unixfs - mount an early UNIX file system with the unixfs driver.
  *
- *     mount_unixfs [-o options] -v edition special node
+ *     mount_unixfs [-o options] [-v edition] special node
  *
  * The edition is named as mount.filsys names it: by -v, or by the option
  * version= (so that mount(8) and fstab(5) can give it).  The kernel resolves
@@ -34,7 +34,7 @@ usage(void)
 {
 	extern char *__progname;
 
-	fprintf(stderr, "usage: %s [-o options] -v edition special node\n",
+	fprintf(stderr, "usage: %s [-o options] [-v edition] special node\n",
 	    __progname);
 	exit(1);
 }
@@ -77,7 +77,7 @@ main(int argc, char **argv)
 	if (argc != 2)
 		usage();
 	if (edition == NULL && (flags & MNT_UPDATE) == 0)
-		errx(1, "no edition: give -v edition or -o version=edition");
+		edition = "unix";	/* the kernel looks at the disk */
 
 	if (realpath(argv[1], node) == NULL)
 		err(1, "realpath %s", argv[1]);

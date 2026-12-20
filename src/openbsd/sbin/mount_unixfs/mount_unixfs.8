@@ -9,7 +9,7 @@
 .Sh SYNOPSIS
 .Nm mount_unixfs
 .Op Fl o Ar options
-.Fl v Ar edition
+.Op Fl v Ar edition
 .Ar special node
 .Sh DESCRIPTION
 The
@@ -77,9 +77,15 @@ The format of the file system, named as the filsys tools name it:
 .Cm v9
 or
 .Cm v10 .
-The PDP-7 and First Edition formats, and finding the edition by looking
-.Pq Cm unix ,
-are not mounted by the driver yet.
+Without
+.Fl v ,
+or with
+.Cm unix ,
+the driver looks at the disk and, where editions share a format, takes the
+earliest.
+For V8 to V10 the block size, free list form and byte order are found on the
+disk in either case.
+The PDP-7 and First Edition formats are not mounted by the driver yet.
 .El
 .Pp
 Files are shown with the owners and modes recorded on the disk.

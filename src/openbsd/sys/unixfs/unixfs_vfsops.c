@@ -100,9 +100,8 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 	if (error)
 		return error;
 	edition = filsys_edition_by_name(edname);
-	/* "unix" (find the edition by looking) needs the probes, which read the
-	 * disk by file descriptor; a later phase. */
-	if (edition < 0 || edition == FILSYS_UNIX)
+	/* "unix": the engine looks at the disk. */
+	if (edition < 0)
 		return EINVAL;
 
 	error = copyinstr(args->fspec, fspec, sizeof(fspec), NULL);

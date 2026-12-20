@@ -30,7 +30,7 @@ diff -ru a/sys/conf/GENERIC b/sys/conf/GENERIC
 diff -ru a/sys/conf/files b/sys/conf/files
 --- a/sys/conf/files
 +++ b/sys/conf/files
-@@ -717,6 +717,21 @@
+@@ -717,6 +717,22 @@
  file isofs/udf/udf_subr.c		udf
  file isofs/udf/udf_vfsops.c		udf
  file isofs/udf/udf_vnops.c		udf
@@ -49,6 +49,7 @@ diff -ru a/sys/conf/files b/sys/conf/files
 +file unixfs/engine/filsys.c	unixfs
 +file unixfs/engine/filsys_format.c	unixfs
 +file unixfs/engine/filsys_names.c	unixfs
++file unixfs/engine/filsys_detect.c	unixfs
  file kern/clock_subr.c
  file kern/exec_conf.c
  file kern/exec_elf.c

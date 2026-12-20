@@ -12,7 +12,6 @@ MAN=	disklabel_unixfs.8
 FILSYS_SRCS=	disklabel.filsys.c \
 		label_incore_openbsd.c \
 		filsys_path.c \
-		filsys_detect.c \
 		filsys_mkfs.c \
 		check.c \
 		instrument.c \

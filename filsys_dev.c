@@ -238,6 +238,23 @@ static int io_file_write(filsys_edition_t *fs, const void *buf, size_t n, off_t 
 }
 const filsys_io_t filsys_io_file = { io_file_read, io_file_write, NULL, NULL };
 
+int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
+                     uint64_t offset, uint64_t size, int filter,
+                     const char **why)
+{
+    if (via && via->io)
+        return filsys_detect_via(out, via->io, via->fd, via->io_state,
+                                 via->imgsize, 0, size, filter, why);
+    return filsys_detect_via(out, &filsys_io_file, fd, via ? via->io_state : NULL,
+                             via ? via->imgsize : 0, offset, size, filter, why);
+}
+
+int filsys_detect(filsys_detect_t *out, int fd, uint64_t offset, uint64_t size,
+                  int filter, const char **why)
+{
+    return filsys_detect_io(out, NULL, fd, offset, size, filter, why);
+}
+
 int filsys_host_attach(filsys_edition_t *fs, const char *path, int readonly) {
     fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
     if (fs->fd < 0)

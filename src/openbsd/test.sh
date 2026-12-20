@@ -161,6 +161,10 @@ for ed in $editions; do
     umount "$mnt"
     fsck_clean "after the updates"
 
+    check "mount, finding the edition" mount_unixfs -o rdonly "/dev/${vnd}c" "$mnt"
+    same "autodetected: big file" "$bigsum" "$(sha256 -q "$mnt/e/big")"
+    umount "$mnt"
+
     # fill the disk, free it all, and count what comes back
     mnt_rw
     dd if=/dev/zero of="$mnt/fill" bs=64k 2>/dev/null

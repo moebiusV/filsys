@@ -1,5 +1,12 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_detect.c: detect through a transport (filsys_detect_via), in
+	MANIFEST.kernel; filsys_detect, filsys_detect_io to filsys_dev.c.
+	* filsys.c (filsys_open_io): FILSYS_UNIX and V8-family geometry.
+	* src/linux, src/openbsd: the edition may be left out.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h (filsys_inode_t): 32-bit nlink, uid, gid; 64-bit size.
 	* check.c: count entries in 32 bits, not 8.
 	* filsys_common.h, filsys_format.c (link_max); filsys.c (links_full):

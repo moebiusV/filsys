@@ -13,7 +13,6 @@ FILSYS_SRCS=	mkfs.filsys.c \
 		badblocks_list.c \
 		hbnf_conf.c \
 		filsys_path.c \
-		filsys_detect.c \
 		filsys_mkfs.c \
 		check.c \
 		instrument.c \

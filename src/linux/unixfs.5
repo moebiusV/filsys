@@ -8,7 +8,7 @@
 .Sh SYNOPSIS
 .Nm mount
 .Fl t Cm unixfs
-.Fl o Cm edition Ns = Ns Ar edition Ns Op Cm ,arch Ns = Ns Ar name
+.Op Fl o Cm edition Ns = Ns Ar edition Ns Op Cm ,arch Ns = Ns Ar name
 .Ar device directory
 .Sh DESCRIPTION
 The
@@ -20,10 +20,20 @@ is made read-only, and it cannot be remounted read-write.
 .Sh OPTIONS
 .Bl -tag -width Ds
 .It Cm edition Ns = Ns Ar edition
-Required:
+The format of the disk:
 .Cm v6 , v7 , vax32 , sysiii , sysvr2 , sysvr4 , bsd29 , bsd211 , v8 , v9 , v10 , coherent
 or
 .Cm xenix .
+Without it, or with
+.Cm unix ,
+the driver looks at the disk.
+Where editions share a format it takes the earliest
+.Pq Cm v7 No for System III and System V Release 1 , Cm v8 No for V10 ,
+and
+.Xr mount 8
+shows what it took.
+For V8 to V10 the block size, free list form and byte order are found on the
+disk in either case.
 .It Cm arch Ns = Ns Ar name
 The processor whose byte order the disk has, where the superblock does not
 say, as for

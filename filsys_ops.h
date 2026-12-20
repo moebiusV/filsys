@@ -222,6 +222,13 @@ int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
                         uint64_t size, int slice, const char *label, int filter,
                         const char **why);
 
+/* The detection itself, for any transport: probe what io reads (io_state and
+ * imgsize as a mount binds them; fd for the file transport).  `why` may be
+ * NULL, and then no message is made.  In the kernels' engine too. */
+int filsys_detect_via(filsys_detect_t *out, const filsys_io_t *io, int fd,
+                      void *io_state, uint64_t imgsize, uint64_t offset,
+                      uint64_t size, int filter, const char **why);
+
 /* Like filsys_detect, but reads through via->io when via is non-NULL (a bound
  * slice; offset is then ignored and size is the slice's length). */
 int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,

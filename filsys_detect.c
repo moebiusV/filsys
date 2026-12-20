@@ -8,8 +8,7 @@
  *
  * SPDX-License-Identifier: ISC
  */
-#include <config.h>
-#include <string.h>
+#include "filsys_sys.h"
 
 #include "filsys.h"
 #include "filsys_ops.h"
@@ -62,8 +61,9 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     else if (!strcmp(class, "v10, bs=4096, bigmap")) { candidates[0] = FILSYS_V10; blocksize = 4096; freemap = FILSYS_FREEMAP_BIGMAP; }
     else if (!strcmp(class, "PDP-7"))       { candidates[0] = FILSYS_PDP7; blocksize = 0; }
     else {
-        *why = !strcmp(class, "AFS") ? "AFS bitmap free list is not supported"
-                                     : "unrecognised filesystem";
+        if (why)
+            *why = !strcmp(class, "AFS") ? "AFS bitmap free list is not supported"
+                                         : "unrecognised filesystem";
         return -1;
     }
 
@@ -73,10 +73,12 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
         for (int k = 0; k < 3 && candidates[k] >= 0; k++)
             if (candidates[k] == filter) { edition = filter; break; }
         if (edition < 0) {
-            snprintf(mismatch_buf, sizeof mismatch_buf,
-                     "volume is %s (%s match), not the requested edition",
-                     class, conf_name(res->conf));
-            *why = mismatch_buf;
+            if (why) {
+                snprintf(mismatch_buf, sizeof mismatch_buf,
+                         "volume is %s (%s match), not the requested edition",
+                         class, conf_name(res->conf));
+                *why = mismatch_buf;
+            }
             return -1;
         }
     }
@@ -109,42 +111,42 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
     return 2;   /* V8 / V10 */
 }
 
-int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
-                     uint64_t offset, uint64_t size, int filter,
-                     const char **why)
+/* One edition's probe needs a filsys_edition_t: desc, a scratch one, too large
+ * for a kernel's stack. */
+static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
+                       const filsys_io_t *io, int fd, void *io_state,
+                       uint64_t imgsize, uint64_t offset, uint64_t size,
+                       int filter, const char **why)
 {
-    const filsys_io_t *io = (via && via->io) ? via->io : &filsys_io_file;
-    int use_fd = (via && via->io) ? via->fd : fd;
-    if (via && via->io)
-        offset = 0;
-    *why = NULL;
+    if (why)
+        *why = NULL;
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; ; i++) {
             const filsys_format_t *f = filsys_format_nth(i);
             if (!f)
                 break;
-            filsys_edition_t desc = {0};
-            desc.desc = filsys_getformat(f->edition);
-            if (!desc.desc.ops)
+            memset(desc, 0, sizeof *desc);
+            desc->desc = filsys_getformat(f->edition);
+            if (!desc->desc.ops)
                 continue;
             if ((pass == 0) != edition_is_strong(f))
                 continue;
             /* A bound slice opens only through the V7 family's open
              * (filsys_open_disk): do not report an edition it cannot open. */
-            if (via && via->io_state && desc.desc.ops->open != v7fs_open)
+            if (io_state && desc->desc.ops->open != v7fs_open)
                 continue;
             if (f->edition == FILSYS_PDP7) {
                 /* word-addressed: only a surface-0 image is reachable here */
                 if (offset != 0)
                     continue;
-                desc.fd = use_fd;
-                desc.io = io;
+                desc->fd = fd;
+                desc->io = io;
                 filsys_probe_t res;
                 memset(&res, 0, sizeof res);
                 /* The probe also tries surface 1 (a two-surface RB09 dump),
                  * but a filesystem there is at its own offset, not this one:
                  * taking it here named a V7 disk PDP-7. */
-                if (desc.desc.ops->probe(&desc, io, offset, 0, size, &res) == 1 &&
+                if (desc->desc.ops->probe(desc, io, offset, 0, size, &res) == 1 &&
                     res.base == 0)
                     return resolve_class(res.class, &res, filter, out, why);
                 continue;
@@ -155,23 +157,34 @@ int filsys_detect_io(filsys_detect_t *out, filsys_edition_t *via, int fd,
                 int bsize = sizes[b];
                 if (offset % (uint64_t)bsize != 0 || offset + (uint64_t)bsize > size)
                     continue;
-                desc.fd = use_fd;
-                desc.io = io;
-                desc.io_state = via ? via->io_state : NULL;
-                desc.imgsize = via ? via->imgsize : 0;
+                desc->fd = fd;
+                desc->io = io;
+                desc->io_state = io_state;
+                desc->imgsize = imgsize;
                 filsys_probe_t res;
                 memset(&res, 0, sizeof res);
-                if (desc.desc.ops->probe(&desc, io, offset, bsize, size, &res) == 1)
+                if (desc->desc.ops->probe(desc, io, offset, bsize, size, &res) == 1)
                     return resolve_class(res.class, &res, filter, out, why);
             }
         }
     }
-    *why = "no filesystem recognised at this offset";
+    if (why)
+        *why = "no filesystem recognised at this offset";
     return -1;
 }
 
-int filsys_detect(filsys_detect_t *out, int fd, uint64_t offset, uint64_t size,
-                  int filter, const char **why)
+int filsys_detect_via(filsys_detect_t *out, const filsys_io_t *io, int fd,
+                      void *io_state, uint64_t imgsize, uint64_t offset,
+                      uint64_t size, int filter, const char **why)
 {
-    return filsys_detect_io(out, NULL, fd, offset, size, filter, why);
+    filsys_edition_t *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
+    if (!desc) {
+        if (why)
+            *why = "out of memory";
+        return -1;
+    }
+    int rc = detect_with(desc, out, io, fd, io_state, imgsize, offset, size,
+                         filter, why);
+    filsys_free(FILSYS_AL_SCRATCH, desc, sizeof *desc);
+    return rc;
 }
