@@ -1,5 +1,9 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* test.sh: wait for the first mount, which may have to load the FUSE
+	driver, instead of two seconds.
+	* fetch.sh: do not stop where there is no apt-get.
+
 	* filsys_format.c (filsys_apply_geom), filsys_detect.c: -v v9 takes
 	the little-endian 1K and 4K volumes of V9 on a VAX.  Checked against
 	volumes made by V9's mkfs, built and run under V8.

@@ -21,6 +21,8 @@ fi
 echo "== libfuse3 dev headers =="
 if [ -d fuselib/usr/include/fuse3 ]; then
     echo "  fuselib/ present"
+elif ! command -v apt-get >/dev/null 2>&1; then
+    echo "  no apt-get here: install the FUSE development files yourself"
 else
     apt-get download libfuse3-dev
     rm -rf fuselib

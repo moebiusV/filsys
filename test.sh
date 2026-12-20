@@ -74,7 +74,11 @@ cp "$IMG" "$COPY"
 
 echo "== mount read-only on the pristine image =="
 ./mount.filsys -v v7 -r -f "$IMG" "$MNT" >mount.log 2>&1 &
-sleep 2
+# The first mount since a boot may have to load the FUSE driver (macFUSE).
+for i in $(seq 1 30); do
+    [ -f "$MNT/etc/passwd" ] && break
+    sleep 1
+done
 [ -f "$MNT/etc/passwd" ] || { echo "FAIL: cannot read /etc/passwd"; cat mount.log; exit 1; }
 grep -q '^root:' "$MNT/etc/passwd" && echo "  ok: read /etc/passwd"
 ls "$MNT/bin" >/dev/null && echo "  ok: list /bin"
