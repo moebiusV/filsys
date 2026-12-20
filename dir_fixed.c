@@ -55,7 +55,7 @@ int v7fs_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **name,
         uint64_t off = st->next_off;
         if (off >= ip->size)
             return 0;
-        size_t chunk_off = (size_t)(off / chunk * chunk);
+        size_t chunk_off = (size_t)(filsys_div((unsigned long long)off, chunk) * chunk);
         if (st->buf_off != chunk_off || st->buf_n == 0) {
             size_t n = chunk;
             if (n > ip->size - chunk_off)

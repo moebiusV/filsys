@@ -65,4 +65,24 @@ enum { UTIME_NOW = 0x3fffffff, UTIME_OMIT = 0x3ffffffe };
 #endif
 #endif
 
+/* Division of a 64-bit number by a 32-bit one.  A 32-bit Linux kernel has no
+ * libgcc to do "/" and "%" for it, so the engine divides block numbers and
+ * file offsets through these. */
+#if defined(__KERNEL__) && !defined(_KERNEL)
+#include <linux/math64.h>
+static inline unsigned long long filsys_div(unsigned long long n, uint32_t d)
+{
+    return div_u64(n, d);
+}
+#else
+static inline unsigned long long filsys_div(unsigned long long n, uint32_t d)
+{
+    return n / d;
+}
+#endif
+static inline uint32_t filsys_mod(unsigned long long n, uint32_t d)
+{
+    return (uint32_t)(n - filsys_div(n, d) * d);
+}
+
 #endif /* FILSYS_SYS_H */

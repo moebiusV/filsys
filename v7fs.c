@@ -518,8 +518,8 @@ static ssize_t file_read_buf(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf,
 
     size_t done = 0;
     while (done < size) {
-        filsys_bno_t lbn  = (uint32_t)((off + (off_t)done) / fs->desc.bsize);
-        uint32_t boff = (uint32_t)((off + (off_t)done) % fs->desc.bsize);
+        filsys_bno_t lbn  = (uint32_t)filsys_div((unsigned long long)(off + (off_t)done), fs->desc.bsize);
+        uint32_t boff = filsys_mod((unsigned long long)(off + (off_t)done), fs->desc.bsize);
         filsys_bno_t pbn;
         if (fs->desc.ops->inode->bmap(fs, ip, lbn, 0, &pbn))
             return -EIO;
@@ -563,8 +563,8 @@ static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const
 
     size_t done = 0;
     while (done < size) {
-        filsys_bno_t lbn  = (uint32_t)((off + (off_t)done) / fs->desc.bsize);
-        uint32_t boff = (uint32_t)((off + (off_t)done) % fs->desc.bsize);
+        filsys_bno_t lbn  = (uint32_t)filsys_div((unsigned long long)(off + (off_t)done), fs->desc.bsize);
+        uint32_t boff = filsys_mod((unsigned long long)(off + (off_t)done), fs->desc.bsize);
         filsys_bno_t pbn;
         int rc = fs->desc.ops->inode->bmap(fs, ip, lbn, 1, &pbn);
         if (rc)
@@ -702,7 +702,7 @@ static int probe_walk_chain(filsys_edition_t *fmt, const filsys_io_t *io,
     }
     while (head != 0) {
         if (head < isize || head >= fsize)        { *why = "chain leaves fs"; break; }
-        if (hops++ > (uint32_t)(fsize / nicfree)) { *why = "chain too long"; break; }
+        if (hops++ > (uint32_t)filsys_div(fsize, nicfree)) { *why = "chain too long"; break; }
         if (seen[head >> 3] & (1u << (head & 7))) { *why = "chain cycles"; break; }
         seen[head >> 3] |= (uint8_t)(1u << (head & 7));
         if (io->read(fmt, buf, bsize, (off_t)(base + (uint64_t)head * bsize)) != 0) {

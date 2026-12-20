@@ -269,8 +269,8 @@ static int collect_subtree_from_buf(filsys_edition_t *fs, filsys_bno_t blk, int 
     uint32_t sub = 1;
     for (int l = 0; l < level; l++)
         sub *= fs->desc.nindir;               /* leaves per entry */
-    uint32_t se = (uint32_t)(skip / sub); /* whole entries to keep */
-    filsys_bno_t sp = skip % sub;        /* partial skip within entry se */
+    uint32_t se = (uint32_t)filsys_div(skip, sub); /* whole entries to keep */
+    filsys_bno_t sp = filsys_mod(skip, sub);        /* partial skip within entry se */
     for (uint32_t i = 0; i < fs->desc.nindir; i++) {
         filsys_bno_t nb = ind_get(fs, buf, i);
         if (nb == 0)
@@ -468,7 +468,7 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_
                 uint32_t div = 1;
                 for (int d = 0; d < level - l; d++)
                     div *= fs->desc.nindir;
-                idx[l] = (uint32_t)((r / div) % fs->desc.nindir);
+                idx[l] = filsys_mod(filsys_div(r, div), fs->desc.nindir);
             }
             return bmap_ind_follow(fs, ip->ino, lbn, &ip->addr[slot], level + 1,
                                    idx, create, bno);

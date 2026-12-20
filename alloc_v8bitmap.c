@@ -84,7 +84,7 @@ static int v8_bitmap_load_buf(filsys_edition_t *fs, const uint8_t *sb, uint8_t *
         fs->v8_base = 0;
         fs->v8_nbits = fs->fsize;
         uint32_t bits_per_blk = fs->desc.bsize * 8;
-        fs->v8_nblks = (fs->fsize + bits_per_blk - 1) / bits_per_blk;
+        fs->v8_nblks = filsys_div(fs->fsize + bits_per_blk - 1, bits_per_blk);
         fs->v8_blk_start = fs->fsize - fs->v8_nblks;
     } else {
         fs->v8_base = fs->isize;
@@ -229,7 +229,7 @@ filsys_bno_t v8_makefree_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx)
     filsys_bno_t base, nbits;
     if (f->desc.freemap == V8_FREEMAP_BIGMAP) {
         uint32_t bits_per_blk = f->desc.bsize * 8;
-        f->v8_nblks = (f->fsize + bits_per_blk - 1) / bits_per_blk;
+        f->v8_nblks = filsys_div(f->fsize + bits_per_blk - 1, bits_per_blk);
         f->v8_blk_start = f->fsize - f->v8_nblks;
         base = 0; nbits = f->fsize;
     } else {

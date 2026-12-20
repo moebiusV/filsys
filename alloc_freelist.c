@@ -261,7 +261,7 @@ static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
     }
     uint32_t nfree = 0;
     filsys_bno_t d = f->fsize - 1;
-    while (d % n)
+    while (filsys_mod(d, n))
         d++;
     /* icheck starts at fsize-1 rounded up to a multiple of n and frees only the
      * blocks below it: when fsize-1 is itself a multiple (always, with n = 1),
@@ -331,7 +331,7 @@ static uint32_t sysv_fsck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
         i = (i + step) % cyl;
     }
     uint32_t nfree = 0;
-    filsys_bno_t base = ((f->fsize + cyl - 1) / cyl) * cyl;   /* roundup(fmax, cyl) */
+    filsys_bno_t base = filsys_div(f->fsize + cyl - 1, cyl) * cyl;   /* roundup(fmax, cyl) */
     for (; base > 0; base -= cyl)
         for (uint32_t i = 0; i < cyl; i++) {
             if (base < adr[i])
@@ -377,7 +377,7 @@ static filsys_bno_t v7fs_makefree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx,
     /* Interleave only within the data band, aligned to n blocks (phase6's
      * mapbot/maptop). */
     uint32_t mapbot = ((f->isize + n - 1) / n) * n;
-    filsys_bno_t maptop = (f->fsize / n) * n;
+    filsys_bno_t maptop = filsys_div(f->fsize, n) * n;
 
     /* v7fs_bfree increments f->fl.tfree as it goes, so reset the running totals
      * first -- otherwise the rebuilt count is added on top of the old one. */
@@ -394,7 +394,7 @@ static filsys_bno_t v7fs_makefree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx,
         for (filsys_bno_t bn = f->isize; bn < f->fsize; bn++) {
             filsys_bno_t blk = bn;
             if (bn >= mapbot && bn < maptop)
-                blk = (bn / n) * n + maptab[bn % n];
+                blk = filsys_div(bn, n) * n + maptab[filsys_mod(bn, n)];
             filsys_bno_t off = blk - f->isize;
             if (off >= cx->nblk)
                 continue;   /* interleave stays within [isize, fsize), but be safe */

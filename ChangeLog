@@ -6,6 +6,8 @@
 	filsys.c, v1fs.c, v7fs.c, pdp7fs.c, filsys_mkfs.c and headers:
 	block numbers and counts are filsys_bno_t; free-block caches are
 	sized to match.
+	* filsys_sys.h (filsys_div, filsys_mod): new; 64-bit division
+	goes through them, for 32-bit Linux kernels.
 
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
