@@ -2,7 +2,7 @@ filsys 4.3.0 (unreleased)
 =========================
 
 - Fixed: a relative mount point did not mount on illumos (OpenIndiana).
-- macOS: mounting is tested (macOS 14.8, macFUSE 5.5.0).
+- macOS: mounting is tested (macOS 14.8 and 15.8, macFUSE 5.5.0).
 - Fixed: the FUSE 2 low-level adapter did not compile on macOS.
 - Fixed: V8, V9 and V10 have a bad-block file, inode 1: fsck no longer
   reports it, and mkfs writes it.  Found on a disk written by V8 itself.
