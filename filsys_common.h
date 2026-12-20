@@ -127,13 +127,18 @@ typedef struct {
     uint32_t ncg, ipg, fpg;     /* groups; inodes and fragments in each */
     uint32_t inopb;             /* inodes in a block */
     uint32_t maxsymlinklen;     /* a shorter symlink is held in its inode */
-    uint32_t dsize, minfree;    /* data fragments; percent reserved */
-    uint32_t nbfree, nifree, nffree;
-    uint32_t time;
+    uint32_t minfree;           /* percent reserved */
+    uint64_t dsize;             /* data fragments */
+    uint64_t nbfree, nifree, nffree;   /* free blocks, inodes and fragments */
+    uint64_t time;
+    uint8_t  ufs2;              /* UFS2: 64-bit addresses, 256-byte inodes */
+    uint32_t sbloc;             /* byte offset of the superblock */
+    uint32_t dinosize;          /* bytes in an on-disk inode */
     uint8_t  newfmt;            /* 4.4BSD inodes and directory entries */
     /* writing: */
-    uint32_t cblkno, dblkno, cgsize, csaddr, cssize, contigsumsize;
-    uint32_t ndir;
+    uint32_t cblkno, dblkno, cgsize, cssize, contigsumsize;
+    filsys_bno_t csaddr;        /* fragment of the summary area */
+    uint64_t ndir;
     uint32_t rotor, irotor;     /* the groups last allocated from */
     uint8_t  *sb;               /* the superblock's sectors */
     uint8_t  *cs;               /* the summary area, as on disk */
@@ -167,7 +172,7 @@ typedef struct filsys_desc {
     uint8_t     has_fmod;           /* s_fmod is a reliable clean flag (V6/V7 family; not V1/PDP-7/2.11BSD) */
     uint8_t     size_bits;          /* on-disk size-field width when it caps max_file (V6 24, V1 16; 0 = block map is the limit) */
     uint16_t    rootino;            /* root directory inode (1 / 2 / 41) */
-    uint8_t     inode_size;         /* bytes per on-disk inode */
+    uint16_t    inode_size;         /* bytes per on-disk inode */
     uint8_t     ndaddr;             /* direct block addresses per inode */
     uint8_t     niaddr;             /* total block addresses per inode */
     uint8_t     addr_width;         /* bytes per on-disk di_addr entry (2/3/4) */

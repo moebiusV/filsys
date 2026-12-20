@@ -105,10 +105,10 @@ static void cg_drop(filsys_edition_t *fs, uint8_t *b) {
 
 /* Move one count in the group, its summary entry and the totals together. */
 static void count(filsys_edition_t *fs, uint32_t cg, uint8_t *b, int cgoff,
-                  int csoff, uint32_t *total, int d) {
+                  int csoff, uint64_t *total, int d) {
     add32(fs, b + cgoff, d);
     add32(fs, fs->ffs.cs + cg * CS_SIZE + csoff, d);
-    *total += (uint32_t)d;
+    *total += (uint64_t)(int64_t)d;
 }
 
 /* The free bits of the block that starts at fragment `i` of the group. */
@@ -686,7 +686,7 @@ static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
  * everything the groups and the superblock say about them. */
 void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep) {
     const ffs_state *f = &fs->ffs;
-    uint32_t total[4] = { 0, 0, 0, 0 }, shown = 0;
+    uint64_t total[4] = { 0, 0, 0, 0 }, shown = 0;
     uint8_t *iused = filsys_alloc(FILSYS_AL_SCRATCH, (f->ipg + 7) / 8, 0);
     if (!iused) {
         rep->errors++;
@@ -794,7 +794,7 @@ filsys_bno_t ffs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
     uint32_t cpg = g32(fs, f->sb + SB_OLD_CPG);
     uint32_t nrpos = g32(fs, f->sb + SB_OLD_NRPOS);
     uint8_t *iused = filsys_alloc(FILSYS_AL_SCRATCH, (f->ipg + 7) / 8, 0);
-    uint32_t total[4] = { 0, 0, 0, 0 };
+    uint64_t total[4] = { 0, 0, 0, 0 };
     int failed = !iused;
     for (uint32_t cg = 0; cg < f->ncg && !failed; cg++) {
         uint8_t *b;

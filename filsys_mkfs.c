@@ -155,7 +155,7 @@ static void seed_badino(filsys_edition_t *fs, uint32_t mode)
         uint8_t ib[V7_MAXBSIZE];
         memset(ib, 0, fs->desc.bsize);
         for (uint32_t i = nd; i < mkfs_nbad; i++)
-            v7_ind_put(fs, ib, i - nd, (uint32_t)mkfs_bad[i]);
+            v7_ind_put(fs, ib, i - nd, mkfs_bad[i]);
         fs->desc.ops->write_block(fs, mkfs_badind, ib);
         ip.addr[nd] = mkfs_badind;
     }

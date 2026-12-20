@@ -474,13 +474,22 @@ static inline int v7_chain_free_off(const filsys_edition_t *fs) {
  * descriptor's byte order (V7/2.11BSD), indexed by entry.  PDP-7 overrides the
  * descriptor's ind_get/ind_put with its 18-bit-word codec. */
 static inline filsys_bno_t v7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
+    if (fs->desc.daddr_wid == 8) {   /* two words, in the volume's order */
+        uint64_t a = fs->desc.bo->get32(buf + 8 * i), b = fs->desc.bo->get32(buf + 8 * i + 4);
+        return fs->desc.bo == &bo_be ? a << 32 | b : b << 32 | a;
+    }
     return fs->desc.daddr_wid == 2 ? (uint32_t)bo_get16le(buf + 2 * i) : fs->desc.bo->get32(buf + 4 * i);
 }
-static inline void v7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v) {
-    if (fs->desc.daddr_wid == 2)
+static inline void v7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, filsys_bno_t v) {
+    if (fs->desc.daddr_wid == 8) {
+        int be = fs->desc.bo == &bo_be;
+        fs->desc.bo->put32(buf + 8 * i, be ? (uint32_t)(v >> 32) : (uint32_t)v);
+        fs->desc.bo->put32(buf + 8 * i + 4, be ? (uint32_t)v : (uint32_t)(v >> 32));
+    } else if (fs->desc.daddr_wid == 2) {
         bo_put16le(buf + 2 * i, v & 0xFFFFu);
-    else
-        fs->desc.bo->put32(buf + 4 * i, v);
+    } else {
+        fs->desc.bo->put32(buf + 4 * i, (uint32_t)v);
+    }
 }
 
 /* The level of address slot `slot` for an inode whose mode is `mode`:

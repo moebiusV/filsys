@@ -1028,7 +1028,7 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
     if (have > nd) {
         memset(ib, 0, bsize);
         for (uint32_t i = nd; i < have; i++)
-            v7_ind_put(fs, ib, i - nd, (uint32_t)list[i]);
+            v7_ind_put(fs, ib, i - nd, list[i]);
         if (o->write_block(fs, ind, ib)) {
             rc = -EIO;
             goto out;

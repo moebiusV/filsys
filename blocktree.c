@@ -21,8 +21,8 @@
 static inline filsys_bno_t ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
     return fs->desc.ind_get ? fs->desc.ind_get(fs, buf, i) : v7_ind_get(fs, buf, i);
 }
-static inline void ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v) {
-    if (fs->desc.ind_put) fs->desc.ind_put(fs, buf, i, v);
+static inline void ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, filsys_bno_t v) {
+    if (fs->desc.ind_put) fs->desc.ind_put(fs, buf, i, (uint32_t)v);
     else v7_ind_put(fs, buf, i, v);
 }
 
@@ -414,7 +414,7 @@ static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, filsys_bno_t 
                 int rc = fs->desc.alloc->balloc(fs, &next);
                 if (rc)
                     return rc;   /* -EIO (barrier commit) or -ENOSPC */
-                ind_put(fs, buf, indices[L], (uint32_t)next);
+                ind_put(fs, buf, indices[L], next);
                 if ((rc = ind_write(fs, blk, buf)) != 0)
                     return rc;
                 filsys_instr_assign(ino, lbn, next, 1);   /* data block */
@@ -430,7 +430,7 @@ static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, filsys_bno_t 
             int rc = fs->desc.alloc->balloc(fs, &next);   /* balloc zeroes the block */
             if (rc)
                 return rc;   /* -EIO (barrier commit) or -ENOSPC */
-            ind_put(fs, buf, indices[L], (uint32_t)next);
+            ind_put(fs, buf, indices[L], next);
             if ((rc = ind_write(fs, blk, buf)) != 0)
                 return rc;
             filsys_instr_assign(ino, lbn, next, 2);   /* indirect block */
@@ -479,7 +479,7 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_
             return rc;
         memset(buf, 0, filsys_bufsize(fs));   /* full container buffer (PDP-7's word block > bsize) */
         for (int i = 0; i < fs->desc.ndaddr; i++)
-            ind_put(fs, buf, i, (uint32_t)ip->addr[i]);
+            ind_put(fs, buf, i, ip->addr[i]);
         if (fs->desc.ops->write_block(fs, iblk, buf))
             return -EIO;
         for (int i = 0; i < fs->desc.ndaddr; i++)

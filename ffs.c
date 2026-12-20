@@ -20,7 +20,7 @@
 enum {
     FFS_SBOFF  = 8192,          /* byte offset of the superblock */
     FFS_SBREAD = 1536,          /* sectors holding the fields used here */
-    FFS_DINODE = 128,
+    FFS_DINODE = 256,           /* room for the larger of the inode forms */
     FFS_SECTOR = 512,
 };
 
@@ -98,6 +98,8 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
     f->csaddr = get32(sb + SB_CSADDR);
     f->cssize = get32(sb + SB_CSSIZE);
     f->ndir = get32(sb + SB_NDIR);
+    f->sbloc = FFS_SBOFF;
+    f->dinosize = 128;
     f->contigsumsize = get32(sb + SB_CONTIGSUMSIZE);
     if (f->contigsumsize > 16)
         f->contigsumsize = 0;   /* a 4.2 volume has something else there */
@@ -111,7 +113,7 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
         *why = "bad block or fragment size";
         return -1;
     }
-    if (!f->ncg || !f->ipg || !f->fpg || f->fpg % f->frag || f->inopb != *bsize / FFS_DINODE ||
+    if (!f->ncg || !f->ipg || !f->fpg || f->fpg % f->frag || f->inopb != *bsize / f->dinosize ||
         f->ipg % f->inopb || f->iblkno >= f->fpg ||
         (uint64_t)f->ncg * f->ipg > 0xffffffffu || !*size ||
         *size > (uint64_t)f->ncg * f->fpg ||
@@ -168,7 +170,7 @@ static int ffs_iaddr(const filsys_edition_t *fs, uint32_t ino, uint64_t *off) {
                         f->iblkno + (in_cg / f->inopb) * f->frag;
     if (frag >= fs->fsize)
         return -EIO;
-    *off = frag * f->fsize + (ino % f->inopb) * (uint64_t)FFS_DINODE;
+    *off = frag * f->fsize + (ino % f->inopb) * (uint64_t)f->dinosize;
     return 0;
 }
 
@@ -181,7 +183,7 @@ static int ffs_dinode(filsys_edition_t *fs, uint32_t ino, uint8_t *di) {
     uint8_t sec[FFS_SECTOR];
     if (ffs_bytes(fs, sec, sizeof sec, off & ~(uint64_t)(FFS_SECTOR - 1)))
         return -EIO;
-    memcpy(di, sec + (off & (FFS_SECTOR - 1)), FFS_DINODE);
+    memcpy(di, sec + (off & (FFS_SECTOR - 1)), fs->ffs.dinosize);
     return 0;
 }
 
@@ -194,7 +196,7 @@ static int ffs_dinode_put(filsys_edition_t *fs, uint32_t ino, const uint8_t *di)
     uint64_t at = off & ~(uint64_t)(FFS_SECTOR - 1);
     if (ffs_bytes(fs, sec, sizeof sec, at))
         return -EIO;
-    memcpy(sec + (off & (FFS_SECTOR - 1)), di, FFS_DINODE);
+    memcpy(sec + (off & (FFS_SECTOR - 1)), di, fs->ffs.dinosize);
     return ffs_put(fs, sec, sizeof sec, at);
 }
 
@@ -404,10 +406,10 @@ static int ffs_allocated(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_
 static void ffs_sb_totals(filsys_edition_t *fs) {
     const byte_order_ops_t *bo = fs->desc.bo;
     const ffs_state *f = &fs->ffs;
-    const uint32_t v[4] = { f->ndir, f->nbfree, f->nifree, f->nffree };
+    const uint64_t v[4] = { f->ndir, f->nbfree, f->nifree, f->nffree };
     uint32_t now = (uint32_t)filsys_now();
     for (int i = 0; i < 4; i++)
-        bo->put32(f->sb + SB_NDIR + 4 * i, v[i]);
+        bo->put32(f->sb + SB_NDIR + 4 * i, (uint32_t)v[i]);
     bo->put32(f->sb + SB_TIME, now);
     if (f->sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED) {
         for (int i = 0; i < 4; i++)
@@ -424,7 +426,7 @@ int ffs_flush(filsys_edition_t *fs) {
     if (ffs_put(fs, f->cs, f->cssize, (uint64_t)f->csaddr * f->fsize))
         return -EIO;
     ffs_sb_totals(fs);
-    if (ffs_put(fs, f->sb, FFS_SBREAD, FFS_SBOFF))
+    if (ffs_put(fs, f->sb, FFS_SBREAD, f->sbloc))
         return -EIO;
     f->dirty = 0;
     return 0;
