@@ -55,14 +55,16 @@ Home: <https://github.com/moebiusV/filsys>
 | DragonFly BSD | fuse2 (`fusefs-libs`) | **built + mounted**, read-only before 6.6 |
 | MidnightBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | GhostBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
-| macOS | fuse3 (macFUSE ≥ 5.2) / fuse2 (macFUSE 4.x, FUSE-T) | **built + core tested** (CI); mount is local-only (macFUSE kext) |
+| macOS | fuse3 (default) / fuse2 (macFUSE) | **mounted + tested** |
 
 **"Mounted + tested"** means the platform has mounted a real V7 image and passed
 `test.sh` — read/write/mkdir/rename/truncate/persistence — in addition to
 `make check` (the FUSE-free core).  Linux runs this locally and in CI; FreeBSD,
 NetBSD, OpenBSD, HardenedBSD, MidnightBSD, GhostBSD and OpenIndiana run it in
 CI on every push (vmactions VMs on a real kernel).  Windows runs `test.ps1`, the
-same steps in PowerShell, through WinFsp in CI on every push.  DragonFly's CI mounts and reads only,
+same steps in PowerShell, through WinFsp in CI on every push.  macOS passed
+`test.sh` by hand, on macOS 14.8 with macFUSE 5.5.0; its CI builds and runs
+`make check` only.  DragonFly's CI mounts and reads only,
 as its 6.4 kernel cannot write to FUSE filesystems.
 **"Built + core tested"** means the platform compiles and links, `make check`
 passes, and the handle-fidelity conformance probe (a stable `fi->fh`, `release`
@@ -76,7 +78,10 @@ letter or a directory; CI mounts the V7 disk and runs `test.ps1` on every push
 check` in CI, with both the low-level adapter and the older
 `fuseops_macos.c`, but a live mount needs
 macFUSE's kernel extension, which requires a System Settings approval and
-reboot that no CI runner can grant — so macOS mounts are a local-only step.
+reboot that no CI runner can grant — so macOS is mounted by hand.  Over SSH,
+macOS also refuses to read a FUSE mount ("Operation not permitted") until
+"Allow full disk access for remote users" is on (System Settings, General,
+Sharing, Remote Login).
 
 Exactly one FUSE adapter is compiled per platform.  `fuseops_ll.c` uses
 libfuse's low-level API, where the kernel's node is the inode, so the names
@@ -86,16 +91,17 @@ API: libfuse 3 on Linux, the FreeBSD family and macFUSE (compiled with
 and FUSE 2's form of it on OpenBSD 8.0 and later, whose base libfuse gained
 it in 2026 (and in any libfuse 2 that has it, illumos's among them).
 FreeBSD's fusefs cannot make a hard link without it ("Server assigned wrong
-inode for a hard link").  On macOS it has been built but not yet mounted:
-until a mount on a Mac has passed `test.sh`, `./configure
---with-fuse-api=path` builds the older `fuseops_macos.c`, which has.
+inode for a hard link").  On macOS both FUSE 3 and FUSE 2 builds of it pass
+`test.sh`; `--with-fuse-api=path` builds the older `fuseops_macos.c`, which
+passes all of it but one step: macOS gives the path API no handle to truncate
+a file that was deleted while open.
 `fuseops.c` is the FUSE3 path-API adapter, kept for NetBSD's librefuse,
 which has no low-level API; `fuseops_macos.c` is
 macFUSE's path API, whose darwin attribute types differ from Linux's; and
 `fuseops_openbsd.c` is the FUSE2 path-API adapter, serving OpenBSD before
 8.0 (and any OpenBSD with `--with-fuse-api=path`; CI mounts and tests both
 OpenBSD adapters), **illumos** (libfuse 2.7 — illumos has no fuse3) with
-`--with-fuse-api=path`, and legacy macFUSE 4.x / FUSE-T.  The Linux port additionally builds against a six-distro container
+`--with-fuse-api=path`, and legacy macFUSE 4.x / FUSE-T (not tested).  The Linux port additionally builds against a six-distro container
 matrix (Alpine/musl, Debian, Ubuntu, Fedora, openSUSE, Arch) so libc and
 pkg-config drift across Linux families is caught too.
 

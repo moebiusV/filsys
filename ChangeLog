@@ -1,3 +1,10 @@
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
+	* fuseops_ll.c: give ll_ops the forget callback whose count type the
+	header declares.
+	* configure.ac: refuse an unknown --with-fuse value.
+	* README.md, NEWS: macOS mounts and passes test.sh.
+
 2026-12-19  David Walther  <david@clearbrookdistillery.com>
 
 	* fuseops_winfsp.c: new: the adapter for native Windows, on WinFsp.

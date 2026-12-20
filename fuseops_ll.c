@@ -113,9 +113,20 @@ static void ll_lookup(fuse_req_t req, fuse_ino_t parent, const char *name)
     reply_entry(req, &c, fuse_op_lookup(&c, ino_of(&c, parent), name, &st), &st);
 }
 
-static void ll_forget(fuse_req_t req, fuse_ino_t ino, uint64_t nlookup)
+/* A node id is an inode number, so nothing is held and forget only replies.
+ * The count is uint64_t in FUSE 3 and unsigned long in FUSE 2: the same type
+ * on LP64 Linux, two types on macOS and on 32-bit hosts.  ll_ops takes the one
+ * the header declares. */
+static void ll_forget_u64(fuse_req_t req, fuse_ino_t ino, uint64_t nlookup)
 {
-    (void)ino; (void)nlookup;   /* a node id is an inode number: nothing held */
+    (void)ino; (void)nlookup;
+    fuse_reply_none(req);
+}
+
+static void ll_forget_ulong(fuse_req_t req, fuse_ino_t ino,
+                            unsigned long nlookup)
+{
+    (void)ino; (void)nlookup;
     fuse_reply_none(req);
 }
 
@@ -439,7 +450,10 @@ static void ll_destroy(void *userdata)
 static const struct fuse_lowlevel_ops ll_ops = {
     .destroy      = ll_destroy,
     .lookup       = ll_lookup,
-    .forget       = ll_forget,
+    .forget       = _Generic(((struct fuse_lowlevel_ops *)0)->forget,
+                             void (*)(fuse_req_t, fuse_ino_t, unsigned long):
+                                 ll_forget_ulong,
+                             default: ll_forget_u64),
 #if FUSE_USE_VERSION >= 30
     .forget_multi = ll_forget_multi,
 #endif

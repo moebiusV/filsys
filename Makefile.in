@@ -790,7 +790,7 @@ mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
 mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS)
-# The functions of WinFsp's DLL that fuseops_winfsp.c calls.
+# The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
 @HAVE_WINFSP_TRUE@mount_filsys_DEPENDENCIES = libfilsys.a libwinfsp-delay.a
 @HAVE_WINFSP_TRUE@CLEANFILES = libwinfsp-delay.a winfsp-delay.def
 @HAVE_OPENBSD_DISKLABEL_FALSE@disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_none.c
@@ -816,7 +816,7 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
-EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
+EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \

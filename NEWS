@@ -2,6 +2,9 @@ filsys 4.3.0 (unreleased)
 =========================
 
 - Fixed: a relative mount point did not mount on illumos (OpenIndiana).
+- macOS: mounting is tested (macOS 14.8, macFUSE 5.5.0).
+- Fixed: the FUSE 2 low-level adapter did not compile on macOS.
+- Fixed: configure accepted an unknown --with-fuse value.
 - Windows, natively: mount.filsys mounts through WinFsp, on a drive letter or
   a directory, and the disk tools build with mingw-w64.  test.ps1 tests it;
   CI runs it on every push.

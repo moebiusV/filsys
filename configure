@@ -5695,6 +5695,14 @@ else case e in #(
 esac
 fi
 
+case $with_fuse in #(
+  yes) :
+    with_fuse=auto ;; #(
+  auto|fuse3|fuse2|no) :
+     ;; #(
+  *) :
+    as_fn_error $? "--with-fuse must be auto, fuse3 or fuse2" "$LINENO" 5 ;;
+esac
 
 have_fuse3=no
 have_fuse2=no
@@ -6416,9 +6424,8 @@ fi
 # FUSE-T have no low-level API and stay on the path API (fuseops*.c).
 #
 # --with-fuse-api=auto|lowlevel|path: auto takes the low-level API where it
-# is found; path keeps the path adapters (on macOS the older fuseops_macos.c,
-# which has been mounted; the low-level one has not been mounted on macOS
-# yet); lowlevel fails if the API is missing.
+# is found; path keeps the path adapters (on macOS the older fuseops_macos.c);
+# lowlevel fails if the API is missing.
 
 # Check whether --with-fuse-api was given.
 if test ${with_fuse_api+y}

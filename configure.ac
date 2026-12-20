@@ -86,6 +86,8 @@ AC_ARG_WITH([fuse],
     [AS_HELP_STRING([--with-fuse=auto|fuse3|fuse2],
                     [FUSE API level to build against (default: auto)])],
     [with_fuse=$withval], [with_fuse=auto])
+AS_CASE([$with_fuse], [yes], [with_fuse=auto], [auto|fuse3|fuse2|no], [],
+    [AC_MSG_ERROR([--with-fuse must be auto, fuse3 or fuse2])])
 
 have_fuse3=no
 have_fuse2=no
@@ -240,9 +242,8 @@ AM_CONDITIONAL([HAVE_FUSE_DARWIN], [test "x$have_fuse_darwin" = xyes])
 # FUSE-T have no low-level API and stay on the path API (fuseops*.c).
 #
 # --with-fuse-api=auto|lowlevel|path: auto takes the low-level API where it
-# is found; path keeps the path adapters (on macOS the older fuseops_macos.c,
-# which has been mounted; the low-level one has not been mounted on macOS
-# yet); lowlevel fails if the API is missing.
+# is found; path keeps the path adapters (on macOS the older fuseops_macos.c);
+# lowlevel fails if the API is missing.
 AC_ARG_WITH([fuse-api],
     [AS_HELP_STRING([--with-fuse-api=auto|lowlevel|path],
                     [libfuse API mount.filsys uses (default: auto)])],
