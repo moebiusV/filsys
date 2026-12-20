@@ -1,5 +1,11 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	Release 4.3.0.
+	* configure.ac, NEWS, ROADMAP.md, README.md, man pages,
+	packaging/*: 4.3.0.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h, filsys_names.c, filsys_format.c: new edition
 	bsd41, 3BSD to 4.1BSD.
 	* v7fs.h, v7fs.c, filsys_detect.c, findfs.filsys.c,

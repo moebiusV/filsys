@@ -1,4 +1,4 @@
-filsys 4.3.0 (unreleased)
+filsys 4.3.0 (2026-12-20)
 =========================
 
 - New: -v bsd41, the VAX releases from 3BSD to 4.1BSD (32V's layout with

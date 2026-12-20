@@ -1,6 +1,6 @@
 # Roadmap
 
-filsys is at 4.2.0.  Version numbers follow [Semantic Versioning](https://semver.org/)
+filsys is at 4.3.0.  Version numbers follow [Semantic Versioning](https://semver.org/)
 per [VERSIONING.md](VERSIONING.md).
 
 ## Shipped

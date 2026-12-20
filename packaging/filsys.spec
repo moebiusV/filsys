@@ -1,5 +1,5 @@
 Name:           filsys
-Version:        4.2.0
+Version:        4.3.0
 Release:        1%{?dist}
 Summary:        FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images
 
@@ -67,6 +67,12 @@ headers filsys/filsys.h and filsys/filsys_engine.h, and filsys.pc.
 %{_libdir}/pkgconfig/filsys.pc
 
 %changelog
+* Sun Dec 20 2026 David Walther <david@clearbrookdistillery.com> - 4.3.0-1
+- extract.filsys; 3BSD to 4.1BSD (-v bsd41);
+  mounting on Windows (WinFsp), macOS and DragonFly; Linux and OpenBSD
+  kernel drivers (unixfs); AT&T 3B2 disk labels; and fixes for V8, V9 and
+  V10 volumes, mkfs on used disks and fsck's numbers.
+
 * Thu Dec 03 2026 David Walther <david@clearbrookdistillery.com> - 4.2.0-1
 - UNIX PC (3B1) disks, floppies and boot code; four kinds of disk label and
   disklabel.filsys; 2.11BSD directories, System V free lists and linked

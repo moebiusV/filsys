@@ -1,3 +1,12 @@
+filsys (4.3.0-1) unstable; urgency=medium
+
+  * New upstream release: extract.filsys; 3BSD to 4.1BSD (-v bsd41);
+    mounting on Windows (WinFsp), macOS and DragonFly; Linux and OpenBSD
+    kernel drivers (unixfs); AT&T 3B2 disk labels; and fixes for V8, V9 and
+    V10 volumes, mkfs on used disks and fsck's numbers.
+
+ -- David Walther <david@clearbrookdistillery.com>  Sun, 20 Dec 2026 00:00:00 +0000
+
 filsys (4.2.0-1) unstable; urgency=medium
 
   * New upstream release: UNIX PC (3B1) disks, floppies and boot code; four
