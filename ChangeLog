@@ -7,6 +7,9 @@
 	* test_matrix.c: include it.
 	Checked with 4.1BSD's mkfs, icheck and dcheck, built under V8.
 
+	* fsck.filsys.c (number): reject an -o, -N or -C argument that
+	is not a number, instead of taking it as 0.
+
 	* README.md, INSTALL, NEWS: macOS 26.7 mounts and passes test.sh.
 
 	* test.sh: wait for the first mount, which may have to load the FUSE

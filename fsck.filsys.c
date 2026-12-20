@@ -53,6 +53,20 @@
 #include "v7fs.h"
 #include "pdp7fs.h"
 
+/* An option's number: digits only (decimal, or 0x and 0 prefixes), or exit. */
+static unsigned long long number(const char *what, const char *s,
+                                 unsigned long long max)
+{
+    char *end = NULL;
+    errno = 0;
+    unsigned long long v = *s >= '0' && *s <= '9' ? strtoull(s, &end, 0) : 0;
+    if (!end || *end || errno || v > max) {
+        fprintf(stderr, "fsck.filsys: bad %s '%s'\n", what, s);
+        exit(2);
+    }
+    return v;
+}
+
 /* Parse a -g geometry spec ("blocksize=4096,freemap=bitmap,byteorder=be") into a
  * filsys_geom_t.  Returns 0, or -1 with *errmsg set. */
 static int parse_geom(const char *spec, filsys_geom_t *g, const char **errmsg)
@@ -136,7 +150,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
                 return 2;
             break;
         case 'o':
-            offblock = strtoull(optarg, NULL, 0);
+            offblock = number("block offset", optarg, INT64_MAX / 512);
             off_set = 1;
             break;
         case 'L':
@@ -178,11 +192,11 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             break;
         case 'N':
             ncheck = 1;
-            ino = (uint32_t)strtoul(optarg, NULL, 0);
+            ino = (uint32_t)number("inode number", optarg, UINT32_MAX);
             break;
         case 'C':
             clri = 1;
-            ino = (uint32_t)strtoul(optarg, NULL, 0);
+            ino = (uint32_t)number("inode number", optarg, UINT32_MAX);
             break;
         case 'P':
             packing = optarg;
