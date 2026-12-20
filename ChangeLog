@@ -1,5 +1,20 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* mount.filsys.c (add_opt, need_opt, parse_id): replace strncat and
+	atoi.  findfs.filsys.c: check -s.
+	* fsck.filsys.c, mkfs.filsys.c, test_matrix.c: strtok_r.
+	* filsys_dev.c, fuseops_macos.c, test_oracle.c: no strcasecmp,
+	strncpy or strcpy.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
+	* filsys.c (probe_geom): move to filsys_dev.c as
+	filsys_host_probe_geom; the kernels define it empty.
+	* filsys.c (filsys_geom_fill): move to filsys_dev.c too.
+	* tools/check-kernel-includes.sh, Makefile.am: new test.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h (filsys_bno_t, FILSYS_NADDR): new; inode
 	addresses are 15 slots of 64 bits.
 	* alloc_freelist.c, alloc_v8bitmap.c, blocktree.c, check.c,

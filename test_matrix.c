@@ -4418,7 +4418,8 @@ static void linked_dir_tests(void) {
             } else {
                 char buf[256];
                 snprintf(buf, sizeof buf, "%s", cases[c]);
-                for (char *op = strtok(buf, " "); op && rcs == 0; op = strtok(NULL, " ")) {
+                char *save = NULL;
+                for (char *op = strtok_r(buf, " ", &save); op && rcs == 0; op = strtok_r(NULL, " ", &save)) {
                     char *b = strchr(op + 1, ',');
                     if (b) *b++ = 0;
                     switch (op[0]) {

@@ -19,8 +19,6 @@
 #include "v7fs.h"
 #include "pdp7fs.h"
 #include "instrument.h"
-#include <fcntl.h>
-#include <strings.h>
 
 #include "filsys_sys.h"
 
@@ -347,43 +345,6 @@ static int open_dirty(filsys_t *fs, const filsys_desc_t *fmt) {
     return rc;
 }
 
-/* The V8 family's block size, free-space form and byte order are not implied
- * by the edition.  Fill those the caller left unset from what was found on the
- * volume, unless a field the caller did give contradicts it: then what was
- * found describes something else, and the edition's defaults stand. */
-void filsys_geom_fill(filsys_geom_t *g, const filsys_geom_t *found) {
-    if ((g->blocksize && found->blocksize && g->blocksize != found->blocksize) ||
-        (g->freemap >= 0 && found->freemap >= 0 && g->freemap != found->freemap) ||
-        (g->byteorder && found->byteorder && strcasecmp(g->byteorder, found->byteorder)))
-        return;
-    if (!g->blocksize)
-        g->blocksize = found->blocksize;
-    if (g->freemap < 0)
-        g->freemap = found->freemap;
-    if (!g->byteorder)
-        g->byteorder = found->byteorder;
-}
-
-/* filsys_geom_fill from the volume in `path`, when it holds this edition. */
-static void probe_geom(filsys_geom_t *g, int edition, const char *path,
-                       uint64_t offset, int slice, const char *label) {
-    if (g->blocksize && g->freemap >= 0 && g->byteorder)
-        return;
-    int fd = open(path, O_RDONLY);
-    if (fd < 0)
-        return;                 /* the open proper reports it */
-    uint64_t size = 0;
-    filsys_detect_t det;
-    const char *why = NULL;
-    if (filsys_dev_size(fd, &size) == 0 &&
-        filsys_detect_slice(&det, fd, offset, size, slice, label, edition, &why) == 0 &&
-        det.edition == edition) {
-        filsys_geom_t found = { det.blocksize, det.freemap, (char *)det.byteorder };
-        filsys_geom_fill(g, &found);
-    }
-    close(fd);
-}
-
 int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
@@ -409,7 +370,7 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         if (geom)
             g = *geom;
         if (!force)
-            probe_geom(&g, edition, path, offset, slice, label);
+            filsys_host_probe_geom(&g, edition, path, offset, slice, label);
         int rc = filsys_apply_geom(&fmt, edition, &g, errmsg);
         if (rc)
             return rc;

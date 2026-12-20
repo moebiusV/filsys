@@ -160,6 +160,12 @@ filsys_host_attach(struct filsys_edition *fs, const char *path, int readonly)
 }
 
 void
+filsys_host_probe_geom(filsys_geom_t *g, int edition, const char *path,
+    uint64_t offset, int slice, const char *label)
+{
+}
+
+void
 filsys_host_detach(struct filsys_edition *fs)
 {
 	fs->fd = -1;

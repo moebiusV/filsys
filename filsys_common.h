@@ -51,7 +51,7 @@ typedef struct filsys_io {
 extern const filsys_io_t filsys_io_file;
 
 /* ---- the host's image files ---------------------------------------------
- * Everything the engine does with a file of the host goes through these five,
+ * Everything the engine does with a file of the host goes through these six,
  * defined in filsys_dev.c.  A kernel build has no such files: it mounts only
  * through filsys_open_io, and its own definitions of these refuse (-ENODEV). */
 
@@ -69,6 +69,10 @@ int filsys_host_lock(int fd, int readonly, uint64_t start, uint64_t len,
                      const char *path);
 /* Push the image open on fd to its device.  0 or -errno. */
 int filsys_host_fsync(int fd);
+/* Fill the V8 family's unset geometry in *g from the volume in the image at
+ * path, when it holds this edition (filsys_geom_fill). */
+void filsys_host_probe_geom(filsys_geom_t *g, int edition, const char *path,
+                            uint64_t offset, int slice, const char *label);
 
 /* Result of a read-only superblock probe (the edition vtable's `probe` method).
  * `class` is the human-readable equivalence class the probe matched ("v7, sysiii

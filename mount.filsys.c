@@ -63,6 +63,40 @@ static void usage(const char *p) {
             p, filsys_editions_usage(), p);
 }
 
+/* Append `opt` to the comma-separated list in buf.  0, or -1 when it does not
+ * fit, buf then being as it was. */
+static int add_opt(char *buf, size_t size, const char *opt)
+{
+    size_t have = strlen(buf);
+    int n = snprintf(buf + have, size - have, "%s%s", have ? "," : "", opt);
+    if (n < 0 || (size_t)n >= size - have) {
+        buf[have] = '\0';
+        return -1;
+    }
+    return 0;
+}
+
+/* add_opt for the options mount.filsys adds itself, which must not be lost. */
+static void need_opt(char *buf, size_t size, const char *opt)
+{
+    if (add_opt(buf, size, opt)) {
+        fprintf(stderr, "mount.filsys: too many -o options\n");
+        exit(2);
+    }
+}
+
+/* A user or group number: digits only.  0 or -1. */
+static int parse_id(const char *s, int *out)
+{
+    char *end = NULL;
+    errno = 0;
+    unsigned long v = *s >= '0' && *s <= '9' ? strtoul(s, &end, 10) : 0;
+    if (!end || *end || errno || v > INT_MAX)
+        return -1;
+    *out = (int)v;
+    return 0;
+}
+
 int main(int argc, char *argv[]) {
     int ver = FILSYS_UNIX, readonly = 0, foreground = 0, debug = 0, check = 0, force = 0;
     int no_lock = 0, offset_set = 0, slice = FILSYS_SLICE_NONE;
@@ -93,7 +127,8 @@ int main(int argc, char *argv[]) {
         case 'o': {
             char *opts = strdup(optarg);
             int bad = 0;
-            for (char *tok = strtok(opts, ","); tok; tok = strtok(NULL, ",")) {
+            char *save = NULL;
+            for (char *tok = strtok_r(opts, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
                 if (!strncmp(tok, "offset=", 7)) {
                     char *end = NULL;
                     offset = strtoull(tok + 7, &end, 0);
@@ -111,9 +146,9 @@ int main(int argc, char *argv[]) {
                     int v = filsys_edition_by_name(tok + 8);
                     if (v < 0) bad = 1; else ver = v;
                 } else if (!strncmp(tok, "uid=", 4)) {
-                    uid = atoi(tok + 4);
+                    if (parse_id(tok + 4, &uid)) bad = 1;
                 } else if (!strncmp(tok, "gid=", 4)) {
-                    gid = atoi(tok + 4);
+                    if (parse_id(tok + 4, &gid)) bad = 1;
                 } else if (!strncmp(tok, "owners=", 7)) {
                     if (!strcmp(tok + 7, "disk"))         disk_owners = 1;
                     else if (!strcmp(tok + 7, "mounter")) disk_owners = 0;
@@ -142,8 +177,7 @@ int main(int argc, char *argv[]) {
                     no_lock = 1;   /* skip the advisory RW lock (debugging) */
                 } else {
                     /* pass anything else through to FUSE (allow_other, ...) */
-                    if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
-                    strncat(fuse_opts, tok, sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+                    if (add_opt(fuse_opts, sizeof fuse_opts, tok)) bad = 1;
                 }
             }
             free(opts);
@@ -291,35 +325,31 @@ int main(int argc, char *argv[]) {
 
     filsys_set_disk_owners(k, disk_owners);
     if (readonly) {
-        if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
-        strncat(fuse_opts, "ro", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        need_opt(fuse_opts, sizeof fuse_opts, "ro");
     }
     /* Let the kernel enforce the mode bits returned by getattr, so -o allow_other
      * honours them instead of granting blanket access.  A mount option, not a
      * fuse_config field, so it works on both FUSE2 and FUSE3. */
     if (!noperm) {
-        if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
-        strncat(fuse_opts, "default_permissions", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        need_opt(fuse_opts, sizeof fuse_opts, "default_permissions");
     }
 #ifdef __DragonFly__
     /* DragonFly 6.4's kernel copies the subtype in even when none was given,
      * and fails the mount with EFAULT: always give one. */
     if (!strstr(fuse_opts, "subtype=")) {
-        if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
-        strncat(fuse_opts, "subtype=filsys", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        need_opt(fuse_opts, sizeof fuse_opts, "subtype=filsys");
     }
 #endif
 #if !defined(__OpenBSD__)
     /* The disk's own owners, or no checks: a setuid-root file or a device
      * node of an old disk must not become a live one here. */
     if (disk_owners || noperm) {
-        if (fuse_opts[0]) strncat(fuse_opts, ",", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
 #if defined(__FreeBSD__) || defined(__MidnightBSD__)
         /* mount_fusefs has no nodev and refuses the mount for it; devices
          * work only on devfs there. */
-        strncat(fuse_opts, "nosuid", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        need_opt(fuse_opts, sizeof fuse_opts, "nosuid");
 #else
-        strncat(fuse_opts, "nosuid,nodev", sizeof(fuse_opts) - strlen(fuse_opts) - 1);
+        need_opt(fuse_opts, sizeof fuse_opts, "nosuid,nodev");
 #endif
     }
 #endif

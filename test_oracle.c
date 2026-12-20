@@ -143,7 +143,7 @@ int main(void)
     /* boot the mutated image and run the historical icheck + dcheck */
     char prebsd_abs[4096];
     if (!realpath(prebsd, prebsd_abs))
-        strcpy(prebsd_abs, prebsd);
+        snprintf(prebsd_abs, sizeof prebsd_abs, "%s", prebsd);
     snprintf(cmd, sizeof cmd,
              "timeout 300 %s %s 'icheck /dev/rp0; dcheck /dev/rp0' 2>&1",
              prebsd_abs, ini);

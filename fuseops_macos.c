@@ -59,7 +59,7 @@ static void statvfs_to_statfs(struct statfs *out, const struct statvfs *sv)
     out->f_bavail = sv->f_bavail;
     out->f_files  = sv->f_files;
     out->f_ffree  = sv->f_ffree;
-    strncpy(out->f_fstypename, "filsys", sizeof out->f_fstypename - 1);
+    snprintf(out->f_fstypename, sizeof out->f_fstypename, "filsys");
 }
 
 static int fuse_getattr(const char *path, struct fuse_darwin_attr *attr,

@@ -76,7 +76,8 @@ static int parse_geom(const char *spec, filsys_geom_t *g, const char **errmsg)
     char *s = strdup(spec);
     if (!s)
         return -1;
-    for (char *tok = strtok(s, ","); tok; tok = strtok(NULL, ",")) {
+    char *save = NULL;
+    for (char *tok = strtok_r(s, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
         if (!strncmp(tok, "blocksize=", 10)) {
             char *end = NULL;
             g->blocksize = (uint32_t)strtoul(tok + 10, &end, 0);

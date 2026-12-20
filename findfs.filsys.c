@@ -292,7 +292,16 @@ int main(int argc, char **argv) {
             if (edition_filter < 0)
                 return 2;
             break;
-        case 's': stride = atoi(optarg); break;
+        case 's': {
+            char *end = NULL;
+            long v = strtol(optarg, &end, 10);
+            if (end == optarg || *end || v < 1 || v > 1 << 30) {
+                fprintf(stderr, "findfs.filsys: bad stride '%s'\n", optarg);
+                return 2;
+            }
+            stride = (int)v;
+            break;
+        }
         case 'i': backtrace = 1; break;
         case 'V': verbose = 1; break;
         case 'L': label = optarg; break;
