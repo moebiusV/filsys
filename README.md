@@ -101,8 +101,8 @@ pkg-config drift across Linux families is caught too.
 ### Windows
 
 Install [WinFsp](https://winfsp.dev) 2.0 or later; to build, its "Developer"
-feature too.  In an MSYS2 UCRT64 shell (with `make`, `autoconf`, `automake`
-and `gcc`), or on Linux with `--host=x86_64-w64-mingw32`:
+feature too.  In an MSYS2 UCRT64 shell (with `make`, `autoconf`, `automake`,
+`pkgconf` and `gcc`), or on Linux with `--host=x86_64-w64-mingw32`:
 
     ./configure && make
 

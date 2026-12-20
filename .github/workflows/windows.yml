@@ -27,7 +27,7 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: make autoconf-wrapper automake-wrapper mingw-w64-ucrt-x86_64-gcc
+          install: make autoconf-wrapper automake-wrapper mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
       - name: Build
         shell: msys2 {0}
         run: |
