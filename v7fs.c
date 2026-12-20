@@ -823,6 +823,8 @@ static int probe_v8_bitmap_count_buf(filsys_edition_t *fmt, const filsys_io_t *i
                                  const char **why, uint8_t *blk)
 {
     uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
+    /* little-endian is the VAX's order, and its alignment */
+    const struct v8_sb_layout lo = v8_sb_layout(le ? 4 : fmt->desc.long_align);
     uint32_t nbits, count = 0;
     if (form == V8_FREEMAP_BIGMAP) {
         uint32_t bits_per_blk = (uint32_t)bsize * 8;
@@ -844,7 +846,7 @@ static int probe_v8_bitmap_count_buf(filsys_edition_t *fmt, const filsys_io_t *i
     } else {
         nbits = fsize - isize;
         for (uint32_t w = 0; w < (nbits + 31) / 32; w++) {
-            uint32_t word = g32(sb + V8_SB_BFREE + 4 * w);
+            uint32_t word = g32(sb + lo.longs + 4 * w);
             for (uint32_t bit = 0; bit < 32 && w * 32 + bit < nbits; bit++)
                 if (word & (1u << bit))
                     count++;
@@ -879,12 +881,14 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
     uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
     uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
     uint32_t (*g24)(const uint8_t *) = le ? bo_get24le : bo_get24be;
+    /* little-endian is the VAX's order, and its alignment */
+    const struct v8_sb_layout lo = v8_sb_layout(le ? 4 : fmt->desc.long_align);
 
-    uint16_t isz = g16(b + V8_SB_ISIZE);
+    uint16_t isz = g16(b + lo.isize);
     if (isz < 3)
         return 0;
-    uint32_t fsz = g32(b + V8_SB_FSIZE);
-    uint16_t ninode = g16(b + V8_SB_NINODE);
+    uint32_t fsz = g32(b + lo.fsize);
+    uint16_t ninode = g16(b + lo.ninode);
     if (ninode > V7_NICINOD)
         return 0;
     uint32_t inopb = (uint32_t)bsize / 64;
@@ -892,18 +896,18 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
     if (maxino == 0 || maxino > 65536)
         return 0;
     for (int i = 0; i < ninode; i++) {
-        uint16_t ino = g16(b + V8_SB_INODE + 2 * i);
+        uint16_t ino = g16(b + lo.inode + 2 * i);
         if (ino != 0 && ino > maxino)
             return 0;
     }
-    if (b[V8_SB_FMOD] > 1)
+    if (b[lo.fmod] > 1)
         return 0;
-    uint32_t tfree = g32(b + V8_SB_TFREE);
-    uint16_t tinode = g16(b + V8_SB_TINODE);
+    uint32_t tfree = g32(b + lo.tfree);
+    uint16_t tinode = g16(b + lo.tinode);
     if (tfree > fsz - isz || tinode > maxino)
         return 0;
     for (int i = 0; i < 14; i++) {
-        uint8_t c = b[V8_SB_FSMNT + i];
+        uint8_t c = b[lo.fsmnt + i];
         if (c != 0 && (c < 0x20 || c > 0x7e))
             return 0;
     }
@@ -938,23 +942,23 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
         return -1;
 
     int nicfree = (bsize == 8192) ? V8_NICFREE_LARGE : V8_NICFREE_SMALL;
-    uint16_t nfree = g16(b + V8_SB_NFREE);
+    uint16_t nfree = g16(b + lo.nfree);
     uint32_t s = 0;
     const char *why_list = NULL, *why_map = NULL;
     if (nfree <= nicfree) {
         int ok = 1;
         for (int i = 0; i < nfree; i++) {
-            uint32_t fb = g32(b + V8_SB_FREE + 4 * i);
+            uint32_t fb = g32(b + lo.longs + 4 * i);
             if (fb != 0 && (fb < isz || fb >= fsz)) { ok = 0; break; }
         }
-        if (ok && probe_walk_chain(fmt, io, g32(b + V8_SB_FREE), isz, fsz, base, bsize,
+        if (ok && probe_walk_chain(fmt, io, g32(b + lo.longs), isz, fsz, base, bsize,
                                    nicfree, 4, g16, g32, 4, &s, &why_list) == 0) {
             *form = V8_FREEMAP_LIST;
             *isize = isz; *fsize = fsz; *segs = s;
             return 1;
         }
     }
-    int fm = (b[V8_SB_FLAG] == 1 && bsize == 4096) ? V8_FREEMAP_BIGMAP : V8_FREEMAP_BITMAP;
+    int fm = (b[lo.flag] == 1 && bsize == 4096) ? V8_FREEMAP_BIGMAP : V8_FREEMAP_BITMAP;
     int cnt = probe_v8_bitmap_count(fmt, io, b, base, bsize, isz, fsz, le, fm, &why_map);
     if (cnt >= 0 && (uint32_t)cnt == tfree) {
         *form = fm;

@@ -125,6 +125,7 @@ typedef struct filsys_desc {
     uint16_t    nicfree;            /* free-block cache depth (50 / 64 / 100) */
     uint16_t    nicinod;            /* free-inode cache depth */
     uint8_t     pack4;              /* 4-byte-aligned superblock fields (32V) */
+    uint8_t     long_align;         /* V8 family: how its machine aligned a long */
     uint8_t     interleave;         /* Coherent s_m/s_n interleave */
     uint32_t    magic;              /* superblock magic word (0 = none) */
     int         magic_off;          /* byte offset of magic in the superblock */

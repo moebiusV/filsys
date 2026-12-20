@@ -5811,6 +5811,36 @@ static void test_mkfs_used_disk(void) {
     }
 }
 
+/* V9's superblock as V9's own mkfs wrote it on a Sun-3 disk: the 68000's
+ * 2-byte alignment of longs.  A round trip through filsys alone cannot catch a
+ * wrong layout, so the offsets are pinned here.  In VAX byte order (-o
+ * byteorder=le) the VAX's 4-byte offsets hold. */
+static void test_v9_layout(void) {
+    static char be[] = "be", le[] = "le";
+    const char *img = "test_matrix_v9layout.img";
+    for (int vax = 0; vax < 2; vax++) {
+        filsys_geom_t geom = { 8192, FILSYS_FREEMAP_LIST, vax ? le : be };
+        uint8_t sb[256];
+        memset(sb, 0, sizeof sb);
+        unlink(img);
+        int made = mkfs_image(FILSYS_V9, img, 1000, &geom) == 0;
+        int fd = made ? open(img, O_RDONLY) : -1;
+        int got = fd >= 0 && pread(fd, sb, sizeof sb, 8192) == (ssize_t)sizeof sb;
+        if (fd >= 0)
+            close(fd);
+        const uint8_t *fsize = sb + (vax ? 4 : 2);
+        const uint8_t *nfree = sb + (vax ? 248 : 244);
+        uint32_t blocks = vax ? (uint32_t)fsize[0] | (uint32_t)fsize[1] << 8
+                              : (uint32_t)fsize[2] << 8 | fsize[3];
+        unsigned cached = vax ? (unsigned)(nfree[0] | nfree[1] << 8)
+                              : (unsigned)(nfree[0] << 8 | nfree[1]);
+        ok(vax ? "v9 VAX order: s_fsize at 4, s_nfree at 248"
+               : "v9 Sun-3: s_fsize at 2, s_nfree at 244",
+           got && blocks == 1000 && cached > 0 && cached <= 946);
+        unlink(img);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -5825,6 +5855,7 @@ int main(void) {
     test_detect_devices();
     test_rename_over_dir_deferred();
     test_mkfs_used_disk();
+    test_v9_layout();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

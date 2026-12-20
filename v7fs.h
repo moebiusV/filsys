@@ -250,28 +250,6 @@ enum {
  * s_fname/s_fpack at the tail; the V8 family moves the free-list/bitmap into a
  * union at the *end* and adds s_fsmnt/s_lasti/s_nbehind. */
 enum {
-    V8_SB_ISIZE    = 0,     /* u16: first data block number (not a count) */
-    V8_SB_FSIZE    = 4,     /* u32: total blocks (4-byte aligned) */
-    V8_SB_NINODE   = 8,     /* u16: valid entries in s_inode */
-    V8_SB_INODE    = 10,    /* u16 x NICINOD */
-    V8_SB_FMOD     = 212,   /* u8: superblock-modified flag */
-    V8_SB_TIME     = 216,   /* u32 */
-    V8_SB_TFREE    = 220,   /* u32: total free blocks */
-    V8_SB_TINODE   = 224,   /* u16: total free inodes */
-    V8_SB_DINFO    = 226,   /* s_m @226, s_n @228 (V7 interleave / V10 cylsize+aspace) */
-    V8_SB_FSMNT    = 230,   /* 14-byte mount name */
-    V8_SB_LASTI    = 244,   /* u16: inode allocation rotor */
-    V8_SB_NBEHIND  = 246,   /* u16: est. free inodes below s_lasti */
-    V8_SB_UNION    = 248,   /* free-list or bitmap (below) */
-    /* free-list union arm (§5.9a): s_nfree is a 2-byte short here */
-    V8_SB_NFREE    = 248,
-    V8_SB_FREE     = 252,   /* u32 x NICFREE */
-    /* in-superblock bitmap arm (§5.9b) */
-    V8_SB_VALID    = 248,   /* u8: S_valid (1 on disk = valid) */
-    V8_SB_FLAG     = 249,   /* u8: S_flag (V10 only; padding in V8/V9) */
-    V8_SB_BFREE    = 252,   /* u32 x V8_BITMAP */
-    /* out-of-superblock bitmap arm (§5.9c, v10 only) */
-    V8_SB_BSIZE    = 252,   /* u32: bits per bitmap block */
     /* free-space forms (freemap descriptor field; = the public FILSYS_FREEMAP_*) */
     V8_FREEMAP_LIST   = FILSYS_FREEMAP_LIST,
     V8_FREEMAP_BITMAP = FILSYS_FREEMAP_BITMAP,
@@ -291,6 +269,61 @@ enum {
     V8_ISYNC         = 0001000,
     V8_IEXCL         = 0003000,
 };
+
+/* Byte offsets of struct filsys's members in the V8 family.  The structure is
+ * the same everywhere; where each member falls is the compiler's doing, and the
+ * two machines differ in how they align a long: 4 bytes on the VAX, 2 on the
+ * 68000 of V9's Sun-3 port.  So the offsets are computed from the members, in
+ * their order in <sys/filsys.h>, not written out per machine. */
+struct v8_sb_layout {
+    uint16_t isize;         /* u16: first data block number (not a count) */
+    uint16_t fsize;         /* long: total blocks */
+    uint16_t ninode;        /* u16: valid entries in s_inode */
+    uint16_t inode;         /* u16 x NICINOD */
+    uint16_t fmod;          /* char: superblock-modified flag */
+    uint16_t time;          /* long */
+    uint16_t tfree;         /* long: total free blocks */
+    uint16_t tinode;        /* u16: total free inodes */
+    uint16_t dinfo;         /* u16 x 2: s_m, s_n */
+    uint16_t fsmnt;         /* char x 14: mount name */
+    uint16_t lasti;         /* u16: inode allocation rotor */
+    uint16_t nbehind;       /* u16: est. free inodes below s_lasti */
+    /* the union at the end: a free list or a bitmap */
+    uint16_t nfree;         /* u16: the list's count */
+    uint16_t valid;         /* char: S_valid, the bitmap's */
+    uint16_t flag;          /* char: S_flag (V10; padding in V8/V9) */
+    uint16_t longs;         /* long array: s_free, or s_bfree / S_bsize */
+};
+
+/* The offset of the next member, `size` bytes aligned to `align`, moving
+ * *end past it. */
+static inline uint16_t v8_member(unsigned *end, unsigned size, unsigned align) {
+    unsigned at = (*end + align - 1) / align * align;
+    *end = at + size;
+    return (uint16_t)at;
+}
+
+static inline struct v8_sb_layout v8_sb_layout(unsigned long_align) {
+    struct v8_sb_layout l;
+    unsigned end = 0;
+    l.isize   = v8_member(&end, 2, 2);
+    l.fsize   = v8_member(&end, 4, long_align);
+    l.ninode  = v8_member(&end, 2, 2);
+    l.inode   = v8_member(&end, 2 * V7_NICINOD, 2);
+    l.fmod    = (uint16_t)(v8_member(&end, 4, 1) + 2);  /* flock ilock fmod ronly */
+    l.time    = v8_member(&end, 4, long_align);
+    l.tfree   = v8_member(&end, 4, long_align);
+    l.tinode  = v8_member(&end, 2, 2);
+    l.dinfo   = v8_member(&end, 4, 2);
+    l.fsmnt   = v8_member(&end, 14, 1);
+    l.lasti   = v8_member(&end, 2, 2);
+    l.nbehind = v8_member(&end, 2, 2);
+    l.nfree   = v8_member(&end, 2, long_align);         /* the union holds longs */
+    l.valid   = l.nfree;
+    l.flag    = (uint16_t)(l.nfree + 1);
+    l.longs   = v8_member(&end, 0, long_align);
+    return l;
+}
 
 /* Check that [off, off+n) lies within the opened image (fs->imgsize).  Returns 0,
  * or -EINVAL if the range runs past the end of the image (the subtraction form

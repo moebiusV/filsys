@@ -10,21 +10,22 @@
 
 /* Decode the rearranged V8-family superblock into the shared in-core fields. */
 int v8_sb_decode(filsys_edition_t *fs, const uint8_t *sb) {
+    const struct v8_sb_layout lo = v8_sb_layout(fs->desc.long_align);
     uint16_t (*get16)(const uint8_t *) = fs->desc.bo->get16;
     uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
-    fs->isize  = get16(sb + V8_SB_ISIZE);
-    fs->fsize  = get32(sb + V8_SB_FSIZE);
-    fs->fl.ninode = get16(sb + V8_SB_NINODE);
+    fs->isize  = get16(sb + lo.isize);
+    fs->fsize  = get32(sb + lo.fsize);
+    fs->fl.ninode = get16(sb + lo.ninode);
     for (int i = 0; i < V7_NICINOD; i++)
-        fs->fl.inode[i] = get16(sb + V8_SB_INODE + 2 * i);
-    fs->time   = get32(sb + V8_SB_TIME);
-    fs->fmod   = sb[V8_SB_FMOD];
-    fs->fl.tfree  = get32(sb + V8_SB_TFREE);
-    fs->fl.tinode = get16(sb + V8_SB_TINODE);
+        fs->fl.inode[i] = get16(sb + lo.inode + 2 * i);
+    fs->time   = get32(sb + lo.time);
+    fs->fmod   = sb[lo.fmod];
+    fs->fl.tfree  = get32(sb + lo.tfree);
+    fs->fl.tinode = get16(sb + lo.tinode);
     if (fs->desc.freemap == V8_FREEMAP_LIST) {
-        fs->fl.nfree = get16(sb + V8_SB_NFREE);
+        fs->fl.nfree = get16(sb + lo.nfree);
         for (int i = 0; i < fs->desc.nicfree; i++)
-            fs->fl.free[i] = get32(sb + V8_SB_FREE + 4 * i);
+            fs->fl.free[i] = get32(sb + lo.longs + 4 * i);
     } else {
         fs->fl.nfree = 0;   /* bitmap: no free-list cache */
     }
@@ -34,24 +35,25 @@ int v8_sb_decode(filsys_edition_t *fs, const uint8_t *sb) {
 }
 
 int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
+    const struct v8_sb_layout lo = v8_sb_layout(fs->desc.long_align);
     void (*put16)(uint8_t *, uint16_t) = fs->desc.bo->put16;
     void (*put32)(uint8_t *, uint32_t) = fs->desc.bo->put32;
-    put16(sb + V8_SB_ISIZE, fs->isize);
-    put32(sb + V8_SB_FSIZE, fs->fsize);
-    put16(sb + V8_SB_NINODE, fs->fl.ninode);
+    put16(sb + lo.isize, fs->isize);
+    put32(sb + lo.fsize, fs->fsize);
+    put16(sb + lo.ninode, fs->fl.ninode);
     for (int i = 0; i < V7_NICINOD; i++)
-        put16(sb + V8_SB_INODE + 2 * i, fs->fl.inode[i]);
-    put32(sb + V8_SB_TIME, (uint32_t)filsys_now());
-    sb[V8_SB_FMOD] = (uint8_t)(fs->fmod != 0);
-    put32(sb + V8_SB_TFREE, fs->fl.tfree);
-    put16(sb + V8_SB_TINODE, (uint16_t)fs->fl.tinode);
+        put16(sb + lo.inode + 2 * i, fs->fl.inode[i]);
+    put32(sb + lo.time, (uint32_t)filsys_now());
+    sb[lo.fmod] = (uint8_t)(fs->fmod != 0);
+    put32(sb + lo.tfree, fs->fl.tfree);
+    put16(sb + lo.tinode, (uint16_t)fs->fl.tinode);
     if (fs->desc.freemap == V8_FREEMAP_LIST) {
-        put16(sb + V8_SB_NFREE, fs->fl.nfree);
+        put16(sb + lo.nfree, fs->fl.nfree);
         for (int i = 0; i < fs->desc.nicfree; i++)
-            put32(sb + V8_SB_FREE + 4 * i, fs->fl.free[i]);
+            put32(sb + lo.longs + 4 * i, fs->fl.free[i]);
     } else if (fs->desc.freemap == V8_FREEMAP_BITMAP) {
         /* in-superblock bitmap: S_valid=1 and S_bfree[] from the in-core bits */
-        sb[V8_SB_VALID] = 1;
+        sb[lo.valid] = 1;
         for (uint32_t w = 0; w < V8_BITMAP; w++) {
             uint32_t word = 0;
             for (uint32_t b = 0; b < 32; b++) {
@@ -61,12 +63,12 @@ int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
                 if (fs->v8_bits[i >> 3] & (uint8_t)(1u << (i & 7)))
                     word |= (1u << b);
             }
-            put32(sb + V8_SB_BFREE + 4 * w, word);
+            put32(sb + lo.longs + 4 * w, word);
         }
     } else {   /* out-of-superblock bitmap (v10): S_flag=1, S_bsize=BSIZE*8 */
-        sb[V8_SB_VALID] = 1;
-        sb[V8_SB_FLAG] = 1;
-        put32(sb + V8_SB_BSIZE, fs->desc.bsize * 8);
+        sb[lo.valid] = 1;
+        sb[lo.flag] = 1;
+        put32(sb + lo.longs, fs->desc.bsize * 8);
     }
     return 0;
 }
@@ -99,8 +101,9 @@ static int v8_bitmap_load_buf(filsys_edition_t *fs, const uint8_t *sb, uint8_t *
     if (!fs->v8_bits)
         return -ENOMEM;
     if (fs->desc.freemap == V8_FREEMAP_BITMAP) {
+        const struct v8_sb_layout lo = v8_sb_layout(fs->desc.long_align);
         for (uint32_t w = 0; w < (fs->v8_nbits + 31) / 32; w++) {
-            uint32_t word = fs->desc.bo->get32(sb + V8_SB_BFREE + 4 * w);
+            uint32_t word = fs->desc.bo->get32(sb + lo.longs + 4 * w);
             for (uint32_t b = 0; b < 32 && w * 32 + b < fs->v8_nbits; b++)
                 if (word & (1u << b))
                     fs->v8_bits[(w * 32 + b) >> 3] |= (uint8_t)(1u << ((w * 32 + b) & 7));

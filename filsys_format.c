@@ -223,6 +223,7 @@ static const filsys_desc_t v8 = {
     .max_namlen = V7_DIRSIZ, .dirent_size = V7_DIRENTSZ,
     .freemap = V8_FREEMAP_LIST,
     .sb_decode = v8_sb_decode, .sb_encode = v8_sb_encode,
+    .long_align = 4,     /* the VAX */
     .ifmt = V7_IFMT, .ifdir = V7_IFDIR, .ifreg = V7_IFREG,
     .ifchr = V7_IFCHR, .ifblk = V7_IFBLK, .iflnk = V8_IFLNK,
 };
@@ -241,6 +242,7 @@ filsys_desc_t filsys_getformat(int edition) {
         filsys_desc_t f; memcpy(&f, &v8, sizeof f);
         f.name = "v9"; f.bsize = 8192; f.bo = &bo_be;
         f.nicfree = V8_NICFREE_LARGE; f.nindir = 8192 / 4;
+        f.long_align = 2;   /* the 68000 */
         f.to_posix_mode = v910_to_posix_mode;   /* ICONC/ICCTYP, not ISVTX */
         return f;
     }
@@ -412,6 +414,9 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
             if (errmsg) *errmsg = msgbuf;
             return -EINVAL;
         }
+        /* V9 in the VAX's byte order has the VAX's alignment too */
+        if (ed == FILSYS_V9)
+            fmt->long_align = fmt->bo == &bo_be ? 2 : 4;
     }
 
     fmt->bsize = bs;

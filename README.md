@@ -348,7 +348,9 @@ command line rather than read from disk:
   4 KB free list cannot exist, and those combinations are rejected.
 - **v9** is the **Sun-3** port: 8 KB blocks fixed, **big-endian**, and the
   free-list/bitmap choice is the one place block size does not settle it (both
-  are legal at 8 KB), so `-o freemap=` may be needed.
+  are legal at 8 KB), so `-o freemap=` may be needed.  Its superblock keeps
+  the 68000's alignment, longs on 2-byte boundaries: `s_fsize` is at byte 2,
+  not the VAX's 4.  With `-o byteorder=le` the VAX layout is used.
 - **v10** adds the **out-of-superblock** bitmap: when a 4 KB bitmap volume is
   too large for the 961-longword in-superblock map (data area > 30752 blocks),
   the bitmap lives in trailing blocks (`-o bitmap=blocks`).  v8 and v9 cannot
@@ -833,16 +835,21 @@ create/write/delete path for every edition is additionally run by
 | System III | `sysIII_vax_root.img` | yes | — | synthetic | — | — |
 | Coherent | `disk1..4.4.10.dd` (PUPS base floppies) | yes | — | — | — | — |
 | V8 | built by V8 itself from the TUHS tape (SIMH VAX-11/780) | yes | yes | yes | — | — |
-| V9 / V10 | no original media survive | — | — | synthetic images only | — | — |
+| V9 | disk made by V9's own `mkfs` (Sun-3) | read | `findfs`, `fsck`, `extract` | counts match V9's `fsck` | — | — |
+| V10 | no original media survive | — | — | synthetic images only | — | — |
 
 On-disk verification dumped the raw 32-byte inode blocks after `chmod`/`chown`
 and confirmed the mode, uid/gid and size fields landed correctly, and that
 delete freed the inode and data block (free counts restored, `errors=0`).
 
-No original V8, V9 or V10 disk is known to survive.  V8 is tested on a disk
+No original V8, V9 or V10 disk is known to survive.  V9 is tested on a disk
+made by building V9's `mkfs` from the Sun-3 distribution under SunOS 4.1.1 on
+the TME emulator: the used, free and inode counts of both filesystems match
+V9's own `fsck`, and the extracted files match the distribution's.  V9 has not
+yet read a disk that filsys wrote.  V8 is tested on a disk
 that V8 wrote: installed from the Unix Heritage Society's tape on SIMH's
 VAX-11/780 with <https://github.com/timnewsham/myv8>, converted and checked
-by V8's own `fsck`.  V9 and V10 are implemented from their kernel and `mkfs`
+by V8's own `fsck`.  V10 is implemented from its kernel and `mkfs`
 sources, and `test_matrix` round-trips mkfs, write, read, truncate and fsck on
 synthetic images in every geometry (1K free list, 4K bitmap, the V10
 tail-blocks bitmap, and V9's 8K big-endian forms).
