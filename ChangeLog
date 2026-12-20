@@ -5,6 +5,9 @@
 	* configure.ac: refuse an unknown --with-fuse value.
 	* README.md, NEWS: macOS mounts and passes test.sh.
 	* INSTALL: the steps macOS needs before it will mount.
+	* filsys.c (filsys_geom_fill, probe_geom), fsck.filsys.c: an explicit
+	V8-family edition keeps the geometry found on the volume.
+	* test_matrix.c (test_explicit_edition_geom): pin it.
 	* v7fs.h (v8_sb_layout), alloc_v8bitmap.c, v7fs.c, filsys_format.c,
 	filsys_common.h: V9 big-endian has the Sun-3 superblock layout.
 	* test_matrix.c (test_v9_layout): pin it.

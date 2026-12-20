@@ -401,6 +401,7 @@ int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb);
 /* Apply the V8-family `-o` geometry overrides (blocksize/freemap/byteorder) to a
  * descriptor, enforcing the one-bit-selects-both rule the kernels honour.  ed is
  * the FILSYS_* selector.  Returns 0, or -EINVAL with *errmsg set. */
+void filsys_geom_fill(filsys_geom_t *g, const filsys_geom_t *found);
 int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
                       const char **errmsg);
 

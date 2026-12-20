@@ -441,6 +441,14 @@ fields already fall on 4-byte boundaries), so only
 and
 .I fblk
 differ in layout; every other structure differs from V7 only in byte order.
+.PP
+V8, V9 and V10 keep one superblock structure, and each machine's compiler
+laid it out.
+The VAX aligns a long on 4 bytes, so
+.I s_fsize
+is at byte 4; V9's Sun-3 aligns it on 2 bytes, so there
+.I s_fsize
+is at byte 2 and the free list or bitmap union begins at byte 244, not 248.
 .SS Coherent
 The Mark Williams Coherent filesystem is V7 with four changes, none of which
 touches the inode or directory entry (they are byte-identical to V7).  The

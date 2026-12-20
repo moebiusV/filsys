@@ -9,6 +9,9 @@ filsys 4.3.0 (unreleased)
 - Fixed: V9 disks written on a Sun-3 were not recognized: their superblock
   has the 68000's 2-byte alignment, not the VAX's.  Images that earlier
   releases made with -v v9 use the wrong layout and must be made again.
+- Fixed: naming a V8, V9 or V10 edition with -v lost the block size,
+  free-space form and byte order found on the disk, so fsck, mount and
+  extract assumed the defaults.
 - Fixed: fsck and mkfs -o counted filesystem blocks, not the documented
   512-byte blocks, on editions with larger blocks.
 - Fixed: configure accepted an unknown --with-fuse value.

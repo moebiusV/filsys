@@ -274,6 +274,13 @@ int fsck_filsys(const char *prog, int argc, char **argv)
                 if (drc != 0)
                     fprintf(stderr, "fsck.filsys: warning: %s: %s\n", path,
                             why ? why : "no filesystem recognised");
+                else if (det.edition == edition) {
+                    det_geom.blocksize = det.blocksize;
+                    det_geom.freemap = det.freemap;
+                    det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;
+                    have_det_geom = (edition == FILSYS_V8 || edition == FILSYS_V9 ||
+                                     edition == FILSYS_V10);
+                }
             }
             close(dfd);
         }
@@ -426,6 +433,12 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         if (parse_geom(geom_spec, &geom, &errmsg)) {
             fprintf(stderr, "fsck.filsys: %s\n", errmsg ? errmsg : "bad geometry");
             return 2;
+        }
+        if (have_det_geom) {
+            filsys_geom_t mine = geom;
+            filsys_geom_fill(&geom, &det_geom);
+            if (!mine.byteorder && geom.byteorder)
+                geom.byteorder = strdup(geom.byteorder);    /* freed below */
         }
         int gerr = filsys_apply_geom(&fs.desc, edition, &geom, &errmsg);
         free(geom.byteorder);

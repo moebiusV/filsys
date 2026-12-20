@@ -5815,6 +5815,8 @@ static void test_mkfs_used_disk(void) {
  * 2-byte alignment of longs.  A round trip through filsys alone cannot catch a
  * wrong layout, so the offsets are pinned here.  In VAX byte order (-o
  * byteorder=le) the VAX's 4-byte offsets hold. */
+static void test_explicit_edition_geom(void);
+
 static void test_v9_layout(void) {
     static char be[] = "be", le[] = "le";
     const char *img = "test_matrix_v9layout.img";
@@ -5841,6 +5843,30 @@ static void test_v9_layout(void) {
     }
 }
 
+/* Naming the edition must not lose the geometry that detection would find. */
+static void test_explicit_edition_geom(void) {
+    static char be[] = "be", le[] = "le";
+    static const int eds[] = { FILSYS_V8, FILSYS_V9, FILSYS_V9, FILSYS_V9, FILSYS_V10 };
+    const filsys_geom_t geoms[] = {
+        { 4096, FILSYS_FREEMAP_BITMAP, le }, { 8192, FILSYS_FREEMAP_BITMAP, be },
+        { 8192, FILSYS_FREEMAP_LIST, le },   { 8192, FILSYS_FREEMAP_BITMAP, le },
+        { 4096, FILSYS_FREEMAP_BITMAP, le },
+    };
+    const char *img = "test_matrix_geom.img";
+    for (size_t i = 0; i < sizeof eds / sizeof eds[0]; i++) {
+        char what[96];
+        snprintf(what, sizeof what, "explicit edition %d, geometry %zu: clean", eds[i], i);
+        unlink(img);
+        filsys_t *fs = NULL;
+        ok(what, mkfs_image(eds[i], img, 2000, &geoms[i]) == 0 &&
+                 filsys_open(&fs, eds[i], img, 1, 0, 0, 0, NULL) == 0 &&
+                 filsys_check(fs) == 0);
+        if (fs)
+            filsys_close(fs);
+        unlink(img);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -5856,6 +5882,7 @@ int main(void) {
     test_rename_over_dir_deferred();
     test_mkfs_used_disk();
     test_v9_layout();
+    test_explicit_edition_geom();
 
     int phase = g_only && g_only[0];
     int want_fast  = !phase;

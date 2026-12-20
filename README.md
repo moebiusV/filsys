@@ -350,7 +350,8 @@ command line rather than read from disk:
   free-list/bitmap choice is the one place block size does not settle it (both
   are legal at 8 KB), so `-o freemap=` may be needed.  Its superblock keeps
   the 68000's alignment, longs on 2-byte boundaries: `s_fsize` is at byte 2,
-  not the VAX's 4.  With `-o byteorder=le` the VAX layout is used.
+  not the VAX's 4.  With `-o byteorder=le`
+  (`-g byteorder=le` for the disk tools) the VAX layout is used.
 - **v10** adds the **out-of-superblock** bitmap: when a 4 KB bitmap volume is
   too large for the 961-longword in-superblock map (data area > 30752 blocks),
   the bitmap lives in trailing blocks (`-o bitmap=blocks`).  v8 and v9 cannot
