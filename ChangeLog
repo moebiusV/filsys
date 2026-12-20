@@ -1,5 +1,7 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* README.md, INSTALL, NEWS: macOS 26.7 mounts and passes test.sh.
+
 	* test.sh: wait for the first mount, which may have to load the FUSE
 	driver, instead of two seconds.
 	* fetch.sh: do not stop where there is no apt-get.

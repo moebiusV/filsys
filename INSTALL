@@ -5,8 +5,8 @@ filsys on macOS
 ===============
 
 Mounting needs macFUSE, whose system extension macOS will not load until it
-has been approved.  These steps were carried out on macOS 14.8 (Sonoma) and
-15.8 (Sequoia), Intel, with macFUSE 5.5.0.  The tools that do not mount
+has been approved.  These steps were carried out on macOS 14.8 (Sonoma),
+15.8 (Sequoia) and 26.7 (Tahoe), Intel, with macFUSE 5.5.0.  The tools that do not mount
 (mkfs, fsck, extract and the rest) need only step 1.
 
   1. Install the compiler and make:
