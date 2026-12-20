@@ -3,7 +3,8 @@
 Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moebiusV/filsys](https://github.com/moebiusV/filsys) | `git clone https://github.com/moebiusV/filsys`
 
 Mount a **Research Unix** filesystem image — the PDP-7 through Tenth Edition,
-plus 32V, Coherent, early Xenix, 2.9/2.11BSD and System III/V — as a FUSE
+plus 32V, Coherent, early Xenix, 2.9/2.11BSD, and System III/V, the AT&T 3B2
+and the UNIX PC (3B1, 7300) among its machines — as a FUSE
 filesystem on Linux, macOS, the BSDs, or illumos, so files can be copied
 on and off the disk for use with a simulator (SIMH `pdp11`/`vax780`).  Linux's
 own `sysv`/`v7` kernel driver was removed in 6.15 (2025) and never handled the
@@ -34,6 +35,9 @@ mount.filsys -v coherent coh.dsk mnt     # Coherent format (Mark Williams Co., V
 mount.filsys -v xenix xenix.dsk mnt      # early V7-derived Xenix (little-endian, 1 KB blocks)
 mount.filsys -v bsd29 bsd29.dsk mnt      # 2.9BSD format (V7 inode, 1 KB blocks)
 mount.filsys -v bsd211 bsd211.dsk mnt    # 2.11BSD format (32-bit inode, variable dirs)
+mount.filsys -v sysiii sys3.dsk mnt      # System III (little-endian unless -o arch= says)
+mount.filsys -v sysvr2 3b1.hd mnt        # System V Release 2: a UNIX PC / 3B1 disk, by its label
+mount.filsys -v sysvr4 sys5.dsk mnt      # System V Release 4
 mount.filsys -v v8 v8.dsk mnt            # Eighth Edition (1 KB free list, or 4 KB bitmap)
 mount.filsys -v v9 v9.dsk mnt            # Ninth Edition (8 KB blocks, big-endian Sun-3)
 mount.filsys -v v10 v10.dsk mnt          # Tenth Edition (1 KB free list, or 4 KB bitmap)
@@ -253,7 +257,7 @@ order, so `arch` matters for the System V editions (`sysiii`, `sysvr2`,
 ran on many CPUs and left byte order to the architecture.  Recognised names:
 
 - little-endian: `vax`, `x86`, `386`, `i386`, `ns32k`, `ns32000`, `i860`, `clipper`
-- big-endian: `3b2`, `3b20`, `we32000`, `68k`, `m68k`, `68000`, `sparc`, `mips`, `parisc`, `hppa`, `powerpc`, `ppc`
+- big-endian: `3b2`, `3b20`, `we32000`, `68k`, `m68k`, `68000`, `68010`, `3b1`, `unixpc`, `7300`, `sparc`, `mips`, `parisc`, `hppa`, `powerpc`, `ppc`
 - PDP-11 middle-endian: `pdp11`
 
 ### Disk labels
