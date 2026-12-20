@@ -171,8 +171,8 @@ enum {
 /* V6 stores the NUMBER of i-list blocks in s_isize (unlike V7, which stores
  * the first data block).  The i-list occupies blocks 2..s_isize+1, so the
  * first data block is s_isize+2 and the inode count is s_isize*16. */
-static inline uint32_t v6_data_start(uint32_t isize) { return isize + 2; }
-static inline uint32_t v6_maxino(uint32_t isize) { return (uint32_t)isize * V6_INOPB; }
+static inline filsys_bno_t v6_data_start(filsys_bno_t isize) { return isize + 2; }
+static inline uint32_t v6_maxino(filsys_bno_t isize) { return (uint32_t)isize * V6_INOPB; }
 
 /* itod / itoo: inode number -> block and offset (16 inodes per block). */
 static inline uint32_t v6_itod(uint32_t ino) { return (ino + 31) >> 4; }
@@ -408,8 +408,8 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
 
 /* ---- block / inode io -------------------------------------------------- */
 
-int v7fs_read_block(filsys_edition_t *fs, uint32_t bno, uint8_t *buf);
-int v7fs_write_block(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf);
+int v7fs_read_block(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf);
+int v7fs_write_block(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf);
 
 /* Block-size-dependent quantities: the logical block size is fs->bsize, not the
  * compile-time V7_BSIZE.  The per-indirect-block entry count lives in
@@ -424,7 +424,7 @@ static inline uint32_t v7_itoo(const filsys_edition_t *fs, uint32_t ino) { retur
 /* First data block and last inode: V6's s_isize counts i-list blocks (data
  * starts at isize+2, max inode = isize * inodes/block); V7's s_isize is itself
  * the first data block (max inode = (isize-2) * inodes/block). */
-static inline uint32_t v7_data_first(const filsys_edition_t *fs) {
+static inline filsys_bno_t v7_data_first(const filsys_edition_t *fs) {
     return fs->isize + (fs->desc.isize_count ? 2u : 0u);
 }
 /* V7 and 32V: 512-byte blocks, a free list, and no magic, s_dinfo or Coherent
@@ -473,7 +473,7 @@ static inline int v7_chain_free_off(const filsys_edition_t *fs) {
 /* The default indirect-entry codec: 2-byte LE (V6/V1) or 4-byte in the
  * descriptor's byte order (V7/2.11BSD), indexed by entry.  PDP-7 overrides the
  * descriptor's ind_get/ind_put with its 18-bit-word codec. */
-static inline uint32_t v7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
+static inline filsys_bno_t v7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
     return fs->desc.daddr_wid == 2 ? (uint32_t)bo_get16le(buf + 2 * i) : fs->desc.bo->get32(buf + 4 * i);
 }
 static inline void v7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v) {
@@ -515,16 +515,16 @@ int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip);
 /* ---- allocation -------------------------------------------------------- */
 
 /* Allocate a free data block into *bno (0 = absent/sparse). */
-int v7fs_balloc(filsys_edition_t *fs, uint32_t *bno);
-int v7fs_bfree(filsys_edition_t *fs, uint32_t bno);
+int v7fs_balloc(filsys_edition_t *fs, filsys_bno_t *bno);
+int v7fs_bfree(filsys_edition_t *fs, filsys_bno_t bno);
 /* Allocate a free inode into *ino. */
 int v7fs_ialloc(filsys_edition_t *fs, uint32_t *ino);
 void v7fs_ifree(filsys_edition_t *fs, uint32_t ino);
 
 /* V8-family bitmap allocator (alloc_v8bitmap.c): the block side of V8/V9/V10
  * free space, behind v8_bitmap_alloc_ops. */
-int  v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno);
-int v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno);
+int  v8_bitmap_balloc(filsys_edition_t *fs, filsys_bno_t *bno);
+int v8_bitmap_bfree(filsys_edition_t *fs, filsys_bno_t bno);
 int  v8_bitmap_sync(filsys_edition_t *fs);
 
 /* ---- file / directory data --------------------------------------------- */
@@ -572,24 +572,24 @@ int bsd211_check(filsys_edition_t *fs, v7_check_t *rep, int mode);
 int v6_check(filsys_edition_t *fs, v7_check_t *rep, int mode);
 
 /* Free-list check helpers (alloc_freelist.c): rebuild / walk / count. */
-uint32_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx);
+filsys_bno_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx);
 void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep);
-void v7_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino);
-void v6_count_free(filsys_edition_t *fs, uint32_t *nblk, uint32_t *nino);
+void v7_count_free(filsys_edition_t *fs, filsys_bno_t *nblk, uint32_t *nino);
+void v6_count_free(filsys_edition_t *fs, filsys_bno_t *nblk, uint32_t *nino);
 /* V6 inode codec (32-byte inodes, ILARG layout); v6_write_inode stays private
  * to v7fs.c's ops table, but the count-free scan needs v6_read_inode. */
 int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip);
 /* V8-family bitmap check helpers (alloc_v8bitmap.c). */
-uint32_t v8_makefree_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx);
+filsys_bno_t v8_makefree_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx);
 void v8_walk_free_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep);
 
 /* ---- shared block-map walk + truncate (blocktree.c) ---------------------- */
 
 /* Mark one data block as accounted-for (0 = first, 1 = bad, 2 = duplicate). */
-int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t bno);
+int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno);
 /* Mark an indirect block and everything beneath it (level 0 = single, 1 =
  * double, 2 = triple); a duplicate indirect block is not chased. */
-void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t blk, int level);
+void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t blk, int level);
 /* Mark every block referenced by an inode. */
 void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t ino,
                         filsys_chkctx_t *cx);
@@ -606,15 +606,15 @@ void filsys_blklist_discard(filsys_blklist_t *b);                        /* free
 /* Collect every block of an inode (truncate to length 0) into *b. */
 int filsys_itrunc(filsys_edition_t *fs, filsys_inode_t *ip, filsys_blklist_t *b);
 /* Collect blocks [first_blk, ...) only; first_blk == 0 == filsys_itrunc. */
-int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t first_blk,
+int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first_blk,
                        filsys_blklist_t *b);
 
 /* Map a logical block number to a physical block, allocating on create.  The
  * one bmap for every edition: the slot topology comes from filsys_slot_level,
  * the indirect-entry width from ind_get/ind_put, and allocation from
  * fs->alloc->balloc. */
-int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lbn, int create,
-                uint32_t *bno);
+int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
+                filsys_bno_t *bno);
 
 /* Count the allocated data + indirect blocks of an inode (the shared
  * allocated_blocks op, for st_blocks): direct slots count 1 each, indirect slots
@@ -633,7 +633,7 @@ int filsys_resolve_dups(filsys_edition_t *fs);
  * not read) into the bad-block inode; free ones are taken and the free list
  * rebuilt, ones owned by a file or in the metadata are reported.  dry: say
  * what would be done.  0, or -1 when some could not be taken, or -errno. */
-int filsys_add_badblocks(filsys_edition_t *fs, const uint32_t *bad, uint32_t nbad,
+int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t nbad,
                          int scan, int dry, filsys_check_t *rep);
 
 #endif /* V7FS_H */

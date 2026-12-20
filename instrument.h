@@ -24,7 +24,7 @@
 /* Reset the ownership table (nblk data blocks) and the trace, then return the
  * number of blocks the table can track.  Call once per test scenario, after
  * the image is opened, so the table reflects only the mutations that follow. */
-void filsys_instr_reset(uint32_t nblk);
+void filsys_instr_reset(filsys_bno_t nblk);
 
 /* Allocator transitions.  A block is free (0), allocated-but-unassigned
  * (INO_ALLOC), or owned by an inode.  balloc asserts free and marks allocated;
@@ -36,10 +36,10 @@ void filsys_instr_reset(uint32_t nblk);
  * free time is the aliasing (class D) the table exists to catch.  A violation
  * is printed with the trace and counted, never fatal, so a test can inspect
  * filsys_instr_violations() afterward. */
-void filsys_instr_balloc(uint32_t bno);
-void filsys_instr_bfree(uint32_t bno);
-void filsys_instr_assign(uint32_t ino, uint32_t lbn, uint32_t bno, int kind);
-void filsys_instr_release(uint32_t bno);
+void filsys_instr_balloc(filsys_bno_t bno);
+void filsys_instr_bfree(filsys_bno_t bno);
+void filsys_instr_assign(uint32_t ino, filsys_bno_t lbn, filsys_bno_t bno, int kind);
+void filsys_instr_release(filsys_bno_t bno);
 
 /* Mutation trace (sequence-numbered, dumped on a violation). */
 void filsys_instr_ialloc(uint32_t ino);
@@ -57,13 +57,13 @@ int filsys_instr_violations(void);
 
 #else /* !FILSYS_INSTRUMENT */
 
-static inline void filsys_instr_reset(uint32_t nblk) { (void)nblk; }
-static inline void filsys_instr_balloc(uint32_t bno) { (void)bno; }
-static inline void filsys_instr_bfree(uint32_t bno) { (void)bno; }
-static inline void filsys_instr_assign(uint32_t ino, uint32_t lbn, uint32_t bno, int kind) {
+static inline void filsys_instr_reset(filsys_bno_t nblk) { (void)nblk; }
+static inline void filsys_instr_balloc(filsys_bno_t bno) { (void)bno; }
+static inline void filsys_instr_bfree(filsys_bno_t bno) { (void)bno; }
+static inline void filsys_instr_assign(uint32_t ino, filsys_bno_t lbn, filsys_bno_t bno, int kind) {
     (void)ino; (void)lbn; (void)bno; (void)kind;
 }
-static inline void filsys_instr_release(uint32_t bno) { (void)bno; }
+static inline void filsys_instr_release(filsys_bno_t bno) { (void)bno; }
 static inline void filsys_instr_ialloc(uint32_t ino) { (void)ino; }
 static inline void filsys_instr_ifree(uint32_t ino) { (void)ino; }
 static inline void filsys_instr_dir_add(uint32_t parent, const char *name, uint32_t ino) {

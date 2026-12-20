@@ -73,7 +73,7 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
     memcpy(fs->bm.inodemap, sb + inodemap_off, fs->bm.inodemap_bytes);
 
     /* Seed the free-space totals for statfs. */
-    for (uint32_t b = v1_data_start(fs->maxino); b < fs->fsize; b++)
+    for (filsys_bno_t b = v1_data_start(fs->maxino); b < fs->fsize; b++)
         if (fs->bm.freemap[b >> 3] & (1u << (b & 7)))
             fs->bm.tfree++;
     for (uint32_t i = V1_ROOTINO; i <= fs->maxino; i++) {
@@ -106,14 +106,14 @@ int v1fs_sync(v1fs_t *fs) {
 
 /* ---- block io ---------------------------------------------------------- */
 
-int v1fs_read_block(v1fs_t *fs, uint32_t bno, uint8_t *buf) {
+int v1fs_read_block(v1fs_t *fs, filsys_bno_t bno, uint8_t *buf) {
     uint64_t off = fs->base + (uint64_t)bno * V1_BSIZE;
     if (filsys_check_range(fs, off, V1_BSIZE))
         return -EINVAL;
     return fs->io->read(fs, buf, V1_BSIZE, (off_t)off);
 }
 
-int v1fs_write_block(v1fs_t *fs, uint32_t bno, const uint8_t *buf) {
+int v1fs_write_block(v1fs_t *fs, filsys_bno_t bno, const uint8_t *buf) {
     if (fs->readonly)
         return -EROFS;
     uint64_t off = fs->base + (uint64_t)bno * V1_BSIZE;
@@ -145,7 +145,7 @@ static int super_write(v1fs_t *fs) {
 int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip) {
     if (ino == 0 || ino > fs->maxino)
         return -EINVAL;
-    uint32_t bno = v1_itod(ino);
+    filsys_bno_t bno = v1_itod(ino);
     uint32_t off = v1_itoo(ino);
     uint8_t raw[V1_BSIZE];
     if (v1fs_read_block(fs, bno, raw))
@@ -180,7 +180,7 @@ int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
         if (rc)
             return rc;
     }
-    uint32_t bno = v1_itod(ino);
+    filsys_bno_t bno = v1_itod(ino);
     uint32_t off = v1_itoo(ino);
     uint8_t raw[V1_BSIZE];
     if (v1fs_read_block(fs, bno, raw))
@@ -199,8 +199,8 @@ int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
 
 /* ---- allocation (bitmap) ------------------------------------------------ */
 
-int v1fs_balloc(v1fs_t *fs, uint32_t *bno) {
-    for (uint32_t b = v1_data_start(fs->maxino); b < fs->fsize; b++) {
+int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno) {
+    for (filsys_bno_t b = v1_data_start(fs->maxino); b < fs->fsize; b++) {
         if (fs->bm.freemap[b >> 3] & (1u << (b & 7))) {          /* 1 = free */
             fs->bm.freemap[b >> 3] &= (uint8_t)~(1u << (b & 7)); /* mark used */
             if (fs->bm.tfree) fs->bm.tfree--;
@@ -218,7 +218,7 @@ int v1fs_balloc(v1fs_t *fs, uint32_t *bno) {
     return -ENOSPC;
 }
 
-int v1fs_bfree(v1fs_t *fs, uint32_t bno) {
+int v1fs_bfree(v1fs_t *fs, filsys_bno_t bno) {
     if (bno < v1_data_start(fs->maxino) || bno >= fs->fsize)
         return 0;
     fs->bm.freemap[bno >> 3] |= (uint8_t)(1u << (bno & 7));
@@ -253,14 +253,14 @@ void v1fs_ifree(v1fs_t *fs, uint32_t ino) {
 
 /* Rebuild the free-block map from the usage bitmap (icheck -s).  Only the
  * data area can be free; the superblock, i-list and device slots stay used. */
-static uint32_t v1fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
+static filsys_bno_t v1fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
 {
     v1fs_t *f = fs;
-    uint32_t dstart = v1_data_start(f->maxino);
+    filsys_bno_t dstart = v1_data_start(f->maxino);
     uint32_t nfree = 0;
     memset(f->bm.freemap, 0, f->bm.freemap_bytes);
-    for (uint32_t b = dstart; b < f->fsize; b++) {
-        uint32_t off = b - dstart;
+    for (filsys_bno_t b = dstart; b < f->fsize; b++) {
+        filsys_bno_t off = b - dstart;
         if (!(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))) {
             f->bm.freemap[b >> 3] |= (uint8_t)(1u << (b & 7));
             nfree++;
@@ -286,22 +286,22 @@ static uint8_t v1_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode)
 }
 
 static uint32_t v1_chk_maxino(filsys_edition_t *fs)     { return ((v1fs_t *)fs)->maxino; }
-static uint32_t v1_chk_data_start(filsys_edition_t *fs) { v1fs_t *f = fs; return v1_data_start(f->maxino); }
-static uint32_t v1_chk_data_end(filsys_edition_t *fs)   { return ((v1fs_t *)fs)->fsize; }
+static filsys_bno_t v1_chk_data_start(filsys_edition_t *fs) { v1fs_t *f = fs; return v1_data_start(f->maxino); }
+static filsys_bno_t v1_chk_data_end(filsys_edition_t *fs)   { return ((v1fs_t *)fs)->fsize; }
 /* V1's allocator is a bitmap: a block is free iff its freemap bit is set. */
 static void v1_chk_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep)
 {
     v1fs_t *f = fs;
-    uint32_t dstart = v1_data_start(f->maxino);
-    for (uint32_t b = dstart; b < f->fsize; b++) {
+    filsys_bno_t dstart = v1_data_start(f->maxino);
+    for (filsys_bno_t b = dstart; b < f->fsize; b++) {
         int fre = f->bm.freemap[b >> 3] & (uint8_t)(1u << (b & 7));
         if (!fre)
             continue;
         rep->free_blocks++;
-        uint32_t off = b - dstart;
+        filsys_bno_t off = b - dstart;
         uint8_t m = (uint8_t)(1u << (off & 7));
         if (cx->bmap[off >> 3] & m) {
-            printf("block %u used and free\n", b);
+            printf("block %llu used and free\n", b);
             cx->dup_blocks++;
             rep->errors++;
         } else {

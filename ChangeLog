@@ -1,5 +1,14 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h (filsys_bno_t, FILSYS_NADDR): new; inode
+	addresses are 15 slots of 64 bits.
+	* alloc_freelist.c, alloc_v8bitmap.c, blocktree.c, check.c,
+	filsys.c, v1fs.c, v7fs.c, pdp7fs.c, filsys_mkfs.c and headers:
+	block numbers and counts are filsys_bno_t; free-block caches are
+	sized to match.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	Release 4.3.0.
 	* configure.ac, NEWS, ROADMAP.md, README.md, man pages,
 	packaging/*: 4.3.0.

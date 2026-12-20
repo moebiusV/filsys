@@ -9,8 +9,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "filsys_engine.h"
+
 struct badblocks_list {
-    uint32_t *block;     /* the numbers, in the order of the file */
+    filsys_bno_t *block;     /* the numbers, in the order of the file */
     size_t    n, cap;
 };
 

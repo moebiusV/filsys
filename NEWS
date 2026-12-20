@@ -1,3 +1,10 @@
+filsys 4.4.0 (unreleased)
+=========================
+
+- filsys_engine.h: block numbers are filsys_bno_t, 64 bits, and
+  filsys_inode_t has 15 address slots (FILSYS_NADDR), in preparation for
+  the BSD Fast File System.  Code using the engine must be recompiled.
+
 filsys 4.3.0 (2026-12-20)
 =========================
 

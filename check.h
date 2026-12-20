@@ -13,10 +13,10 @@
 
 /* Unified fsck report: v7_check_t / v1_check_t / p7_check_t merged. */
 typedef struct {
-    uint32_t free_blocks;    /* free blocks found by walking the allocator */
-    uint32_t used_blocks;    /* data blocks referenced by inodes */
-    uint32_t missing_blocks; /* blocks in the data area referenced by neither */
-    uint32_t dup_blocks;     /* blocks referenced twice, or used + free */
+    filsys_bno_t free_blocks;    /* free blocks found by walking the allocator */
+    filsys_bno_t used_blocks;    /* data blocks referenced by inodes */
+    filsys_bno_t missing_blocks; /* blocks in the data area referenced by neither */
+    filsys_bno_t dup_blocks;     /* blocks referenced twice, or used + free */
     uint32_t inodes;         /* total inode slots */
     uint32_t used_inodes;    /* inodes with a non-zero mode */
     uint32_t orphaned;       /* allocated non-directory inodes with no dir entry */
@@ -62,8 +62,8 @@ static inline filsys_fail_class_t filsys_classify(const filsys_check_t *rep) {
  * function-pointer cast, which UBSan flags). */
 struct filsys_edition;
 typedef struct {
-    int  (*balloc)(struct filsys_edition *fs, uint32_t *bno);
-    int (*bfree)(struct filsys_edition *fs, uint32_t bno);
+    int  (*balloc)(struct filsys_edition *fs, filsys_bno_t *bno);
+    int (*bfree)(struct filsys_edition *fs, filsys_bno_t bno);
     int  (*ialloc)(struct filsys_edition *fs, uint32_t *ino);
     void (*ifree)(struct filsys_edition *fs, uint32_t ino);
     int  (*sync)(struct filsys_edition *fs);          /* flush the allocator state */
@@ -75,7 +75,7 @@ typedef struct {
     uint16_t   inodemap_bytes;
     uint8_t   *freemap;        /* in-core free-block bitmap (bit=1 free) */
     uint8_t   *inodemap;       /* in-core inode bitmap (bit=0 free, inode 41+) */
-    uint32_t   tfree;          /* total free blocks */
+    filsys_bno_t   tfree;          /* total free blocks */
     uint32_t   tinode;         /* total free inodes */
 } bitmap_state;
 
@@ -85,10 +85,10 @@ typedef struct {
 typedef struct {
     uint8_t  *bmap;          /* bit i = data block (data_start + i) */
     uint32_t *owner;         /* owner[i] = first inode to claim data block i */
-    uint32_t  nblk;          /* data blocks (data_end - data_start) */
-    uint32_t  used_blocks;
-    uint32_t  dup_blocks;
-    uint32_t  bad_blocks;    /* out-of-range block references */
+    filsys_bno_t  nblk;          /* data blocks (data_end - data_start) */
+    filsys_bno_t  used_blocks;
+    filsys_bno_t  dup_blocks;
+    filsys_bno_t  bad_blocks;    /* out-of-range block references */
     uint32_t  errors;
     uint32_t  ino;           /* current inode, for messages */
 } filsys_chkctx_t;

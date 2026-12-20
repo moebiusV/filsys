@@ -104,7 +104,7 @@ struct cand {
     char     ed[16];
     char     note[48];
     uint16_t isz;
-    uint32_t fsz;
+    filsys_bno_t fsz;
     uint32_t segs;
     int      root;
     int      bitmap;
@@ -119,7 +119,7 @@ static struct cand cands[MAXCAND];
 static int ncand;
 
 static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char *note,
-                     uint16_t isz, uint32_t fsz, uint32_t segs, int root,
+                     uint16_t isz, filsys_bno_t fsz, uint32_t segs, int root,
                      int bitmap, int valid, uint64_t end, const char *why) {
     if (ncand >= MAXCAND)
         return;
@@ -137,7 +137,7 @@ static void print_cand(const char *image, const struct cand *c) {
     printf("found a %s filesystem", c->class_desc);
     if (c->note[0])
         printf(" (%s)", c->note);
-    printf(" at block %llu (byte %llu), isize=%u fsize=%u", (unsigned long long)c->blk,
+    printf(" at block %llu (byte %llu), isize=%u fsize=%llu", (unsigned long long)c->blk,
            (unsigned long long)c->byte, c->isz, c->fsz);
     if (c->bitmap)
         printf(", bitmap free list");
@@ -151,7 +151,7 @@ static void print_cand(const char *image, const struct cand *c) {
 }
 
 static void print_miss(const struct cand *c) {
-    printf("fs @ block %llu  (byte %llu)  %s%s%s%s  isize=%u fsize=%u  REJECTED: %s\n",
+    printf("fs @ block %llu  (byte %llu)  %s%s%s%s  isize=%u fsize=%llu  REJECTED: %s\n",
            (unsigned long long)c->blk, (unsigned long long)c->byte, c->class_desc,
            c->note[0] ? " (" : "", c->note[0] ? c->note : "",
            c->note[0] ? ")" : "", c->isz, c->fsz, c->why);
@@ -412,7 +412,7 @@ int main(int argc, char **argv) {
                 r = 0;
             }
             if (r >= 1 && matches(edition_filter, res.class)) {
-                printf("fs @ block %llu  (byte %llu)  %s  isize=%u fsize=%u   [via inode backtrace]\n",
+                printf("fs @ block %llu  (byte %llu)  %s  isize=%u fsize=%llu   [via inode backtrace]\n",
                        (unsigned long long)base512, (unsigned long long)base, res.class, res.isize, res.fsize);
                 found++;
             }

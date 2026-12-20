@@ -23,7 +23,7 @@
 /* Read block `bno` (64 words) out of the image's filesystem surface.  `fs->base`
  * is the byte offset of the surface itself, so this matches every other
  * backend's "-o offset=" convention. */
-static int read_words(p7fs_t *fs, uint32_t bno, uint32_t *words) {
+static int read_words(p7fs_t *fs, filsys_bno_t bno, uint32_t *words) {
     uint8_t raw[P7_MAXBLOCKBYTES];
     uint32_t bb = fs->desc.word->block_bytes;
     uint64_t pos = fs->base + (uint64_t)bno * bb;
@@ -36,7 +36,7 @@ static int read_words(p7fs_t *fs, uint32_t bno, uint32_t *words) {
     return 0;
 }
 
-static int write_words(p7fs_t *fs, uint32_t bno, const uint32_t *words) {
+static int write_words(p7fs_t *fs, filsys_bno_t bno, const uint32_t *words) {
     uint8_t raw[P7_MAXBLOCKBYTES];
     for (uint32_t i = 0; i < P7_WSIZE; i++)
         fs->desc.word->put(raw, i, words[i]);
@@ -116,9 +116,9 @@ const word_codec_t *filsys_word_codec_by_name(const char *name) {
 
 /* Read logical word `woff` of an inode's data (map through bmap). */
 static int inode_read_word(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t *out) {
-    uint32_t lbn = woff / P7_WSIZE;
+    filsys_bno_t lbn = woff / P7_WSIZE;
     uint32_t idx = woff % P7_WSIZE;
-    uint32_t pbn;
+    filsys_bno_t pbn;
     if (filsys_bmap(fs, ip, lbn, 0, &pbn))
         return -EIO;
     uint32_t words[P7_WSIZE];
@@ -135,9 +135,9 @@ static int inode_read_word(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t *
 /* Write logical word `woff` of an inode's data (allocating the block if the
  * word lies in a hole). */
 static int inode_write_word(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t val) {
-    uint32_t lbn = woff / P7_WSIZE;
+    filsys_bno_t lbn = woff / P7_WSIZE;
     uint32_t idx = woff % P7_WSIZE;
-    uint32_t pbn;
+    filsys_bno_t pbn;
     if (filsys_bmap(fs, ip, lbn, 1, &pbn))
         return -EIO;
     if (pbn == 0)
@@ -190,7 +190,7 @@ int p7fs_open(p7fs_t *fs, const char *path, int readonly,
     fs->freelist = sb[0] & P7_MAXWORD;
 
     /* Walk the free list once for the statfs free-block count. */
-    uint32_t head = fs->freelist, guard = 0;
+    filsys_bno_t head = fs->freelist, guard = 0;
     while (head && guard++ < P7_NBLOCKS) {
         uint32_t fl[P7_WSIZE];
         if (read_words(fs, head, fl))
@@ -222,7 +222,7 @@ int p7fs_sync(p7fs_t *fs) {
 
 /* ---- block / inode io -------------------------------------------------- */
 
-int p7fs_read_block(p7fs_t *fs, uint32_t bno, uint8_t *buf) {
+int p7fs_read_block(p7fs_t *fs, filsys_bno_t bno, uint8_t *buf) {
     uint32_t words[P7_WSIZE];
     if (read_words(fs, bno, words))
         return -EIO;
@@ -231,7 +231,7 @@ int p7fs_read_block(p7fs_t *fs, uint32_t bno, uint8_t *buf) {
     return 0;
 }
 
-int p7fs_write_block(p7fs_t *fs, uint32_t bno, const uint8_t *buf) {
+int p7fs_write_block(p7fs_t *fs, filsys_bno_t bno, const uint8_t *buf) {
     if (fs->readonly)
         return -EROFS;
     uint32_t words[P7_WSIZE];
@@ -242,7 +242,7 @@ int p7fs_write_block(p7fs_t *fs, uint32_t bno, const uint8_t *buf) {
 
 /* PDP-7's indirect-entry codec (the descriptor's ind_get/ind_put override):
  * the word container codec, applied to the block buffer. */
-uint32_t p7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
+filsys_bno_t p7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
     return fs->desc.word->get(buf, i);
 }
 void p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v) {
@@ -251,7 +251,7 @@ void p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v
 
 /* Data-block codec: 64 words <-> bsize (128) logical bytes, two 7-bit ASCII
  * characters per word in the low bits of each 9-bit half. */
-static int p7fs_blk_get(filsys_edition_t *fs, uint32_t bno, uint8_t *buf) {
+static int p7fs_blk_get(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf) {
     p7fs_t *f = fs;
     uint32_t words[P7_WSIZE];
     if (read_words(f, bno, words))
@@ -262,7 +262,7 @@ static int p7fs_blk_get(filsys_edition_t *fs, uint32_t bno, uint8_t *buf) {
     }
     return 0;
 }
-static int p7fs_blk_put(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf) {
+static int p7fs_blk_put(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf) {
     p7fs_t *f = fs;
     if (f->readonly)
         return -EROFS;
@@ -330,7 +330,7 @@ int p7fs_write_inode(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip) {
 
 /* ---- allocation (free list) --------------------------------------------- */
 
-int p7fs_balloc(p7fs_t *fs, uint32_t *bno) {
+int p7fs_balloc(p7fs_t *fs, filsys_bno_t *bno) {
     if (fs->readonly)
         return -EROFS;
     uint32_t h = fs->freelist;
@@ -363,7 +363,7 @@ int p7fs_balloc(p7fs_t *fs, uint32_t *bno) {
     return 0;
 }
 
-int p7fs_bfree(p7fs_t *fs, uint32_t bno) {
+int p7fs_bfree(p7fs_t *fs, filsys_bno_t bno) {
     if (bno == 0 || fs->readonly)
         return 0;
     filsys_instr_bfree(bno);
@@ -374,7 +374,7 @@ int p7fs_bfree(p7fs_t *fs, uint32_t bno) {
         uint32_t words[P7_WSIZE] = {0};
         int rc = write_words(fs, bno, words);   /* lone node holding itself */
         if (!rc)
-            fs->freelist = bno;
+            fs->freelist = (uint32_t)bno;
         return rc;
     }
     uint32_t words[P7_WSIZE];
@@ -382,7 +382,7 @@ int p7fs_bfree(p7fs_t *fs, uint32_t bno) {
         return -EIO;
     for (int i = 1; i <= 9; i++) {
         if (words[i] == 0) {
-            words[i] = bno;
+            words[i] = (uint32_t)bno;
             return write_words(fs, h, words);
         }
     }
@@ -391,7 +391,7 @@ int p7fs_bfree(p7fs_t *fs, uint32_t bno) {
     nw[0] = h;
     int rc = write_words(fs, bno, nw);
     if (!rc)
-        fs->freelist = bno;
+        fs->freelist = (uint32_t)bno;
     return rc;
 }
 
@@ -593,7 +593,7 @@ int p7fs_dir_lookup(p7fs_t *fs, p7_inode_t *ip, const char *name, uint32_t *ino)
 
 /* Rebuild the free list from the usage bitmap (icheck -s), chaining unused
  * data blocks back through the 9-per-node free-list allocator. */
-static uint32_t p7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
+static filsys_bno_t p7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
 {
     p7fs_t *f = fs;
     uint32_t nfree = 0;
@@ -630,8 +630,8 @@ static uint8_t p7_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode)
 }
 
 static uint32_t p7_chk_maxino(filsys_edition_t *fs)     { (void)fs; return P7_MAXINO; }
-static uint32_t p7_chk_data_start(filsys_edition_t *fs) { (void)fs; return P7_DATASTART; }
-static uint32_t p7_chk_data_end(filsys_edition_t *fs)   { (void)fs; return P7_KDATA; }
+static filsys_bno_t p7_chk_data_start(filsys_edition_t *fs) { (void)fs; return P7_DATASTART; }
+static filsys_bno_t p7_chk_data_end(filsys_edition_t *fs)   { (void)fs; return P7_KDATA; }
 /* Walk the PDP-7 on-disk free list (9 free blocks per 64-word node), marking
  * free blocks into cx->inode->bmap and counting them. */
 static void p7_chk_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep)
@@ -640,16 +640,16 @@ static void p7_chk_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
     uint8_t *freeb = filsys_alloc(FILSYS_AL_SCRATCH, cx->nblk ? cx->nblk : 1, 1);
     if (!freeb)
         return;
-    uint32_t head = f->freelist, guard = 0;
+    filsys_bno_t head = f->freelist, guard = 0;
     while (head && guard++ < P7_NBLOCKS) {
         uint32_t fl[P7_WSIZE];
         if (read_words(f, head, fl)) {
-            printf("free-list block %u unreadable\n", head);
+            printf("free-list block %llu unreadable\n", head);
             rep->errors++;
             break;
         }
         if (head >= P7_DATASTART && head < P7_KDATA) {
-            uint32_t off = head - P7_DATASTART;
+            filsys_bno_t off = head - P7_DATASTART;
             freeb[off >> 3] |= (uint8_t)(1u << (off & 7));
         }
         for (int i = 1; i <= 9; i++) {
@@ -744,7 +744,7 @@ static const struct filsys_inode_ops inode_pdp7 = {
  * word 0; validate the chain and the root "dd" directory.  The container codec
  * is not known a priori, so try all three at both surfaces (0 and surface 1). */
 static int p7_probe_read(filsys_edition_t *fmt, const filsys_io_t *io,
-                         const word_codec_t *wc, uint64_t base, uint32_t bno, uint32_t *words) {
+                         const word_codec_t *wc, uint64_t base, filsys_bno_t bno, uint32_t *words) {
     uint8_t raw[P7_MAXBLOCKBYTES];
     off_t pos = (off_t)base + (off_t)bno * wc->block_bytes;
     if (io->read(fmt, raw, wc->block_bytes, pos) != 0)
@@ -760,7 +760,7 @@ static int p7_probe_surface(filsys_edition_t *fmt, const filsys_io_t *io,
     uint32_t words[P7_WSIZE];
     if (p7_probe_read(fmt, io, wc, base, 0, words) != 0)
         return 0;
-    uint32_t head = words[0];
+    filsys_bno_t head = words[0];
     if (head == 0)
         return 0;
     uint8_t seen[P7_NBLOCKS / 8] = {0};

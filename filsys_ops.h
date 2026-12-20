@@ -254,14 +254,14 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
 /* Options for filsys_mkfs().  Zero/NULL = the edition's default.  `boot` is a
  * pointer to a full block (bsize bytes) written at block 0, or NULL. */
 typedef struct {
-    uint32_t      blocks;    /* filesystem size in blocks (caller resolves) */
+    filsys_bno_t      blocks;    /* filesystem size in blocks (caller resolves) */
     uint32_t      bsize;     /* System V logical block size (0 = edition default) */
     const char   *packing;   /* PDP-7 word container codec name, or NULL */
     const char   *arch;      /* byte order override, or NULL */
     const filsys_geom_t *geom;  /* V8-family geometry, or NULL */
     uint16_t      m, n;      /* Coherent interleave (s_m/s_n) */
     const void   *boot;      /* boot block bytes (one block), or NULL */
-    const uint32_t *bad;     /* bad blocks (filesystem block numbers), put in
+    const filsys_bno_t *bad;     /* bad blocks (filesystem block numbers), put in
                               * the bad-block inode and kept off the free list */
     uint32_t      nbad;
     int           scan;      /* read every block first; add the unreadable */
@@ -301,7 +301,7 @@ struct filsys_dir_ops {
 struct filsys_inode_ops {
     int  (*read_inode)(filsys_edition_t *fs, uint32_t ino, filsys_inode_t *ip);
     int  (*write_inode)(filsys_edition_t *fs, uint32_t ino, const filsys_inode_t *ip);
-    int  (*bmap)(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lbn, int create, uint32_t *bno);
+    int  (*bmap)(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create, filsys_bno_t *bno);
     uint8_t (*inode_state)(filsys_edition_t *fs, uint32_t ino, uint32_t mode); /* -> FILSYS_IN_* */
     /* Count of allocated filesystem blocks (data + indirect), for st_blocks.
      * A zero block address is a hole -- not allocated, not counted.  Returns 0
@@ -341,15 +341,15 @@ struct filsys_ops {
     int  (*mark_clean)(filsys_edition_t *fs);
 
     /* block io */
-    int  (*read_block)(filsys_edition_t *fs, uint32_t bno, uint8_t *buf);
-    int  (*write_block)(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf);
+    int  (*read_block)(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf);
+    int  (*write_block)(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf);
 
     /* data-block codec: read/write a block as `blocksize` *logical* bytes.
      * For byte-addressed editions logical == physical, so this is read_block;
      * for the word-addressed PDP-7 it is read_words + the 2-chars-per-word
      * pack/unpack (a 128-logical-byte block from a 256-byte container). */
-    int  (*blk_get)(filsys_edition_t *fs, uint32_t bno, uint8_t *buf);
-    int  (*blk_put)(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf);
+    int  (*blk_get)(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf);
+    int  (*blk_put)(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf);
 
     /* inode allocation (block allocation is internal to bmap/itrunc) */
     int  (*ialloc)(filsys_edition_t *fs, uint32_t *ino);
@@ -362,12 +362,12 @@ struct filsys_ops {
      * calls these per-edition ops so the block-accounting / dup-rescan /
      * directory-walk / link-count logic lives once instead of per backend. */
     uint32_t (*maxino)(filsys_edition_t *fs);              /* last inode number */
-    uint32_t (*data_start)(filsys_edition_t *fs);          /* first data block */
-    uint32_t (*data_end)(filsys_edition_t *fs);            /* one past the last data block */
+    filsys_bno_t (*data_start)(filsys_edition_t *fs);          /* first data block */
+    filsys_bno_t (*data_end)(filsys_edition_t *fs);            /* one past the last data block */
     void     (*walk_free)(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep);
                               /* walk the allocator, marking free blocks into cx->bmap
                                * (detecting used+free as dup), counting free_blocks */
-    uint32_t (*makefree)(filsys_edition_t *fs, filsys_chkctx_t *cx); /* salvage: rebuild free space */
+    filsys_bno_t (*makefree)(filsys_edition_t *fs, filsys_chkctx_t *cx); /* salvage: rebuild free space */
     int      (*is_clean)(filsys_edition_t *fs);            /* 1 = superblock marked clean (fmod==0) */
 
     /* fill the edition-specific statvfs totals (blocks / free / files / free) */

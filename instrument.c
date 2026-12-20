@@ -22,7 +22,7 @@
 
 typedef struct {
     uint32_t ino;    /* 0 free, INO_ALLOC allocated-unassigned, else owner */
-    uint32_t lbn;    /* logical block within the owner (0 when unassigned) */
+    filsys_bno_t lbn;    /* logical block within the owner (0 when unassigned) */
     uint8_t  kind;   /* 0 free, 1 data, 2 indirect, 3 allocator */
 } block_owner_t;
 
@@ -41,7 +41,7 @@ static trace_ent_t g_trace[TRACE_MAX];
 static uint64_t g_seq;
 static int g_violations;
 
-void filsys_instr_reset(uint32_t nblk) {
+void filsys_instr_reset(filsys_bno_t nblk) {
     free(g_owner);
     g_owner = calloc(nblk, sizeof *g_owner);
     g_nblk = nblk;
@@ -62,14 +62,14 @@ static void trace(const char *fmt, ...) {
 
 void filsys_instr_dump(void) {
     uint64_t first = g_seq > TRACE_MAX ? g_seq - TRACE_MAX : 0;
-    fprintf(stderr, "INSTRUMENT: mutation trace (last %" PRIu64 " events):\n",
+    fprintf(stderr, "INSTRUMENT: mutation trace (last %llu events):\n",
             g_seq < TRACE_MAX ? g_seq : (uint64_t)TRACE_MAX);
     for (uint64_t i = first; i < g_seq; i++)
-        fprintf(stderr, "  %6" PRIu64 " %s\n", g_trace[i % TRACE_MAX].seq,
+        fprintf(stderr, "  %6llu %s\n", g_trace[i % TRACE_MAX].seq,
                 g_trace[i % TRACE_MAX].what);
 }
 
-static void owner_violation(const char *what, uint32_t bno) {
+static void owner_violation(const char *what, filsys_bno_t bno) {
     const block_owner_t *o = &g_owner[bno];
     const char *state = o->ino == 0 ? "free"
                       : o->ino == INO_ALLOC ? "allocated-unassigned"
@@ -80,7 +80,7 @@ static void owner_violation(const char *what, uint32_t bno) {
     filsys_instr_dump();
 }
 
-void filsys_instr_balloc(uint32_t bno) {
+void filsys_instr_balloc(filsys_bno_t bno) {
     if (bno >= g_nblk)
         return;   /* out of the data area: the allocator already rejects it */
     if (g_owner[bno].ino != 0)
@@ -91,7 +91,7 @@ void filsys_instr_balloc(uint32_t bno) {
     trace("ALLOC_BLOCK %u", bno);
 }
 
-void filsys_instr_bfree(uint32_t bno) {
+void filsys_instr_bfree(filsys_bno_t bno) {
     if (bno >= g_nblk)
         return;
     if (g_owner[bno].ino != INO_ALLOC)
@@ -104,7 +104,7 @@ void filsys_instr_bfree(uint32_t bno) {
     trace("FREE_BLOCK %u", bno);
 }
 
-void filsys_instr_assign(uint32_t ino, uint32_t lbn, uint32_t bno, int kind) {
+void filsys_instr_assign(uint32_t ino, filsys_bno_t lbn, filsys_bno_t bno, int kind) {
     if (bno >= g_nblk)
         return;
     if (g_owner[bno].ino != INO_ALLOC)
@@ -115,7 +115,7 @@ void filsys_instr_assign(uint32_t ino, uint32_t lbn, uint32_t bno, int kind) {
     trace("ASSIGN ino=%u lbn=%u blk=%u kind=%d", ino, lbn, bno, kind);
 }
 
-void filsys_instr_release(uint32_t bno) {
+void filsys_instr_release(filsys_bno_t bno) {
     if (bno >= g_nblk)
         return;
     if (g_owner[bno].ino != 0 && g_owner[bno].ino != INO_ALLOC)

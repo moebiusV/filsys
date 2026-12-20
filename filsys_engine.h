@@ -49,6 +49,14 @@ typedef struct {
  * backend decodes its own on-disk inode (V1/V6 32 bytes, V7 64 bytes, PDP-7
  * 12 words) field-by-field into this struct.  mode is 32 bits so PDP-7's
  * 18-bit flag word fits (V1/V6/V7 modes are only 16 bits). */
+/* A block number in the engine: wide enough for any volume filsys may open,
+ * whatever the width the format stores on disk. */
+typedef unsigned long long filsys_bno_t;
+
+/* Address slots in an inode: the Fast File System has 12 direct and 3
+ * indirect; the other formats use the first 13 or fewer. */
+enum { FILSYS_NADDR = 15 };
+
 typedef struct {
     uint32_t ino;
     uint32_t mode;               /* on-disk mode bits (edition-specific type) */
@@ -58,7 +66,7 @@ typedef struct {
     uint32_t size;               /* bytes; 32-bit by decision -- every edition's
                                   * on-disk size field is <= 32 bits (V7-family 32,
                                   * V6 24, V1 16), so a wider field would never fill */
-    uint32_t addr[13];           /* block numbers (device number in addr[0]) */
+    filsys_bno_t addr[FILSYS_NADDR]; /* block numbers (device number in addr[0]) */
     uint32_t atime, mtime, ctime;
 } filsys_inode_t;
 

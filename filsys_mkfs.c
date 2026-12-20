@@ -41,7 +41,7 @@ static int fail(const char *fmt, ...)
 
 /* Write one logical block through the transport.  Return 0, or -1 on a short
  * write. */
-static int pblock(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf)
+static int pblock(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf)
 {
     if (fs->io->write(fs, buf, fs->desc.bsize, (off_t)bno * fs->desc.bsize + (off_t)fs->base))
         return fail("write error at block %u\n", bno);
@@ -57,13 +57,13 @@ static int pblock(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf)
  * interleave, and the superblock layout -- comes from the library's ops/alloc
  * vtable. */
 struct mkfs_fmt {
-    uint32_t (*isize)(uint32_t blocks, uint32_t ipb);  /* -> fs->isize */
+    filsys_bno_t (*isize)(filsys_bno_t blocks, uint32_t ipb);  /* -> fs->isize */
     uint32_t (*seed)(filsys_edition_t *fs);            /* returns used inodes */
 };
 
-static uint32_t isize_v7(uint32_t blocks, uint32_t ipb)
+static filsys_bno_t isize_v7(filsys_bno_t blocks, uint32_t ipb)
 {
-    uint32_t isz = blocks / 25;
+    filsys_bno_t isz = blocks / 25;
     if (isz == 0)
         isz = 1;
     if (isz > 65500 / ipb)
@@ -74,9 +74,9 @@ static uint32_t isize_v7(uint32_t blocks, uint32_t ipb)
 /* System V Release 2 and 4 (UNIX PC 3.51 mkfs.c, AT&T's SVR2 code): with no
  * inode count given, one inode for every four blocks, n = nb / (NBINODE * 4)
  * blocks of them, at least one, and no more than 65500 inodes. */
-static uint32_t isize_sysv(uint32_t blocks, uint32_t ipb)
+static filsys_bno_t isize_sysv(filsys_bno_t blocks, uint32_t ipb)
 {
-    uint32_t isz = blocks / (ipb * 4);
+    filsys_bno_t isz = blocks / (ipb * 4);
     if (isz == 0)
         isz = 1;
     if (isz > 65500 / ipb)
@@ -84,10 +84,10 @@ static uint32_t isize_sysv(uint32_t blocks, uint32_t ipb)
     return isz + 2;   /* s_isize is the first data block */
 }
 
-static uint32_t isize_v6(uint32_t blocks, uint32_t ipb)
+static filsys_bno_t isize_v6(filsys_bno_t blocks, uint32_t ipb)
 {
     (void)ipb;
-    uint32_t isz = blocks / (43 + blocks / 1000);
+    filsys_bno_t isz = blocks / (43 + blocks / 1000);
     if (isz == 0)
         isz = 1;
     return isz;       /* s_isize counts i-list blocks */
@@ -95,9 +95,9 @@ static uint32_t isize_v6(uint32_t blocks, uint32_t ipb)
 
 /* V8-family: s_isize is the first data block; mkbitfs picks
  * (size - 2) / (1 + INOPB) and caps the inode count at 65536 (16-bit ino_t). */
-static uint32_t isize_v8(uint32_t blocks, uint32_t ipb)
+static filsys_bno_t isize_v8(filsys_bno_t blocks, uint32_t ipb)
 {
-    uint32_t isz = (blocks - 2) / (1 + ipb);
+    filsys_bno_t isz = (blocks - 2) / (1 + ipb);
     if (isz < 3)
         isz = 3;                 /* need block 2 for inode 2 (the root) */
     if (isz > 65536 / ipb)
@@ -115,7 +115,7 @@ static void seed_root(filsys_edition_t *fs)
     filsys_inode_t ip;
     uint8_t db[V7_MAXBSIZE];
 
-    uint32_t bno;
+    filsys_bno_t bno;
     fs->desc.alloc->balloc(fs, &bno);
     memset(db, 0, fs->desc.bsize);
     fs->desc.bo->put16(db, fs->desc.rootino);
@@ -135,7 +135,8 @@ static void seed_root(filsys_edition_t *fs)
 
 /* The bad blocks of this mkfs run (sorted, data area only) and, when they
  * overflow the direct slots, the indirect block that lists the rest. */
-static uint32_t *mkfs_bad, mkfs_nbad, mkfs_badind;
+static filsys_bno_t *mkfs_bad, mkfs_badind;
+static uint32_t mkfs_nbad;
 
 /* Inode 1, the bad-block file, as V7's mkfs and badsect leave it: a regular
  * file owning the bad blocks, so no free list ever holds them. */
@@ -153,7 +154,7 @@ static void seed_badino(filsys_edition_t *fs, uint32_t mode)
         uint8_t ib[V7_MAXBSIZE];
         memset(ib, 0, fs->desc.bsize);
         for (uint32_t i = nd; i < mkfs_nbad; i++)
-            v7_ind_put(fs, ib, i - nd, mkfs_bad[i]);
+            v7_ind_put(fs, ib, i - nd, (uint32_t)mkfs_bad[i]);
         fs->desc.ops->write_block(fs, mkfs_badind, ib);
         ip.addr[nd] = mkfs_badind;
     }
@@ -175,7 +176,7 @@ static uint32_t seed_v6(filsys_edition_t *fs)
     uint8_t db[V6_BSIZE];
 
     /* root (inode 1): "." and ".." point at the root itself */
-    uint32_t bno;
+    filsys_bno_t bno;
     fs->desc.alloc->balloc(fs, &bno);
     memset(db, 0, V6_BSIZE);
     bo_put16le(db, V6_ROOTINO);
@@ -207,7 +208,7 @@ static uint32_t seed_bsd211(filsys_edition_t *fs)
     seed_badino(fs, BSD211_IFREG);
 
     /* lost+found (inode 3): two 512-byte directory blocks */
-    uint32_t lfb;
+    filsys_bno_t lfb;
     fs->desc.alloc->balloc(fs, &lfb);
     memset(lf, 0, sizeof lf);
     bo_put16le(lf + 0, BSD211_LOSTFOUNDINO);
@@ -230,7 +231,7 @@ static uint32_t seed_bsd211(filsys_edition_t *fs)
     fs->desc.ops->inode->write_inode(fs, BSD211_LOSTFOUNDINO, &ip);
 
     /* root (inode 2): ".", "..", "lost+found" */
-    uint32_t rb;
+    filsys_bno_t rb;
     fs->desc.alloc->balloc(fs, &rb);
     uint8_t rd[BSD211_BSIZE];
     memset(rd, 0, sizeof rd);
@@ -262,7 +263,7 @@ static uint32_t seed_bsd211(filsys_edition_t *fs)
 }
 
 static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
-                       uint32_t blocks, const void *boot)
+                       filsys_bno_t blocks, const void *boot)
 {
     uint32_t ipb = fs->desc.bsize / fs->desc.inode_size;
     fs->readonly = 0;
@@ -324,15 +325,15 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
     /* Build the free list by reusing the check driver's salvage op, which
      * applies the per-edition interleave (Coherent maptab / V6 stride / none)
      * against an empty used-block map -- nothing is allocated yet. */
-    uint32_t nblk = fs->desc.ops->data_end(fs) - v7_data_first(fs);
+    filsys_bno_t nblk = fs->desc.ops->data_end(fs) - v7_data_first(fs);
     uint8_t *bmap = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)(nblk + 7) / 8, 1);
     if (!bmap)
         return fail("out of memory\n");
     /* The bad blocks, and the indirect block listing them, are used. */
-    uint32_t df = v7_data_first(fs);
+    filsys_bno_t df = v7_data_first(fs);
     if (mkfs_nbad > fs->desc.ndaddr) {
         mkfs_badind = 0;
-        for (uint32_t b = df + nblk; b-- > df; ) {
+        for (filsys_bno_t b = df + nblk; b-- > df; ) {
             uint32_t i = 0;
             while (i < mkfs_nbad && mkfs_bad[i] != b)
                 i++;
@@ -387,9 +388,9 @@ static int v1_balloc(uint32_t *out)
 }
 
 static int v1_iput(filsys_edition_t *fs, uint32_t ino, uint16_t mode, int16_t nlink,
-                   uint32_t size, const uint32_t *addr)
+                   uint32_t size, const filsys_bno_t *addr)
 {
-    uint32_t bno = v1_itod(ino);
+    filsys_bno_t bno = v1_itod(ino);
     uint32_t off = v1_itoo(ino);
     uint8_t ib[V1_BSIZE];
     if (fs->io->read(fs, ib, V1_BSIZE, (off_t)bno * V1_BSIZE + (off_t)fs->base))
@@ -426,7 +427,7 @@ static uint32_t v1_max_fsize(void)
     }
 }
 
-static int mkfs_v1(filsys_edition_t *fs, uint32_t blocks)
+static int mkfs_v1(filsys_edition_t *fs, filsys_bno_t blocks)
 {
     /* V1's free map and inode-map size fields are 16-bit words, so the maps
      * (and the filesystem they describe) are a whole number of words: round the
@@ -487,7 +488,7 @@ static int mkfs_v1(filsys_edition_t *fs, uint32_t blocks)
     if (pblock(fs, rb, db))
         return -1;
 
-    uint32_t addr[V1_NIADDR] = {0};
+    filsys_bno_t addr[V1_NIADDR] = {0};
     addr[0] = rb;
     uint16_t mode = V1_IALLOC | V1_IFDIR | V1_IREAD | V1_IWRITE | V1_IEXEC | V1_OREAD;
     if (v1_iput(fs, V1_ROOTINO, mode, 2, 2 * V1_DIRENTSZ, addr))
@@ -509,7 +510,7 @@ static uint32_t p7_nfree;
 static uint32_t p7_free_count;         /* free blocks listed in the free list */
 static const word_codec_t *p7_wc;      /* the container codec being written */
 
-static int p7_pblock(filsys_edition_t *fs, uint32_t bno, const uint32_t *words)
+static int p7_pblock(filsys_edition_t *fs, filsys_bno_t bno, const uint32_t *words)
 {
     uint8_t raw[P7_MAXBLOCKBYTES];
     for (uint32_t i = 0; i < P7_WSIZE; i++)
@@ -534,7 +535,7 @@ static int p7_take_free(uint32_t *out)
 /* Build the free-list chain: each free-list block holds nine free block
  * numbers (words 1..9) and a next pointer (word 0).  The free-list blocks
  * themselves are drawn from the pool, so they are not returned as free. */
-static int p7_build_freelist(filsys_edition_t *fs, uint32_t *head)
+static int p7_build_freelist(filsys_edition_t *fs, filsys_bno_t *head)
 {
     uint32_t h = 0;
     p7_free_count = 0;
@@ -580,13 +581,13 @@ static int mkfs_pdp7(filsys_edition_t *fs, const word_codec_t *word)
     if (p7_pblock(fs, rb, empty))
         return -1;
 
-    uint32_t head;
+    filsys_bno_t head;
     if (p7_build_freelist(fs, &head))
         return -1;
 
     /* superblock: block 0 word 0 = free-list head */
     uint32_t sb[P7_WSIZE] = {0};
-    sb[0] = head;
+    sb[0] = (uint32_t)head;
     if (p7_pblock(fs, 0, sb))
         return -1;
 
@@ -631,7 +632,7 @@ static int cmp_u32(const void *a, const void *b)
 static int bad_list(filsys_edition_t *fs, const struct mkfs_fmt *hook,
                     const filsys_mkfs_opts_t *opts)
 {
-    uint32_t blocks = opts->blocks;
+    filsys_bno_t blocks = opts->blocks;
     uint32_t cap = opts->nbad + (opts->scan ? 64 : 0);
     if (!opts->nbad && !opts->scan)
         return 0;
@@ -650,7 +651,7 @@ static int bad_list(filsys_edition_t *fs, const struct mkfs_fmt *hook,
                              (off_t)b * fs->desc.bsize + (off_t)fs->base) == 0)
                 continue;
             if (mkfs_nbad == cap) {
-                uint32_t *n = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)cap * 2 * sizeof *n, 1);
+                filsys_bno_t *n = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)cap * 2 * sizeof *n, 1);
                 if (!n)
                     return fail("out of memory\n");
                 memcpy(n, mkfs_bad, (size_t)cap * sizeof *n);
@@ -671,7 +672,7 @@ static int bad_list(filsys_edition_t *fs, const struct mkfs_fmt *hook,
     uint32_t ipb = fs->desc.bsize / fs->desc.inode_size;
     uint32_t saved = fs->isize;
     fs->isize = hook->isize(blocks, ipb) & 0xFFFFu;
-    uint32_t df = v7_data_first(fs);
+    filsys_bno_t df = v7_data_first(fs);
     fs->isize = saved;
     for (uint32_t i = 0; i < mkfs_nbad; i++) {
         if (mkfs_bad[i] >= blocks)

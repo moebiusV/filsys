@@ -2468,7 +2468,7 @@ static void damaged_count_tests(void) {
     fs.io = &filsys_io_file;
     fs.isize = 10;
     fs.fsize = 100;
-    uint32_t *cache = calloc(fs.desc.nicfree, sizeof *cache);
+    filsys_bno_t *cache = calloc(fs.desc.nicfree, sizeof *cache);
     uint8_t blk[512];
     memset(blk, 0xff, sizeof blk);
     if (fs.fd < 0 || !cache || pwrite(fs.fd, blk, sizeof blk, 50 * 512) != 512) {
@@ -2477,7 +2477,7 @@ static void damaged_count_tests(void) {
         fs.fl.free = cache;
         fs.fl.free[0] = 50;
         fs.fl.nfree = 1;
-        uint32_t bno = 0;
+        filsys_bno_t bno = 0;
         ok("damaged chain block: allocation is -EIO and the list is left as it was",
            v7fs_balloc(&fs, &bno) == -EIO && fs.fl.nfree == 1 && fs.fl.free[0] == 50);
     }

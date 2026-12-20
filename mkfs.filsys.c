@@ -111,8 +111,8 @@ static int read_boot(const char *path, uint8_t *buf)
 
 /* Open (or create) the image, then work out the filesystem size in blocks: an
  * explicit `blocks` argument, else the image's own size, else a default. */
-static uint32_t resolve_blocks(const char *path, uint64_t base, uint32_t bsize,
-                               uint32_t blocks)
+static filsys_bno_t resolve_blocks(const char *path, uint64_t base, uint32_t bsize,
+                               filsys_bno_t blocks)
 {
     fd = open_image(path);
     if (fd < 0)
@@ -133,7 +133,7 @@ static uint32_t resolve_blocks(const char *path, uint64_t base, uint32_t bsize,
     if (fstat(fd, &st) == 0 && !S_ISREG(st.st_mode) &&
         filsys_dev_size(fd, &dsize) == 0 &&
         (base > dsize || (uint64_t)blocks * bsize > dsize - base))
-        die("%s: %u blocks of %u bytes do not fit on the device\n", path,
+        die("%s: %llu blocks of %u bytes do not fit on the device\n", path,
             blocks, bsize);
     return blocks;
 }
@@ -202,7 +202,7 @@ int main(int argc, char **argv)
 
     const char *path;
     const char *bootfile = NULL;
-    uint32_t blocks = 0;
+    filsys_bno_t blocks = 0;
     uint64_t offblock = 0;
     int edition = -1;   /* no default: the version must be named explicitly */
     const char *packing = NULL;   /* PDP-7 word container codec */

@@ -69,28 +69,28 @@ int v1fs_sync(v1fs_t *fs);
 
 /* ---- block / inode io -------------------------------------------------- */
 
-int v1fs_read_block(v1fs_t *fs, uint32_t bno, uint8_t *buf);
-int v1fs_write_block(v1fs_t *fs, uint32_t bno, const uint8_t *buf);
+int v1fs_read_block(v1fs_t *fs, filsys_bno_t bno, uint8_t *buf);
+int v1fs_write_block(v1fs_t *fs, filsys_bno_t bno, const uint8_t *buf);
 
 static inline uint32_t v1_itod(uint32_t ino) { return (ino + 31) >> 4; }
 static inline uint32_t v1_itoo(uint32_t ino) { return (ino + 31) & 15; }
 
 /* First data block: the i-list occupies blocks 2..(maxino+31)/16. */
-static inline uint32_t v1_data_start(uint32_t maxino) { return (maxino + 31) / 16 + 1; }
+static inline filsys_bno_t v1_data_start(uint32_t maxino) { return (maxino + 31) / 16 + 1; }
 
 int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip);
 int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip);
 
 /* ---- allocation (bitmap) ------------------------------------------------ */
 
-int v1fs_balloc(v1fs_t *fs, uint32_t *bno);
-int v1fs_bfree(v1fs_t *fs, uint32_t bno);
+int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno);
+int v1fs_bfree(v1fs_t *fs, filsys_bno_t bno);
 int v1fs_ialloc(v1fs_t *fs, uint32_t *ino);
 void v1fs_ifree(v1fs_t *fs, uint32_t ino);
 
 /* ---- block mapping ------------------------------------------------------ */
 
-int v1fs_bmap(v1fs_t *fs, v1_inode_t *ip, uint32_t lbn, int create, uint32_t *bno);
+int v1fs_bmap(v1fs_t *fs, v1_inode_t *ip, filsys_bno_t lbn, int create, filsys_bno_t *bno);
 
 /* File/directory data and path lookup are shared with the V7 engine
  * (filsys_file_read/write, the dirent codec, filsys_path_lookup); only the inode codec,

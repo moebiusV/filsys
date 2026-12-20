@@ -84,7 +84,7 @@ typedef struct {
     const char *note;       /* prose geometry note (findfs report), or NULL */
     int         bitmap;     /* 1 = free space is a bitmap (no chain), 0 = free list */
     uint16_t    isize;      /* i-list size in blocks (findfs report) */
-    uint32_t    fsize;      /* volume size in blocks (findfs report) */
+    filsys_bno_t    fsize;      /* volume size in blocks (findfs report) */
     uint32_t    segs;       /* free-list segments followed (findfs report) */
     const char *why;        /* near-miss rejection reason, or NULL */
     uint64_t    base;       /* matched fs-start byte (PDP-7 surface; 0 elsewhere) */
@@ -105,9 +105,9 @@ typedef filsys_inode_t  v7_inode_t;
 typedef struct {
     uint16_t nfree;
     uint16_t ninode;
-    uint32_t *free;                  /* desc.nicfree entries (heap, at mount) */
+    filsys_bno_t *free;                  /* desc.nicfree entries (heap, at mount) */
     uint16_t *inode;                 /* desc.nicinod entries (heap, at mount) */
-    uint32_t tfree;                  /* total free blocks (s_tfree) */
+    filsys_bno_t tfree;                  /* total free blocks (s_tfree) */
     uint32_t tinode;                 /* total free inodes (s_tinode) */
 } freelist_state;
 
@@ -158,7 +158,7 @@ typedef struct filsys_desc {
     uint8_t     badino;             /* bad-block inode (records bad i-list blocks; 0 = none).
                                      * A descriptor whose mkfs reserves a nameless inode must
                                      * set this, or fsck reports it as an unreferenced orphan. */
-    uint32_t (*ind_get)(const struct filsys_edition *, const uint8_t *buf, uint32_t i);
+    filsys_bno_t (*ind_get)(const struct filsys_edition *, const uint8_t *buf, uint32_t i);
     void     (*ind_put)(const struct filsys_edition *, uint8_t *buf, uint32_t i, uint32_t v);
     const struct word_codec *word;  /* PDP-7 word container codec (NULL = byte-addressed) */
     uint8_t     max_namlen;         /* longest entry name (8 / 14 / 63) */
@@ -201,7 +201,7 @@ typedef struct filsys_edition {
     uint64_t   imgsize;        /* backing file size (0 = unknown: mkfs/detect) */
     /* in-core superblock (kept in sync with block 1) */
     uint16_t   isize;
-    uint32_t   fsize;
+    filsys_bno_t   fsize;
     uint32_t   maxino;         /* inode slots (V1 reads it; V7/V6 derive it) */
     uint32_t   freelist;       /* PDP-7 on-disk free-list head (block 0 word 0) */
     union {                     /* allocator state: free-list cache or bitmap */
@@ -221,10 +221,10 @@ typedef struct filsys_edition {
      * set iff the block is free; v8_base maps bit 0 to its block number
      * (s_isize for the in-superblock bitmap, 0 for the out-of-superblock one). */
     uint8_t  *v8_bits;
-    uint32_t  v8_nbits;
-    uint32_t  v8_base;
-    uint32_t  v8_nblks;        /* on-disk bitmap blocks (0 = in-superblock) */
-    uint32_t  v8_blk_start;    /* first on-disk bitmap block (out-of-superblock) */
+    filsys_bno_t  v8_nbits;
+    filsys_bno_t  v8_base;
+    filsys_bno_t  v8_nblks;        /* on-disk bitmap blocks (0 = in-superblock) */
+    filsys_bno_t  v8_blk_start;    /* first on-disk bitmap block (out-of-superblock) */
 } filsys_edition_t;
 
 /* Drop a stacked transport (a disk-label slice) if one is bound.  Safe to call

@@ -261,14 +261,14 @@ int v7fs_mark_clean(filsys_edition_t *fs) {
 /* The default transport, filsys_io_file, is in filsys_dev.c with the other
  * host-file code. */
 
-int v7fs_read_block(filsys_edition_t *fs, uint32_t bno, uint8_t *buf) {
+int v7fs_read_block(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf) {
     uint64_t off = fs->base + (uint64_t)bno * fs->desc.bsize;
     if (filsys_check_range(fs, off, fs->desc.bsize))
         return -EINVAL;
     return fs->io->read(fs, buf, fs->desc.bsize, (off_t)off);
 }
 
-int v7fs_write_block(filsys_edition_t *fs, uint32_t bno, const uint8_t *buf) {
+int v7fs_write_block(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf) {
     if (fs->readonly)
         return -EROFS;
     uint64_t off = fs->base + (uint64_t)bno * fs->desc.bsize;
@@ -312,10 +312,10 @@ static int v7fs_super_write_buf(filsys_edition_t *fs, uint8_t *sb)
         sb[410] = (uint8_t)(fs->fmod != 0);              /* s_fmod */
     } else {
         put16(sb + 0, fs->isize);
-        put32(sb + sb_fsize_off(fs->desc.pack4), fs->fsize);
+        put32(sb + sb_fsize_off(fs->desc.pack4), (uint32_t)fs->fsize);
         put16(sb + sb_nfree_off(fs->desc.pack4), fs->fl.nfree);
         for (int i = 0; i < fs->desc.nicfree; i++)
-            put32(sb + sb_free_off(fs->desc.pack4) + 4 * i, fs->fl.free[i]);
+            put32(sb + sb_free_off(fs->desc.pack4) + 4 * i, (uint32_t)fs->fl.free[i]);
         put16(sb + sb_ninode_off(fs->desc.pack4, fs->desc.nicfree), fs->fl.ninode);
         for (int i = 0; i < V7_NICINOD; i++)
             put16(sb + sb_inode_off(fs->desc.pack4, fs->desc.nicfree) + 2 * i, fs->fl.inode[i]);
@@ -332,7 +332,7 @@ static int v7fs_super_write_buf(filsys_edition_t *fs, uint8_t *sb)
          * touches them), but icheck -s writes them, and so does a rebuild here. */
         if (!fs->desc.pack4 || fs->desc.magic || v7_icheck_edition(fs)) {
             int toff = sb_tfree_off(fs->desc.pack4, fs->desc.nicfree, fs->desc.has_dinfo);
-            put32(sb + toff, fs->fl.tfree);        /* s_tfree */
+            put32(sb + toff, (uint32_t)fs->fl.tfree);        /* s_tfree */
             put16(sb + toff + 4, (uint16_t)fs->fl.tinode);   /* s_tinode */
         }
         if (v7_icheck_edition(fs)) {
@@ -389,7 +389,7 @@ static int v7fs_read_inode_buf(filsys_edition_t *fs, uint32_t ino, v7_inode_t *i
 {
     if (ino == 0)
         return -EINVAL;
-    uint32_t bno = v7_itod(fs, ino);
+    filsys_bno_t bno = v7_itod(fs, ino);
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= fs->isize)   /* i-list lives in blocks 2..s_isize-1 */
         return -EINVAL;
@@ -445,7 +445,7 @@ static int v7fs_write_inode_buf(filsys_edition_t *fs, uint32_t ino, const v7_ino
         if (rc)
             return rc;
     }
-    uint32_t bno = v7_itod(fs, ino);
+    filsys_bno_t bno = v7_itod(fs, ino);
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= fs->isize)
         return -EINVAL;
@@ -462,9 +462,9 @@ static int v7fs_write_inode_buf(filsys_edition_t *fs, uint32_t ino, const v7_ino
     put32(d + 8, ip->size);
     for (int i = 0; i < fs->desc.niaddr; i++) {
         if (fs->desc.addr_width == 4)
-            put32(d + 12 + 4 * i, ip->addr[i]);
+            put32(d + 12 + 4 * i, (uint32_t)ip->addr[i]);
         else
-            put24(d + 12 + 3 * i, ip->addr[i]);
+            put24(d + 12 + 3 * i, (uint32_t)ip->addr[i]);
     }
     put32(d + 52, ip->atime);
     put32(d + 56, ip->mtime);
@@ -518,9 +518,9 @@ static ssize_t file_read_buf(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf,
 
     size_t done = 0;
     while (done < size) {
-        uint32_t lbn  = (uint32_t)((off + (off_t)done) / fs->desc.bsize);
+        filsys_bno_t lbn  = (uint32_t)((off + (off_t)done) / fs->desc.bsize);
         uint32_t boff = (uint32_t)((off + (off_t)done) % fs->desc.bsize);
-        uint32_t pbn;
+        filsys_bno_t pbn;
         if (fs->desc.ops->inode->bmap(fs, ip, lbn, 0, &pbn))
             return -EIO;
         if (pbn == 0) {
@@ -563,9 +563,9 @@ static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const
 
     size_t done = 0;
     while (done < size) {
-        uint32_t lbn  = (uint32_t)((off + (off_t)done) / fs->desc.bsize);
+        filsys_bno_t lbn  = (uint32_t)((off + (off_t)done) / fs->desc.bsize);
         uint32_t boff = (uint32_t)((off + (off_t)done) % fs->desc.bsize);
-        uint32_t pbn;
+        filsys_bno_t pbn;
         int rc = fs->desc.ops->inode->bmap(fs, ip, lbn, 1, &pbn);
         if (rc)
             return rc;   /* -EIO (allocator commit) or -ENOSPC or -EFBIG */
@@ -627,8 +627,8 @@ static uint8_t v7_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode)
 }
 
 static uint32_t v7_maxino(filsys_edition_t *fs)    { return v7_maxinode(fs); }
-static uint32_t v7_data_start(filsys_edition_t *fs) { return v7_data_first(fs); }
-static uint32_t v7_data_end(filsys_edition_t *fs) {
+static filsys_bno_t v7_data_start(filsys_edition_t *fs) { return v7_data_first(fs); }
+static filsys_bno_t v7_data_end(filsys_edition_t *fs) {
     /* The out-of-superblock bitmap's blocks sit at the tail as metadata, not
      * free or data blocks; exclude them from the checker's data band. */
     return fs->fsize - fs->v8_nblks;
@@ -683,13 +683,13 @@ static void v7fs_statfs_op(filsys_edition_t *fs, filsys_statfs_t *st) {
  * format). */
 
 static int probe_walk_chain(filsys_edition_t *fmt, const filsys_io_t *io,
-                            uint32_t head, uint32_t isize, uint32_t fsize,
+                            filsys_bno_t head, filsys_bno_t isize, filsys_bno_t fsize,
                             uint64_t base, int bsize, int nicfree, int wid,
                             uint16_t (*g16)(const uint8_t *),
                             uint32_t (*g32)(const uint8_t *), int fb_free,
                             uint32_t *segs, const char **why)
 {
-    uint32_t hops = 0, next = 0;
+    filsys_bno_t hops = 0, next = 0;
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, (size_t)bsize, 0);
     uint8_t *seen = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)((fsize + 7) / 8), 1);
     *segs = 0;
@@ -721,7 +721,7 @@ static int probe_walk_chain(filsys_edition_t *fmt, const filsys_io_t *io,
         int bad = 0;
         next = 0;
         for (uint32_t i = 0; i < nfree; i++) {
-            uint32_t blk = wid == 2 ? g16(buf + fb_free + 2 * i)
+            filsys_bno_t blk = wid == 2 ? g16(buf + fb_free + 2 * i)
                                     : g32(buf + fb_free + 4 * i);
             if (i == 0)
                 next = blk;
@@ -758,12 +758,12 @@ static int probe_root_ok(filsys_edition_t *fmt, const filsys_io_t *io,
 /* ---- V8-family traversal helpers (Eighth/Ninth/Tenth Edition) ------------- */
 
 static int probe_v8_ilist_ok(filsys_edition_t *fmt, const filsys_io_t *io,
-                             uint64_t base, int bsize, uint32_t isize,
-                             uint32_t fsize, int le, uint32_t maxino, const char **why);
+                             uint64_t base, int bsize, filsys_bno_t isize,
+                             filsys_bno_t fsize, int le, uint32_t maxino, const char **why);
 
 static int probe_v8_ilist_ok_buf(filsys_edition_t *fmt, const filsys_io_t *io,
-                             uint64_t base, int bsize, uint32_t isize,
-                             uint32_t fsize, int le, uint32_t maxino, const char **why, uint8_t *blk)
+                             uint64_t base, int bsize, filsys_bno_t isize,
+                             filsys_bno_t fsize, int le, uint32_t maxino, const char **why, uint8_t *blk)
 {
     uint32_t inopb = (uint32_t)bsize / 64;
     uint32_t niblk = (maxino + inopb - 1) / inopb;
@@ -798,8 +798,8 @@ static int probe_v8_ilist_ok_buf(filsys_edition_t *fmt, const filsys_io_t *io,
 /* probe_v8_ilist_ok proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 static int probe_v8_ilist_ok(filsys_edition_t *fmt, const filsys_io_t *io,
-                             uint64_t base, int bsize, uint32_t isize,
-                             uint32_t fsize, int le, uint32_t maxino, const char **why)
+                             uint64_t base, int bsize, filsys_bno_t isize,
+                             filsys_bno_t fsize, int le, uint32_t maxino, const char **why)
 {
     uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!blk) {
@@ -814,28 +814,28 @@ static int probe_v8_ilist_ok(filsys_edition_t *fmt, const filsys_io_t *io,
 
 static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
                                  const uint8_t *sb, uint64_t base, int bsize,
-                                 uint32_t isize, uint32_t fsize, int le, int form,
+                                 filsys_bno_t isize, filsys_bno_t fsize, int le, int form,
                                  const char **why);
 
 static int probe_v8_bitmap_count_buf(filsys_edition_t *fmt, const filsys_io_t *io,
                                  const uint8_t *sb, uint64_t base, int bsize,
-                                 uint32_t isize, uint32_t fsize, int le, int form,
+                                 filsys_bno_t isize, filsys_bno_t fsize, int le, int form,
                                  const char **why, uint8_t *blk)
 {
     uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
     /* little-endian is the VAX's order, and its alignment */
     const struct v8_sb_layout lo = v8_sb_layout(le ? 4 : fmt->desc.long_align);
-    uint32_t nbits, count = 0;
+    filsys_bno_t nbits, count = 0;
     if (form == V8_FREEMAP_BIGMAP) {
         uint32_t bits_per_blk = (uint32_t)bsize * 8;
-        uint32_t nblks = (fsize + bits_per_blk - 1) / bits_per_blk;
+        filsys_bno_t nblks = (fsize + bits_per_blk - 1) / bits_per_blk;
         nbits = fsize;
         for (uint32_t k = 0; k < nblks; k++) {
-            uint32_t dblk = fsize - nblks + k;
+            filsys_bno_t dblk = fsize - nblks + k;
             if (io->read(fmt, blk, bsize, (off_t)(base + (uint64_t)dblk * bsize)) != 0) {
                 *why = "bitmap block read error"; return -1;
             }
-            uint32_t bytes = bsize;
+            filsys_bno_t bytes = bsize;
             if (k == nblks - 1)
                 bytes = (nbits - k * bits_per_blk + 7) / 8;
             for (uint32_t j = 0; j < bytes; j++) {
@@ -859,7 +859,7 @@ static int probe_v8_bitmap_count_buf(filsys_edition_t *fmt, const filsys_io_t *i
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
                                  const uint8_t *sb, uint64_t base, int bsize,
-                                 uint32_t isize, uint32_t fsize, int le, int form,
+                                 filsys_bno_t isize, filsys_bno_t fsize, int le, int form,
                                  const char **why)
 {
     uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
@@ -875,7 +875,7 @@ static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
 
 static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
                         const uint8_t *b, uint64_t base, int bsize,
-                        uint64_t nbytes, int le, uint16_t *isize, uint32_t *fsize,
+                        uint64_t nbytes, int le, uint16_t *isize, filsys_bno_t *fsize,
                         int *form, uint32_t *segs, const char **why)
 {
     uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
@@ -887,7 +887,7 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
     uint16_t isz = g16(b + lo.isize);
     if (isz < 3)
         return 0;
-    uint32_t fsz = g32(b + lo.fsize);
+    filsys_bno_t fsz = g32(b + lo.fsize);
     uint16_t ninode = g16(b + lo.ninode);
     if (ninode > V7_NICINOD)
         return 0;
@@ -902,7 +902,7 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
     }
     if (b[lo.fmod] > 1)
         return 0;
-    uint32_t tfree = g32(b + lo.tfree);
+    filsys_bno_t tfree = g32(b + lo.tfree);
     uint16_t tinode = g16(b + lo.tinode);
     if (tfree > fsz - isz || tinode > maxino)
         return 0;
@@ -928,7 +928,7 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
     if (g16(d + 2) < 2)                     { *why = "root inode link count < 2"; return -1; }
     uint32_t size = g32(d + 8);
     if (size < 32 || size % 16 != 0)        { *why = "root inode size implausible"; return -1; }
-    uint32_t rootblk = g24(d + 12);
+    filsys_bno_t rootblk = g24(d + 12);
     if (rootblk < isz || rootblk >= fsz)    { *why = "root directory block out of range"; return -1; }
     uint8_t rd[64];
     if (io->read(fmt, rd, sizeof rd, (off_t)(base + (uint64_t)rootblk * bsize)) != 0) {
@@ -976,7 +976,7 @@ static int probe_bsd211_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
     if (io->read(fmt, ib, sizeof ib, (off_t)(base + 2 * (uint64_t)bsize)) != 0)
         return 0;
     const uint8_t *d = ib + 64;
-    uint32_t rootblk = bo_get32me(d + 12);
+    filsys_bno_t rootblk = bo_get32me(d + 12);
     uint8_t rb[1024];
     if (io->read(fmt, rb, sizeof rb, (off_t)(base + (uint64_t)rootblk * bsize)) != 0)
         return 0;
@@ -1035,7 +1035,7 @@ static int probe_v7_family_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     uint16_t ninode = fmt->desc.bo->get16(sb + ninode_off);
     if (nfree > fmt->desc.nicfree || ninode > V7_NICINOD)
         return 0;
-    uint32_t fsz = fmt->desc.bo->get32(sb + sb_fsize_off(fmt->desc.pack4));
+    filsys_bno_t fsz = fmt->desc.bo->get32(sb + sb_fsize_off(fmt->desc.pack4));
     if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * bsize, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
@@ -1043,7 +1043,7 @@ static int probe_v7_family_buf(filsys_edition_t *fmt, const filsys_io_t *io,
         if (fb != 0 && (fb < isz || fb >= fsz))
             return 0;
     }
-    uint32_t head = fmt->desc.bo->get32(sb + free_off);
+    filsys_bno_t head = fmt->desc.bo->get32(sb + free_off);
     int fb_free = fmt->desc.pack4 ? 4 : 2;
     uint32_t s = 0;
     const char *why = NULL;
@@ -1139,7 +1139,7 @@ static int probe_sysv_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     uint16_t nfree = g16(sb + nfree_off), ninode = g16(sb + ninode_off);
     if (nfree > fmt->desc.nicfree || ninode > V7_NICINOD)
         return 0;
-    uint32_t fsz = g32(sb + fsize_off);
+    filsys_bno_t fsz = g32(sb + fsize_off);
     if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * bsz, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
@@ -1202,7 +1202,7 @@ static int probe_xenix_buf(filsys_edition_t *fmt, const filsys_io_t *io,
         return 2;
     }
     uint16_t isz = bo_get16le(sb + 0);
-    uint32_t fsz = bo_get32le(sb + 2);
+    filsys_bno_t fsz = bo_get32le(sb + 2);
     uint16_t nfree = bo_get16le(sb + 6);
     uint16_t ninode = bo_get16le(sb + 0x198);
     if (isz < 3 || fsz <= isz || nfree > V7_XEN_NICFREE || ninode > V7_NICINOD)
@@ -1267,7 +1267,7 @@ static int probe_bsd29_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     uint16_t ninode = bo_get16le(sb + 208);
     if (nfree > V7_NICFREE || ninode > V7_NICINOD)
         return 0;
-    uint32_t fsz = bo_get32me(sb + 2);
+    filsys_bno_t fsz = bo_get32me(sb + 2);
     if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * 1024, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
@@ -1319,9 +1319,9 @@ static int probe_v8_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     if (io->read(fmt, sb, bsize, (off_t)(base + (uint64_t)bsize)) != 0)
         return 0;
     const char *miss_why = NULL;
-    uint16_t miss_isz = 0; uint32_t miss_fsz = 0;
+    uint16_t miss_isz = 0; filsys_bno_t miss_fsz = 0;
     for (int le = 1; le >= 0; le--) {
-        uint16_t isz; uint32_t fsz; int form; uint32_t s; const char *why_try = NULL;
+        uint16_t isz; filsys_bno_t fsz; int form; uint32_t s; const char *why_try = NULL;
         int r = probe_v8_try(fmt, io, sb, base, bsize, nbytes, le, &isz, &fsz, &form, &s, &why_try);
         if (r == 1) {
             static char note_buf[64];
@@ -1572,7 +1572,7 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
 int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
     if (ino == 0)
         return -EINVAL;
-    uint32_t bno = v7_itod(fs, ino);
+    filsys_bno_t bno = v7_itod(fs, ino);
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= v6_data_start(fs->isize))   /* i-list is blocks 2..s_isize+1 */
         return -EINVAL;
@@ -1606,7 +1606,7 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
         if (rc)
             return rc;
     }
-    uint32_t bno = v7_itod(fs, ino);
+    filsys_bno_t bno = v7_itod(fs, ino);
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= v6_data_start(fs->isize))
         return -EINVAL;
@@ -1627,7 +1627,7 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
     return v7fs_write_block(fs, bno, raw);
 }
 
-static uint32_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
+static filsys_bno_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
     filsys_edition_t *f = fs;
     uint32_t m = 3, n = 100;
     uint32_t adr[100];
@@ -1644,9 +1644,9 @@ static uint32_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
 
     f->fl.nfree = 0;
     f->fl.ninode = 0;
-    uint32_t dstart = v6_data_start(f->isize);
+    filsys_bno_t dstart = v6_data_start(f->isize);
     uint32_t nfree = 0;
-    uint32_t d = f->fsize - 1;
+    filsys_bno_t d = f->fsize - 1;
     while (d % n)
         d++;
     for (; d > 0; d -= n) {
@@ -1654,7 +1654,7 @@ static uint32_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
             int64_t b = (int64_t)d - adr[i];
             if (b < (int64_t)dstart || b >= (int64_t)f->fsize)
                 continue;
-            uint32_t off = (uint32_t)b - dstart;
+            filsys_bno_t off = (uint32_t)b - dstart;
             if (!(cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))) {
                 if (v7fs_bfree(f, (uint32_t)b))
                     cx->errors++;

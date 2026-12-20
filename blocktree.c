@@ -18,7 +18,7 @@
 
 /* The indirect-entry codec: the descriptor's override (PDP-7's 18-bit word) or
  * the daddr_wid-based default (2-byte V6/V1, 4-byte V7/BSD). */
-static inline uint32_t ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
+static inline filsys_bno_t ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
     return fs->desc.ind_get ? fs->desc.ind_get(fs, buf, i) : v7_ind_get(fs, buf, i);
 }
 static inline void ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v) {
@@ -39,27 +39,27 @@ static int is_data_inode(const filsys_edition_t *fs, const filsys_inode_t *ip) {
  * out-of-range (bad) block, 2 for a duplicate (already claimed).  Inode 1 is
  * the V7 bad-block inode (fs->badino): its addresses record gone-bad i-list
  * blocks, so a reference into the i-list region is a record, not an error. */
-int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t bno)
+int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno)
 {
     if (bno == 0)
         return 0;
-    uint32_t dstart = fs->desc.ops->data_start(fs);
-    uint32_t dend   = fs->desc.ops->data_end(fs);
+    filsys_bno_t dstart = fs->desc.ops->data_start(fs);
+    filsys_bno_t dend   = fs->desc.ops->data_end(fs);
     if (bno < dstart || bno >= dend) {
         if (fs->desc.badino && cx->ino == fs->desc.badino && bno >= 2 && bno < dstart)
             return 0;   /* bad-block record: a gone-bad i-list block */
-        printf("block %u bad; inode=%u\n", bno, cx->ino);
+        printf("block %llu bad; inode=%u\n", bno, cx->ino);
         cx->bad_blocks++;
         cx->errors++;
         return 1;
     }
-    uint32_t d = bno - dstart;
+    filsys_bno_t d = bno - dstart;
     uint8_t  m = (uint8_t)(1u << (d & 7));
     if (cx->bmap[d >> 3] & m) {
         if (cx->owner)
-            printf("block %u dup; inode=%u (owner %u)\n", bno, cx->ino, cx->owner[d]);
+            printf("block %llu dup; inode=%u (owner %u)\n", bno, cx->ino, cx->owner[d]);
         else
-            printf("block %u dup; inode=%u\n", bno, cx->ino);
+            printf("block %llu dup; inode=%u\n", bno, cx->ino);
         cx->dup_blocks++;
         cx->errors++;
         return 2;
@@ -75,21 +75,21 @@ int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t bno)
  * 1 = double, 2 = triple.  A duplicate indirect block is not chased: its
  * children were already claimed by the first reference, so re-walking them
  * would only cascade spurious "dup" reports (BSD fsck's phase 1). */
-void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t blk, int level);
+void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t blk, int level);
 
-static void filsys_mark_tree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t blk, int level, uint8_t *buf)
+static void filsys_mark_tree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t blk, int level, uint8_t *buf)
 {
     if (blk == 0)
         return;
     if (filsys_mark_block(fs, cx, blk) != 0)
         return;                       /* bad or duplicate: don't chase it */
     if (fs->desc.ops->read_block(fs, blk, buf)) {
-        printf("cannot read indirect block %u\n", blk);
+        printf("cannot read indirect block %llu\n", blk);
         cx->errors++;
         return;
     }
     for (uint32_t i = 0; i < fs->desc.nindir; i++) {
-        uint32_t nb = ind_get(fs, buf, i);
+        filsys_bno_t nb = ind_get(fs, buf, i);
         if (nb == 0)
             continue;
         if (level > 0)
@@ -101,7 +101,7 @@ static void filsys_mark_tree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, uint
 
 /* filsys_mark_tree proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, uint32_t blk, int level)
+void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t blk, int level)
 {
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!buf) {
@@ -119,7 +119,7 @@ void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t
 {
     (void)ino;   /* the driver set cx->ino */
     for (int i = 0; i < fs->desc.niaddr; i++) {
-        uint32_t a = ip->addr[i];
+        filsys_bno_t a = ip->addr[i];
         if (a == 0)
             continue;
         int level = filsys_slot_level(fs, ip->mode, i);
@@ -139,7 +139,7 @@ void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t
  * recoverable by fsck -- rather than being freed while the inode still points
  * at them. */
 struct filsys_blklist {
-    uint32_t *blk;
+    filsys_bno_t *blk;
     size_t n, cap;
 };
 
@@ -153,14 +153,14 @@ filsys_blklist_t *filsys_blklist_new(void)
     return b;
 }
 
-static int blklist_push(filsys_blklist_t *b, uint32_t bno)
+static int blklist_push(filsys_blklist_t *b, filsys_bno_t bno)
 {
     if (b->n == b->cap) {
         size_t ncap = b->cap ? b->cap * 2 : 128;
         /* alloc-copy-free, not realloc: the kernel has no realloc, and on a
          * failed alloc the old array stays valid and we return -ENOMEM (the
          * same contract realloc returning NULL gave). */
-        uint32_t *nb = filsys_alloc(FILSYS_AL_BLKLIST, ncap * sizeof *nb, 0);
+        filsys_bno_t *nb = filsys_alloc(FILSYS_AL_BLKLIST, ncap * sizeof *nb, 0);
         if (!nb)
             return -ENOMEM;
         if (b->blk)
@@ -216,16 +216,16 @@ void filsys_blklist_discard(filsys_blklist_t *b)
 
 /* Collect an indirect subtree into *b: the children first, the block itself
  * last.  The whole subtree is going away, so its entries are not rewritten. */
-static int collect_subtree(filsys_edition_t *fs, uint32_t blk, int level, filsys_blklist_t *b);
+static int collect_subtree(filsys_edition_t *fs, filsys_bno_t blk, int level, filsys_blklist_t *b);
 
-static int collect_subtree_buf(filsys_edition_t *fs, uint32_t blk, int level, filsys_blklist_t *b, uint8_t *buf)
+static int collect_subtree_buf(filsys_edition_t *fs, filsys_bno_t blk, int level, filsys_blklist_t *b, uint8_t *buf)
 {
     if (blk == 0)
         return 0;
     if (fs->desc.ops->read_block(fs, blk, buf))
         return -EIO;
     for (uint32_t i = 0; i < fs->desc.nindir; i++) {
-        uint32_t nb = ind_get(fs, buf, i);
+        filsys_bno_t nb = ind_get(fs, buf, i);
         if (nb == 0)
             continue;
         if (level > 0) {
@@ -240,7 +240,7 @@ static int collect_subtree_buf(filsys_edition_t *fs, uint32_t blk, int level, fi
 
 /* collect_subtree proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int collect_subtree(filsys_edition_t *fs, uint32_t blk, int level, filsys_blklist_t *b)
+static int collect_subtree(filsys_edition_t *fs, filsys_bno_t blk, int level, filsys_blklist_t *b)
 {
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!buf) {
@@ -258,21 +258,21 @@ static int collect_subtree(filsys_edition_t *fs, uint32_t blk, int level, filsys
  * entry list stops referencing the collected children before any of them are
  * freed.  Only called for a partial (skip > 0) truncate, so the block itself is
  * always kept. */
-static int collect_subtree_from(filsys_edition_t *fs, uint32_t blk, int level,
-                                uint32_t skip, filsys_blklist_t *b);
+static int collect_subtree_from(filsys_edition_t *fs, filsys_bno_t blk, int level,
+                                filsys_bno_t skip, filsys_blklist_t *b);
 
-static int collect_subtree_from_buf(filsys_edition_t *fs, uint32_t blk, int level,
-                                uint32_t skip, filsys_blklist_t *b, uint8_t *buf)
+static int collect_subtree_from_buf(filsys_edition_t *fs, filsys_bno_t blk, int level,
+                                filsys_bno_t skip, filsys_blklist_t *b, uint8_t *buf)
 {
     if (fs->desc.ops->read_block(fs, blk, buf))
         return -EIO;
     uint32_t sub = 1;
     for (int l = 0; l < level; l++)
         sub *= fs->desc.nindir;               /* leaves per entry */
-    uint32_t se = skip / sub;            /* whole entries to keep */
-    uint32_t sp = skip % sub;            /* partial skip within entry se */
+    uint32_t se = (uint32_t)(skip / sub); /* whole entries to keep */
+    filsys_bno_t sp = skip % sub;        /* partial skip within entry se */
     for (uint32_t i = 0; i < fs->desc.nindir; i++) {
-        uint32_t nb = ind_get(fs, buf, i);
+        filsys_bno_t nb = ind_get(fs, buf, i);
         if (nb == 0)
             continue;
         if (i < se)
@@ -295,8 +295,8 @@ static int collect_subtree_from_buf(filsys_edition_t *fs, uint32_t blk, int leve
 
 /* collect_subtree_from proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int collect_subtree_from(filsys_edition_t *fs, uint32_t blk, int level,
-                                uint32_t skip, filsys_blklist_t *b)
+static int collect_subtree_from(filsys_edition_t *fs, filsys_bno_t blk, int level,
+                                filsys_bno_t skip, filsys_blklist_t *b)
 {
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!buf) {
@@ -323,7 +323,7 @@ static uint32_t slot_span(const filsys_edition_t *fs, int level)
  * names it must not reach disk first, or a crash between the two leaves the
  * block both free and in use (and the next allocation hands it out again).
  * write_inode keeps the same rule for the inode's own slots. */
-static int ind_write(filsys_edition_t *fs, uint32_t blk, const uint8_t *buf) {
+static int ind_write(filsys_edition_t *fs, filsys_bno_t blk, const uint8_t *buf) {
     if (fs->fl_dirty && fs->desc.alloc->sync) {
         int rc = fs->desc.alloc->sync(fs);
         if (rc)
@@ -338,15 +338,15 @@ static int ind_write(filsys_edition_t *fs, uint32_t blk, const uint8_t *buf) {
  * read/write path's one indirect walk, parameterised by the descriptor codec
  * (ind_get/ind_put) and allocator (fs->alloc->balloc), mirroring how the
  * check/truncate path walks through ind_get. */
-static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
-                           uint32_t *slot, int levels,
-                           const uint32_t *indices, int create, uint32_t *out);
+static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, filsys_bno_t lbn,
+                           filsys_bno_t *slot, int levels,
+                           const uint32_t *indices, int create, filsys_bno_t *out);
 
-static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
-                           uint32_t *slot, int levels,
-                           const uint32_t *indices, int create, uint32_t *out, uint8_t *buf)
+static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, filsys_bno_t lbn,
+                           filsys_bno_t *slot, int levels,
+                           const uint32_t *indices, int create, filsys_bno_t *out, uint8_t *buf)
 {
-    uint32_t blk = *slot;
+    filsys_bno_t blk = *slot;
     for (int L = 0; L < levels; L++) {
         if (blk == 0) {
             if (!create) {
@@ -361,14 +361,14 @@ static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
         }
         if (fs->desc.ops->read_block(fs, blk, buf))
             return -EIO;
-        uint32_t next = ind_get(fs, buf, indices[L]);
+        filsys_bno_t next = ind_get(fs, buf, indices[L]);
 
         if (L == levels - 1) {
             if (next == 0 && create) {
                 int rc = fs->desc.alloc->balloc(fs, &next);
                 if (rc)
                     return rc;   /* -EIO (barrier commit) or -ENOSPC */
-                ind_put(fs, buf, indices[L], next);
+                ind_put(fs, buf, indices[L], (uint32_t)next);
                 if ((rc = ind_write(fs, blk, buf)) != 0)
                     return rc;
                 filsys_instr_assign(ino, lbn, next, 1);   /* data block */
@@ -384,7 +384,7 @@ static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
             int rc = fs->desc.alloc->balloc(fs, &next);   /* balloc zeroes the block */
             if (rc)
                 return rc;   /* -EIO (barrier commit) or -ENOSPC */
-            ind_put(fs, buf, indices[L], next);
+            ind_put(fs, buf, indices[L], (uint32_t)next);
             if ((rc = ind_write(fs, blk, buf)) != 0)
                 return rc;
             filsys_instr_assign(ino, lbn, next, 2);   /* indirect block */
@@ -396,9 +396,9 @@ static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
 
 /* bmap_ind_follow proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
-                           uint32_t *slot, int levels,
-                           const uint32_t *indices, int create, uint32_t *out)
+static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, filsys_bno_t lbn,
+                           filsys_bno_t *slot, int levels,
+                           const uint32_t *indices, int create, filsys_bno_t *out)
 {
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!buf) {
@@ -415,24 +415,24 @@ static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, uint32_t lbn,
  * p7fs_bmap): the slot topology is filsys_slot_level (ndaddr direct slots, or
  * the ILARG large-file reinterpretation), the entry width is ind_get/ind_put,
  * and the allocation is fs->alloc->balloc. */
-int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lbn, int create,
-                uint32_t *bno);
+int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
+                filsys_bno_t *bno);
 
-static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lbn, int create,
-                uint32_t *bno, uint8_t *buf)
+static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
+                filsys_bno_t *bno, uint8_t *buf)
 {
     /* Small-to-large promotion (V6/V1/PDP-7): a write past the direct slots moves
      * the direct addresses into the first indirect block and sets the ILARG bit,
      * reinterpreting the slots as large_single/large_double indirect slots. */
     if (fs->desc.ilarg_mask && !(ip->mode & fs->desc.ilarg_mask) && create &&
         lbn >= (uint32_t)fs->desc.ndaddr) {
-        uint32_t iblk;
+        filsys_bno_t iblk;
         int rc = fs->desc.alloc->balloc(fs, &iblk);
         if (rc)
             return rc;
         memset(buf, 0, (V7_MAXBSIZE));   /* full container buffer (PDP-7's word block > bsize) */
         for (int i = 0; i < fs->desc.ndaddr; i++)
-            ind_put(fs, buf, i, ip->addr[i]);
+            ind_put(fs, buf, i, (uint32_t)ip->addr[i]);
         if (fs->desc.ops->write_block(fs, iblk, buf))
             return -EIO;
         for (int i = 0; i < fs->desc.ndaddr; i++)
@@ -448,10 +448,10 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lb
         int level = filsys_slot_level(fs, ip->mode, slot);
         uint32_t span = (level < 0) ? 1u : slot_span(fs, level);
         if (lbn < base + span) {
-            uint32_t r = lbn - base;
+            filsys_bno_t r = lbn - base;
             if (level < 0) {
                 /* direct block */
-                uint32_t nb = ip->addr[slot];
+                filsys_bno_t nb = ip->addr[slot];
                 if (nb == 0 && create) {
                     int rc = fs->desc.alloc->balloc(fs, &nb);
                     if (rc)
@@ -468,7 +468,7 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lb
                 uint32_t div = 1;
                 for (int d = 0; d < level - l; d++)
                     div *= fs->desc.nindir;
-                idx[l] = (r / div) % fs->desc.nindir;
+                idx[l] = (uint32_t)((r / div) % fs->desc.nindir);
             }
             return bmap_ind_follow(fs, ip->ino, lbn, &ip->addr[slot], level + 1,
                                    idx, create, bno);
@@ -481,8 +481,8 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lb
 
 /* filsys_bmap proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t lbn, int create,
-                uint32_t *bno)
+int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
+                filsys_bno_t *bno)
 {
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!buf) {
@@ -501,7 +501,7 @@ int filsys_itrunc(filsys_edition_t *fs, filsys_inode_t *ip, filsys_blklist_t *b)
     if (!is_data_inode(fs, ip))
         return 0;
     for (int i = fs->desc.niaddr - 1; i >= 0; i--) {
-        uint32_t bn = ip->addr[i];
+        filsys_bno_t bn = ip->addr[i];
         if (bn == 0)
             continue;
         ip->addr[i] = 0;
@@ -520,14 +520,14 @@ int filsys_itrunc(filsys_edition_t *fs, filsys_inode_t *ip, filsys_blklist_t *b)
 /* Collect blocks [first_blk, ...) only, leaving the first first_blk blocks in
  * place; first_blk == 0 is equivalent to filsys_itrunc (except that the inode's
  * size is left to the caller). */
-int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t first_blk,
+int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first_blk,
                        filsys_blklist_t *b)
 {
-    uint32_t lbn = 0;
+    filsys_bno_t lbn = 0;
     for (int i = 0; i < fs->desc.niaddr; i++) {
         int level = filsys_slot_level(fs, ip->mode, i);
         uint32_t span = (level < 0) ? 1u : slot_span(fs, level);
-        uint32_t a = ip->addr[i];
+        filsys_bno_t a = ip->addr[i];
         if (lbn + span <= first_blk) {   /* entirely kept */
             lbn += span;
             continue;
@@ -565,9 +565,9 @@ int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t first_
 /* Count the blocks in the subtree rooted at the indirect block `blk`, which has
  * `levels` more levels of indirection below it (0 = single indirect: the block
  * holds data pointers; 1 = double; 2 = triple).  Counts the block itself. */
-static int count_indirect(filsys_edition_t *fs, uint32_t blk, int levels, uint64_t *out);
+static int count_indirect(filsys_edition_t *fs, filsys_bno_t blk, int levels, uint64_t *out);
 
-static int count_indirect_buf(filsys_edition_t *fs, uint32_t blk, int levels, uint64_t *out, uint8_t *buf)
+static int count_indirect_buf(filsys_edition_t *fs, filsys_bno_t blk, int levels, uint64_t *out, uint8_t *buf)
 {
     if (blk == 0) {
         *out = 0;
@@ -577,7 +577,7 @@ static int count_indirect_buf(filsys_edition_t *fs, uint32_t blk, int levels, ui
         return -EIO;   /* unreadable: the count cannot be trusted */
     uint64_t n = 1;    /* the indirect block itself */
     for (uint32_t i = 0; i < fs->desc.nindir; i++) {
-        uint32_t sub = ind_get(fs, buf, i);
+        filsys_bno_t sub = ind_get(fs, buf, i);
         if (sub == 0)
             continue;
         if (levels == 0) {
@@ -596,7 +596,7 @@ static int count_indirect_buf(filsys_edition_t *fs, uint32_t blk, int levels, ui
 
 /* count_indirect proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int count_indirect(filsys_edition_t *fs, uint32_t blk, int levels, uint64_t *out)
+static int count_indirect(filsys_edition_t *fs, filsys_bno_t blk, int levels, uint64_t *out)
 {
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!buf) {
@@ -615,7 +615,7 @@ int filsys_allocated_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint
     }
     uint64_t n = 0;
     for (int i = 0; i < fs->desc.niaddr; i++) {
-        uint32_t a = ip->addr[i];
+        filsys_bno_t a = ip->addr[i];
         if (a == 0)
             continue;
         int level = filsys_slot_level(fs, ip->mode, i);

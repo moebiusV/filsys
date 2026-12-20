@@ -131,7 +131,7 @@ static int itrunc(filsys_t *fs, filsys_inode_t *ip, filsys_blklist_t **bl) {
     filsys_instr_truncate(ip->ino);
     return filsys_itrunc(fs->fs, ip, *bl);
 }
-static int itrunc_from(filsys_t *fs, filsys_inode_t *ip, uint32_t first_blk,
+static int itrunc_from(filsys_t *fs, filsys_inode_t *ip, filsys_bno_t first_blk,
                        filsys_blklist_t **bl) {
     *bl = filsys_blklist_new();
     if (!*bl)
@@ -163,7 +163,7 @@ static int dir_remove(filsys_t *fs, filsys_inode_t *ip, const char *name) {
         filsys_instr_dir_remove(ip->ino, name);
     return rc;
 }
-static int bmap(filsys_t *fs, filsys_inode_t *ip, uint32_t lbn, int create, uint32_t *bno) {
+static int bmap(filsys_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create, filsys_bno_t *bno) {
     return fs->inode->bmap(fs->fs, ip, lbn, create, bno);
 }
 
@@ -237,14 +237,14 @@ static int lock_image(filsys_t *fs, const char *path, uint64_t offset) {
  * leaves the pointer NULL and unallocated. */
 int filsys_fl_alloc(filsys_edition_t *fs, const filsys_desc_t *desc) {
     if (desc->nicfree) {
-        fs->fl.free = filsys_alloc(FILSYS_AL_MOUNT, desc->nicfree * sizeof(uint32_t), 1);
+        fs->fl.free = filsys_alloc(FILSYS_AL_MOUNT, desc->nicfree * sizeof *fs->fl.free, 1);
         if (!fs->fl.free)
             return -ENOMEM;
     }
     if (desc->nicinod) {
         fs->fl.inode = filsys_alloc(FILSYS_AL_MOUNT, desc->nicinod * sizeof(uint16_t), 1);
         if (!fs->fl.inode) {
-            filsys_free(FILSYS_AL_MOUNT, fs->fl.free, desc->nicfree * sizeof(uint32_t));
+            filsys_free(FILSYS_AL_MOUNT, fs->fl.free, desc->nicfree * sizeof *fs->fl.free);
             fs->fl.free = NULL;
             return -ENOMEM;
         }
@@ -253,7 +253,7 @@ int filsys_fl_alloc(filsys_edition_t *fs, const filsys_desc_t *desc) {
 }
 
 void filsys_fl_free(filsys_edition_t *fs) {
-    filsys_free(FILSYS_AL_MOUNT, fs->fl.free, fs->desc.nicfree * sizeof(uint32_t));
+    filsys_free(FILSYS_AL_MOUNT, fs->fl.free, fs->desc.nicfree * sizeof *fs->fl.free);
     filsys_free(FILSYS_AL_MOUNT, fs->fl.inode, fs->desc.nicinod * sizeof(uint16_t));
     fs->fl.free = NULL;
     fs->fl.inode = NULL;
@@ -618,7 +618,7 @@ int filsys_stat_inode(filsys_t *fs, const filsys_inode_t *ip, filsys_stat_t *st)
     if (mode_is_device(fs->fs, ip))
         /* V7 packs 8-bit major + 8-bit minor into one word; the frontend
          * re-encodes it with its own makedev into the host dev_t layout. */
-        st->rdev = ip->addr[0];
+        st->rdev = (uint32_t)ip->addr[0];
     st->atime = ip->atime;
     st->mtime = ip->mtime;
     st->ctime = ip->ctime;
@@ -723,7 +723,7 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
          * the free, so a failed write leaves leaks (B, recoverable) rather than
          * aliasing (D). */
         uint32_t bsize = fs->ops->blocksize(&fs->fs->desc);
-        uint32_t first_blk = oldsize ? (oldsize - 1) / bsize + 1 : 0;
+        filsys_bno_t first_blk = oldsize ? (oldsize - 1) / bsize + 1 : 0;
         filsys_blklist_t *bl = NULL;
         rc = itrunc_from(fs, &ip, first_blk, &bl);
         if (rc == 0)
@@ -1397,14 +1397,14 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
     if (newsize < oldsize) {
         uint32_t bsize = fs->ops->blocksize(&fs->fs->desc);
         uint32_t last  = newsize ? (newsize - 1) / bsize : 0;
-        uint32_t blk_end = newsize ? (last + 1) * bsize : 0;
-        uint32_t tail = oldsize < blk_end ? oldsize : blk_end;
+        filsys_bno_t blk_end = newsize ? (last + 1) * bsize : 0;
+        filsys_bno_t tail = oldsize < blk_end ? oldsize : blk_end;
         /* Zero the partial tail of the last surviving block through the file
          * layer, so word-addressed backends (PDP-7, 128-byte logical blocks)
          * pack the zeros correctly.  Skip it if that block is a hole -- it
          * already reads as zero and file_write would only allocate it. */
         if (newsize < tail) {
-            uint32_t bno;
+            filsys_bno_t bno;
             if (bmap(fs, ip, last, 0, &bno) == 0 && bno != 0) {
                 memset(zeros, 0, V7_MAXBSIZE);
                 ssize_t w = file_write(fs, ip, zeros, tail - newsize, newsize);
@@ -1468,10 +1468,10 @@ int filsys_bmap_ino(filsys_t *fs, uint32_t ino, uint64_t off, uint64_t len,
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
     uint32_t bsize = fs->ops->blocksize(&fs->fs->desc);
-    uint32_t lbn = (uint32_t)(off / bsize);
+    filsys_bno_t lbn = (uint32_t)(off / bsize);
     uint32_t boff = (uint32_t)(off % bsize);
 
-    uint32_t bno;
+    filsys_bno_t bno;
     rc = bmap(fs, &ip, lbn, 0, &bno);
     if (rc) return rc;
 
@@ -1483,10 +1483,10 @@ int filsys_bmap_ino(filsys_t *fs, uint32_t ino, uint64_t off, uint64_t len,
 
     /* Extend the run while the next logical block maps to the next consecutive
      * physical block (a mapped run) or to another hole. */
-    uint32_t cur = lbn + 1;
-    uint32_t expect = bno ? bno + 1 : 0;
+    filsys_bno_t cur = lbn + 1;
+    filsys_bno_t expect = bno ? bno + 1 : 0;
     while (*plen < len) {
-        uint32_t nb;
+        filsys_bno_t nb;
         if (bmap(fs, &ip, cur, 0, &nb))
             break;                       /* can't walk further: end the extent */
         if (nb != expect)

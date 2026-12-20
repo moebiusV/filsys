@@ -93,16 +93,16 @@ int p7fs_sync(p7fs_t *fs);
 
 /* ---- block / inode io -------------------------------------------------- */
 
-int p7fs_read_block(p7fs_t *fs, uint32_t bno, uint8_t *buf);
-int p7fs_write_block(p7fs_t *fs, uint32_t bno, const uint8_t *buf);
+int p7fs_read_block(p7fs_t *fs, filsys_bno_t bno, uint8_t *buf);
+int p7fs_write_block(p7fs_t *fs, filsys_bno_t bno, const uint8_t *buf);
 
 int p7fs_read_inode(p7fs_t *fs, uint32_t ino, p7_inode_t *ip);
 int p7fs_write_inode(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip);
 
 /* ---- allocation (free list) -------------------------------------------- */
 
-int p7fs_balloc(p7fs_t *fs, uint32_t *bno);
-int p7fs_bfree(p7fs_t *fs, uint32_t bno);
+int p7fs_balloc(p7fs_t *fs, filsys_bno_t *bno);
+int p7fs_bfree(p7fs_t *fs, filsys_bno_t bno);
 int p7fs_ialloc(p7fs_t *fs, uint32_t *ino);
 void p7fs_ifree(p7fs_t *fs, uint32_t ino);
 
@@ -112,12 +112,12 @@ extern const alloc_ops_t pdp7_alloc_ops;
 
 /* PDP-7's indirect-entry codec (the descriptor's ind_get/ind_put override): an
  * 18-bit word packed in a 4-byte little-endian slot. */
-uint32_t p7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i);
+filsys_bno_t p7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i);
 void     p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v);
 
 /* ---- block mapping / directories ---------------------------------------- */
 
-int p7fs_bmap(p7fs_t *fs, p7_inode_t *ip, uint32_t lbn, int create, uint32_t *bno);
+int p7fs_bmap(p7fs_t *fs, p7_inode_t *ip, filsys_bno_t lbn, int create, filsys_bno_t *bno);
 
 /* File data and lookup are shared with the V7 engine (filsys_file_read/write,
  * filsys_dir_lookup); only the word-addressed dirent codec (iter/add/remove)

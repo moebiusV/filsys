@@ -319,7 +319,7 @@ static void bind_list(struct list_list *head) {
     }
     if (list->n == list->cap) {
         size_t cap = list->cap ? 2 * list->cap : 64;
-        uint32_t *b = realloc(list->block, cap * sizeof *b);
+        filsys_bno_t *b = realloc(list->block, cap * sizeof *b);
         if (b == NULL) {
             bind_error("out of memory");
             return;
@@ -327,7 +327,7 @@ static void bind_list(struct list_list *head) {
         list->block = b;
         list->cap = cap;
     }
-    list->block[list->n++] = (uint32_t)v;
+    list->block[list->n++] = (filsys_bno_t)v;
 
     }
 }

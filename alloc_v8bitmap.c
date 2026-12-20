@@ -39,18 +39,18 @@ int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
     void (*put16)(uint8_t *, uint16_t) = fs->desc.bo->put16;
     void (*put32)(uint8_t *, uint32_t) = fs->desc.bo->put32;
     put16(sb + lo.isize, fs->isize);
-    put32(sb + lo.fsize, fs->fsize);
+    put32(sb + lo.fsize, (uint32_t)fs->fsize);
     put16(sb + lo.ninode, fs->fl.ninode);
     for (int i = 0; i < V7_NICINOD; i++)
         put16(sb + lo.inode + 2 * i, fs->fl.inode[i]);
     put32(sb + lo.time, (uint32_t)filsys_now());
     sb[lo.fmod] = (uint8_t)(fs->fmod != 0);
-    put32(sb + lo.tfree, fs->fl.tfree);
+    put32(sb + lo.tfree, (uint32_t)fs->fl.tfree);
     put16(sb + lo.tinode, (uint16_t)fs->fl.tinode);
     if (fs->desc.freemap == V8_FREEMAP_LIST) {
         put16(sb + lo.nfree, fs->fl.nfree);
         for (int i = 0; i < fs->desc.nicfree; i++)
-            put32(sb + lo.longs + 4 * i, fs->fl.free[i]);
+            put32(sb + lo.longs + 4 * i, (uint32_t)fs->fl.free[i]);
     } else if (fs->desc.freemap == V8_FREEMAP_BITMAP) {
         /* in-superblock bitmap: S_valid=1 and S_bfree[] from the in-core bits */
         sb[lo.valid] = 1;
@@ -112,7 +112,7 @@ static int v8_bitmap_load_buf(filsys_edition_t *fs, const uint8_t *sb, uint8_t *
         for (uint32_t k = 0; k < fs->v8_nblks; k++) {
             if (v7fs_read_block(fs, fs->v8_blk_start + k, blk))
                 return -EIO;
-            uint32_t nbytes = fs->desc.bsize;
+            filsys_bno_t nbytes = fs->desc.bsize;
             if (k == fs->v8_nblks - 1)
                 nbytes = (fs->v8_nbits - k * fs->desc.bsize * 8 + 7) / 8;
             memcpy(fs->v8_bits + k * fs->desc.bsize, blk, nbytes);
@@ -135,14 +135,14 @@ int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb)
     return r;
 }
 
-int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno);
+int v8_bitmap_balloc(filsys_edition_t *fs, filsys_bno_t *bno);
 
-static int v8_bitmap_balloc_buf(filsys_edition_t *fs, uint32_t *bno, uint8_t *z)
+static int v8_bitmap_balloc_buf(filsys_edition_t *fs, filsys_bno_t *bno, uint8_t *z)
 {
     for (uint32_t i = 0; i < fs->v8_nbits; i++) {
         if (fs->v8_bits[i >> 3] & (uint8_t)(1u << (i & 7))) {
             fs->v8_bits[i >> 3] &= (uint8_t)~(1u << (i & 7));
-            uint32_t blk = fs->v8_base + i;
+            filsys_bno_t blk = fs->v8_base + i;
             /* Zero the freshly-allocated block: alloc() clrbuf()s it, so a new
              * file's partial block can't leak the previous file's data. */
             memset(z, 0, fs->desc.bsize);
@@ -160,7 +160,7 @@ static int v8_bitmap_balloc_buf(filsys_edition_t *fs, uint32_t *bno, uint8_t *z)
 
 /* v8_bitmap_balloc proper: the block buffers on the heap, not the stack
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno)
+int v8_bitmap_balloc(filsys_edition_t *fs, filsys_bno_t *bno)
 {
     uint8_t *z = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!z) {
@@ -172,11 +172,11 @@ int v8_bitmap_balloc(filsys_edition_t *fs, uint32_t *bno)
     return r;
 }
 
-int v8_bitmap_bfree(filsys_edition_t *fs, uint32_t bno)
+int v8_bitmap_bfree(filsys_edition_t *fs, filsys_bno_t bno)
 {
     if (bno < fs->v8_base || bno >= fs->v8_base + fs->v8_nbits)
         return 0;
-    uint32_t i = bno - fs->v8_base;
+    filsys_bno_t i = bno - fs->v8_base;
     fs->v8_bits[i >> 3] |= (uint8_t)(1u << (i & 7));
     fs->fl.tfree++;
     fs->fl_dirty = 1;
@@ -196,7 +196,7 @@ static int v8_bitmap_sync_buf(filsys_edition_t *fs, uint8_t *blk)
     if (fs->desc.freemap == V8_FREEMAP_BIGMAP) {
         for (uint32_t k = 0; k < fs->v8_nblks; k++) {
             memset(blk, 0, V7_MAXBSIZE);
-            uint32_t nbytes = fs->desc.bsize;
+            filsys_bno_t nbytes = fs->desc.bsize;
             if (k == fs->v8_nblks - 1)
                 nbytes = (fs->v8_nbits - k * fs->desc.bsize * 8 + 7) / 8;
             memcpy(blk, fs->v8_bits + k * fs->desc.bsize, nbytes);
@@ -223,10 +223,10 @@ int v8_bitmap_sync(filsys_edition_t *fs)
 
 /* Rebuild the V8-family bitmap free-space from the used-block map.  Used by
  * mkfs (fresh image) and by fsck -s salvage.  bit i is set iff free. */
-uint32_t v8_makefree_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx)
+filsys_bno_t v8_makefree_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx)
 {
     filsys_edition_t *f = fs;
-    uint32_t base, nbits;
+    filsys_bno_t base, nbits;
     if (f->desc.freemap == V8_FREEMAP_BIGMAP) {
         uint32_t bits_per_blk = f->desc.bsize * 8;
         f->v8_nblks = (f->fsize + bits_per_blk - 1) / bits_per_blk;
@@ -247,13 +247,13 @@ uint32_t v8_makefree_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx)
     f->fl.tfree = 0;
     f->fl.tinode = 0;
     uint32_t nfree = 0;
-    for (uint32_t blk = f->isize; blk < f->fsize; blk++) {
-        uint32_t off = blk - f->isize;
+    for (filsys_bno_t blk = f->isize; blk < f->fsize; blk++) {
+        filsys_bno_t off = blk - f->isize;
         if (off >= cx->nblk)
             continue;
         if (cx->bmap[off >> 3] & (uint8_t)(1u << (off & 7)))
             continue;   /* used */
-        uint32_t i = blk - base;
+        filsys_bno_t i = blk - base;
         f->v8_bits[i >> 3] |= (uint8_t)(1u << (i & 7));
         nfree++;
     }
@@ -274,13 +274,13 @@ void v8_walk_free_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx,
     for (uint32_t i = 0; i < f->v8_nbits; i++) {
         if (!(f->v8_bits[i >> 3] & (uint8_t)(1u << (i & 7))))
             continue;
-        uint32_t blk = f->v8_base + i;
+        filsys_bno_t blk = f->v8_base + i;
         if (blk < v7_data_first(f) || blk >= f->fsize)
             continue;   /* boot/superblock/i-list: reserved, never free */
-        uint32_t off = blk - v7_data_first(f);
+        filsys_bno_t off = blk - v7_data_first(f);
         uint8_t m = (uint8_t)(1u << (off & 7));
         if (cx->bmap[off >> 3] & m) {
-            printf("block %u dup; bitmap\n", blk);
+            printf("block %llu dup; bitmap\n", blk);
             cx->dup_blocks++;
             rep->errors++;
         } else {
