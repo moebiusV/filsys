@@ -50,7 +50,7 @@ Home: <https://github.com/moebiusV/filsys>
 | FreeBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | NetBSD ≥ 10 | fuse3 (librefuse) | **mounted + tested** |
 | OpenBSD | fuse2 (base libfuse; its low-level API from 8.0) | **mounted + tested** |
-| OpenIndiana (illumos) | fuse2 (libfuse 2.7) | **mounted + tested** |
+| illumos (OpenIndiana) | fuse2 (libfuse 2.7) | **mounted + tested** |
 | HardenedBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
 | DragonFly BSD | fuse2 (`fusefs-libs`) | **built + mounted**, read-only before 6.6 |
 | MidnightBSD | fuse3 (`fusefs-libs3`) | **mounted + tested** |
