@@ -4834,9 +4834,18 @@ static void mkfs_badblock_tests(void) {
     ok("mkfs -l: a malformed list names its file and line", strstr(out, lst) && strstr(out, ":2"));
     f = fopen(lst, "w");
     if (f) { fputs("300\n", f); fclose(f); }
-    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v8 -l %s %s 2000 2>&1", lst, img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v6 -l %s %s 2000 2>&1", lst, img);
     tool_out(cmd, out, sizeof out);
     ok("mkfs -l: an edition with no bad-block inode refuses it", strstr(out, "no bad-block inode") != NULL);
+
+    /* -o counts 512-byte blocks whatever the filesystem's own block size */
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v8 -o 64 %s 2000 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v8 -o 64 %s 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    struct stat ost;
+    ok("mkfs, fsck -o: 512-byte blocks on a 1 KB-block filesystem",
+       strstr(out, "errors=0") && stat(img, &ost) == 0 && ost.st_size == 64 * 512 + 2000 * 1024);
 
     /* -c: a scan through a transport that cannot read two blocks */
     int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);

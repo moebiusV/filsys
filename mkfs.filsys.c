@@ -295,7 +295,7 @@ int main(int argc, char **argv)
         }
     }
     uint32_t bsize = user_bsize ? user_bsize : fmt.bsize;
-    uint64_t base = offblock * bsize;
+    uint64_t base = offblock * 512;    /* -o counts 512-byte blocks */
 
     /* A slice of a labelled disk (-S): the label says where it is and how
      * long; the image is not grown, and the size defaults to the slice. */

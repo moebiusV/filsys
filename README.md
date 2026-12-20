@@ -525,9 +525,9 @@ and V8-family codecs).
 | Xenix (early) | 1024 | 64 B (16/block) | 13 × 24-bit (LE) | free list (100-entry) | 32-bit | 2 | inode 1 | 16 B |
 | 2.9BSD | 1024 | 64 B (16/block) | 7 × 24-bit (ME) | free list | 32-bit | 2 | inode 1 | 16 B |
 | 2.11BSD | 1024 | 64 B (16/block) | 7 × 32-bit (ME) | free list | 32-bit | 2 | inode 1 | variable (≤ 63-char) |
-| V8 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap | 32-bit | 2 | none | 16 B |
-| V9 | 8192 | 64 B (128/block) | 13 × 24-bit (BE) | free list or bitmap | 32-bit | 2 | none | 16 B |
-| V10 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap (or tail-blocks) | 32-bit | 2 | none | 16 B |
+| V8 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap | 32-bit | 2 | inode 1 | 16 B |
+| V9 | 8192 | 64 B (128/block) | 13 × 24-bit (BE) | free list or bitmap | 32-bit | 2 | inode 1 | 16 B |
+| V10 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap (or tail-blocks) | 32-bit | 2 | inode 1 | 16 B |
 
 One engine covers the whole range: a `filsys_desc_t` descriptor (plus its
 per-mount `filsys_edition_t` state) and a
@@ -831,18 +831,20 @@ create/write/delete path for every edition is additionally run by
 | 32V (VAX) | `32v-root.disk`, `32v-rp06.disk` (`/usr`) | yes | yes | yes | yes | yes |
 | System III | `sysIII_vax_root.img` | yes | — | synthetic | — | — |
 | Coherent | `disk1..4.4.10.dd` (PUPS base floppies) | yes | — | — | — | — |
-| V8 / V9 / V10 | no original media survive | — | — | synthetic images only | — | — |
+| V8 | built by V8 itself from the TUHS tape (SIMH VAX-11/780) | yes | yes | yes | — | — |
+| V9 / V10 | no original media survive | — | — | synthetic images only | — | — |
 
 On-disk verification dumped the raw 32-byte inode blocks after `chmod`/`chown`
 and confirmed the mode, uid/gid and size fields landed correctly, and that
 delete freed the inode and data block (free counts restored, `errors=0`).
 
-The V8/V9/V10 rows are honest: the format is implemented from the published
-kernel sources (`usr/src/cmd/mkfs.c`, `sys/sys/filsys.h`, `filsys.c`), and
-`test_matrix` round-trips mkfs → write → read → truncate → fsck on synthetic
-images in every geometry (1K free list, 4K bitmap, the V10 tail-blocks bitmap,
-and V9's 8K big-endian forms), but no original V8/V9/V10 disk image is known to
-survive, so it has not been validated against original media.
+No original V8, V9 or V10 disk is known to survive.  V8 is tested on a disk
+that V8 wrote: installed from the Unix Heritage Society's tape on SIMH's
+VAX-11/780 with <https://github.com/timnewsham/myv8>, converted and checked
+by V8's own `fsck`.  V9 and V10 are implemented from their kernel and `mkfs`
+sources, and `test_matrix` round-trips mkfs, write, read, truncate and fsck on
+synthetic images in every geometry (1K free list, 4K bitmap, the V10
+tail-blocks bitmap, and V9's 8K big-endian forms).
 
 32V has no published disk image, so the test image was built from scratch:
 compile open-simh's VAX-11/780 (`vax780`, which requires the `vmb.exe` ROM),

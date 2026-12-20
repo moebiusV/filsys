@@ -325,7 +325,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             fprintf(stderr, "%s: out of memory\n", path);
             return 1;
         }
-        int rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * fs.desc.bsize);
+        int rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
         if (rc < 0) {
             filsys_fl_free(&fs);
             fprintf(stderr, "%s: %s\n", path, strerror(-rc));
@@ -358,7 +358,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         int readonly = !(salvage || resolve || clri || preen || yes || ask);
         filsys_edition_t fs = {0};
         fs.desc = filsys_getformat(edition);
-        int rc = v1fs_open(&fs, path, readonly, &fs.desc, offblock * V1_BSIZE);
+        int rc = v1fs_open(&fs, path, readonly, &fs.desc, offblock * 512);
         if (rc < 0) {
             fprintf(stderr, "%s: %s\n", path, strerror(-rc));
             return 1;
@@ -393,7 +393,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             fprintf(stderr, "fsck.filsys: unknown packing '%s'\n", packing);
             return 2;
         }
-        int rc = p7fs_open(&fs, path, readonly, &fs.desc, offblock * fs.desc.word->block_bytes);
+        int rc = p7fs_open(&fs, path, readonly, &fs.desc, offblock * 512);
         if (rc < 0) {
             fprintf(stderr, "%s: %s\n", path, strerror(-rc));
             return 1;
@@ -462,7 +462,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             return 1;
         }
     }
-    rc = filsys_resolve_byteorder(&fs.desc, path, offblock * fs.desc.bsize,
+    rc = filsys_resolve_byteorder(&fs.desc, path, offblock * 512,
                                   arch, force_arch, &errmsg, sliced ? &fs : NULL);
     if (rc < 0) {
         if (sliced) {
@@ -481,7 +481,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         fprintf(stderr, "%s: out of memory\n", path);
         return 2;
     }
-    rc = v7fs_open(&fs, path, readonly, &fs.desc, offblock * fs.desc.bsize);
+    rc = v7fs_open(&fs, path, readonly, &fs.desc, offblock * 512);
     if (rc < 0) {
         filsys_fl_free(&fs);
         fprintf(stderr, "%s: %s\n", path, strerror(-rc));

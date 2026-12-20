@@ -106,7 +106,7 @@ static uint32_t isize_v8(uint32_t blocks, uint32_t ipb)
 }
 
 /* Write the root directory (a one-block directory holding "." and "..") and its
- * inode.  Shared by seed_v7 (which also writes the bad-block inode) and seed_v8;
+ * inode.  Used by seed_v7, after the bad-block inode;
  * the bootstrap block is allocated through the edition's allocator, but the
  * entries are encoded here rather than through dir_add so mkfs writes the
  * root before any namespace machinery exists. */
@@ -167,13 +167,6 @@ static uint32_t seed_v7(filsys_edition_t *fs)
 
     seed_root(fs);
     return 2;
-}
-
-/* V8-family: no bad-block inode; only the root directory is seeded. */
-static uint32_t seed_v8(filsys_edition_t *fs)
-{
-    seed_root(fs);
-    return 1;
 }
 
 static uint32_t seed_v6(filsys_edition_t *fs)
@@ -770,7 +763,7 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
     } else {
         const struct mkfs_fmt v7_hook = { isize_v7, seed_v7 };
         const struct mkfs_fmt v6_hook = { isize_v6, seed_v6 };
-        const struct mkfs_fmt v8_hook = { isize_v8, seed_v8 };
+        const struct mkfs_fmt v8_hook = { isize_v8, seed_v7 };
         const struct mkfs_fmt bsd211_hook = { isize_v7, seed_bsd211 };
         const struct mkfs_fmt sysv_hook = { isize_sysv, seed_v7 };
         const struct mkfs_fmt *hook =

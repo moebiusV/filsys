@@ -565,7 +565,7 @@ blocks); it also adds symbolic links (IFLNK).
 .SS Reserved i-numbers
 .I V4, V5, V6:
 i-number 1 is the root directory; no bad-block file exists.
-.I V7, 32V, and the editions after them that keep it:
+.I V7, 32V, the V8 family, and the other editions that keep it:
 i-number 1 is the bad-block file: a regular file with
 .I nlink = 0
 (so it has no name) whose
@@ -649,7 +649,7 @@ from which the parser is generated, is
 in the source.
 .PP
 The bad-block file is inode 1 in every edition that has one (V7, 32V,
-Coherent, Xenix, 2.9BSD, 2.11BSD, System III and V): a regular file whose
+V8, V9, V10, Coherent, Xenix, 2.9BSD, 2.11BSD, System III and V): a regular file whose
 blocks are the bad ones, its first blocks in the direct slots and the rest
 in one single-indirect block.  It has no name.  Because the blocks belong
 to it, no free list holds them, and fsck counts them as in use.

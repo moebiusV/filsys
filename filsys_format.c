@@ -218,7 +218,9 @@ static const filsys_desc_t v8 = {
     .nicfree = V8_NICFREE_SMALL, .nicinod = V7_NICINOD,
     .inode_size = V7_INODESZ, .ndaddr = V7_NDADDR, .niaddr = V7_NIADDR,
     .addr_width = 3, .daddr_wid = 4, .df_nfree_wid = 4, .has_fmod = 1, .nindir = 1024 / 4,
-    .rootino = V7_ROOTINO, .max_namlen = V7_DIRSIZ, .dirent_size = V7_DIRENTSZ,
+    /* their mkfs.c writes inode 1 as V7's does: the bad-block file */
+    .rootino = V7_ROOTINO, .badino = V7_BADFIN,
+    .max_namlen = V7_DIRSIZ, .dirent_size = V7_DIRENTSZ,
     .freemap = V8_FREEMAP_LIST,
     .sb_decode = v8_sb_decode, .sb_encode = v8_sb_encode,
     .ifmt = V7_IFMT, .ifdir = V7_IFDIR, .ifreg = V7_IFREG,
