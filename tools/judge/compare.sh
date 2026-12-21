@@ -13,7 +13,7 @@ for dir in "$@"; do
         n=$(basename "$img" .img)
         [ -f "$dir/$n.manifest" ] || { echo "$dir/$n: no manifest (skipped)"; continue; }
         why=
-        class=$("$build/findfs.filsys" "$img" 2>&1 | head -1 | sed -n 's/^found a \([A-Za-z0-9]*\).*/\1/p')
+        class=$("$build/findfs.filsys" "$img" 2>&1 | sed -n 's/^found a \([A-Za-z0-9]*\).*/\1/p' | head -1)
         [ -n "$class" ] || why="$why not found;"
         rm -rf "$work/out"
         "$build/extract.filsys" "$img" "$work/out" >"$work/log" 2>&1 || why="$why extract: $(tail -1 "$work/log");"
