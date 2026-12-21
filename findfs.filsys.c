@@ -31,12 +31,14 @@
 #include <config.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <limits.h>
 #include <string.h>
 #include <stdint.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+
+#include <skalibs/genalloc.h>
+#include <skalibs/sgetopt.h>
 
 #include "byteorder.h"
 #include "filsys.h"
@@ -115,35 +117,25 @@ struct cand {
     uint64_t end;
     const char *why;
     int      drop;
-    int      seq;          /* the order found in, which settles ties */
+    size_t   seq;          /* the order found in, which settles ties */
 };
 
-static struct cand *cands;
-static int ncand;
-static int ncap;
+static genalloc cands_ga = GENALLOC_ZERO;   /* struct cand */
 
 static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char *note,
                      uint16_t isz, filsys_bno_t fsz, uint32_t segs, int root,
                      int bitmap, int valid, uint64_t end, const char *why) {
-    if (ncand == ncap) {
-        int n = ncap ? 2 * ncap : 256;
-        struct cand *p = ncap < INT_MAX / 2 ? realloc(cands, (size_t)n * sizeof *p) : NULL;
-        if (!p) {
-            fprintf(stderr, "findfs.filsys: out of memory\n");
-            exit(1);
-        }
-        cands = p;
-        ncap = n;
+    struct cand c = { .blk = blk, .byte = byte, .isz = isz, .fsz = fsz,
+                      .segs = segs, .root = root, .bitmap = bitmap,
+                      .valid = valid, .end = end, .why = why,
+                      .seq = genalloc_len(struct cand, &cands_ga) };
+    snprintf(c.class_desc, sizeof c.class_desc, "%s", class);
+    snprintf(c.ed, sizeof c.ed, "%s", canonical_token(class));
+    snprintf(c.note, sizeof c.note, "%s", note ? note : "");
+    if (!genalloc_append(struct cand, &cands_ga, &c)) {
+        fprintf(stderr, "findfs.filsys: out of memory\n");
+        exit(1);
     }
-    struct cand *c = &cands[ncand++];
-    c->blk = blk; c->byte = byte; c->isz = isz; c->fsz = fsz;
-    c->segs = segs; c->root = root; c->bitmap = bitmap;
-    c->valid = valid; c->end = end; c->why = why;
-    c->drop = 0;
-    c->seq = ncand - 1;
-    snprintf(c->class_desc, sizeof c->class_desc, "%s", class);
-    snprintf(c->ed, sizeof c->ed, "%s", canonical_token(class));
-    snprintf(c->note, sizeof c->note, "%s", note ? note : "");
 }
 
 static void print_cand(const char *image, const struct cand *c) {
@@ -181,18 +173,21 @@ static int cand_cmp(const void *a, const void *b) {
 }
 
 static void emit(const char *image, int verbose) {
-    for (int i = 0; i < ncand; i++) {
+    struct cand *cands = genalloc_s(struct cand, &cands_ga);
+    size_t ncand = genalloc_len(struct cand, &cands_ga);
+    for (size_t i = 0; i < ncand; i++) {
         if (!cands[i].valid || cands[i].drop)
             continue;
-        for (int j = 0; j < ncand; j++) {
+        for (size_t j = 0; j < ncand; j++) {
             if (j == i)
                 continue;
             if (cands[j].byte >= cands[i].byte && cands[j].byte < cands[i].end)
                 cands[j].drop = 1;
         }
     }
-    qsort(cands, (size_t)ncand, sizeof *cands, cand_cmp);
-    for (int i = 0; i < ncand; i++) {
+    if (ncand)
+        qsort(cands, ncand, sizeof *cands, cand_cmp);
+    for (size_t i = 0; i < ncand; i++) {
         if (cands[i].drop)
             continue;
         if (cands[i].valid)
@@ -293,24 +288,46 @@ static int findfs_label(const char *image, const char *label, int only, int filt
     return found ? 0 : 1;
 }
 
+static int usage(void) {
+    fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
+                    "  editions: %s\n", filsys_editions_usage());
+    return 2;
+}
+
 int main(int argc, char **argv) {
     int stride = 1, backtrace = 0, edition_filter = -1, verbose = 0;
     const char *image = NULL;
     int only = FILSYS_SLICE_NONE;
     const char *label = NULL;      /* -L: the kind of label, or NULL: found */
-    int c;
-    while ((c = getopt(argc, argv, "v:s:iVS:L:")) != -1) {
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
+    for (;;) {
+        int c = subgetopt_r(argc, args, ":v:s:iVS:L:", &l);
+        if (c == -1) {
+            /* after "--" there are only operands */
+            int rest = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
+            if (l.ind >= argc)
+                break;
+            do {
+                if (!image)
+                    image = args[l.ind];
+                l.ind++;
+            } while (rest && l.ind < argc);
+            if (l.ind >= argc)
+                break;
+            continue;
+        }
         switch (c) {
         case 'v':
-            edition_filter = filsys_parse_edition("findfs.filsys", optarg);
+            edition_filter = filsys_parse_edition("findfs.filsys", l.arg);
             if (edition_filter < 0)
                 return 2;
             break;
         case 's': {
             char *end = NULL;
-            long v = strtol(optarg, &end, 10);
-            if (end == optarg || *end || v < 1 || v > 1 << 30) {
-                fprintf(stderr, "findfs.filsys: bad stride '%s'\n", optarg);
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 1 || v > 1 << 30) {
+                fprintf(stderr, "findfs.filsys: bad stride '%s'\n", l.arg);
                 return 2;
             }
             stride = (int)v;
@@ -318,29 +335,25 @@ int main(int argc, char **argv) {
         }
         case 'i': backtrace = 1; break;
         case 'V': verbose = 1; break;
-        case 'L': label = optarg; break;
+        case 'L': label = l.arg; break;
         case 'S': {
             char *end = NULL;
-            long v = strtol(optarg, &end, 10);
-            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
-                fprintf(stderr, "findfs.filsys: bad slice '%s'\n", optarg);
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "findfs.filsys: bad slice '%s'\n", l.arg);
                 return 2;
             }
             only = (int)v;
             break;
         }
         default:
-            fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
-                            "  editions: %s\n", filsys_editions_usage());
-            return 2;
+            fprintf(stderr, "%s: %s -- '%c'\n", argv[0],
+                    c == ':' ? "option requires an argument" : "invalid option", l.problem);
+            return usage();
         }
     }
-    if (optind >= argc || stride < 1) {
-        fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
-                        "  editions: %s\n", filsys_editions_usage());
-        return 2;
-    }
-    image = argv[optind];
+    if (!image || stride < 1)
+        return usage();
 
     int lrc = findfs_label(image, label, only,
                            edition_filter < 0 ? FILSYS_UNIX : edition_filter, verbose);

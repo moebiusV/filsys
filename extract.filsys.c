@@ -20,6 +20,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <skalibs/genalloc.h>
+#include <skalibs/sgetopt.h>
+
 #include "filsys.h"
 #include "filsys_ops.h"
 
@@ -47,10 +50,8 @@ struct extract {
     int            root;     /* the destination directory */
     int            preserve; /* -p */
     int            verbose;  /* -V */
-    struct seen   *seen;
-    size_t         nseen;
-    struct later  *later;
-    size_t         nlater, caplater;
+    genalloc       seen;     /* struct seen, indexed by inode number */
+    genalloc       later;    /* struct later */
     char           path[PATH_ROOM];
     unsigned long  files, dirs, links, symlinks, devices, errors, unowned;
 };
@@ -85,18 +86,15 @@ static void fail(struct extract *x, const char *what) {
 static struct seen *seen_of(struct extract *x, uint32_t ino) {
     if (ino >= INODE_MAX)
         return NULL;
-    if (ino >= x->nseen) {
-        size_t n = x->nseen ? x->nseen : 1024;
-        while (n <= ino)
-            n *= 2;
-        struct seen *s = realloc(x->seen, n * sizeof *s);
-        if (!s)
+    size_t n = genalloc_len(struct seen, &x->seen);
+    if (ino >= n) {
+        if (!genalloc_ready(struct seen, &x->seen, (size_t)ino + 1))
             return NULL;
-        memset(s + x->nseen, 0, (n - x->nseen) * sizeof *s);
-        x->seen = s;
-        x->nseen = n;
+        memset(genalloc_s(struct seen, &x->seen) + n, 0,
+               ((size_t)ino + 1 - n) * sizeof(struct seen));
+        genalloc_setlen(struct seen, &x->seen, (size_t)ino + 1);
     }
-    return &x->seen[ino];
+    return genalloc_s(struct seen, &x->seen) + ino;
 }
 
 static void times_of(const filsys_stat_t *st, struct timespec t[2]) {
@@ -193,23 +191,11 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
         x->dirs++;
         walk(x, ino, sub, depth + 1);
         close(sub);
-        if (x->nlater == x->caplater) {
-            size_t n = x->caplater ? 2 * x->caplater : 64;
-            struct later *l = realloc(x->later, n * sizeof *l);
-            if (!l) {
-                fail(x, "out of memory");
-                return;
-            }
-            x->later = l;
-            x->caplater = n;
-        }
-        char *p = strdup(x->path);
-        if (!p) {
+        struct later l = {.path = strdup(x->path), .st = st};
+        if (!l.path || !genalloc_append(struct later, &x->later, &l)) {
+            free(l.path);
             fail(x, "out of memory");
-            return;
         }
-        x->later[x->nlater].path = p;
-        x->later[x->nlater++].st = st;
         return;
     }
     if (s->path) {
@@ -383,20 +369,40 @@ int main(int argc, char **argv) {
     int edition = FILSYS_UNIX, slice = FILSYS_SLICE_NONE, off_set = 0, c;
     uint64_t offset = 0;
     const char *label = NULL, *packing = NULL, *arch = NULL;
-    while ((c = getopt(argc, argv, "v:o:S:L:P:a:pV")) != -1) {
+    const char *operand[2] = {NULL, NULL};
+    int noperand = 0;
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
+    for (;;) {
+        c = subgetopt_r(argc, args, ":v:o:S:L:P:a:pV", &l);
+        if (c == -1) {
+            /* after "--" there are only operands */
+            int rest = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
+            if (l.ind >= argc)
+                break;
+            do {
+                if (noperand < 2)
+                    operand[noperand] = args[l.ind];
+                noperand++;
+                l.ind++;
+            } while (rest && l.ind < argc);
+            if (l.ind >= argc)
+                break;
+            continue;
+        }
         char *end = NULL;
         switch (c) {
         case 'v':
-            edition = filsys_parse_edition("extract.filsys", optarg);
+            edition = filsys_parse_edition("extract.filsys", l.arg);
             if (edition < 0)
                 return 2;
             break;
         case 'o': {
             errno = 0;
-            unsigned long long b = *optarg >= '0' && *optarg <= '9'
-                                   ? strtoull(optarg, &end, 0) : 0;
+            unsigned long long b = *l.arg >= '0' && *l.arg <= '9'
+                                   ? strtoull(l.arg, &end, 0) : 0;
             if (!end || *end || errno || b > (unsigned long long)INT64_MAX / 512) {
-                fprintf(stderr, "extract.filsys: bad offset '%s'\n", optarg);
+                fprintf(stderr, "extract.filsys: bad offset '%s'\n", l.arg);
                 return 2;
             }
             offset = b * 512;
@@ -404,25 +410,27 @@ int main(int argc, char **argv) {
             break;
         }
         case 'S': {
-            long v = strtol(optarg, &end, 10);
-            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
-                fprintf(stderr, "extract.filsys: bad slice '%s'\n", optarg);
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "extract.filsys: bad slice '%s'\n", l.arg);
                 return 2;
             }
             slice = (int)v;
             break;
         }
-        case 'L': label = optarg; break;
-        case 'P': packing = optarg; break;
-        case 'a': arch = optarg; break;
+        case 'L': label = l.arg; break;
+        case 'P': packing = l.arg; break;
+        case 'a': arch = l.arg; break;
         case 'p': x.preserve = 1; break;
         case 'V': x.verbose = 1; break;
         default:
+            fprintf(stderr, "%s: %s -- '%c'\n", argv[0],
+                    c == ':' ? "option requires an argument" : "invalid option", l.problem);
             fputs(usage, stderr);
             return 2;
         }
     }
-    if (optind + 2 != argc) {
+    if (noperand != 2) {
         fputs(usage, stderr);
         return 2;
     }
@@ -430,11 +438,11 @@ int main(int argc, char **argv) {
         fprintf(stderr, "extract.filsys: -S and -L cannot be combined with -o\n");
         return 2;
     }
-    x.fs = open_image(argv[optind], edition, offset, slice, label, packing, arch, off_set);
+    x.fs = open_image(operand[0], edition, offset, slice, label, packing, arch, off_set);
     if (!x.fs)
         return 2;
     filsys_set_disk_owners(x.fs, x.preserve);
-    x.root = open_destination(argv[optind + 1]);
+    x.root = open_destination(operand[1]);
     if (x.root < 0) {
         filsys_close(x.fs);
         return 2;
@@ -445,26 +453,27 @@ int main(int argc, char **argv) {
         s->dir = 1;
     walk(&x, top, x.root, 0);
     /* The directories' modes and times, each after everything inside it. */
-    for (size_t i = 0; i < x.nlater; i++) {
-        snprintf(x.path, sizeof x.path, "%s", x.later[i].path);
+    struct later *later = genalloc_s(struct later, &x.later);
+    for (size_t i = 0; i < genalloc_len(struct later, &x.later); i++) {
+        snprintf(x.path, sizeof x.path, "%s", later[i].path);
         int fd = openat(x.root, x.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
         if (fd < 0)
             fail(&x, strerror(errno));
         else {
-            set_meta(&x, fd, &x.later[i].st, 1);
+            set_meta(&x, fd, &later[i].st, 1);
             close(fd);
         }
-        free(x.later[i].path);
+        free(later[i].path);
     }
     x.path[0] = '\0';
     filsys_inode_t ip;
     filsys_stat_t st;
     if (x.preserve && !filsys_read_inode(x.fs, top, &ip) && !filsys_stat_inode(x.fs, &ip, &st))
         set_meta(&x, x.root, &st, 1);
-    for (size_t i = 0; i < x.nseen; i++)
-        free(x.seen[i].path);
-    free(x.seen);
-    free(x.later);
+    for (size_t i = 0; i < genalloc_len(struct seen, &x.seen); i++)
+        free(genalloc_s(struct seen, &x.seen)[i].path);
+    genalloc_free(struct seen, &x.seen);
+    genalloc_free(struct later, &x.later);
     close(x.root);
     filsys_close(x.fs);
     if (x.unowned)

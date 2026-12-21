@@ -1,6 +1,10 @@
 filsys 4.4.2
 ============
 
+- findfs.filsys, extract.filsys and mount.filsys use skalibs for option
+  parsing and growable lists.  An installed skalibs is used; otherwise the
+  parts needed are built from compat/skalibs, so it is not a new requirement.
+- mount.filsys no longer limits the -o options passed to FUSE to 512 bytes.
 - Fixed: findfs.filsys kept 256 candidates and dropped the rest without
   saying so, so that on a large or damaged image filesystems could go
   unreported.

@@ -54,6 +54,9 @@
 #include <sys/param.h>
 #endif
 
+#include <skalibs/sgetopt.h>
+#include <skalibs/stralloc.h>
+
 static void usage(const char *p) {
     fprintf(stderr,
             "usage: %s -v <%s> [-o offset=N[,version=N][,packing=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
@@ -63,24 +66,16 @@ static void usage(const char *p) {
             p, filsys_editions_usage(), p);
 }
 
-/* Append `opt` to the comma-separated list in buf.  0, or -1 when it does not
- * fit, buf then being as it was. */
-static int add_opt(char *buf, size_t size, const char *opt)
-{
-    size_t have = strlen(buf);
-    int n = snprintf(buf + have, size - have, "%s%s", have ? "," : "", opt);
-    if (n < 0 || (size_t)n >= size - have) {
-        buf[have] = '\0';
-        return -1;
-    }
-    return 0;
-}
+/* The -o options passed through to FUSE, always terminated. */
+static stralloc fuse_opts = STRALLOC_ZERO;
 
-/* add_opt for the options mount.filsys adds itself, which must not be lost. */
-static void need_opt(char *buf, size_t size, const char *opt)
+static void add_opt(const char *opt)
 {
-    if (add_opt(buf, size, opt)) {
-        fprintf(stderr, "mount.filsys: too many -o options\n");
+    if (fuse_opts.len)
+        fuse_opts.len--;
+    if ((fuse_opts.len && !stralloc_catb(&fuse_opts, ",", 1)) ||
+        !stralloc_cats(&fuse_opts, opt) || !stralloc_0(&fuse_opts)) {
+        fprintf(stderr, "mount.filsys: out of memory\n");
         exit(2);
     }
 }
@@ -107,16 +102,39 @@ int main(int argc, char *argv[]) {
     char *label = NULL;   /* the disk-label kind named (label.c), or NULL: found; owned */
     char *arch = NULL;    /* CPU arch: overrides the edition's byte order (3b2/68k = BE); owned */
     filsys_geom_t geom = {0, -1, NULL}; /* V8-family -o blocksize/freemap/byteorder overrides */
-    char fuse_opts[512] = ""; /* -o options passed through to FUSE (allow_other, ...) */
     int c;
 
     /* getopt, not a hand-rolled loop, so the mount(8) argument order
      * `mount.filsys image dir -o opts` parses (GNU getopt permutes operands to
      * the front, so trailing options are fine). */
-    while ((c = getopt(argc, argv, "v:o:rfdcF")) != -1) {
+    if (!stralloc_0(&fuse_opts)) {
+        fprintf(stderr, "mount.filsys: out of memory\n");
+        return 2;
+    }
+    const char *operand[2] = {NULL, NULL};
+    int noperand = 0;
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
+    for (;;) {
+        c = subgetopt_r(argc, args, ":v:o:rfdcF", &l);
+        if (c == -1) {
+            /* after "--" there are only operands */
+            int rest = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
+            if (l.ind >= argc)
+                break;
+            do {
+                if (noperand < 2)
+                    operand[noperand] = args[l.ind];
+                noperand++;
+                l.ind++;
+            } while (rest && l.ind < argc);
+            if (l.ind >= argc)
+                break;
+            continue;
+        }
         switch (c) {
         case 'v': {
-            int v = filsys_parse_edition(argv[0], optarg);
+            int v = filsys_parse_edition(argv[0], l.arg);
             if (v < 0) {
                 usage(argv[0]);
                 return 2;
@@ -125,7 +143,7 @@ int main(int argc, char *argv[]) {
             break;
         }
         case 'o': {
-            char *opts = strdup(optarg);
+            char *opts = strdup(l.arg);
             int bad = 0;
             char *save = NULL;
             for (char *tok = strtok_r(opts, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
@@ -177,7 +195,7 @@ int main(int argc, char *argv[]) {
                     no_lock = 1;   /* skip the advisory RW lock (debugging) */
                 } else {
                     /* pass anything else through to FUSE (allow_other, ...) */
-                    if (add_opt(fuse_opts, sizeof fuse_opts, tok)) bad = 1;
+                    add_opt(tok);
                 }
             }
             free(opts);
@@ -189,17 +207,21 @@ int main(int argc, char *argv[]) {
         case 'd': debug = 1; break;
         case 'c': check = 1; break;
         case 'F': force = 1; break;   /* open despite a bad superblock magic */
-        default: usage(argv[0]); return 2;
+        default:
+            fprintf(stderr, "%s: %s -- '%c'\n", argv[0],
+                    c == ':' ? "option requires an argument" : "invalid option", l.problem);
+            usage(argv[0]);
+            return 2;
         }
     }
-    if (check && (argc - optind != 1)) { fprintf(stderr, "usage: %s -c <image>\n", argv[0]); return 2; }
-    if (!check && (argc - optind != 2)) { usage(argv[0]); return 2; }
+    if (check && noperand != 1) { fprintf(stderr, "usage: %s -c <image>\n", argv[0]); return 2; }
+    if (!check && noperand != 2) { usage(argv[0]); return 2; }
     if ((slice != FILSYS_SLICE_NONE || label) && offset_set) {
         fprintf(stderr, "%s: slice= and label= cannot be combined with offset=\n", argv[0]);
         return 2;
     }
-    const char *image = argv[optind];
-    const char *mountpoint = check ? NULL : argv[optind + 1];
+    const char *image = operand[0];
+    const char *mountpoint = check ? NULL : operand[1];
 
     /* A disk label (label.c) names the slices: check a named slice exists, or
      * with none named find the one slice holding a filesystem.  offset= means
@@ -325,19 +347,19 @@ int main(int argc, char *argv[]) {
 
     filsys_set_disk_owners(k, disk_owners);
     if (readonly) {
-        need_opt(fuse_opts, sizeof fuse_opts, "ro");
+        add_opt("ro");
     }
     /* Let the kernel enforce the mode bits returned by getattr, so -o allow_other
      * honours them instead of granting blanket access.  A mount option, not a
      * fuse_config field, so it works on both FUSE2 and FUSE3. */
     if (!noperm) {
-        need_opt(fuse_opts, sizeof fuse_opts, "default_permissions");
+        add_opt("default_permissions");
     }
 #ifdef __DragonFly__
     /* DragonFly 6.4's kernel copies the subtype in even when none was given,
      * and fails the mount with EFAULT: always give one. */
-    if (!strstr(fuse_opts, "subtype=")) {
-        need_opt(fuse_opts, sizeof fuse_opts, "subtype=filsys");
+    if (!strstr(fuse_opts.s, "subtype=")) {
+        add_opt("subtype=filsys");
     }
 #endif
 #if !defined(__OpenBSD__)
@@ -347,9 +369,9 @@ int main(int argc, char *argv[]) {
 #if defined(__FreeBSD__) || defined(__MidnightBSD__)
         /* mount_fusefs has no nodev and refuses the mount for it; devices
          * work only on devfs there. */
-        need_opt(fuse_opts, sizeof fuse_opts, "nosuid");
+        add_opt("nosuid");
 #else
-        need_opt(fuse_opts, sizeof fuse_opts, "nosuid,nodev");
+        add_opt("nosuid,nodev");
 #endif
     }
 #endif
@@ -374,7 +396,7 @@ int main(int argc, char *argv[]) {
     mopts.mountpoint = absolute ? absolute : mountpoint;
     mopts.foreground = foreground;
     mopts.debug = debug;
-    mopts.fuse_opts = fuse_opts;
+    mopts.fuse_opts = fuse_opts.s;
     mopts.own_files = !disk_owners && uid < 0 && gid < 0;
 
     rc = fuse_run(&ctx, &mopts);
