@@ -17,6 +17,7 @@ enum {
 
 /* alloc_ffs.c */
 uint32_t ffs_nfrags(const filsys_edition_t *fs, filsys_bno_t lbn, uint64_t size);
+int ffs_grow_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t size);
 int ffs_widen_tail(filsys_edition_t *fs, filsys_inode_t *ip);
 int ffs_trim_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t held,
                   filsys_blklist_t *later);

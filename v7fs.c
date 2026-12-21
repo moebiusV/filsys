@@ -629,6 +629,18 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
                    last < (filsys_bno_t)fs->desc.ndaddr && !ip->addr[last];
     }
     ssize_t r = tail ? io->widen_tail(fs, ip) : 0;
+    if (r == -ENOSPC && io->grow_tail && oldsize) {
+        /* no block: perhaps the fragments for a write within the last one,
+         * which is then a write inside the file */
+        int rc = io->grow_tail(fs, ip, (uint64_t)off + size);
+        if (!rc) {
+            tail = 0;
+            r = filsys_file_write_buf(fs, ip, buf, size, off, blk);
+            filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
+            return r;
+        }
+        r = rc;
+    }
     if (r)
         tail = 0;   /* not widened: trimming would free what is not ours */
     else

@@ -17,6 +17,8 @@ filsys 4.4.0 (unreleased)
   been tried against a system of its own time.
 - fsck.filsys -b SECTOR checks and repairs a UFS volume from a copy of its
   superblock, as BSD's fsck_ffs does.
+- ufs1: a file's last fragments grow on a volume with no free block, as long
+  as fragments can be had; before, that was refused.
 - Fixed: fsck.filsys -r, resolve duplicate blocks, had printed only the usage
   message since Coherent support was added.  It now works on UFS1 too.
 - fsck.filsys removes a directory entry that names a free inode, with -y,

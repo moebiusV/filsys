@@ -5972,6 +5972,62 @@ static void test_fsck_dups(void) {
     }
 }
 
+/* A UFS volume with no whole block free: a short file still grows into the
+ * fragments beside it, or elsewhere, and its neighbours keep their bytes. */
+static void test_ufs_full_tail(void) {
+    const char *img = "test_matrix_tail.img";
+    static uint8_t data[8000], back[8000], big[16384];
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (uint8_t)(i * 11 + 1);
+    filsys_t *fs = NULL;
+    uint32_t root, ino[8] = { 0 };
+    filsys_inode_t ip;
+    unlink(img);
+    int made = mkfs_image(FILSYS_UFS1, img, 8000, NULL) == 0 &&
+               filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) == 0;
+    char path[16];
+    for (int i = 0; made && i < 8; i++) {    /* one fragment each */
+        snprintf(path, sizeof path, "/s%d", i);
+        made = filsys_create(fs, path, 0644, 0, 0, NULL) == 0 &&
+               filsys_lookup(fs, path, &ino[i], &ip) == 0 &&
+               filsys_write_ino(fs, ino[i], data + i, 700, 0) == 700;
+    }
+    if (made) {
+        made = filsys_create(fs, "/fill", 0644, 0, 0, NULL) == 0 &&
+               filsys_lookup(fs, "/fill", &root, &ip) == 0;
+        off_t at = 0;
+        while (made && filsys_write_ino(fs, root, big, sizeof big, at) > 0)
+            at += sizeof big;
+    }
+    ok("ufs1: full tail: filled", made);
+    if (!made) {
+        if (fs)
+            filsys_close(fs);
+        return;
+    }
+    ok("ufs1: full tail: a whole block more is refused",
+       filsys_write_ino(fs, ino[0], data, 8000, 20000) == -ENOSPC);
+    /* free the fragments after s0, and grow it into them */
+    ok("ufs1: full tail: two neighbours removed",
+       filsys_unlink(fs, "/s1", 0) == 0 && filsys_unlink(fs, "/s2", 0) == 0);
+    memcpy(back, data, 700);
+    ok("ufs1: full tail: an append within the block",
+       filsys_write_ino(fs, ino[0], data + 700, 3000, 700) == 3000);
+    memset(back, 0, sizeof back);
+    ok("ufs1: full tail: the file reads",
+       filsys_read_ino(fs, ino[0], back, 3700, 0) == 3700 &&
+       !memcmp(back, data, 700) && !memcmp(back + 700, data + 700, 3000));
+    ok("ufs1: full tail: the next file keeps its bytes",
+       filsys_read_ino(fs, ino[3], back, 700, 0) == 700 && !memcmp(back, data + 3, 700));
+    ok("ufs1: full tail: truncated longer",
+       filsys_truncate(fs, "/s0", 5000) == 0 &&
+       filsys_read_ino(fs, ino[0], back, 5000, 0) == 5000 && back[4999] == 0 &&
+       !memcmp(back, data, 700));
+    ok("ufs1: full tail: clean", filsys_check(fs) == 0);
+    filsys_close(fs);
+    unlink(img);
+}
+
 /* V9's superblock as V9's own mkfs wrote it on a Sun-3 disk: the 68000's
  * 2-byte alignment of longs.  A round trip through filsys alone cannot catch a
  * wrong layout, so the offsets are pinned here.  In VAX byte order (-o
@@ -6219,6 +6275,7 @@ int main(void) {
     test_link_limits();
     test_fsck_dangling_entry();
     test_fsck_dups();
+    test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();
 

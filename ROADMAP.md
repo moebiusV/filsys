@@ -70,8 +70,7 @@ The order of work:
    both forms of cylinder group.  The 4.2BSD form (SunOS, 4.3BSD) has been
    judged only by OpenBSD's `fsck_ffs`, on converted volumes, and it does not
    check the rotational tables: a volume and a kernel of the period are still
-   to be tried.  Still to do: packing tails without needing a free block
-   (details tbd).  The OpenBSD kernel driver's writing is tested
+   to be tried.  The OpenBSD kernel driver's writing is tested
    (src/openbsd/test.sh).
 4. `mkfs` and `fsck`.  Done for the 4.4BSD form, and `fsck` for the 4.2BSD
    form, which `mkfs` does not make yet.  Still to do (details tbd):

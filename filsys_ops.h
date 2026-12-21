@@ -329,6 +329,10 @@ struct filsys_inode_ops {
      * elsewhere): make it whole before the file changes, cut it to the size
      * afterwards, and free such a part before whole blocks are freed. */
     int (*widen_tail)(filsys_edition_t *fs, filsys_inode_t *ip);
+    /* With widen_tail, for when there is no whole block to be had: make the
+     * tail's parts reach `size`, which is in the same block, and set the size;
+     * the new bytes are zeros.  -ENOSPC if the parts cannot be had either. */
+    int (*grow_tail)(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t size);
     /* What these free must not reach the maps before the inode that no longer
      * names it reaches disk: they queue it on `later`, which the caller drains
      * after writing the inode.  trim_tail takes NULL where the inode on disk

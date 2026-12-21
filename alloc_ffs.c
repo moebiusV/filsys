@@ -8,8 +8,9 @@
  * run of fragments.  The shared write and truncate code deals in whole blocks,
  * so before changing a file's tail it is widened to a block (ffs_widen_tail)
  * and afterwards cut to its size again (ffs_trim_tail), which packs it into an
- * already broken block where one has room.  A change to a tail therefore needs
- * one free block, even if fragments would hold the result. */
+ * already broken block where one has room.  Where there is no free block to
+ * widen into, a tail that stays within its block takes just the fragments it
+ * needs (ffs_grow_tail). */
 #include "filsys_sys.h"
 
 #include "filsys_ops.h"
@@ -400,6 +401,73 @@ int ffs_widen_tail(filsys_edition_t *fs, filsys_inode_t *ip) {
             rc = free_frags(fs, old, n);
     }
     filsys_free(FILSYS_AL_BLOCK, buf, bsize);
+    return rc;
+}
+
+/* Widening takes a whole block; a volume without one may still have the
+ * fragments a longer tail needs, after it or elsewhere. */
+int ffs_grow_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t size) {
+    ffs_state *f = &fs->ffs;
+    filsys_bno_t lbn = tail_lbn(fs, ip->size);
+    if (!ip->size || size <= ip->size || tail_lbn(fs, size) != lbn ||
+        lbn >= (filsys_bno_t)fs->desc.ndaddr || !ip->addr[lbn])
+        return -ENOSPC;
+    uint32_t have = ffs_nfrags(fs, lbn, ip->size), want = ffs_nfrags(fs, lbn, size);
+    filsys_bno_t old = ip->addr[lbn], to = old;
+    if (old >= fs->fsize || have > fs->fsize - old ||
+        filsys_mod(old, f->frag) + have > f->frag)
+        return -EIO;
+
+    int in_place = want <= have, rc = 0;
+    if (!in_place && filsys_mod(old, f->frag) + want <= f->frag &&
+        want <= fs->fsize - old) {
+        uint32_t cg = (uint32_t)filsys_div(old, f->fpg);
+        uint8_t *b;
+        rc = cg_read(fs, cg, &b);
+        if (rc)
+            return rc;
+        if (set_frags(fs, cg, b, filsys_mod(old, f->fpg) + have, want - have, 0) == 0) {
+            in_place = 1;
+            rc = cg_write(fs, cg, b);
+            if (rc)
+                return rc;
+        } else {
+            cg_drop(fs, b);
+        }
+    }
+    if (!in_place) {
+        rc = alloc_frags(fs, want, 0, &to);
+        if (rc)
+            return rc;
+    }
+
+    /* what the tail held, then zeros to the end of its new fragments */
+    size_t keep = (size_t)(ip->size - (uint64_t)lbn * fs->desc.bsize);
+    size_t len = (size_t)want * f->fsize, bsize = fs->desc.bsize;
+    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bsize, 1);
+    if (!buf)
+        rc = -ENOMEM;
+    else if (fs->io->read(fs, buf, keep, (off_t)(fs->base + old * f->fsize)) ||
+             fs->io->write(fs, buf, len, (off_t)(fs->base + to * f->fsize)))
+        rc = -EIO;
+    if (buf)
+        filsys_free(FILSYS_AL_BLOCK, buf, bsize);
+
+    uint64_t was = ip->size;
+    if (!rc) {
+        ip->addr[lbn] = to;
+        ip->size = size;
+        rc = fs->desc.ops->inode->write_inode(fs, ip->ino, ip);
+        if (rc) {
+            ip->addr[lbn] = old;
+            ip->size = was;
+        }
+    }
+    /* the fragments no longer named: the old ones, or the new on failure */
+    if (rc && to != old)
+        (void)free_frags(fs, to, want);
+    else if (!rc && to != old)
+        rc = free_frags(fs, old, have);
     return rc;
 }
 

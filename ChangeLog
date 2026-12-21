@@ -1,5 +1,11 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* alloc_ffs.c, ffsfs.c, v7fs.c, filsys.c, filsys_ops.h: grow a tail by
+	fragments where no whole block is free.
+	* test_matrix.c: test it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* fsck.filsys.c: accept -r again.
 	* check.c: resolve duplicate blocks and tails on UFS1; say when a
 	duplicate lies under an indirect block and is left.

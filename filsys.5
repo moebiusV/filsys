@@ -90,8 +90,9 @@ rotational table format \-1), which
 does not make.  A
 volume that was not unmounted cleanly, or that has a journal, check hashes,
 snapshots or another feature that writing would break, is mounted only
-read-only.  A change to the fragments at a file's end needs one free block,
-and filsys does not keep the minfree reserve back from anyone.
+read-only.  The fragments at a file's end grow without a free block while the
+file stays within that block, and filsys does not keep the minfree reserve
+back from anyone.
 .PP
 .B ufs2
 (also

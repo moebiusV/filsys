@@ -1453,6 +1453,11 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
 
     if (fs->inode->widen_tail) {   /* the old last block stops being it */
         int rc = fs->inode->widen_tail(fs->fs, ip);
+        if (rc == -ENOSPC && fs->inode->grow_tail) {
+            rc = fs->inode->grow_tail(fs->fs, ip, (uint64_t)newsize);
+            if (!rc)
+                return write_inode(fs, ino, ip);
+        }
         if (rc)
             return rc;
     }

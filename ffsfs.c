@@ -935,6 +935,7 @@ static const struct filsys_inode_ops inode_ffs = {
     .trim_tail = ffs_trim_tail,
     .drop_tail = ffs_drop_tail,
     .free_run = ffs_free_run,
+    .grow_tail = ffs_grow_tail,
     .mark_extra = ffs_mark_extra,
 };
 
