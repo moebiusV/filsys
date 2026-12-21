@@ -1,5 +1,10 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* README.md: Windows; examples for bsd41, ufs1 and ufs2.
+	* ROADMAP.md: restore what 5.0.0 holds; drop the shipped 4.2.0 item.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_sandbox.h: new; unveil and pledge for fsck, mkfs and
 	disklabel on OpenBSD, once their options name their files.
 	* ffsfs.c: bound the cylinder groups and the inodes in one.

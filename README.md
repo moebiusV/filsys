@@ -5,7 +5,7 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 Mount a **Research Unix** filesystem image — the PDP-7 through Tenth Edition,
 plus 32V, Coherent, early Xenix, 2.9/2.11BSD, and System III/V, the AT&T 3B2
 and the UNIX PC (3B1, 7300) among its machines — as a FUSE
-filesystem on Linux, macOS, the BSDs, or illumos, so files can be copied
+filesystem on Linux, macOS, Windows, the BSDs, or illumos, so files can be copied
 on and off the disk for use with a simulator (SIMH `pdp11`/`vax780`).  Linux's
 own `sysv`/`v7` kernel driver was removed in 6.15 (2025) and never handled the
 PDP-7 through V6, 32V, or the V8 family to begin with, so this is now the only
@@ -33,6 +33,9 @@ mount.filsys -v v7 rp06-0.disk mnt       # V7 format
 mount.filsys -v vax32 32vroot.dsk mnt    # 32V format (V7 for the VAX, little-endian)
 mount.filsys -v coherent coh.dsk mnt     # Coherent format (Mark Williams Co., V7 + interleave)
 mount.filsys -v xenix xenix.dsk mnt      # early V7-derived Xenix (little-endian, 1 KB blocks)
+mount.filsys -v bsd41 bsd41.dsk mnt      # 3BSD to 4.1BSD on the VAX (32V's layout, 1 KB blocks)
+mount.filsys -v ufs1 sunos.dsk mnt       # UFS1, the Berkeley Fast File System
+mount.filsys -v ufs2 freebsd.img mnt     # UFS2 (read-only)
 mount.filsys -v bsd29 bsd29.dsk mnt      # 2.9BSD format (V7 inode, 1 KB blocks)
 mount.filsys -v bsd211 bsd211.dsk mnt    # 2.11BSD format (32-bit inode, variable dirs)
 mount.filsys -v sysiii sys3.dsk mnt      # System III (little-endian unless -o arch= says)

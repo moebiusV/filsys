@@ -11,16 +11,6 @@ per [VERSIONING.md](VERSIONING.md).
 
 ## Next
 
-- **Backend reshape, shipped as 4.2.0** (see §0 of `docs/openbsd-native-fs/`),
-  done in userspace first: node-anchored core, POSIX-free public header, an
-  offset-resumable directory iterator, per-edition cache sizing, and no
-  `config.h` in the engine.  FUSE keeps working by moving path-split,
-  `fill_stat`, and the open-handle table onto the FUSE side.  The installed
-  `filsys.h` loses `filsys_readdir` and `filsys_fill_stat`; it is numbered 4.2
-  all the same, because the major number marks the move beyond FUSE
-  (VERSIONING.md).  The OpenBSD read-only V7 driver (Phase 1, §6) is the first
-  of the native drivers, which are 5.0.
-
 - Re-integrate the System III oracle regression test against **prebsd**, where
   the disk images and boot scripts live.  filsys does not ship disk images;
   the oracle fixtures and the test that exercised them moved to prebsd.
@@ -29,6 +19,21 @@ per [VERSIONING.md](VERSIONING.md).
 
 Decided 2026-12-20: first the FUSE tools are made correct for every format
 version (mount, `mkfs`, `fsck`, `findfs`), then the kernel drivers.
+
+## 5.0.0
+
+Native drivers.  The major number marks the move beyond FUSE (VERSIONING.md);
+the design is in `docs/openbsd-native-fs/`.
+
+- **OpenBSD** (`src/openbsd/`, reads and writes) and **Linux** (`src/linux/`,
+  read-only so far: writing, `mmap` execution and edition autodetect are to
+  be completed).
+- **FreeBSD, NetBSD, Haiku** (native and FUSE), **macOS 27 and later**
+  (FSKit), **Plan 9** (a server) and **QNX** (a resource manager); details
+  pending.
+- **The `unixfs` layout split**: the engine in `src/engine/`, with
+  `MANIFEST.lib` for what FUSE, the servers and the tools build, and
+  `MANIFEST.kernel` for what a kernel does.
 
 ## Rules
 
