@@ -37,6 +37,7 @@ enum {
     SB_CSTOTAL64 = 1008, SB_TIME64 = 1072, SB_SNAPINUM = 1116,
     SB_NSNAP = 20, SB_FLAGS = 1308, SB_CONTIGSUMSIZE = 1316,
     SB_POSTBLFORMAT = 1356,
+    SB_FBSD_MTIME = 1208,       /* FreeBSD's time of the last mount */
     SB_MAXBSIZE = 860,          /* FreeBSD's mark that it keeps the later fields */
     SB_SBLOCKLOC = 1000, SB_SIZE64 = 1080, SB_DSIZE64 = 1088, SB_CSADDR64 = 1096,
     OLDFLAGS_UPDATED = 0x80,    /* the later fields are kept too */
@@ -128,6 +129,58 @@ static void ffs_find_journal(filsys_edition_t *fs, const uint8_t *sb) {
         return;
     if ((ip.mode & fs->desc.ifmt) == fs->desc.ifreg && ip.nlink == 1)
         fs->desc.hiddenino = (uint32_t)ino;
+}
+
+/* Whose volume it is, from the marks the last system to write it left in the
+ * superblock `sb` (read in `bo`); `last_ncyl` is the cylinder count of the last
+ * group's header, -1 if not known.  The marks were read from volumes made and
+ * mounted by FreeBSD 15 (and GhostBSD, HardenedBSD, MidnightBSD), NetBSD 11 and
+ * OpenBSD 8, and DragonFly 6.4:
+ *   UFS2: NetBSD's own magic, or a journal in the superblock, is NetBSD's;
+ *         the old inode format 0 is FreeBSD's; maxbsize 0 (and fs_cpg 1) is
+ *         OpenBSD's; else NetBSD's.
+ *   UFS1: a mount time at 1208 is FreeBSD's; no updated-flags bit and no
+ *         maxbsize is the plain 4.4BSD form (OpenBSD's newfs leaves a volume
+ *         so until it mounts it, and so does DragonFly); with them, a nonzero
+ *         contigsumsize is NetBSD's (OpenBSD does not use clusters), and none
+ *         is OpenBSD's, unless the last group counts one cylinder where
+ *         OpenBSD's rule gives 0, which is how mkfs -T netbsd marks it.
+ * It says who last wrote the volume, not who made it: a volume that one
+ * system has mounted wears that system's marks. */
+static int ffs_flavor(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2,
+                      int oldcg, int last_ncyl) {
+    uint32_t maxbsize = bo->get32(sb + SB_MAXBSIZE);
+    if (bo->get32(sb + SB_MAGIC) == FFS_UFS2EA_MAGIC)
+        return FILSYS_FLAVOR_NETBSD;
+    if (oldcg)
+        return maxbsize == 0xffffffffu ? FILSYS_FLAVOR_NETBSD : FILSYS_FLAVOR_NONE;
+    if (sb[SB_JOURNAL_VERSION])
+        return FILSYS_FLAVOR_NETBSD;
+    if (ufs2) {
+        if (bo->get32(sb + SB_INODEFMT) == 0)
+            return FILSYS_FLAVOR_FREEBSD;
+        return maxbsize == 0 ? FILSYS_FLAVOR_OPENBSD : FILSYS_FLAVOR_NETBSD;
+    }
+    if (bo->get32(sb + SB_FBSD_MTIME))
+        return FILSYS_FLAVOR_FREEBSD;
+    if (maxbsize == 0)
+        return FILSYS_FLAVOR_44BSD;
+    if (bo->get32(sb + SB_CONTIGSUMSIZE))
+        return FILSYS_FLAVOR_NETBSD;
+    if (bo->get32(sb + SB_CPG) == 1 && last_ncyl == 1)
+        return FILSYS_FLAVOR_NETBSD;
+    return FILSYS_FLAVOR_OPENBSD;
+}
+
+static const char *ffs_note(const ffs_state *f, int flavor) {
+    static const char *const note[3][5] = {
+        { "4.2BSD form", "4.2BSD form", "4.2BSD form", "4.2BSD form, NetBSD", "4.2BSD form" },
+        { "4.4BSD form", "4.4BSD form, plain", "4.4BSD form, OpenBSD",
+          "4.4BSD form, NetBSD", "4.4BSD form, FreeBSD" },
+        { "64-bit addresses", "64-bit addresses", "64-bit addresses, OpenBSD",
+          "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD" },
+    };
+    return note[f->ufs2 ? 2 : f->newfmt ? 1 : 0][flavor];
 }
 
 static int power_of_2(uint32_t v) {
@@ -678,8 +731,6 @@ static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb)
     const char *why = ffs_no_maps(fs, sb);
     if (why)
         return why;
-    if (fs->ffs.ufs2)
-        return "writing UFS2 is not supported yet";
     uint32_t harmless = FLAGS_HARMLESS;
     if (fs->desc.repair)
         harmless |= FLAGS_NEEDSFSCK;
@@ -880,7 +931,13 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                 /* findfs reckons the end as fsize * blocksize */
                 res->blocksize = f.fsize;
                 res->fsize = size;
-                res->note = f.ufs2 ? "64-bit addresses" : f.newfmt ? "4.4BSD form" : "4.2BSD form";
+                int last = -1;
+                uint8_t hdr[32];
+                uint64_t at = base + ((uint64_t)(f.ncg - 1) * f.fpg + f.cblkno) * f.fsize;
+                if (!f.ufs2 && !f.oldcg && f.ncg && at + sizeof hdr <= nbytes &&
+                    io->read(fmt, hdr, sizeof hdr, (off_t)at) == 0)
+                    last = bo->get16(hdr + 16);
+                res->note = ffs_note(&f, ffs_flavor(sb, bo, f.ufs2, f.oldcg, last));
                 found = 1;
             }
         }

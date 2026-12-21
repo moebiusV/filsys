@@ -567,6 +567,29 @@ int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first,
 
 /* ---- inodes -------------------------------------------------------------- */
 
+static filsys_bno_t cg_start(const filsys_edition_t *fs, uint32_t cg);
+
+/* Zero the inode blocks of group `cg` up to the one holding inode `i`, and move
+ * the group's mark of the inodes in use past them. */
+static int init_inodes(filsys_edition_t *fs, uint32_t cg, uint8_t *b, uint32_t i) {
+    const ffs_state *f = &fs->ffs;
+    uint32_t from = g32(fs, b + CG_INITEDIBLK) / f->inopb;
+    uint32_t to = i / f->inopb + 1;
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, fs->desc.bsize, 1);
+    if (!blk)
+        return -ENOMEM;
+    filsys_bno_t at = cg_start(fs, cg) + f->iblkno;
+    int rc = 0;
+    for (uint32_t k = from; k < to && !rc; k++)
+        rc = fs->io->write(fs, blk, fs->desc.bsize,
+                           (off_t)(fs->base + (at + (filsys_bno_t)k * f->frag) * f->fsize))
+                 ? -EIO : 0;
+    filsys_free(FILSYS_AL_BLOCK, blk, fs->desc.bsize);
+    if (!rc)
+        fs->desc.bo->put32(b + CG_INITEDIBLK, to * f->inopb);
+    return rc;
+}
+
 static int ffs_ialloc(filsys_edition_t *fs, uint32_t *ino) {
     ffs_state *f = &fs->ffs;
     for (uint32_t j = 0; j < f->ncg; j++) {
@@ -582,6 +605,16 @@ static int ffs_ialloc(filsys_edition_t *fs, uint32_t *ino) {
             /* inodes 0 and 1 are never handed out, 2 is the root */
             if ((cg == 0 && i <= FFS_ROOTINO) || bit_get(map, i))
                 continue;
+            /* UFS2 formats a group's inodes as they are needed: those past
+             * the group's mark hold whatever was there.  Take in the blocks up
+             * to this one, as zeros, before it is handed out. */
+            if (f->ufs2 && i >= g32(fs, b + CG_INITEDIBLK)) {
+                rc = init_inodes(fs, cg, b, i);
+                if (rc) {
+                    cg_drop(fs, b);
+                    return rc;
+                }
+            }
             bit_put(map, i, 1);
             count(fs, cg, b, CG_NIFREE, CS_NIFREE, &f->nifree, -1);
             fs->desc.bo->put32(b + CG_IROTOR, i);

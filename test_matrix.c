@@ -399,7 +399,8 @@ static void run(const struct fmt *f) {
         ok("st_blocks two blocks",
            stat_blocks(fs, "/s2") ==
                (long)((f->edition == FILSYS_UFS1 ? bsize + 2048
-                                                 : 2 * bsize + 511) / 512));
+                       : f->edition == FILSYS_UFS2 ? bsize + bsize / 8
+                                                   : 2 * bsize + 511) / 512));
 
         filsys_create(fs, "/s3", 0644, 0, 0, NULL);
         filsys_truncate(fs, "/s3", 1048576);
@@ -772,7 +773,8 @@ static void namelength(void) {
         snprintf(img, sizeof img, "test_matrix_nl_%s.img", f->name);
         unlink(img);
         if (mkfs_image(f->edition, img, f->edition == FILSYS_PDP7 ? 0 :
-                       f->edition == FILSYS_UFS1 ? 1000 : 100, NULL) != 0) {
+                       f->edition == FILSYS_UFS1 ? 1000 :
+                       f->edition == FILSYS_UFS2 ? 64000 : 100, NULL) != 0) {
             ok("namelength mkfs", 0); continue;
         }
         filsys_t *fs;
@@ -831,7 +833,7 @@ static void crash_consistency(void) {
         free(buf);
         /* FFS writes its group maps at once but the summaries of them at a
          * sync, as the BSD kernels do; after a crash fsck -p puts them right */
-        if (f.edition == FILSYS_UFS1)
+        if (f.edition == FILSYS_UFS1 || f.edition == FILSYS_UFS2)
             filsys_sync(fs);
         snprintf(what, sizeof what, "%s crash-consistency", f.name);
         ok(what, wr == (int)size && fsck_is_clean(f.name, img));
@@ -6082,15 +6084,26 @@ static void test_ufs_cgsize(void) {
     }
 }
 
-/* The last group's cylinder count is OpenBSD's (0) unless FreeBSD's (1) is
- * asked for. */
+/* The last group's cylinder count follows the flavour: 0 for the plain 4.4BSD
+ * form and OpenBSD, 1 for NetBSD and FreeBSD; and findfs names the flavour
+ * back from the marks mkfs left, for UFS1 and UFS2 alike. */
 static void test_ufs_last_ncyl(void) {
-    for (int freebsd = 0; freebsd < 2; freebsd++) {
+    static const struct { int flavor; const char *name; uint16_t ncyl; } fl[] = {
+        { FILSYS_FLAVOR_44BSD,   "44bsd",   0 },
+        { FILSYS_FLAVOR_OPENBSD, "openbsd", 0 },
+        { FILSYS_FLAVOR_NETBSD,  "netbsd",  1 },
+        { FILSYS_FLAVOR_FREEBSD, "freebsd", 1 },
+    };
+    static const char *const shown[] = { "4.4BSD form, plain", "4.4BSD form, OpenBSD",
+                                         "4.4BSD form, NetBSD", "4.4BSD form, FreeBSD" };
+    static const char *const shown2[] = { NULL, "64-bit addresses, OpenBSD",
+                                          "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD" };
+    for (size_t k = 0; k < sizeof fl / sizeof fl[0]; k++) {
         const char *img = "test_matrix_ncyl.img";
         int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
         filsys_mkfs_opts_t opts = {0};
         opts.blocks = 8000;
-        opts.freebsd = freebsd;
+        opts.flavor = fl[k].flavor;
         uint64_t written = 0;
         const char *err = NULL;
         uint8_t sb[1536], cg[32];
@@ -6104,9 +6117,10 @@ static void test_ufs_last_ncyl(void) {
                pread(fd, cg, sizeof cg,
                      ((off_t)(ncg - 1) * bo->get32(sb + 188) + bo->get32(sb + 12)) *
                          bo->get32(sb + 52)) == (ssize_t)sizeof cg;
-        ok(freebsd ? "ufs1 last group's cylinder count, FreeBSD's"
-                   : "ufs1 last group's cylinder count, OpenBSD's",
-           made && bo->get16(cg + 16) == (uint16_t)freebsd);
+        char what[96];
+        snprintf(what, sizeof what, "ufs1 -T %s: last group's cylinder count is %u",
+                 fl[k].name, fl[k].ncyl);
+        ok(what, made && bo->get16(cg + 16) == fl[k].ncyl);
         if (made) {
             uint8_t first[32];
             ok("ufs1 other groups' cylinder count is 1",
@@ -6115,6 +6129,34 @@ static void test_ufs_last_ncyl(void) {
         }
         if (fd >= 0)
             close(fd);
+        char cmd[256], out[512] = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", img);
+        FILE *pp = popen(cmd, "r");
+        if (pp) {
+            (void)!fread(out, 1, sizeof out - 1, pp);
+            pclose(pp);
+        }
+        snprintf(what, sizeof what, "ufs1 -T %s: findfs names it %s", fl[k].name, fl[k].name);
+        ok(what, strstr(out, shown[k]) != NULL);
+        unlink(img);
+
+        if (!shown2[k])
+            continue;
+        fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        made = fd >= 0 && ftruncate(fd, 70000L * 512) == 0;
+        opts.blocks = 70000;
+        made = made && filsys_mkfs(FILSYS_UFS2, &filsys_io_file, fd, 0, &opts,
+                                   &written, &err) == 0;
+        if (fd >= 0)
+            close(fd);
+        out[0] = 0;
+        pp = popen(cmd, "r");
+        if (pp) {
+            (void)!fread(out, 1, sizeof out - 1, pp);
+            pclose(pp);
+        }
+        snprintf(what, sizeof what, "ufs2 -T %s: findfs names it %s", fl[k].name, fl[k].name);
+        ok(what, made && strstr(out, shown2[k]) != NULL);
         unlink(img);
     }
 }
