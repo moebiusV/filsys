@@ -29,20 +29,16 @@
  * Mount the partition in place by cutting and pasting that second line.
  */
 #include <config.h>
-#include <errno.h>
-#include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
 
-#include <skalibs/alloc.h>
-#include <skalibs/buffer.h>
 #include <skalibs/genalloc.h>
 #include <skalibs/sgetopt.h>
-#include <skalibs/strerr.h>
-#include <skalibs/types.h>
 
 #include "byteorder.h"
 #include "filsys.h"
@@ -51,31 +47,6 @@
 #include "pdp7fs.h"
 
 enum { BSIZE = 512 };
-
-/* ---- output --------------------------------------------------------------- */
-
-static void outs(const char *s) {
-    if (buffer_puts(buffer_1, s) < 0)
-        strerr_diefu1sys(111, "write to standard output");
-}
-
-static void outu(unsigned long long v) {
-    char fmt[UINT64_FMT];
-    fmt[uint64_fmt(fmt, v)] = 0;
-    outs(fmt);
-}
-
-static void done(void) {
-    if (!buffer_flush(buffer_1))
-        strerr_diefu1sys(111, "write to standard output");
-}
-
-/* As much of `s` as fits in `n` bytes with its terminator. */
-static void copy(char *d, size_t n, const char *s) {
-    size_t len = strnlen(s, n - 1);
-    memcpy(d, s, len);
-    d[len] = 0;
-}
 
 /* ---- class -> canonical -v token ------------------------------------------ */
 
@@ -158,39 +129,37 @@ static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char 
                       .segs = segs, .root = root, .bitmap = bitmap,
                       .valid = valid, .end = end, .why = why,
                       .seq = genalloc_len(struct cand, &cands_ga) };
-    copy(c.class_desc, sizeof c.class_desc, class);
-    copy(c.ed, sizeof c.ed, canonical_token(class));
-    copy(c.note, sizeof c.note, note ? note : "");
-    if (!genalloc_append(struct cand, &cands_ga, &c))
-        strerr_diefu1sys(111, "allocate memory");
+    snprintf(c.class_desc, sizeof c.class_desc, "%s", class);
+    snprintf(c.ed, sizeof c.ed, "%s", canonical_token(class));
+    snprintf(c.note, sizeof c.note, "%s", note ? note : "");
+    if (!genalloc_append(struct cand, &cands_ga, &c)) {
+        fprintf(stderr, "findfs.filsys: out of memory\n");
+        exit(1);
+    }
 }
 
 static void print_cand(const char *image, const struct cand *c) {
-    outs("found a "); outs(c->class_desc); outs(" filesystem");
-    if (c->note[0]) {
-        outs(" ("); outs(c->note); outs(")");
-    }
-    outs(" at block "); outu(c->blk); outs(" (byte "); outu(c->byte);
-    outs("), isize="); outu(c->isz); outs(" fsize="); outu(c->fsz);
+    printf("found a %s filesystem", c->class_desc);
+    if (c->note[0])
+        printf(" (%s)", c->note);
+    printf(" at block %llu (byte %llu), isize=%u fsize=%llu", (unsigned long long)c->blk,
+           (unsigned long long)c->byte, c->isz, c->fsz);
     if (c->bitmap)
-        outs(", bitmap free list");
-    else {
-        outs(", chain ok ("); outu(c->segs); outs(" segs)");
-    }
+        printf(", bitmap free list");
+    else
+        printf(", chain ok (%u segs)", c->segs);
     if (c->root)
-        outs(", root inode ok");
-    outs("\n  mount.filsys -v "); outs(c->ed); outs(" -o offset="); outu(c->byte);
-    outs(" "); outs(image); outs(" /mnt\n");
+        printf(", root inode ok");
+    printf("\n");
+    printf("  mount.filsys -v %s -o offset=%llu %s /mnt\n",
+           c->ed, (unsigned long long)c->byte, image);
 }
 
 static void print_miss(const struct cand *c) {
-    outs("fs @ block "); outu(c->blk); outs("  (byte "); outu(c->byte); outs(")  ");
-    outs(c->class_desc);
-    if (c->note[0]) {
-        outs(" ("); outs(c->note); outs(")");
-    }
-    outs("  isize="); outu(c->isz); outs(" fsize="); outu(c->fsz);
-    outs("  REJECTED: "); outs(c->why); outs("\n");
+    printf("fs @ block %llu  (byte %llu)  %s%s%s%s  isize=%u fsize=%llu  REJECTED: %s\n",
+           (unsigned long long)c->blk, (unsigned long long)c->byte, c->class_desc,
+           c->note[0] ? " (" : "", c->note[0] ? c->note : "",
+           c->note[0] ? ")" : "", c->isz, c->fsz, c->why);
 }
 
 static int cand_cmp(const void *a, const void *b) {
@@ -272,7 +241,7 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
 static int findfs_label(const char *image, const char *label, int only, int filter,
                         int verbose) {
     int fd = open(image, O_RDONLY);
-    if (fd < 0) { strerr_warnsys(image); return 1; }
+    if (fd < 0) { perror(image); return 1; }
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
     ed.fd = fd;
@@ -286,16 +255,16 @@ static int findfs_label(const char *image, const char *label, int only, int filt
         return -1;
     }
     if (mask < 0) {
-        strerr_warn("findfs.filsys: ", image, ": ",
-                      mask == -ENOENT && !label ? "-S given, but the image has no disk label"
-                                                : why ? why : "bad disk label");
+        fprintf(stderr, "findfs.filsys: %s: %s\n", image,
+                mask == -ENOENT && !label ? "-S given, but the image has no disk label"
+                                          : why ? why : "bad disk label");
         close(fd);
         return 1;
     }
     filsys_label_t lab;
     const char *lwhy = NULL;
     int floppy = filsys_label_read(fd, label, &lab, &lwhy) == 0 && lab.floppy;
-    outs(kind); outs(" disk label"); outs(floppy ? " (floppy)" : ""); outs("\n");
+    printf("%s disk label%s\n", kind, floppy ? " (floppy)" : "");
     int found = 0;
     for (int s = 0; s < FILSYS_NSLICE; s++) {
         if (!(mask & (1 << s)) || (only != FILSYS_SLICE_NONE && s != only))
@@ -303,22 +272,16 @@ static int findfs_label(const char *image, const char *label, int only, int filt
         filsys_detect_t det;
         why = NULL;
         if (filsys_detect_slice(&det, fd, 0, 0, s, label, filter, &why) != 0) {
-            if (verbose) {
-                outs("slice "); outu((unsigned)s); outs("  REJECTED: ");
-                outs(why ? why : "no filesystem"); outs("\n");
-            }
+            if (verbose)
+                printf("slice %d  REJECTED: %s\n", s, why ? why : "no filesystem");
             continue;
         }
         const char *name = filsys_getformat(det.edition).name;
-        outs("found a "); outs(name); outs(" filesystem in slice "); outu((unsigned)s);
-        if (det.byteorder) {
-            outs(" ("); outs(det.byteorder); outs(")");
-        }
-        outs("\n  mount.filsys -v "); outs(name); outs(" -o slice="); outu((unsigned)s);
-        if (label) {
-            outs(",label="); outs(label);
-        }
-        outs(" "); outs(image); outs(" /mnt\n");
+        printf("found a %s filesystem in slice %d", name, s);
+        if (det.byteorder)
+            printf(" (%s)", det.byteorder);
+        printf("\n  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
+               label ? ",label=" : "", label ? label : "", image);
         found++;
     }
     close(fd);
@@ -326,8 +289,8 @@ static int findfs_label(const char *image, const char *label, int only, int filt
 }
 
 static int usage(void) {
-    strerr_warn("usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
-                  "  editions: ", filsys_editions_usage());
+    fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
+                    "  editions: %s\n", filsys_editions_usage());
     return 2;
 }
 
@@ -341,16 +304,17 @@ int main(int argc, char **argv) {
     for (;;) {
         int c = subgetopt_r(argc, args, ":v:s:iVS:L:", &l);
         if (c == -1) {
-            /* operands may come before options, as with getopt(3) of the GNU
-             * C library; after "--" there are only operands */
+            /* after "--" there are only operands */
+            int rest = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
             if (l.ind >= argc)
                 break;
-            int ended = l.ind > 1 && !strcmp(argv[l.ind - 1], "--");
-            if (!image)
-                image = argv[l.ind];
-            if (ended)
+            do {
+                if (!image)
+                    image = args[l.ind];
+                l.ind++;
+            } while (rest && l.ind < argc);
+            if (l.ind >= argc)
                 break;
-            l.ind++;
             continue;
         }
         switch (c) {
@@ -360,10 +324,10 @@ int main(int argc, char **argv) {
                 return 2;
             break;
         case 's': {
-            uint64_t v = 0;
-            size_t n = uint64_scan(l.arg, &v);
-            if (!n || l.arg[n] || v < 1 || v > 1 << 30) {
-                strerr_warn("findfs.filsys: bad stride '", l.arg, "'");
+            char *end = NULL;
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 1 || v > 1 << 30) {
+                fprintf(stderr, "findfs.filsys: bad stride '%s'\n", l.arg);
                 return 2;
             }
             stride = (int)v;
@@ -373,22 +337,19 @@ int main(int argc, char **argv) {
         case 'V': verbose = 1; break;
         case 'L': label = l.arg; break;
         case 'S': {
-            uint64_t v = 0;
-            size_t n = uint64_scan(l.arg, &v);
-            if (!n || l.arg[n] || v >= FILSYS_NSLICE) {
-                strerr_warn("findfs.filsys: bad slice '", l.arg, "'");
+            char *end = NULL;
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "findfs.filsys: bad slice '%s'\n", l.arg);
                 return 2;
             }
             only = (int)v;
             break;
         }
-        default: {
-            /* worded as getopt(3) words it */
-            char opt[2] = { (char)l.problem, 0 };
-            strerr_warn(argv[0], c == ':' ? ": option requires an argument -- '"
-                                          : ": invalid option -- '", opt, "'");
+        default:
+            fprintf(stderr, "%s: %s -- '%c'\n", argv[0],
+                    c == ':' ? "option requires an argument" : "invalid option", l.problem);
             return usage();
-        }
         }
     }
     if (!image || stride < 1)
@@ -396,18 +357,16 @@ int main(int argc, char **argv) {
 
     int lrc = findfs_label(image, label, only,
                            edition_filter < 0 ? FILSYS_UNIX : edition_filter, verbose);
-    if (lrc >= 0) {
-        done();
+    if (lrc >= 0)
         return lrc;
-    }
 
     int fd = open(image, O_RDONLY);
-    if (fd < 0) { strerr_warnsys(image); return 1; }
+    if (fd < 0) { perror(image); return 1; }
     uint64_t sz = 0;
-    if (filsys_dev_size(fd, &sz) || sz < BSIZE) { strerr_warn("cannot size image"); return 1; }
+    if (filsys_dev_size(fd, &sz) || sz < BSIZE) { fprintf(stderr, "cannot size image\n"); return 1; }
     uint64_t nblocks = sz / BSIZE;
-    uint8_t *sb_buf = alloc(8192);
-    if (!sb_buf) { strerr_warn("out of memory"); return 1; }
+    uint8_t *sb_buf = malloc(8192);
+    if (!sb_buf) { fprintf(stderr, "out of memory\n"); return 1; }
 
     int found = 0;
     uint64_t skip_end = 0;
@@ -489,14 +448,13 @@ int main(int argc, char **argv) {
                 r = 0;
             }
             if (r >= 1 && matches(edition_filter, res.class)) {
-                outs("fs @ block "); outu(base512); outs("  (byte "); outu(base);
-                outs(")  "); outs(res.class); outs("  isize="); outu(res.isize);
-                outs(" fsize="); outu(res.fsize); outs("   [via inode backtrace]\n");
+                printf("fs @ block %llu  (byte %llu)  %s  isize=%u fsize=%llu   [via inode backtrace]\n",
+                       (unsigned long long)base512, (unsigned long long)base, res.class, res.isize, res.fsize);
                 found++;
             }
         }
     }
-    alloc_free(sb_buf);
+    free(sb_buf);
 
     emit(image, verbose);
 
@@ -512,16 +470,14 @@ int main(int argc, char **argv) {
         memset(&res, 0, sizeof res);
         if (st.desc.ops->probe(&st, &filsys_io_file, 0, 0, sz, &res) == 1 &&
             matches(edition_filter, res.class)) {
-            const char *packing = res.packing ? res.packing : "rb09";
-            outs("fs @ byte "); outu(res.base); outs("  PDP-7 ("); outs(packing);
-            outs(")  chain ok ("); outu(res.segs); outs(" segs), root inode ok\n");
-            outs("  mount.filsys -v pdp7 -o offset="); outu(res.base);
-            outs(" -o packing="); outs(packing); outs(" "); outs(image); outs(" /mnt\n");
+            printf("fs @ byte %llu  PDP-7 (%s)  chain ok (%u segs), root inode ok\n",
+                   (unsigned long long)res.base, res.packing ? res.packing : "rb09", res.segs);
+            printf("  mount.filsys -v pdp7 -o offset=%llu -o packing=%s %s /mnt\n",
+                   (unsigned long long)res.base, res.packing ? res.packing : "rb09", image);
             found++;
         }
     }
 
     close(fd);
-    done();
     return found ? 0 : 1;
 }

@@ -46,6 +46,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -53,17 +54,16 @@
 #include <sys/param.h>
 #endif
 
-#include <skalibs/buffer.h>
 #include <skalibs/sgetopt.h>
 #include <skalibs/stralloc.h>
-#include <skalibs/strerr.h>
 
 static void usage(const char *p) {
-    strerr_warn("usage: ", p, " -v <", filsys_editions_usage(),
-                "> [-o offset=N[,version=N][,packing=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
-                "                [-o slice=N][,label=KIND][,owners=disk][,noperm] [-r] [-f] [-d] [-F]\n"
-                "                <image> <mountpoint>\n"
-                "       ", p, " -v <edition> [-o offset=N] -c <image>   # integrity check");
+    fprintf(stderr,
+            "usage: %s -v <%s> [-o offset=N[,version=N][,packing=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
+            "                [-o slice=N][,label=KIND][,owners=disk][,noperm] [-r] [-f] [-d] [-F]\n"
+            "                <image> <mountpoint>\n"
+            "       %s -v <edition> [-o offset=N] -c <image>   # integrity check\n",
+            p, filsys_editions_usage(), p);
 }
 
 /* The -o options passed through to FUSE, always terminated. */
@@ -74,17 +74,10 @@ static void add_opt(const char *opt)
     if (fuse_opts.len)
         fuse_opts.len--;
     if ((fuse_opts.len && !stralloc_catb(&fuse_opts, ",", 1)) ||
-        !stralloc_cats(&fuse_opts, opt) || !stralloc_0(&fuse_opts))
-        strerr_diefu1sys(1, "allocate memory");
-}
-
-/* A copy that outlives the string it was cut from. */
-static char *copy(const char *s)
-{
-    char *d = strdup(s);
-    if (!d)
-        strerr_diefu1sys(1, "allocate memory");
-    return d;
+        !stralloc_cats(&fuse_opts, opt) || !stralloc_0(&fuse_opts)) {
+        fprintf(stderr, "mount.filsys: out of memory\n");
+        exit(2);
+    }
 }
 
 /* A user or group number: digits only.  0 or -1. */
@@ -113,19 +106,20 @@ int main(int argc, char *argv[]) {
 
     /* getopt, not a hand-rolled loop, so the mount(8) argument order
      * `mount.filsys image dir -o opts` parses (GNU getopt permutes operands to
-     * the front, so trailing options are fine).  subgetopt stops at the first
-     * operand, so the loop steps over them and goes on. */
-    if (!stralloc_0(&fuse_opts))
-        strerr_diefu1sys(1, "allocate memory");
-    subgetopt l = SUBGETOPT_ZERO;
-    char const *const *args = (char const *const *)argv;
+     * the front, so trailing options are fine). */
+    if (!stralloc_0(&fuse_opts)) {
+        fprintf(stderr, "mount.filsys: out of memory\n");
+        return 2;
+    }
     const char *operand[2] = {NULL, NULL};
     int noperand = 0;
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
     for (;;) {
         c = subgetopt_r(argc, args, ":v:o:rfdcF", &l);
         if (c == -1) {
             /* after "--" there are only operands */
-            int only = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
+            int rest = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
             if (l.ind >= argc)
                 break;
             do {
@@ -133,7 +127,7 @@ int main(int argc, char *argv[]) {
                     operand[noperand] = args[l.ind];
                 noperand++;
                 l.ind++;
-            } while (only && l.ind < argc);
+            } while (rest && l.ind < argc);
             if (l.ind >= argc)
                 break;
             continue;
@@ -149,7 +143,7 @@ int main(int argc, char *argv[]) {
             break;
         }
         case 'o': {
-            char *opts = copy(l.arg);
+            char *opts = strdup(l.arg);
             int bad = 0;
             char *save = NULL;
             for (char *tok = strtok_r(opts, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
@@ -165,7 +159,7 @@ int main(int argc, char *argv[]) {
                     else slice = (int)v;
                 } else if (!strncmp(tok, "label=", 6)) {
                     free(label);
-                    label = copy(tok + 6);       /* opts is freed below */
+                    label = strdup(tok + 6);     /* copy: opts is freed below */
                 } else if (!strncmp(tok, "version=", 8)) {
                     int v = filsys_edition_by_name(tok + 8);
                     if (v < 0) bad = 1; else ver = v;
@@ -180,9 +174,9 @@ int main(int argc, char *argv[]) {
                 } else if (!strcmp(tok, "noperm")) {
                     noperm = 1;
                 } else if (!strncmp(tok, "packing=", 8)) {
-                    packing = copy(tok + 8);
+                    packing = strdup(tok + 8);   /* copy: opts is freed below */
                 } else if (!strncmp(tok, "arch=", 5)) {
-                    arch = copy(tok + 5);
+                    arch = strdup(tok + 5);      /* copy: opts is freed below */
                 } else if (!strncmp(tok, "blocksize=", 10)) {
                     char *end = NULL;
                     geom.blocksize = (uint32_t)strtoul(tok + 10, &end, 0);
@@ -196,7 +190,7 @@ int main(int argc, char *argv[]) {
                     else if (!strcmp(tok + 7, "blocks")) geom.freemap = FILSYS_FREEMAP_BIGMAP;
                     else bad = 1;
                 } else if (!strncmp(tok, "byteorder=", 10)) {
-                    geom.byteorder = copy(tok + 10);
+                    geom.byteorder = strdup(tok + 10); /* copy: opts is freed below */
                 } else if (!strcmp(tok, "no_lock")) {
                     no_lock = 1;   /* skip the advisory RW lock (debugging) */
                 } else {
@@ -213,19 +207,17 @@ int main(int argc, char *argv[]) {
         case 'd': debug = 1; break;
         case 'c': check = 1; break;
         case 'F': force = 1; break;   /* open despite a bad superblock magic */
-        default: {
-            char opt[2] = {(char)l.problem, 0};
-            strerr_warn(argv[0], c == ':' ? ": option requires an argument -- '"
-                                          : ": invalid option -- '", opt, "'");
+        default:
+            fprintf(stderr, "%s: %s -- '%c'\n", argv[0],
+                    c == ':' ? "option requires an argument" : "invalid option", l.problem);
             usage(argv[0]);
             return 2;
         }
-        }
     }
-    if (check && noperand != 1) { strerr_warn("usage: ", argv[0], " -c <image>"); return 2; }
+    if (check && noperand != 1) { fprintf(stderr, "usage: %s -c <image>\n", argv[0]); return 2; }
     if (!check && noperand != 2) { usage(argv[0]); return 2; }
     if ((slice != FILSYS_SLICE_NONE || label) && offset_set) {
-        strerr_warn(argv[0], ": slice= and label= cannot be combined with offset=");
+        fprintf(stderr, "%s: slice= and label= cannot be combined with offset=\n", argv[0]);
         return 2;
     }
     const char *image = operand[0];
@@ -237,14 +229,14 @@ int main(int argc, char *argv[]) {
     if (!offset_set) {
         int lfd = open(image, O_RDONLY);
         if (lfd < 0) {
-            strerr_warn(argv[0], ": ", image, ": ", strerror(errno));
+            fprintf(stderr, "%s: %s: %s\n", argv[0], image, strerror(errno));
             return 1;
         }
         const char *why = NULL;
         int lrc = filsys_label_pick(lfd, label, ver, &slice, &why);
         close(lfd);
         if (lrc) {
-            strerr_warn(argv[0], ": ", image, ": ", why ? why : strerror(-lrc));
+            fprintf(stderr, "%s: %s: %s\n", argv[0], image, why ? why : strerror(-lrc));
             return 1;
         }
     }
@@ -255,12 +247,12 @@ int main(int argc, char *argv[]) {
     if (ver == FILSYS_UNIX || ver == FILSYS_V10) {
         int dfd = open(image, O_RDONLY);
         if (dfd < 0) {
-            strerr_warn(argv[0], ": ", image, ": ", strerror(errno));
+            fprintf(stderr, "%s: %s: %s\n", argv[0], image, strerror(errno));
             return 1;
         }
         uint64_t sz = 0;
         if (filsys_dev_size(dfd, &sz) != 0) {
-            strerr_warn(argv[0], ": cannot size ", image);
+            fprintf(stderr, "%s: cannot size %s\n", argv[0], image);
             close(dfd);
             return 1;
         }
@@ -269,15 +261,15 @@ int main(int argc, char *argv[]) {
         int drc = filsys_detect_slice(&det, dfd, offset, sz, slice, label, ver, &why);
         close(dfd);
         if (drc != 0) {
-            strerr_warn(argv[0], ": cannot determine filesystem edition for ", image, ": ",
-                        why ? why : "no match");
+            fprintf(stderr, "%s: cannot determine filesystem edition for %s: %s\n",
+                    argv[0], image, why ? why : "no match");
             return 1;
         }
         det_ver = det.edition;
         if (det.blocksize && !geom.blocksize)   geom.blocksize = det.blocksize;
         if (det.freemap >= 0 && geom.freemap < 0) geom.freemap = det.freemap;
-        if (det.byteorder && !geom.byteorder)   geom.byteorder = copy(det.byteorder);
-        if (det.packing && !packing)            packing = copy(det.packing);
+        if (det.byteorder && !geom.byteorder)   geom.byteorder = strdup(det.byteorder);
+        if (det.packing && !packing)            packing = strdup(det.packing);
     } else if (!force) {
         /* Wrong-edition guard: a concrete -v skips autodetection, so probe with
          * it as the filter and catch a mis-decoded volume before a read-write
@@ -286,12 +278,12 @@ int main(int argc, char *argv[]) {
          * as it skips the magic check below.) */
         int dfd = open(image, O_RDONLY);
         if (dfd < 0) {
-            strerr_warn(argv[0], ": ", image, ": ", strerror(errno));
+            fprintf(stderr, "%s: %s: %s\n", argv[0], image, strerror(errno));
             return 1;
         }
         uint64_t sz = 0;
         if (filsys_dev_size(dfd, &sz) != 0) {
-            strerr_warn(argv[0], ": cannot size ", image);
+            fprintf(stderr, "%s: cannot size %s\n", argv[0], image);
             close(dfd);
             return 1;
         }
@@ -301,18 +293,18 @@ int main(int argc, char *argv[]) {
         close(dfd);
         if (drc != 0) {
             if (readonly || check)
-                strerr_warn(argv[0], ": warning: ", image, ": ",
-                            why ? why : "no filesystem recognised");
+                fprintf(stderr, "%s: warning: %s: %s\n", argv[0], image,
+                        why ? why : "no filesystem recognised");
             else {
-                strerr_warn("filsys: ", image, ": ",
-                            why ? why : "no filesystem recognised");
+                fprintf(stderr, "filsys: %s: %s\n", image,
+                        why ? why : "no filesystem recognised");
                 return 1;
             }
         }
     }
 
     if (disk_owners && (uid >= 0 || gid >= 0)) {
-        strerr_warn(argv[0], ": -o owners=disk cannot be combined with uid= or gid=");
+        fprintf(stderr, "%s: -o owners=disk cannot be combined with uid= or gid=\n", argv[0]);
         return 2;
     }
     if (noperm)
@@ -325,8 +317,8 @@ int main(int argc, char *argv[]) {
     /* DragonFly 6.4's FUSE has writing switched off, while create and mkdir
      * still arrive: a read-write mount would leave empty files on the disk. */
     if (!readonly) {
-        strerr_warn(argv[0], ": this kernel cannot write to FUSE filesystems: "
-                    "mounting read-only");
+        fprintf(stderr, "%s: this kernel cannot write to FUSE filesystems: "
+                "mounting read-only\n", argv[0]);
         readonly = 1;
     }
 #endif
@@ -340,8 +332,8 @@ int main(int argc, char *argv[]) {
     free(arch);
     free(geom.byteorder);
     if (rc) {
-        strerr_warn("filsys: cannot open ", image, ": ",
-                    errmsg ? errmsg : strerror(-rc));
+        fprintf(stderr, "filsys: cannot open %s: %s\n", image,
+                errmsg ? errmsg : strerror(-rc));
         return 1;
     }
 
@@ -349,7 +341,7 @@ int main(int argc, char *argv[]) {
         int crc = filsys_check(k);
         int cl = filsys_close(k);
         if (cl)
-            strerr_warn("filsys: final flush failed: ", strerror(-cl));
+            fprintf(stderr, "filsys: final flush failed: %s\n", strerror(-cl));
         return (crc == 0 && cl == 0) ? 0 : 1;
     }
 
@@ -412,7 +404,7 @@ int main(int argc, char *argv[]) {
 
     int cl = filsys_close(k);
     if (cl) {
-        strerr_warn("filsys: final flush failed: ", strerror(-cl));
+        fprintf(stderr, "filsys: final flush failed: %s\n", strerror(-cl));
         if (rc == 0)
             rc = 1;
     }
