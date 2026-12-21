@@ -12,7 +12,7 @@
 set -u
 
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
-editions=${*:-v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix}
+editions=${*:-v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix ufs1}
 work=$(mktemp -d /tmp/unixfs-test.XXXXXXXXXX) || exit 2
 mnt=$work/mnt
 img=$work/disk
@@ -160,6 +160,10 @@ for ed in $editions; do
     same "what was written stays" yes "$(cat "$mnt/w")"
     umount "$mnt"
     fsck_clean "after the updates"
+    # UFS has a judge of its own
+    if [ "$ed" = ufs1 ]; then
+        check "OpenBSD's fsck_ffs agrees" fsck_ffs -fn "/dev/r${vnd}c"
+    fi
 
     check "mount, finding the edition" mount_unixfs -o rdonly "/dev/${vnd}c" "$mnt"
     same "autodetected: big file" "$bigsum" "$(sha256 -q "$mnt/e/big")"
@@ -181,6 +185,34 @@ for ed in $editions; do
     vnconfig -u "$vnd"
     vnd=
 done
+
+# a volume OpenBSD's own newfs made: written by unixfs, judged by fsck_ffs,
+# and read back by the native file system
+case " $editions " in
+*" ufs1 "*)
+    echo "== ufs1, made by newfs =="
+    rm -f "$img"
+    dd if=/dev/zero of="$img" bs=1m count=40 2>/dev/null
+    vnd=$(vnconfig "$img")
+    check "newfs -O 1" newfs -q -O 1 "/dev/r${vnd}c"
+    check "mount" mount_unixfs -v ufs1 "/dev/${vnd}c" "$mnt"
+    check "mkdir" mkdir "$mnt/e"
+    check "big file" cp "$work/big" "$mnt/e/big"
+    i=0
+    while [ $i -lt 200 ]; do echo $i >"$mnt/e/n$i"; i=$((i + 1)); done
+    rm "$mnt"/e/n1*
+    check "link" ln "$mnt/e/big" "$mnt/l"
+    check "umount" umount "$mnt"
+    check "fsck_ffs" fsck_ffs -fn "/dev/r${vnd}c"
+    check "fsck_unixfs" fsck_unixfs -n "/dev/r${vnd}c"
+    check "native mount" mount -r "/dev/${vnd}c" "$mnt"
+    same "read by ffs" "$bigsum" "$(sha256 -q "$mnt/l")"
+    same "names read by ffs" 89 "$(ls "$mnt/e" | grep -c '^n')"
+    umount "$mnt"
+    vnconfig -u "$vnd"
+    vnd=
+    ;;
+esac
 
 echo
 if [ $fails -eq 0 ]; then echo PASS; else echo "FAIL: $fails check(s)"; exit 1; fi

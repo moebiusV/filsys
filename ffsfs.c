@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 David Walther */
 /* SPDX-License-Identifier: ISC */
-/* ffs.c - the Berkeley Fast File System, UFS1: superblock, cylinder-group
+/* ffsfs.c - the Berkeley Fast File System, UFS1: superblock, cylinder-group
  * arithmetic, inodes, block I/O and open.  Allocation is alloc_ffs.c's.
  *
  * Writing needs the 4.4BSD form of cylinder group, a volume closed cleanly,

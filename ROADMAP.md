@@ -63,8 +63,9 @@ The order of work:
 2. UFS1, read-only.
 3. Writing, checked by the native `fsck` of SunOS and the BSDs.  Done for
    the 4.4BSD form of cylinder group.  Writing the 4.2BSD form (SunOS,
-   4.3BSD) is still to do, and so are testing the OpenBSD kernel driver's
-   writing and packing tails without needing a free block (details tbd).
+   4.3BSD) is still to do, and so is packing tails without needing a free
+   block (details tbd).  The OpenBSD kernel driver's writing is tested
+   (src/openbsd/test.sh).
 4. `mkfs` and `fsck`.  Done for the 4.4BSD form.  Still to do (details tbd):
    `fsck` from a backup superblock, resolving duplicate blocks, and removing
    a directory entry that names a free inode.

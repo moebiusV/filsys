@@ -119,7 +119,7 @@ typedef struct {
 extern const alloc_ops_t freelist_alloc_ops;
 extern const alloc_ops_t v8_bitmap_alloc_ops;
 
-/* The Fast File System's part of a mount, from its superblock (ffs.c). */
+/* The Fast File System's part of a mount, from its superblock (ffsfs.c). */
 typedef struct {
     uint32_t fsize, frag;       /* fragment bytes; fragments in a block */
     uint32_t sblkno, iblkno;    /* fragments into a cylinder group */

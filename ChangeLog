@@ -1,5 +1,22 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* tools/openbsd-drop.sh: remove copies of engine files from the
+	programs' directories; one left by an older drop was built instead
+	of the engine's, and fsck_unixfs did not know UFS.  Make clean before
+	building, for the dependency files that name it.
+	* src/openbsd/test.sh: test ufs1, with OpenBSD's fsck_ffs, its newfs
+	and its ffs as judges.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
+	* ffsfs.c: renamed from ffs.c.  OpenBSD's kernel has a
+	lib/libkern/ffs.c, so both made ffs.o and the driver did not link.
+	* MANIFEST.kernel, Makefile.am, src/openbsd/registration.diff: follow.
+	* src/openbsd/sbin/fsck_unixfs/Makefile, newfs_unixfs/Makefile, disklabel_unixfs/Makefile: add
+	ffs_mkfs.c.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_names.c, v7fs.c: no missing prototypes in the kernel build.
 	* src/linux/test.sh: test ufs1.
 

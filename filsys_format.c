@@ -247,7 +247,7 @@ static const filsys_desc_t ufs1 = {
 };
 
 /* UFS2: the same layout with 64-bit addresses, sizes and times in a 256-byte
- * inode.  Its superblock is usually at 65536; ffs.c looks at the other places
+ * inode.  Its superblock is usually at 65536; ffsfs.c looks at the other places
  * BSD does.  The magic is in the standard place, 1372 bytes in. */
 static const filsys_desc_t ufs2 = {
     .ops = &ffs_ops, .alloc = &ffs_alloc_ops,

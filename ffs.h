@@ -25,7 +25,7 @@ int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first,
 int ffs_free_run(filsys_edition_t *fs, filsys_bno_t bno, uint32_t n);
 int ffs_count_dir(filsys_edition_t *fs, uint32_t ino, int d);
 
-/* ffs.c */
+/* ffsfs.c */
 int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino);
 int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out);
 int ffs_mark_extra(filsys_edition_t *fs, const filsys_inode_t *ip, filsys_chkctx_t *cx);

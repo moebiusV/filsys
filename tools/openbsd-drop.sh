@@ -101,6 +101,11 @@ for d in $programs; do
         put "$f" "$src/sbin/$d/$(basename "$f")"
     done
     mk=$top/src/openbsd/sbin/$d/Makefile
+    # make looks here before it looks in the engine: a copy an older drop
+    # left of what is now an engine file would be built in its place
+    for f in ffs.c $(grep -v '^#' "$top/MANIFEST.kernel"); do
+        rm -f "$src/sbin/$d/$f"
+    done
     for f in $(mkvar FILSYS_SRCS "$mk") $(mkvar FILSYS_HDRS "$mk"); do
         put "$top/$f" "$src/sbin/$d/$f"
     done
@@ -137,7 +142,7 @@ echo "building the $conf kernel"
 (cd "$src/sys/arch/$m/compile/$conf" && make obj >/dev/null && make config && make -j"$ncpu")
 for d in $programs; do
     echo "building $d"
-    (cd "$src/sbin/$d" && make obj >/dev/null && make)
+    (cd "$src/sbin/$d" && make obj >/dev/null && make clean >/dev/null && make)
 done
 [ $install = 1 ] || {
     echo "built: install with --install (as root), then reboot"

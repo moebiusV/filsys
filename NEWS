@@ -12,8 +12,10 @@ filsys 4.4.0 (unreleased)
 - ufs1 volumes with the 4.4BSD form of cylinder group can be written, with
   fragments, checked and repaired by fsck.filsys, and made by mkfs.filsys
   (-B 4096 to 65536, either byte order); OpenBSD's fsck_ffs accepts the
-  results.  Not yet: the 4.2BSD form (SunOS, 4.3BSD); writing by the OpenBSD
-  kernel driver is untested.
+  results, from mkfs.filsys and from the OpenBSD kernel driver, which writes
+  them too.  Not yet: the 4.2BSD form (SunOS, 4.3BSD).
+- Fixed: the OpenBSD kernel did not link with the UFS code (its libkern has
+  an ffs.c of its own), and its programs did not build.
 - Fixed: names over 63 bytes and block maps past 32 bits, which only UFS
   reaches, would have overflowed.
 - unixfs (Linux and OpenBSD) finds the edition itself when none is given,

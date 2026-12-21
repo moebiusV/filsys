@@ -10,7 +10,7 @@ PROG=	fsck_unixfs
 MAN=	fsck_unixfs.8
 
 FILSYS_SRCS=	fsck.filsys.c badblocks_list.c hbnf_conf.c filsys_path.c \
-		filsys_mkfs.c check.c instrument.c \
+		filsys_mkfs.c ffs_mkfs.c check.c instrument.c \
 		filsys_alloc_user.c label.c filsys_dev.c unixpc.c
 FILSYS_HDRS=	badblocks_list.h hbnf_conf.h unixpc.h unixpc_iv.h
 

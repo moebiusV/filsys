@@ -12,7 +12,7 @@ MAN=	disklabel_unixfs.8
 FILSYS_SRCS=	disklabel.filsys.c \
 		label_incore_openbsd.c \
 		filsys_path.c \
-		filsys_mkfs.c \
+		filsys_mkfs.c ffs_mkfs.c \
 		check.c \
 		instrument.c \
 		filsys_alloc_user.c \

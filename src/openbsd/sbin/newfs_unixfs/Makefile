@@ -14,6 +14,7 @@ FILSYS_SRCS=	mkfs.filsys.c \
 		hbnf_conf.c \
 		filsys_path.c \
 		filsys_mkfs.c \
+		ffs_mkfs.c \
 		check.c \
 		instrument.c \
 		filsys_alloc_user.c \
