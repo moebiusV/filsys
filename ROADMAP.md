@@ -69,7 +69,33 @@ The order of work:
    `fsck` from a backup superblock, resolving duplicate blocks, and removing
    a directory entry that names a free inode.
 5. UFS2 and the modern systems' features.  An image with a journal that
-   cannot be replayed, or a feature filsys does not know, is not written to.
+   cannot be replayed, or a feature filsys does not know, is not written to;
+   check hashes (FreeBSD's crc32c on the superblock, groups and inodes) are
+   maintained or the volume stays read-only.
+6. Solaris UFS (OpenIndiana and the other illumos systems, SunOS before them):
+   the 4.2BSD form of cylinder group, written, checked and made, with the same
+   rule for its logging and shadow inodes; details tbd.
+
+Every step is tested against the native tools of each modern system in the
+prebsd mirror where UFS applies (FreeBSD and its derivatives, NetBSD,
+OpenBSD, DragonFly, OpenIndiana), one guest at a time; never HAMMER or ZFS.
+`tools/judge` makes the volumes in each guest and compares filsys with what
+the guest sees.
+
+## Minix
+
+Minix is in scope (the author, 2026-12-20: "we'll support minix too, at least
+the original minix, i don't know what changed by minix3").  The first
+filesystem is the original Minix's (V1: 32-byte inodes, 16-bit zone numbers,
+16-byte directory entries, bitmaps for inodes and zones, byte order of the
+machine that made it).  It is a descendant of the V6/V7 design with a bitmap
+allocator, so it should be mostly descriptor fields and a superblock.  Then
+the V2 filesystem (Minix 2: 64-byte inodes, 32-bit zones, three times) and V3
+(Minix 3: 60-character names, a block size in the superblock), and the
+30-character-name variants Linux's minix driver knows.  All of this is from
+memory and is to be read from the Minix sources and that driver first; a
+"Minix 4" filesystem is not known to exist; details tbd.  `mount`, `mkfs`, `fsck` and `findfs`, as for the
+others.
 
 ## Tape driver
 
@@ -84,5 +110,4 @@ A driver that mounts Unix tapes (details tbd):
 
 ## Out of scope
 
-- Minix.
 - ZFS, HAMMER and HAMMER2: designs of their own, not of this family.

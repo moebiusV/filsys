@@ -124,7 +124,9 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
 EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
-	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh fetch.sh VERSIONING.md ROADMAP.md \
+	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh \
+	tools/judge/compare.sh tools/judge/gen-images.sh tools/judge/run-guest.sh \
+	tools/ci-local/Dockerfile tools/ci-local/run.sh tools/ci-local/binfmt.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
 	src/linux/README src/linux/Kbuild src/linux/unixfs.h src/linux/unixfs.5 \
