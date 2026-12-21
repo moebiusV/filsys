@@ -31,6 +31,12 @@ AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
 #endif
 ]])], [is_windows=yes], [is_windows=no])
 AM_CONDITIONAL([WINDOWS], [test "x$is_windows" = xyes])
+# A test only some systems can run is queued only there: tools/check-ufs.sh
+# needs Linux, tools/check-kernel-includes.sh a kernel we have a driver for.
+test_os=`uname -s 2>/dev/null`
+test "x$is_windows" = xyes && test_os=Windows
+AM_CONDITIONAL([TEST_UFS], [test "x$test_os" = xLinux])
+AM_CONDITIONAL([TEST_KERNEL], [test "x$test_os" = xLinux || test "x$test_os" = xOpenBSD])
 
 # On Windows the FUSE library is WinFsp's DLL.  Only its headers are needed to
 # build: the import library is made here (delay-loaded, see fuseops_winfsp.c).

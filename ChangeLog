@@ -1,5 +1,10 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* configure.ac, Makefile.am: queue a test only on systems that can
+	run it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* findfs.filsys.c: candidates are no longer limited to 256, past which
 	real filesystems were silently not reported.  Candidates at one place
 	are listed in the order found, on every C library.

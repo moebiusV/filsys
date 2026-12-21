@@ -679,6 +679,10 @@ HAVE_WINFSP_FALSE
 HAVE_WINFSP_TRUE
 WINFSP_DLL
 DLLTOOL
+TEST_KERNEL_FALSE
+TEST_KERNEL_TRUE
+TEST_UFS_FALSE
+TEST_UFS_TRUE
 WINDOWS_FALSE
 WINDOWS_TRUE
 ac_ct_AR
@@ -5383,6 +5387,26 @@ else
   WINDOWS_FALSE=
 fi
 
+# A test only some systems can run is queued only there: tools/check-ufs.sh
+# needs Linux, tools/check-kernel-includes.sh a kernel we have a driver for.
+test_os=`uname -s 2>/dev/null`
+test "x$is_windows" = xyes && test_os=Windows
+ if test "x$test_os" = xLinux; then
+  TEST_UFS_TRUE=
+  TEST_UFS_FALSE='#'
+else
+  TEST_UFS_TRUE='#'
+  TEST_UFS_FALSE=
+fi
+
+ if test "x$test_os" = xLinux || test "x$test_os" = xOpenBSD; then
+  TEST_KERNEL_TRUE=
+  TEST_KERNEL_FALSE='#'
+else
+  TEST_KERNEL_TRUE='#'
+  TEST_KERNEL_FALSE=
+fi
+
 
 # On Windows the FUSE library is WinFsp's DLL.  Only its headers are needed to
 # build: the import library is made here (delay-loaded, see fuseops_winfsp.c).
@@ -7094,6 +7118,14 @@ fi
 
 if test -z "${WINDOWS_TRUE}" && test -z "${WINDOWS_FALSE}"; then
   as_fn_error $? "conditional \"WINDOWS\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${TEST_UFS_TRUE}" && test -z "${TEST_UFS_FALSE}"; then
+  as_fn_error $? "conditional \"TEST_UFS\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${TEST_KERNEL_TRUE}" && test -z "${TEST_KERNEL_FALSE}"; then
+  as_fn_error $? "conditional \"TEST_KERNEL\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${HAVE_WINFSP_TRUE}" && test -z "${HAVE_WINFSP_FALSE}"; then
