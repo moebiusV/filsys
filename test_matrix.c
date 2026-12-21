@@ -40,6 +40,14 @@ static void ok(const char *what, int cond) {
         failures++;
 }
 
+/* A test this platform or edition cannot support is not run, and says so. */
+static void skip(const char *what, const char *why) {
+    printf("skip %s: %s\n", what, why);
+}
+static void skip_for(const char *edition, const char *what, const char *why) {
+    printf("skip %s %s: %s\n", edition, what, why);
+}
+
 /* Create a fresh filesystem image through the library (filsys_mkfs), replacing
  * the old shell-out to ./mkfs.filsys.  `blocks` is the volume size (0 = PDP-7's
  * fixed RB09 geometry); `geom` is an optional V8-family geometry override.
@@ -556,6 +564,7 @@ static void mkfs_cleanliness(void) {
             continue;
 
         if (f.edition == FILSYS_PDP7) {
+            skip_for(f.name, "mkfs at several sizes", "the size is fixed by the RB09 disk");
             char img[64];
             snprintf(img, sizeof img, "test_matrix_%s_fixed.img", f.name);
             unlink(img);
@@ -1764,6 +1773,8 @@ static void rename_semantics(void) {
         snprintf(what, sizeof what, "%s rename dir->file ENOTDIR", f.name);
         ok(what, filsys_rename(fs, "/d", "/f", 0, 0) == -ENOTDIR);
 
+        if (f.edition == FILSYS_PDP7)
+            skip_for(f.name, "rename into own subtree", "directories store no parent link");
         if (f.edition != FILSYS_PDP7) {
             filsys_mkdir(fs, "/a", 0755, 0, 0);
             filsys_mkdir(fs, "/a/b", 0755, 0, 0);
@@ -1798,8 +1809,11 @@ static void dir_link_semantics(void) {
             break;
         if (frc < 0)
             continue;
-        if (f.edition == FILSYS_PDP7)
+        if (f.edition == FILSYS_PDP7) {
+            skip_for(f.name, "directory hard links",
+                     "directories store no parent link, and nlink is synthesized");
             continue;
+        }
         char img[64], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_dirlink.img", f.name);
         unlink(img);
@@ -1855,8 +1869,11 @@ static void durability_test(void) {
             break;
         if (frc < 0)
             continue;
-        if (f.edition == FILSYS_V1 || f.edition == FILSYS_PDP7)
+        if (f.edition == FILSYS_V1 || f.edition == FILSYS_PDP7) {
+            skip_for(f.name, "shrink with a lost free-list write",
+                     "no free-block cache in the superblock block");
             continue;
+        }
 
         filsys_desc_t desc = filsys_getformat(f.edition);
         uint32_t bsize = desc.bsize;
@@ -1953,8 +1970,10 @@ static void findfs_self_detect(void) {
             break;
         if (frc < 0)
             continue;
-        if (f.noprobe)
-            continue;   /* findfs's unified probe does not cover it yet */
+        if (f.noprobe) {
+            skip_for(f.name, "findfs self-detect", "findfs does not probe for it yet");
+            continue;
+        }
         const char *want = findfs_name(f.edition);
         char img[64], cmd[512], line[256], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_find.img", f.name);
@@ -2205,6 +2224,9 @@ static void statfs_fsck_agreement(void) {
             f.edition != FILSYS_UFS1) {   /* which keeps inodes 0 and 1 */
             snprintf(what, sizeof what, "%s statfs free inodes == fsck", f.name);
             ok(what, (uint64_t)st.ffree == fi);
+        } else {
+            skip_for(f.name, "statfs free inodes == fsck",
+                     "some inode numbers are reserved and cannot be allocated");
         }
         unlink(img);
     }
@@ -2264,6 +2286,8 @@ static void instrument_test(void) {
          * does not fire on a stale ownership table. */
         filsys_instr_reset(0);
     }
+#else
+    skip("instrumentation", "built without FILSYS_INSTRUMENT");
 #endif
 }
 
@@ -3520,6 +3544,8 @@ static void unixpc_fs_tests(void) {
         snprintf(cmd, sizeof cmd, "./mount.filsys -c %s >/dev/null 2>&1; echo rc=$?", img);
         tool_out(cmd, out, sizeof out);
         ok("mount -c with no options finds slice 2", strstr(out, "rc=0") != NULL);
+    } else {
+        skip("mount -c finds a slice", "mount.filsys is not built (no FUSE)");
     }
     snprintf(cmd, sizeof cmd, "./mount.filsys -o slice=1 -c %s 2>&1; echo rc=$?", img);
     tool_out(cmd, out, sizeof out);
@@ -3671,7 +3697,7 @@ static void unixpc_rw_tests(void) {
 static void unixpc_image_env(void) {
     const char *path = getenv("FILSYS_UNIXPC_IMAGE");
     if (!path || !path[0]) {
-        ok("unixpc image skipped", 1);
+        skip("a real UNIX PC image", "FILSYS_UNIXPC_IMAGE names none");
         return;
     }
     int fd = open(path, O_RDONLY);
@@ -3714,7 +3740,7 @@ static void unixpc_image_env(void) {
      * home block fields 14 to 101 (geometry, flags, slices, reserved-area
      * map) and the same bad-block table and loader blocks. */
     if (v.loader_len == 0) {
-        ok("unixpc image has no loader: rebuild skipped", 1);
+        skip("unixpc rebuild with its loader", "the image has no loader");
         return;
     }
     const char *ldr = "test_matrix_unixpc_loader.bin", *re = "test_matrix_unixpc_reload.img";
@@ -5591,8 +5617,11 @@ static void label_family_tests(void) {
     for (size_t i = 0; i < sizeof r / sizeof r[0]; i++) {
         char path[1024], copy[] = "test_matrix_lf_real.img";
         snprintf(path, sizeof path, "%s/%s", dir, r[i].file);
-        if (access(path, R_OK))
+        if (access(path, R_OK)) {
+            snprintf(what, sizeof what, "real %s", r[i].file);
+            skip(what, "the image is not in the label directory");
             continue;
+        }
         if (!r[i].kind) {
             snprintf(what, sizeof what, "real %s: no label", r[i].file);
             fd = open(path, O_RDONLY);
@@ -6340,11 +6369,19 @@ int main(void) {
     if (want_fault) fault_test();
     if (want_crash) crash_prefix_test();
     if (want_prop)  property_sequences();
-    if (!phase && !slow) {
-        printf("slow tests skipped (set FILSYS_SLOW_TESTS, or configure with "
-               "--enable-slow-tests, to run the fault-injection / crash-prefix / "
-               "property-sequences soak)\n");
-    }
+    if (!phase && !slow)
+        skip("fault injection, crash prefixes and property sequences",
+             "slow: set FILSYS_SLOW_TESTS or configure --enable-slow-tests");
+    if (!phase)
+        for (size_t i = 0; ; i++) {
+            const filsys_format_t *f = filsys_format_nth(i);
+            if (!f)
+                break;
+            filsys_desc_t d = filsys_getformat(f->edition);
+            if (d.ops && d.nomkfs)
+                skip_for(f->name, "tests that make their own volume",
+                         "filsys cannot mkfs it; tools/check-ufs.sh uses makefs's");
+        }
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;
