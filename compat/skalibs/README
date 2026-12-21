@@ -1,0 +1,5 @@
+The parts of skalibs that filsys uses, for systems that have none installed.
+
+Copied without change from skalibs, https://git.skarnet.org/cgi-bin/cgit.cgi/skalibs/,
+commit eb25262.  ISC licence: see COPYING.  configure uses an installed skalibs when it
+finds one; --with-bundled-skalibs builds this copy regardless.

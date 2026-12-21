@@ -7,7 +7,10 @@
 	256, past which real filesystems were silently not reported.
 	Candidates at one place are listed in the order found, on every
 	C library.  Open with open(), for Windows.
-	* configure.ac, Makefile.am: require skalibs.
+	* configure.ac, Makefile.am: use an installed skalibs, else
+	compat/skalibs.
+	* compat/skalibs: the parts used, from skalibs eb25262.
+	* compat/win/sys/uio.h: new.
 	* tools/ci-local/Dockerfile: install it.
 
 	* configure.ac, Makefile.am: queue a test only on systems that can

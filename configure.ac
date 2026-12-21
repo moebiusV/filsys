@@ -458,14 +458,24 @@ AS_IF([test "x$have_fuse3" = xyes && test "x$have_refuse" = xno],
     [FUSE_TEST_ENV=''])
 AC_SUBST([FUSE_TEST_ENV])
 
-# skalibs (skarnet.org), which the programs are being moved to; findfs uses
-# it so far.  Elsewhere than the compiler looks: CPPFLAGS and LDFLAGS.
-AC_CHECK_HEADER([skalibs/buffer.h], [],
-  [AC_MSG_ERROR([skalibs is required: https://skarnet.org/software/skalibs/])])
-save_LIBS=$LIBS
-AC_SEARCH_LIBS([buffer_flush], [skarnet], [SKALIBS_LIBS=-lskarnet],
-  [AC_MSG_ERROR([the skalibs library, libskarnet, is required])])
-LIBS=$save_LIBS
+# skalibs (skarnet.org): option parsing and growable lists and strings.  An
+# installed one is used (elsewhere than the compiler looks: CPPFLAGS and
+# LDFLAGS); without it, the parts needed are built from compat/skalibs.
+AC_ARG_WITH([bundled-skalibs],
+  [AS_HELP_STRING([--with-bundled-skalibs], [build compat/skalibs even if skalibs is installed])],
+  [], [with_bundled_skalibs=no])
+SKALIBS_LIBS=
+have_skalibs=no
+AS_IF([test "x$with_bundled_skalibs" = xno],
+  [AC_CHECK_HEADER([skalibs/stralloc.h],
+     [save_LIBS=$LIBS
+      AC_SEARCH_LIBS([stralloc_catb], [skarnet],
+        [have_skalibs=yes; SKALIBS_LIBS=-lskarnet])
+      LIBS=$save_LIBS])])
+AC_MSG_CHECKING([which skalibs to use])
+AS_IF([test $have_skalibs = yes], [AC_MSG_RESULT([the installed one])],
+  [AC_MSG_RESULT([the parts in compat/skalibs])])
+AM_CONDITIONAL([BUNDLED_SKALIBS], [test $have_skalibs = no])
 AC_SUBST([SKALIBS_LIBS])
 
 AC_CONFIG_FILES([Makefile

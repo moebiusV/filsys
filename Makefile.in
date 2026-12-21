@@ -98,23 +98,24 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 	fsck.filsys$(EXEEXT) disklabel.filsys$(EXEEXT) \
 	extract.filsys$(EXEEXT)
 @HAVE_FUSE_TRUE@sbin_PROGRAMS = mount.filsys$(EXEEXT)
-@WINDOWS_TRUE@am__append_1 = compat/win/posix.c
-@HAVE_WINFSP_FALSE@mount_filsys_DEPENDENCIES = libfilsys.a \
-@HAVE_WINFSP_FALSE@	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
-@WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) $(am__append_2) \
-@WINDOWS_FALSE@	$(am__append_3) $(am__append_4) $(am__EXEEXT_2)
-@WINDOWS_TRUE@TESTS = $(am__append_2) $(am__append_3) $(am__append_4) \
+@BUNDLED_SKALIBS_TRUE@am__append_1 = -I$(srcdir)/compat/skalibs/include
+@WINDOWS_TRUE@am__append_2 = compat/win/posix.c
+# The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
+@HAVE_WINFSP_TRUE@am__append_3 = libwinfsp-delay.a
+@WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) $(am__append_4) \
+@WINDOWS_FALSE@	$(am__append_5) $(am__append_6) $(am__EXEEXT_2)
+@WINDOWS_TRUE@TESTS = $(am__append_4) $(am__append_5) $(am__append_6) \
 @WINDOWS_TRUE@	$(am__EXEEXT_2)
 @WINDOWS_FALSE@check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) \
 @WINDOWS_FALSE@	$(am__EXEEXT_2)
 @WINDOWS_TRUE@check_PROGRAMS = $(am__EXEEXT_1) $(am__EXEEXT_2)
-@TEST_KERNEL_TRUE@am__append_2 = tools/check-kernel-includes.sh
-@TEST_UFS_TRUE@am__append_3 = tools/check-ufs.sh
-@ENABLE_IMAGE_TESTS_TRUE@am__append_4 = test.sh
+@TEST_KERNEL_TRUE@am__append_4 = tools/check-kernel-includes.sh
+@TEST_UFS_TRUE@am__append_5 = tools/check-ufs.sh
+@ENABLE_IMAGE_TESTS_TRUE@am__append_6 = test.sh
 # test.sh's fstat/ftruncate-on-unlinked-open probe.  It exercises the FUSE
 # boundary (the layer where that bug lived) through a live mount, so it is built
 # only with the image tests; test.sh runs it while the copy is mounted.
-@ENABLE_IMAGE_TESTS_TRUE@am__append_5 = test_fuse_unlink_open
+@ENABLE_IMAGE_TESTS_TRUE@am__append_7 = test_fuse_unlink_open
 
 # The external-oracle test (test_oracle) writes a hard-linked directory into a
 # V7 image and validates it with the *historical* icheck/dcheck under simh, via
@@ -122,8 +123,8 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 # rp06-0.disk, prebsd, and the `pdp11` simh binary, so it is a separate opt-in
 # (--enable-oracle-tests); when enabled it *fails* rather than skips on a
 # missing prerequisite, so an explicitly-enabled run cannot pass silently.
-@ENABLE_ORACLE_TESTS_TRUE@am__append_6 = test_oracle
-@ENABLE_ORACLE_TESTS_TRUE@am__append_7 = test_oracle
+@ENABLE_ORACLE_TESTS_TRUE@am__append_8 = test_oracle
+@ENABLE_ORACLE_TESTS_TRUE@am__append_9 = test_oracle
 @ENABLE_FUZZING_TRUE@noinst_PROGRAMS = filsys-fuzz$(EXEEXT)
 subdir = .
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
@@ -173,7 +174,7 @@ am__uninstall_files_from_dir = { \
   || { echo " ( cd '$$dir' && rm -f" $$files ")"; \
        $(am__cd) "$$dir" && echo $$files | $(am__xargs_n) 40 $(am__rm_f); }; \
   }
-LIBRARIES = $(lib_LIBRARIES)
+LIBRARIES = $(lib_LIBRARIES) $(noinst_LIBRARIES)
 ARFLAGS = cr
 AM_V_AR = $(am__v_AR_@AM_V@)
 am__v_AR_ = $(am__v_AR_@AM_DEFAULT_V@)
@@ -213,6 +214,30 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-label.$(OBJEXT) libfilsys_a-filsys_dev.$(OBJEXT) \
 	libfilsys_a-unixpc.$(OBJEXT) $(am__objects_1)
 libfilsys_a_OBJECTS = $(am_libfilsys_a_OBJECTS)
+libskalibs_a_AR = $(AR) $(ARFLAGS)
+libskalibs_a_RANLIB = $(RANLIB)
+libskalibs_a_LIBADD =
+am__libskalibs_a_SOURCES_DIST = compat/skalibs/alloc.c \
+	compat/skalibs/alloc_realloc.c compat/skalibs/stralloc_catb.c \
+	compat/skalibs/stralloc_free.c \
+	compat/skalibs/stralloc_ready_tuned.c \
+	compat/skalibs/stralloc_readyplus_tuned.c \
+	compat/skalibs/stralloc_zero.c compat/skalibs/subgetopt.c \
+	compat/skalibs/include/skalibs/alloc.h \
+	compat/skalibs/include/skalibs/functypes.h \
+	compat/skalibs/include/skalibs/gccattributes.h \
+	compat/skalibs/include/skalibs/genalloc.h \
+	compat/skalibs/include/skalibs/sgetopt.h \
+	compat/skalibs/include/skalibs/stralloc.h
+@BUNDLED_SKALIBS_TRUE@am_libskalibs_a_OBJECTS = compat/skalibs/libskalibs_a-alloc.$(OBJEXT) \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/libskalibs_a-alloc_realloc.$(OBJEXT) \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/libskalibs_a-stralloc_catb.$(OBJEXT) \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/libskalibs_a-stralloc_free.$(OBJEXT) \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/libskalibs_a-stralloc_ready_tuned.$(OBJEXT) \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.$(OBJEXT) \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/libskalibs_a-stralloc_zero.$(OBJEXT) \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/libskalibs_a-subgetopt.$(OBJEXT)
+libskalibs_a_OBJECTS = $(am_libskalibs_a_OBJECTS)
 am__disklabel_filsys_SOURCES_DIST = disklabel.filsys.c \
 	label_incore_none.c label_incore_openbsd.c
 @HAVE_OPENBSD_DISKLABEL_FALSE@am_disklabel_filsys_OBJECTS =  \
@@ -226,7 +251,8 @@ disklabel_filsys_DEPENDENCIES = libfilsys.a
 am_extract_filsys_OBJECTS = extract_filsys-extract.filsys.$(OBJEXT)
 extract_filsys_OBJECTS = $(am_extract_filsys_OBJECTS)
 am__DEPENDENCIES_1 =
-extract_filsys_DEPENDENCIES = libfilsys.a $(am__DEPENDENCIES_1)
+@BUNDLED_SKALIBS_FALSE@am__DEPENDENCIES_2 = $(am__DEPENDENCIES_1)
+@BUNDLED_SKALIBS_TRUE@am__DEPENDENCIES_2 = libskalibs.a
 extract_filsys_LINK = $(CCLD) $(extract_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c
@@ -238,7 +264,6 @@ filsys_fuzz_LINK = $(CCLD) $(filsys_fuzz_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am_findfs_filsys_OBJECTS = findfs_filsys-findfs.filsys.$(OBJEXT)
 findfs_filsys_OBJECTS = $(am_findfs_filsys_OBJECTS)
-findfs_filsys_DEPENDENCIES = libfilsys.a $(am__DEPENDENCIES_1)
 findfs_filsys_LINK = $(CCLD) $(findfs_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am_fsck_filsys_OBJECTS = fsck_filsys-fsck_main.$(OBJEXT) \
@@ -361,6 +386,14 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po \
 	./$(DEPDIR)/test_matrix-test_matrix.Po \
 	./$(DEPDIR)/test_oracle-test_oracle.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Po \
+	compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po \
 	compat/win/$(DEPDIR)/libfilsys_a-posix.Po \
 	fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
 am__mv = mv -f
@@ -380,13 +413,15 @@ AM_V_CCLD = $(am__v_CCLD_@AM_V@)
 am__v_CCLD_ = $(am__v_CCLD_@AM_DEFAULT_V@)
 am__v_CCLD_0 = @echo "  CCLD    " $@;
 am__v_CCLD_1 = 
-SOURCES = $(libfilsys_a_SOURCES) $(disklabel_filsys_SOURCES) \
-	$(EXTRA_disklabel_filsys_SOURCES) $(extract_filsys_SOURCES) \
-	$(filsys_fuzz_SOURCES) $(findfs_filsys_SOURCES) \
-	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
-	$(mount_filsys_SOURCES) $(test_fuse_unlink_open_SOURCES) \
-	$(test_matrix_SOURCES) $(test_oracle_SOURCES)
+SOURCES = $(libfilsys_a_SOURCES) $(libskalibs_a_SOURCES) \
+	$(disklabel_filsys_SOURCES) $(EXTRA_disklabel_filsys_SOURCES) \
+	$(extract_filsys_SOURCES) $(filsys_fuzz_SOURCES) \
+	$(findfs_filsys_SOURCES) $(fsck_filsys_SOURCES) \
+	$(mkfs_filsys_SOURCES) $(mount_filsys_SOURCES) \
+	$(test_fuse_unlink_open_SOURCES) $(test_matrix_SOURCES) \
+	$(test_oracle_SOURCES)
 DIST_SOURCES = $(am__libfilsys_a_SOURCES_DIST) \
+	$(am__libskalibs_a_SOURCES_DIST) \
 	$(am__disklabel_filsys_SOURCES_DIST) \
 	$(EXTRA_disklabel_filsys_SOURCES) $(extract_filsys_SOURCES) \
 	$(am__filsys_fuzz_SOURCES_DIST) $(findfs_filsys_SOURCES) \
@@ -752,6 +787,7 @@ top_srcdir = @top_srcdir@
 # time for a release, or leave it unset to fall back to 0); TAR_OPTIONS forces
 # uid/gid to root so the archive doesn't depend on who ran `make dist`.
 GZIP_ENV = --best -n
+@WINDOWS_FALSE@AM_CPPFLAGS = $(am__append_1)
 
 # The version-agnostic library: the node-anchored core (filsys.c), its userspace
 # path shell (filsys_path.c), and the on-disk backends.  Installed as
@@ -760,12 +796,30 @@ GZIP_ENV = --best -n
 # filsys/filsys.h so it can't collide with a generic <filsys.h>; v7fs.h is the
 # internal per-format layer and stays uninstalled.  filsys.pc lets a
 # consumer find both with a two-line PKG_CHECK_MODULES.
-@WINDOWS_TRUE@AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1 -I$(srcdir) -I$(srcdir)/compat/win \
-@WINDOWS_TRUE@	-include $(srcdir)/compat/win/posix.h
-
+@WINDOWS_TRUE@AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64 \
+@WINDOWS_TRUE@	-D__USE_MINGW_ANSI_STDIO=1 -I$(srcdir) \
+@WINDOWS_TRUE@	-I$(srcdir)/compat/win -include \
+@WINDOWS_TRUE@	$(srcdir)/compat/win/posix.h $(am__append_1)
 # No runtime DLLs to carry about.
 @WINDOWS_TRUE@AM_LDFLAGS = -static
 lib_LIBRARIES = libfilsys.a
+
+# Without an installed skalibs, the few parts the programs use are built here.
+EXTRA_DIST_SKALIBS = compat/skalibs/COPYING compat/skalibs/README
+@BUNDLED_SKALIBS_TRUE@noinst_LIBRARIES = libskalibs.a
+@BUNDLED_SKALIBS_TRUE@libskalibs_a_SOURCES = compat/skalibs/alloc.c compat/skalibs/alloc_realloc.c \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/stralloc_catb.c compat/skalibs/stralloc_free.c \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/stralloc_ready_tuned.c compat/skalibs/stralloc_readyplus_tuned.c \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/stralloc_zero.c compat/skalibs/subgetopt.c \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/include/skalibs/alloc.h compat/skalibs/include/skalibs/functypes.h \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/include/skalibs/gccattributes.h compat/skalibs/include/skalibs/genalloc.h \
+@BUNDLED_SKALIBS_TRUE@	compat/skalibs/include/skalibs/sgetopt.h compat/skalibs/include/skalibs/stralloc.h
+
+@BUNDLED_SKALIBS_TRUE@libskalibs_a_CPPFLAGS = $(AM_CPPFLAGS)
+@BUNDLED_SKALIBS_FALSE@SKALIBS_LDADD = $(SKALIBS_LIBS)
+@BUNDLED_SKALIBS_TRUE@SKALIBS_LDADD = libskalibs.a
+@BUNDLED_SKALIBS_FALSE@SKALIBS_DEP = 
+@BUNDLED_SKALIBS_TRUE@SKALIBS_DEP = libskalibs.a
 libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h \
 	filsys_common.h filsys_format.c filsys_names.c filsys_detect.c \
 	filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c \
@@ -773,8 +827,8 @@ libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h \
 	pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c dir_ffs.c ffsfs.c \
 	ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c \
 	filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h \
-	unixpc.c unixpc.h unixpc_iv.h $(am__append_1)
-EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h
+	unixpc.c unixpc.h unixpc_iv.h $(am__append_2)
+EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h compat/win/sys/uio.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
 filsysinclude_HEADERS = filsys.h filsys_engine.h filsys_sys.h
@@ -801,19 +855,20 @@ mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # FUSE's high-level API runs single-threaded here (main passes -s) because the
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
-mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS) $(SKALIBS_LIBS)
-# The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
-@HAVE_WINFSP_TRUE@mount_filsys_DEPENDENCIES = libfilsys.a libwinfsp-delay.a
+mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS) $(SKALIBS_LDADD)
+mount_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP) $(am__append_3)
 @HAVE_WINFSP_TRUE@CLEANFILES = libwinfsp-delay.a winfsp-delay.def
 @HAVE_OPENBSD_DISKLABEL_FALSE@disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_none.c
 @HAVE_OPENBSD_DISKLABEL_TRUE@disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_openbsd.c
 EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
 disklabel_filsys_LDADD = libfilsys.a
 extract_filsys_SOURCES = extract.filsys.c
-extract_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
+extract_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
+extract_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 findfs_filsys_SOURCES = findfs.filsys.c
-findfs_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
+findfs_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
+findfs_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;
@@ -828,7 +883,7 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
-EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
+EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh \
 	tools/judge/compare.sh tools/judge/damage.sh tools/judge/gen-images.sh tools/judge/run-guest.sh \
 	tools/ci-local/Dockerfile tools/ci-local/run.sh tools/ci-local/binfmt.sh fetch.sh VERSIONING.md ROADMAP.md \
@@ -1055,6 +1110,9 @@ uninstall-libLIBRARIES:
 
 clean-libLIBRARIES:
 	-$(am__rm_f) $(lib_LIBRARIES)
+
+clean-noinstLIBRARIES:
+	-$(am__rm_f) $(noinst_LIBRARIES)
 compat/win/$(am__dirstamp):
 	@$(MKDIR_P) compat/win
 	@: >>compat/win/$(am__dirstamp)
@@ -1068,6 +1126,41 @@ libfilsys.a: $(libfilsys_a_OBJECTS) $(libfilsys_a_DEPENDENCIES) $(EXTRA_libfilsy
 	$(AM_V_at)-rm -f libfilsys.a
 	$(AM_V_AR)$(libfilsys_a_AR) libfilsys.a $(libfilsys_a_OBJECTS) $(libfilsys_a_LIBADD)
 	$(AM_V_at)$(libfilsys_a_RANLIB) libfilsys.a
+compat/skalibs/$(am__dirstamp):
+	@$(MKDIR_P) compat/skalibs
+	@: >>compat/skalibs/$(am__dirstamp)
+compat/skalibs/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) compat/skalibs/$(DEPDIR)
+	@: >>compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-alloc.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-alloc_realloc.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-stralloc_catb.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-stralloc_free.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-stralloc_ready_tuned.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-stralloc_zero.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+compat/skalibs/libskalibs_a-subgetopt.$(OBJEXT):  \
+	compat/skalibs/$(am__dirstamp) \
+	compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+
+libskalibs.a: $(libskalibs_a_OBJECTS) $(libskalibs_a_DEPENDENCIES) $(EXTRA_libskalibs_a_DEPENDENCIES) 
+	$(AM_V_at)-rm -f libskalibs.a
+	$(AM_V_AR)$(libskalibs_a_AR) libskalibs.a $(libskalibs_a_OBJECTS) $(libskalibs_a_LIBADD)
+	$(AM_V_at)$(libskalibs_a_RANLIB) libskalibs.a
 
 disklabel.filsys$(EXEEXT): $(disklabel_filsys_OBJECTS) $(disklabel_filsys_DEPENDENCIES) $(EXTRA_disklabel_filsys_DEPENDENCIES) 
 	@rm -f disklabel.filsys$(EXEEXT)
@@ -1119,6 +1212,7 @@ test_oracle$(EXEEXT): $(test_oracle_OBJECTS) $(test_oracle_DEPENDENCIES) $(EXTRA
 
 mostlyclean-compile:
 	-rm -f *.$(OBJEXT)
+	-rm -f compat/skalibs/*.$(OBJEXT)
 	-rm -f compat/win/*.$(OBJEXT)
 	-rm -f fuzz/*.$(OBJEXT)
 
@@ -1173,6 +1267,14 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_matrix.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_oracle-test_oracle.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@compat/win/$(DEPDIR)/libfilsys_a-posix.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po@am__quote@ # am--include-marker
 
@@ -1561,6 +1663,118 @@ compat/win/libfilsys_a-posix.obj: compat/win/posix.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/win/posix.c' object='compat/win/libfilsys_a-posix.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o compat/win/libfilsys_a-posix.obj `if test -f 'compat/win/posix.c'; then $(CYGPATH_W) 'compat/win/posix.c'; else $(CYGPATH_W) '$(srcdir)/compat/win/posix.c'; fi`
+
+compat/skalibs/libskalibs_a-alloc.o: compat/skalibs/alloc.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-alloc.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Tpo -c -o compat/skalibs/libskalibs_a-alloc.o `test -f 'compat/skalibs/alloc.c' || echo '$(srcdir)/'`compat/skalibs/alloc.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/alloc.c' object='compat/skalibs/libskalibs_a-alloc.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-alloc.o `test -f 'compat/skalibs/alloc.c' || echo '$(srcdir)/'`compat/skalibs/alloc.c
+
+compat/skalibs/libskalibs_a-alloc.obj: compat/skalibs/alloc.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-alloc.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Tpo -c -o compat/skalibs/libskalibs_a-alloc.obj `if test -f 'compat/skalibs/alloc.c'; then $(CYGPATH_W) 'compat/skalibs/alloc.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/alloc.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/alloc.c' object='compat/skalibs/libskalibs_a-alloc.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-alloc.obj `if test -f 'compat/skalibs/alloc.c'; then $(CYGPATH_W) 'compat/skalibs/alloc.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/alloc.c'; fi`
+
+compat/skalibs/libskalibs_a-alloc_realloc.o: compat/skalibs/alloc_realloc.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-alloc_realloc.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Tpo -c -o compat/skalibs/libskalibs_a-alloc_realloc.o `test -f 'compat/skalibs/alloc_realloc.c' || echo '$(srcdir)/'`compat/skalibs/alloc_realloc.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/alloc_realloc.c' object='compat/skalibs/libskalibs_a-alloc_realloc.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-alloc_realloc.o `test -f 'compat/skalibs/alloc_realloc.c' || echo '$(srcdir)/'`compat/skalibs/alloc_realloc.c
+
+compat/skalibs/libskalibs_a-alloc_realloc.obj: compat/skalibs/alloc_realloc.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-alloc_realloc.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Tpo -c -o compat/skalibs/libskalibs_a-alloc_realloc.obj `if test -f 'compat/skalibs/alloc_realloc.c'; then $(CYGPATH_W) 'compat/skalibs/alloc_realloc.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/alloc_realloc.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/alloc_realloc.c' object='compat/skalibs/libskalibs_a-alloc_realloc.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-alloc_realloc.obj `if test -f 'compat/skalibs/alloc_realloc.c'; then $(CYGPATH_W) 'compat/skalibs/alloc_realloc.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/alloc_realloc.c'; fi`
+
+compat/skalibs/libskalibs_a-stralloc_catb.o: compat/skalibs/stralloc_catb.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_catb.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_catb.o `test -f 'compat/skalibs/stralloc_catb.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_catb.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_catb.c' object='compat/skalibs/libskalibs_a-stralloc_catb.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_catb.o `test -f 'compat/skalibs/stralloc_catb.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_catb.c
+
+compat/skalibs/libskalibs_a-stralloc_catb.obj: compat/skalibs/stralloc_catb.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_catb.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_catb.obj `if test -f 'compat/skalibs/stralloc_catb.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_catb.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_catb.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_catb.c' object='compat/skalibs/libskalibs_a-stralloc_catb.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_catb.obj `if test -f 'compat/skalibs/stralloc_catb.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_catb.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_catb.c'; fi`
+
+compat/skalibs/libskalibs_a-stralloc_free.o: compat/skalibs/stralloc_free.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_free.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_free.o `test -f 'compat/skalibs/stralloc_free.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_free.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_free.c' object='compat/skalibs/libskalibs_a-stralloc_free.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_free.o `test -f 'compat/skalibs/stralloc_free.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_free.c
+
+compat/skalibs/libskalibs_a-stralloc_free.obj: compat/skalibs/stralloc_free.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_free.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_free.obj `if test -f 'compat/skalibs/stralloc_free.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_free.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_free.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_free.c' object='compat/skalibs/libskalibs_a-stralloc_free.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_free.obj `if test -f 'compat/skalibs/stralloc_free.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_free.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_free.c'; fi`
+
+compat/skalibs/libskalibs_a-stralloc_ready_tuned.o: compat/skalibs/stralloc_ready_tuned.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_ready_tuned.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_ready_tuned.o `test -f 'compat/skalibs/stralloc_ready_tuned.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_ready_tuned.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_ready_tuned.c' object='compat/skalibs/libskalibs_a-stralloc_ready_tuned.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_ready_tuned.o `test -f 'compat/skalibs/stralloc_ready_tuned.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_ready_tuned.c
+
+compat/skalibs/libskalibs_a-stralloc_ready_tuned.obj: compat/skalibs/stralloc_ready_tuned.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_ready_tuned.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_ready_tuned.obj `if test -f 'compat/skalibs/stralloc_ready_tuned.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_ready_tuned.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_ready_tuned.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_ready_tuned.c' object='compat/skalibs/libskalibs_a-stralloc_ready_tuned.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_ready_tuned.obj `if test -f 'compat/skalibs/stralloc_ready_tuned.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_ready_tuned.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_ready_tuned.c'; fi`
+
+compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.o: compat/skalibs/stralloc_readyplus_tuned.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.o `test -f 'compat/skalibs/stralloc_readyplus_tuned.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_readyplus_tuned.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_readyplus_tuned.c' object='compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.o `test -f 'compat/skalibs/stralloc_readyplus_tuned.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_readyplus_tuned.c
+
+compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.obj: compat/skalibs/stralloc_readyplus_tuned.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.obj `if test -f 'compat/skalibs/stralloc_readyplus_tuned.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_readyplus_tuned.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_readyplus_tuned.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_readyplus_tuned.c' object='compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_readyplus_tuned.obj `if test -f 'compat/skalibs/stralloc_readyplus_tuned.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_readyplus_tuned.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_readyplus_tuned.c'; fi`
+
+compat/skalibs/libskalibs_a-stralloc_zero.o: compat/skalibs/stralloc_zero.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_zero.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_zero.o `test -f 'compat/skalibs/stralloc_zero.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_zero.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_zero.c' object='compat/skalibs/libskalibs_a-stralloc_zero.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_zero.o `test -f 'compat/skalibs/stralloc_zero.c' || echo '$(srcdir)/'`compat/skalibs/stralloc_zero.c
+
+compat/skalibs/libskalibs_a-stralloc_zero.obj: compat/skalibs/stralloc_zero.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-stralloc_zero.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Tpo -c -o compat/skalibs/libskalibs_a-stralloc_zero.obj `if test -f 'compat/skalibs/stralloc_zero.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_zero.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_zero.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/stralloc_zero.c' object='compat/skalibs/libskalibs_a-stralloc_zero.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-stralloc_zero.obj `if test -f 'compat/skalibs/stralloc_zero.c'; then $(CYGPATH_W) 'compat/skalibs/stralloc_zero.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/stralloc_zero.c'; fi`
+
+compat/skalibs/libskalibs_a-subgetopt.o: compat/skalibs/subgetopt.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-subgetopt.o -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Tpo -c -o compat/skalibs/libskalibs_a-subgetopt.o `test -f 'compat/skalibs/subgetopt.c' || echo '$(srcdir)/'`compat/skalibs/subgetopt.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/subgetopt.c' object='compat/skalibs/libskalibs_a-subgetopt.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-subgetopt.o `test -f 'compat/skalibs/subgetopt.c' || echo '$(srcdir)/'`compat/skalibs/subgetopt.c
+
+compat/skalibs/libskalibs_a-subgetopt.obj: compat/skalibs/subgetopt.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -MT compat/skalibs/libskalibs_a-subgetopt.obj -MD -MP -MF compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Tpo -c -o compat/skalibs/libskalibs_a-subgetopt.obj `if test -f 'compat/skalibs/subgetopt.c'; then $(CYGPATH_W) 'compat/skalibs/subgetopt.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/subgetopt.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Tpo compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='compat/skalibs/subgetopt.c' object='compat/skalibs/libskalibs_a-subgetopt.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libskalibs_a_CPPFLAGS) $(CPPFLAGS) $(AM_CFLAGS) $(CFLAGS) -c -o compat/skalibs/libskalibs_a-subgetopt.obj `if test -f 'compat/skalibs/subgetopt.c'; then $(CYGPATH_W) 'compat/skalibs/subgetopt.c'; else $(CYGPATH_W) '$(srcdir)/compat/skalibs/subgetopt.c'; fi`
 
 extract_filsys-extract.filsys.o: extract.filsys.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(extract_filsys_CFLAGS) $(CFLAGS) -MT extract_filsys-extract.filsys.o -MD -MP -MF $(DEPDIR)/extract_filsys-extract.filsys.Tpo -c -o extract_filsys-extract.filsys.o `test -f 'extract.filsys.c' || echo '$(srcdir)/'`extract.filsys.c
@@ -2480,6 +2694,8 @@ clean-generic:
 distclean-generic:
 	-$(am__rm_f) $(CONFIG_CLEAN_FILES)
 	-test . = "$(srcdir)" || $(am__rm_f) $(CONFIG_CLEAN_VPATH_FILES)
+	-$(am__rm_f) compat/skalibs/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) compat/skalibs/$(am__dirstamp)
 	-$(am__rm_f) compat/win/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) compat/win/$(am__dirstamp)
 	-$(am__rm_f) fuzz/$(DEPDIR)/$(am__dirstamp)
@@ -2491,8 +2707,8 @@ maintainer-clean-generic:
 clean: clean-am
 
 clean-am: clean-binPROGRAMS clean-checkPROGRAMS clean-generic \
-	clean-libLIBRARIES clean-noinstPROGRAMS clean-sbinPROGRAMS \
-	mostlyclean-am
+	clean-libLIBRARIES clean-noinstLIBRARIES clean-noinstPROGRAMS \
+	clean-sbinPROGRAMS mostlyclean-am
 
 distclean: distclean-am
 	-rm -f $(am__CONFIG_DISTCLEAN_FILES)
@@ -2544,6 +2760,14 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po
 	-rm -f ./$(DEPDIR)/test_matrix-test_matrix.Po
 	-rm -f ./$(DEPDIR)/test_oracle-test_oracle.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po
 	-rm -f compat/win/$(DEPDIR)/libfilsys_a-posix.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
 	-rm -f Makefile
@@ -2643,6 +2867,14 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po
 	-rm -f ./$(DEPDIR)/test_matrix-test_matrix.Po
 	-rm -f ./$(DEPDIR)/test_oracle-test_oracle.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_catb.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_free.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_ready_tuned.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_readyplus_tuned.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Po
+	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po
 	-rm -f compat/win/$(DEPDIR)/libfilsys_a-posix.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
 	-rm -f Makefile
@@ -2671,11 +2903,11 @@ uninstall-man: uninstall-man1 uninstall-man5
 .PHONY: CTAGS GTAGS TAGS all all-am all-local am--depfiles am--refresh \
 	check check-TESTS check-am check-local clean clean-binPROGRAMS \
 	clean-checkPROGRAMS clean-cscope clean-generic \
-	clean-libLIBRARIES clean-noinstPROGRAMS clean-sbinPROGRAMS \
-	cscope cscopelist-am ctags ctags-am dist dist-all dist-bzip2 \
-	dist-bzip3 dist-gzip dist-hook dist-lzip dist-shar dist-tarZ \
-	dist-xz dist-zip dist-zstd distcheck distclean \
-	distclean-compile distclean-generic distclean-hdr \
+	clean-libLIBRARIES clean-noinstLIBRARIES clean-noinstPROGRAMS \
+	clean-sbinPROGRAMS cscope cscopelist-am ctags ctags-am dist \
+	dist-all dist-bzip2 dist-bzip3 dist-gzip dist-hook dist-lzip \
+	dist-shar dist-tarZ dist-xz dist-zip dist-zstd distcheck \
+	distclean distclean-compile distclean-generic distclean-hdr \
 	distclean-tags distcleancheck distdir distuninstallcheck dvi \
 	dvi-am html html-am info info-am install install-am \
 	install-binPROGRAMS install-data install-data-am install-dvi \

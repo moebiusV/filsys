@@ -34,14 +34,38 @@ AM_CPPFLAGS = -D_FILE_OFFSET_BITS=64 -D__USE_MINGW_ANSI_STDIO=1 -I$(srcdir) -I$(
 	-include $(srcdir)/compat/win/posix.h
 # No runtime DLLs to carry about.
 AM_LDFLAGS = -static
+else
+AM_CPPFLAGS =
+endif
+if BUNDLED_SKALIBS
+AM_CPPFLAGS += -I$(srcdir)/compat/skalibs/include
 endif
 
 lib_LIBRARIES = libfilsys.a
+
+# Without an installed skalibs, the few parts the programs use are built here.
+EXTRA_DIST_SKALIBS = compat/skalibs/COPYING compat/skalibs/README
+if BUNDLED_SKALIBS
+noinst_LIBRARIES = libskalibs.a
+libskalibs_a_SOURCES = compat/skalibs/alloc.c compat/skalibs/alloc_realloc.c \
+	compat/skalibs/stralloc_catb.c compat/skalibs/stralloc_free.c \
+	compat/skalibs/stralloc_ready_tuned.c compat/skalibs/stralloc_readyplus_tuned.c \
+	compat/skalibs/stralloc_zero.c compat/skalibs/subgetopt.c \
+	compat/skalibs/include/skalibs/alloc.h compat/skalibs/include/skalibs/functypes.h \
+	compat/skalibs/include/skalibs/gccattributes.h compat/skalibs/include/skalibs/genalloc.h \
+	compat/skalibs/include/skalibs/sgetopt.h compat/skalibs/include/skalibs/stralloc.h
+libskalibs_a_CPPFLAGS = $(AM_CPPFLAGS)
+SKALIBS_LDADD = libskalibs.a
+SKALIBS_DEP = libskalibs.a
+else
+SKALIBS_LDADD = $(SKALIBS_LIBS)
+SKALIBS_DEP =
+endif
 libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c dir_ffs.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h
 if WINDOWS
 libfilsys_a_SOURCES += compat/win/posix.c
 endif
-EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h
+EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h compat/win/sys/uio.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
 filsysinclude_HEADERS = filsys.h filsys_engine.h filsys_sys.h
@@ -80,10 +104,11 @@ mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # FUSE's high-level API runs single-threaded here (main passes -s) because the
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
-mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS) $(SKALIBS_LIBS)
+mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS) $(SKALIBS_LDADD)
+mount_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 if HAVE_WINFSP
 # The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
-mount_filsys_DEPENDENCIES = libfilsys.a libwinfsp-delay.a
+mount_filsys_DEPENDENCIES += libwinfsp-delay.a
 libwinfsp-delay.a: Makefile
 	{ echo 'LIBRARY $(WINFSP_DLL)'; echo EXPORTS; \
 	  for f in main_real get_context opt_add_arg opt_free_args; do \
@@ -102,11 +127,13 @@ EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
 disklabel_filsys_LDADD = libfilsys.a
 
 extract_filsys_SOURCES = extract.filsys.c
-extract_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
+extract_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
+extract_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 findfs_filsys_SOURCES = findfs.filsys.c
-findfs_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
+findfs_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
+findfs_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;
@@ -123,7 +150,7 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
-EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
+EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh \
 	tools/judge/compare.sh tools/judge/damage.sh tools/judge/gen-images.sh tools/judge/run-guest.sh \
 	tools/ci-local/Dockerfile tools/ci-local/run.sh tools/ci-local/binfmt.sh fetch.sh VERSIONING.md ROADMAP.md \
