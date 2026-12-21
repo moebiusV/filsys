@@ -7,9 +7,18 @@ const char *conf_file = NULL;
 
 void conf_error_default(size_t line, const char *msg) {
     {   /* a message that begins with its own line:column:offset: is printed as file:that */
-        size_t l_, c_, o_;
-        int n_ = 0;
-        if (sscanf(msg, "%zu:%zu:%zu: %n", &l_, &c_, &o_, &n_) >= 3 && n_ > 0) {
+        const char *p_ = msg;
+        int parts_ = 0;
+        while (parts_ < 3) {
+            const char *d_ = p_;
+            while (*d_ >= '0' && *d_ <= '9')
+                d_++;
+            if (d_ == p_ || *d_ != ':')
+                break;
+            p_ = d_ + 1;
+            parts_++;
+        }
+        if (parts_ == 3) {
             if (conf_file)
                 fprintf(stderr, "%s:%s\n", conf_file, msg);
             else
