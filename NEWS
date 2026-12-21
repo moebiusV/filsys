@@ -1,6 +1,24 @@
 filsys 4.4.2
 ============
 
+- mkfs.filsys makes ufs2 volumes (-B 4096 to 65536, default 32768; either
+  byte order).  OpenBSD's fsck_ffs accepts them, mounts them and writes to
+  them.  filsys itself still does not write UFS2 once it is made.
+- Fixed: on OpenBSD no file could be created on a mounted v1 volume.
+- Fixed: a ufs1 volume made with a small block size could have cylinder group
+  headers 4 bytes too large for FreeBSD, which refused it.
+- mkfs.filsys -T freebsd (ufs1): the cylinder count FreeBSD's fsck wants in
+  the last group.  It and OpenBSD's disagree; the default is OpenBSD's.
+- The kernel drivers and mount keep a ufs1 group's table of free blocks right
+  as they allocate; they had left it as mkfs made it.
+- Fixed: NetBSD's fsck_ffs reported "SUMMARY INFORMATION BAD" on a new ufs1
+  volume.  mkfs.filsys now leaves the superblock's old flags clear, as
+  OpenBSD's newfs does.
+- Fixed: mount.filsys -o ro opened the image for writing; it now does what
+  -r does.
+- A ufs2 volume is mounted read-only without being asked to; it failed.
+- findfs.filsys reads in 64 KB pieces and keeps them: on a raw device, which
+  has no cache, a scan that took minutes now takes well under a second.
 - findfs.filsys, extract.filsys and mount.filsys use skalibs for option
   parsing and growable lists.  An installed skalibs is used; otherwise the
   parts needed are built from compat/skalibs, so it is not a new requirement.

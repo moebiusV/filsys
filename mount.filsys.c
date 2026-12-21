@@ -193,6 +193,8 @@ int main(int argc, char *argv[]) {
                     geom.byteorder = strdup(tok + 10); /* copy: opts is freed below */
                 } else if (!strcmp(tok, "no_lock")) {
                     no_lock = 1;   /* skip the advisory RW lock (debugging) */
+                } else if (!strcmp(tok, "ro")) {
+                    readonly = 1;   /* as -r: nothing of the image is written */
                 } else {
                     /* pass anything else through to FUSE (allow_other, ...) */
                     add_opt(tok);
@@ -323,6 +325,11 @@ int main(int argc, char *argv[]) {
     }
 #endif
 #endif
+    if (!readonly && !check && filsys_getformat(det_ver).nowrite) {
+        fprintf(stderr, "%s: filsys does not write %s yet: mounting read-only\n",
+                argv[0], filsys_getformat(det_ver).name);
+        readonly = 1;
+    }
     int rc = filsys_open_disk(&k, det_ver, image, readonly || check, offset,
                               uid >= 0 ? (uid_t)uid : getuid(),
                               gid >= 0 ? (gid_t)gid : getgid(), packing, arch,

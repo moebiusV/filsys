@@ -272,6 +272,9 @@ typedef struct {
                               * the bad-block inode and kept off the free list */
     uint32_t      nbad;
     int           scan;      /* read every block first; add the unreadable */
+    int           freebsd;   /* UFS1: the cylinder count in the last group's
+                              * header that FreeBSD's fsck wants (1), not
+                              * OpenBSD's (0) */
     const filsys_edition_t *via;  /* a bound slice (filsys_label_bind), or
                                    * NULL: its transport, fd and length are
                                    * used, and io/fd/base are ignored */

@@ -696,10 +696,6 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
                 const char **errmsg)
 {
     mkfs_errbuf[0] = '\0';
-    if (filsys_getformat(edition).nomkfs) {
-        *errmsg = "making this format is not supported yet";
-        return -1;
-    }
     *written = 0;
     int rc = mkfs_run(edition, io, fd, base, opts, written);
     if (errmsg)
@@ -744,14 +740,15 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
         if (filsys_apply_geom(&fs.desc, edition, opts->geom, &gerr))
             return fail("%s\n", gerr ? gerr : "bad geometry");
     }
-    if (edition == FILSYS_UFS1) {
+    if (edition == FILSYS_UFS1 || edition == FILSYS_UFS2) {
         /* blocks are 512-byte sectors here; -B is the file system's own */
         if (opts->geom || opts->boot || opts->nbad || opts->scan)
-            return fail("ufs1 takes no geometry, boot block or bad-block list\n");
+            return fail("%s takes no geometry, boot block or bad-block list\n",
+                        fs.desc.name);
         if (opts->via && (uint64_t)opts->blocks * 512 > opts->via->imgsize)
             return fail("the volume does not fit in the slice\n");
         const char *why = NULL;
-        if (ffs_mkfs(&fs, opts->blocks, opts->bsize, &why))
+        if (ffs_mkfs(&fs, opts->blocks, opts->bsize, opts->freebsd, &why))
             return fail("%s\n", why ? why : "cannot make the file system");
         *written = (uint64_t)opts->blocks * 512;
         return 0;

@@ -217,9 +217,10 @@ int main(int argc, char **argv)
     const char *badfile = NULL;   /* -l: a list of bad blocks */
     int scan = 0;                 /* -c: read every block, add the unreadable */
     int off_set = 0;
+    int freebsd = 0;              /* -T freebsd */
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:L:l:c")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:L:l:T:c")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition(prog, optarg);
@@ -250,14 +251,22 @@ int main(int argc, char **argv)
         case 'g': geom_spec = optarg; break;
         case 'l': badfile = optarg; break;
         case 'c': scan = 1; break;
+        case 'T':
+            if (!strcmp(optarg, "freebsd")) freebsd = 1;
+            else if (!strcmp(optarg, "openbsd")) freebsd = 0;
+            else {
+                fprintf(stderr, "%s: -T is freebsd or openbsd, not '%s'\n", prog, optarg);
+                return 1;
+            }
+            break;
         default:
-            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T freebsd|openbsd] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", prog, filsys_editions_usage());
             return 1;
         }
     }
     if (optind >= argc) {
-        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T freebsd|openbsd] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", prog, filsys_editions_usage());
         return 1;
     }
@@ -274,11 +283,6 @@ int main(int argc, char **argv)
         blocks = (uint32_t)number("block count", argv[optind + 1], UINT32_MAX);
 
     filsys_desc_t fmt = filsys_getformat(edition);
-    if (fmt.nomkfs) {
-        fprintf(stderr, "mkfs.filsys: making %s is not supported yet\n", fmt.name);
-        return 2;
-    }
-
     /* Resolve the geometry spec and the -B block size the way the library will,
      * so the byte offset and default block count are computed in the final
      * block size. */
@@ -290,7 +294,7 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (user_bsize && edition != FILSYS_UFS1) {
+    if (user_bsize && edition != FILSYS_UFS1 && edition != FILSYS_UFS2) {
         if (!fmt.dyn_bsize) {
             fprintf(stderr, "%s: -B block size is System-V-only\n", prog);
             return 1;
@@ -302,7 +306,7 @@ int main(int argc, char **argv)
         }
     }
     /* UFS counts its size in sectors, whatever its block size */
-    uint32_t bsize = user_bsize && edition != FILSYS_UFS1 ? user_bsize : fmt.bsize;
+    uint32_t bsize = user_bsize && edition != FILSYS_UFS1 && edition != FILSYS_UFS2 ? user_bsize : fmt.bsize;
     uint64_t base = offblock * 512;    /* -o counts 512-byte blocks */
 
     /* A slice of a labelled disk (-S): the label says where it is and how
@@ -345,6 +349,7 @@ int main(int argc, char **argv)
         sopts.bsize = user_bsize;
         sopts.packing = packing;
         sopts.arch = arch;
+        sopts.freebsd = freebsd;
         sopts.geom = (geom_spec ? &geom : NULL);
         sopts.m = m;
         sopts.n = n;
@@ -400,6 +405,7 @@ int main(int argc, char **argv)
     opts.bsize = user_bsize;
     opts.packing = packing;
     opts.arch = arch;
+    opts.freebsd = freebsd;
     opts.geom = (geom_spec ? &geom : NULL);
     opts.m = m;
     opts.n = n;

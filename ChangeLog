@@ -1,5 +1,21 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* ffs_mkfs.c, alloc_ffs.c, filsys_mkfs.c, mkfs.filsys.c: make UFS2.
+	* filsys_common.h, filsys_format.c: nomkfs is now nowrite.
+	* filsys.c (filsys_mknod_in): make a regular file on v1; the low-level
+	FUSE adapter on OpenBSD creates files this way.
+	* mount.filsys.c: -o ro opens read-only, as -r; a format that is not
+	written is mounted read-only.
+	* mkfs.filsys.c, filsys_mkfs.c, ffs_mkfs.c, filsys_ops.h, ffs.h: -T
+	freebsd.
+	* alloc_ffs.c: keep a group's free-block tables right on every write.
+	* ffs_mkfs.c: leave room for the spare word in FreeBSD's CGSIZE; do not
+	set UFS1's updated-flags bit, so that NetBSD and OpenBSD agree.
+	* findfs.filsys.c: scan through a cache of 64 KB chunks.
+	* test_matrix.c: test mknod of a regular file; UFS2 is made, checked
+	and found, and left out of the writing tests with the reason.
+	* mkfs.filsys.1, filsys.5, README.md, NEWS: say so.
+
 	* mount.filsys.c: use skalibs.  -o options passed to FUSE are no longer
 	limited to 512 bytes.
 	* extract.filsys.c: use skalibs.

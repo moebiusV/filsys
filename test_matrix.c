@@ -195,10 +195,12 @@ struct fmt {
     uint32_t    bsize;
     int         iflnk;
     int         noprobe;
+    int         nowrite;
 };
 
-/* Fill one row from the shared table; returns 0 past the end, -1 to skip a
- * format that is not mkfs-able yet (nomkfs), 1 on success. */
+/* Fill one row from the shared table; returns 0 past the end, -1 for a row with
+ * no engine, 1 on success.  A format with `nowrite` is left out of every test
+ * that writes to an opened volume. */
 static int fmt_at(size_t i, struct fmt *out) {
     const filsys_format_t *f = filsys_format_nth(i);
     if (!f)
@@ -206,8 +208,6 @@ static int fmt_at(size_t i, struct fmt *out) {
     filsys_desc_t desc = filsys_getformat(f->edition);
     if (!desc.ops)
         return 0;
-    if (desc.nomkfs)
-        return -1;
     out->edition = f->edition;
     out->name    = f->name;
     out->blocks  = (f->edition == FILSYS_PDP7) ? 0 : 4000;
@@ -218,6 +218,12 @@ static int fmt_at(size_t i, struct fmt *out) {
         desc.nindir = 16384 / 4;
         out->blocks = 32000;
     }
+    if (f->edition == FILSYS_UFS2) {
+        desc.bsize = 32768;
+        desc.nindir = 32768 / 8;
+        out->blocks = 64000;
+    }
+    out->nowrite = desc.nowrite;
     out->nblk    = (f->edition == FILSYS_PDP7) ? P7_KDATA : (uint32_t)out->blocks;
     out->direct  = (uint64_t)desc.ndaddr * desc.bsize;
     out->bsize   = desc.bsize;
@@ -579,7 +585,8 @@ static void mkfs_cleanliness(void) {
             snprintf(img, sizeof img, "test_matrix_%s_%d.img", f.name, sizes[s]);
             unlink(img);
             /* UFS counts 512-byte sectors, and needs more of them */
-            int count = f.edition == FILSYS_UFS1 ? 8 * sizes[s] : sizes[s];
+            int count = f.edition == FILSYS_UFS1 ? 8 * sizes[s]
+                      : f.edition == FILSYS_UFS2 ? 16 * sizes[s] : sizes[s];
             if (mkfs_image(f.edition, img, count, NULL) != 0) {
                 snprintf(what, sizeof what, "%s mkfs @ %d blocks", f.name, sizes[s]);
                 ok(what, 0);
@@ -722,6 +729,34 @@ static void v7_triple_indirect(void) {
  * skipped -- is exercised, and each edition must accept names up to its limit
  * (8 for V1/PDP-7, 14 for the fixed-width formats, 63 for 2.11BSD) and reject
  * beyond it. */
+/* mknod(2) of a regular file makes one, by directory inode as by path: the
+ * low-level FUSE adapter on OpenBSD creates every file that way. */
+static void mknod_regular(void) {
+    for (size_t i = 0; ; i++) {
+        struct fmt f;
+        int frc = fmt_at(i, &f);
+        if (!frc)
+            break;
+        if (frc < 0 || f.nowrite)
+            continue;
+        char img[64], what[96];
+        snprintf(img, sizeof img, "test_matrix_%s_mknod.img", f.name);
+        unlink(img);
+        filsys_t *fs;
+        if (mkfs_image(f.edition, img, f.blocks, NULL) != 0 ||
+            filsys_open(&fs, f.edition, img, 0, 0, 0, 0, NULL)) {
+            ok("mknod open", 0); unlink(img); continue;
+        }
+        uint32_t root = filsys_getformat(f.edition).rootino;
+        snprintf(what, sizeof what, "%s mknod of a regular file in a directory", f.name);
+        ok(what, filsys_mknod_in(fs, root, "r", S_IFREG | 0644, 0, 0, 0) == 0);
+        snprintf(what, sizeof what, "%s mknod of a regular file by path", f.name);
+        ok(what, filsys_mknod(fs, "/s", S_IFREG | 0644, 0, 0, 0) == 0);
+        filsys_close(fs);
+        unlink(img);
+    }
+}
+
 static void namelength(void) {
     static const size_t lens[] = { 14, 30, 63, 64 };
     for (size_t i = 0; ; i++) {
@@ -729,7 +764,7 @@ static void namelength(void) {
         if (!f)
             break;
         filsys_desc_t desc = filsys_getformat(f->edition);
-        if (!desc.ops || desc.nomkfs)
+        if (!desc.ops || desc.nowrite)
             continue;
         size_t max = desc.max_namlen;
 
@@ -775,7 +810,7 @@ static void crash_consistency(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
         char img[64], what[96];
         snprintf(img, sizeof img, "test_matrix_%s_crash.img", f.name);
@@ -1413,7 +1448,7 @@ static void fault_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
         for (size_t m = 0; m < sizeof mut / sizeof mut[0]; m++)
             if (mut_selected(mut[m].name))
@@ -1563,7 +1598,7 @@ static void crash_prefix_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
         for (size_t m = 0; m < sizeof mut / sizeof mut[0]; m++)
             if (mut_selected(mut[m].name))
@@ -1598,7 +1633,7 @@ static void property_sequences(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
         char img[64], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_prop.img", f.name);
@@ -1753,7 +1788,7 @@ static void rename_semantics(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
         char img[64], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_ren.img", f.name);
@@ -1807,7 +1842,7 @@ static void dir_link_semantics(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
         if (f.edition == FILSYS_PDP7) {
             skip_for(f.name, "directory hard links",
@@ -1867,7 +1902,7 @@ static void durability_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
         if (f.edition == FILSYS_V1 || f.edition == FILSYS_PDP7) {
             skip_for(f.name, "shrink with a lost free-list write",
@@ -1954,6 +1989,7 @@ static const char *findfs_name(int edition) {
     case FILSYS_V9:       return "v9";
     case FILSYS_V10:      return "v10";
     case FILSYS_UFS1:     return "UFS1";
+    case FILSYS_UFS2:     return "UFS2";
     default:              return NULL;
     }
 }
@@ -2221,7 +2257,7 @@ static void statfs_fsck_agreement(void) {
          * one; the free-inode invariant applies to the editions whose inode space
          * is a single contiguous allocatable range. */
         if (f.edition != FILSYS_V1 && f.edition != FILSYS_PDP7 &&
-            f.edition != FILSYS_UFS1) {   /* which keeps inodes 0 and 1 */
+            f.edition != FILSYS_UFS1 && f.edition != FILSYS_UFS2) {   /* which keep inodes 0 and 1 */
             snprintf(what, sizeof what, "%s statfs free inodes == fsck", f.name);
             ok(what, (uint64_t)st.ffree == fi);
         } else {
@@ -2245,7 +2281,7 @@ static void instrument_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
 
         char img[64], what[128];
@@ -2415,7 +2451,7 @@ static void readdir_randomized(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0)
+        if (frc < 0 || f.nowrite)
             continue;
 
         char img[64], what[128], nm[80];
@@ -6012,6 +6048,77 @@ static void test_fsck_dups(void) {
 
 /* A UFS volume with no whole block free: a short file still grows into the
  * fragments beside it, or elsewhere, and its neighbours keep their bytes. */
+/* FreeBSD refuses a volume whose CGSIZE is over its block size: the header,
+ * UFS1's tables, the two maps and one word.  A small block and enough sectors
+ * fill a group to the last fragment. */
+static void test_ufs_cgsize(void) {
+    static const struct { int edition, at, hdr; } u[] = {
+        { FILSYS_UFS1, 8192, 168 + 6 + 4 }, { FILSYS_UFS2, 65536, 168 + 4 },
+    };
+    for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) {
+        const char *img = "test_matrix_cgsize.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 400000;
+        opts.bsize = 4096;
+        uint64_t written = 0;
+        const char *err = NULL;
+        uint8_t sb[1536];
+        int made = fd >= 0 && ftruncate(fd, 400000L * 512) == 0 &&
+                   filsys_mkfs(u[i].edition, &filsys_io_file, fd, 0, &opts,
+                               &written, &err) == 0 &&
+                   pread(fd, sb, sizeof sb, u[i].at) == (ssize_t)sizeof sb;
+        ok("ufs cgsize mkfs", made);
+        if (made) {
+            const byte_order_ops_t *bo = filsys_getformat(u[i].edition).bo;
+            uint32_t ipg = bo->get32(sb + 184), fpg = bo->get32(sb + 188);
+            ok(u[i].edition == FILSYS_UFS1 ? "ufs1 group header fits a block"
+                                           : "ufs2 group header fits a block",
+               u[i].hdr + (ipg + 7) / 8 + (fpg + 7) / 8 <= bo->get32(sb + 48));
+        }
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+/* The last group's cylinder count is OpenBSD's (0) unless FreeBSD's (1) is
+ * asked for. */
+static void test_ufs_last_ncyl(void) {
+    for (int freebsd = 0; freebsd < 2; freebsd++) {
+        const char *img = "test_matrix_ncyl.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 8000;
+        opts.freebsd = freebsd;
+        uint64_t written = 0;
+        const char *err = NULL;
+        uint8_t sb[1536], cg[32];
+        int made = fd >= 0 && ftruncate(fd, 8000L * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts,
+                               &written, &err) == 0 &&
+                   pread(fd, sb, sizeof sb, 8192) == (ssize_t)sizeof sb;
+        const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+        uint32_t ncg = made ? bo->get32(sb + 44) : 0;
+        made = made && ncg > 1 &&
+               pread(fd, cg, sizeof cg,
+                     ((off_t)(ncg - 1) * bo->get32(sb + 188) + bo->get32(sb + 12)) *
+                         bo->get32(sb + 52)) == (ssize_t)sizeof cg;
+        ok(freebsd ? "ufs1 last group's cylinder count, FreeBSD's"
+                   : "ufs1 last group's cylinder count, OpenBSD's",
+           made && bo->get16(cg + 16) == (uint16_t)freebsd);
+        if (made) {
+            uint8_t first[32];
+            ok("ufs1 other groups' cylinder count is 1",
+               pread(fd, first, sizeof first, (off_t)bo->get32(sb + 12) * bo->get32(sb + 52)) ==
+                       (ssize_t)sizeof first && bo->get16(first + 16) == 1);
+        }
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 static void test_ufs_full_tail(void) {
     const char *img = "test_matrix_tail.img";
     static uint8_t data[8000], back[8000], big[16384];
@@ -6313,6 +6420,8 @@ int main(void) {
     test_link_limits();
     test_fsck_dangling_entry();
     test_fsck_dups();
+    test_ufs_cgsize();
+    test_ufs_last_ncyl();
     test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();
@@ -6329,7 +6438,7 @@ int main(void) {
             int frc = fmt_at(i, &f);
             if (!frc)
                 break;
-            if (frc < 0)
+            if (frc < 0 || f.nowrite)
                 continue;
             run(&f);
         }
@@ -6337,6 +6446,7 @@ int main(void) {
         mkfs_cleanliness();
         statfs_fsck_agreement();
         badino_consistency();
+        mknod_regular();
         namelength();
         v6_large_file();
         v7_triple_indirect();
@@ -6378,9 +6488,10 @@ int main(void) {
             if (!f)
                 break;
             filsys_desc_t d = filsys_getformat(f->edition);
-            if (d.ops && d.nomkfs)
-                skip_for(f->name, "tests that make their own volume",
-                         "filsys cannot mkfs it; tools/check-ufs.sh uses makefs's");
+            if (d.ops && d.nowrite)
+                skip_for(f->name, "tests that write to an opened volume",
+                         "filsys does not write it yet; mkfs, fsck and detection "
+                         "are tested");
         }
     if (failures) {
         printf("%d failure(s)\n", failures);

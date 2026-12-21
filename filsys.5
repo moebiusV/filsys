@@ -99,7 +99,9 @@ back from anyone.
 .BR ffs2 )
 selects UFS2, the form of the Fast File System with 64-bit block addresses
 and 256-byte inodes, in either byte order, NetBSD's variant with extended
-attributes included.  It is read only so far: it is mounted read-only,
+attributes included.
+.BR mkfs.filsys (1)
+makes it, but it is not written when mounted so far: it is mounted read-only,
 extracted and found, and
 .BR fsck.filsys (1)
 checks it without repairing.

@@ -29,6 +29,7 @@
  * Mount the partition in place by cutting and pasting that second line.
  */
 #include <config.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,70 @@
 #include "pdp7fs.h"
 
 enum { BSIZE = 512 };
+
+/* The scan reads every block, most of them several times over.  A raw device
+ * has no cache of its own, and one small read for each takes minutes where the
+ * block device takes a second: so read in aligned chunks and keep a few, for
+ * the probes go from a candidate's start to what lies further in and back. */
+enum { CHUNK = 65536, NCHUNK = 32 };
+static struct chunk {
+    uint64_t at, used;
+    size_t len;              /* bytes read; 0 for an empty slot */
+    uint8_t b[CHUNK];
+} chunks[NCHUNK];
+static uint64_t ticks;
+
+static const struct chunk *chunk_at(int fd, uint64_t at) {
+    struct chunk *c = &chunks[0];
+    for (int i = 0; i < NCHUNK; i++) {
+        if (chunks[i].len && chunks[i].at == at) {
+            chunks[i].used = ++ticks;
+            return &chunks[i];
+        }
+        if (chunks[i].used < c->used)
+            c = &chunks[i];
+    }
+    ssize_t r = filsys_pread(fd, c->b, CHUNK, at);
+    c->len = r > 0 ? (size_t)r : 0;
+    c->at = at;
+    c->used = ++ticks;
+    return r < 0 ? NULL : c;
+}
+
+/* As filsys_pread: the bytes there are, short at the end of the image.  A chunk
+ * that cannot be read (a bad sector) leaves the caller's own range to be read
+ * by itself. */
+static ssize_t cached_pread(int fd, void *buf, size_t n, uint64_t off) {
+    size_t done = 0;
+    while (done < n) {
+        uint64_t pos = off + done, at = pos - pos % CHUNK;
+        const struct chunk *c = chunk_at(fd, at);
+        if (!c)
+            return filsys_pread(fd, buf, n, off);
+        if (pos - at >= c->len)
+            break;
+        size_t k = c->len - (size_t)(pos - at);
+        if (k > n - done)
+            k = n - done;
+        memcpy((uint8_t *)buf + done, c->b + (pos - at), k);
+        done += k;
+    }
+    return (ssize_t)done;
+}
+
+/* filsys_io_file's read through the cache; findfs writes nothing. */
+static int cached_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
+    ssize_t r = cached_pread(fs->fd, buf, n, (uint64_t)off);
+    if (r < 0)
+        return -EIO;
+    memset((uint8_t *)buf + r, 0, n - (size_t)r);
+    return 0;
+}
+static int no_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
+    (void)fs, (void)buf, (void)n, (void)off;
+    return -EROFS;
+}
+static const filsys_io_t scan_io = { cached_read, no_write, NULL, NULL };
 
 /* ---- class -> canonical -v token ------------------------------------------ */
 
@@ -205,8 +270,8 @@ static int probe_one(const filsys_format_t *f, int fd, uint64_t base, int bsize,
     if (!st.desc.ops)
         return 0;
     st.fd = fd;
-    st.io = &filsys_io_file;
-    return st.desc.ops->probe(&st, &filsys_io_file, base, bsize, sz, res);
+    st.io = &scan_io;
+    return st.desc.ops->probe(&st, &scan_io, base, bsize, sz, res);
 }
 
 /* A "strong" edition identifies itself by a superblock magic word or the V8
@@ -431,7 +496,7 @@ int main(int argc, char **argv) {
         /* inode-table backtrace: is block base+2 the first i-list block of a
          * filesystem whose (damaged) superblock sits at base+1? */
         if (backtrace && base + 2 * (uint64_t)BSIZE <= sz &&
-            filsys_pread(fd, sb_buf, BSIZE, base + 2 * BSIZE) == BSIZE &&
+            cached_pread(fd, sb_buf, BSIZE, base + 2 * BSIZE) == BSIZE &&
             inode_block(sb_buf)) {
             filsys_probe_t res;
             memset(&res, 0, sizeof res);
@@ -465,10 +530,10 @@ int main(int argc, char **argv) {
         filsys_edition_t st = {0};
         st.desc = filsys_getformat(FILSYS_PDP7);
         st.fd = fd;
-        st.io = &filsys_io_file;
+        st.io = &scan_io;
         filsys_probe_t res;
         memset(&res, 0, sizeof res);
-        if (st.desc.ops->probe(&st, &filsys_io_file, 0, 0, sz, &res) == 1 &&
+        if (st.desc.ops->probe(&st, &scan_io, 0, 0, sz, &res) == 1 &&
             matches(edition_filter, res.class)) {
             printf("fs @ byte %llu  PDP-7 (%s)  chain ok (%u segs), root inode ok\n",
                    (unsigned long long)res.base, res.packing ? res.packing : "rb09", res.segs);

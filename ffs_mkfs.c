@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 David Walther */
 /* SPDX-License-Identifier: ISC */
-/* ffs_mkfs.c - make a UFS1 volume in the 4.4BSD form, with the layout BSD's
- * newfs -O1 gives: one cylinder to a group, no rotational tables to speak of,
- * no clustering.
+/* ffs_mkfs.c - make a UFS1 volume in the 4.4BSD form or a UFS2 volume, with
+ * the layouts BSD's newfs -O1 and -O2 give: one cylinder to a group, no
+ * rotational tables to speak of, no clustering.
  *
  * The superblock, empty inode tables and the root directory are written here;
  * the group headers, their maps and the summaries are then built by the
@@ -20,20 +20,29 @@
 enum {
     SECTOR = 512,
     BOOT = 8192,            /* the boot area, then the superblock's */
+    BOOT2 = 65536,          /* where UFS2's superblock is */
     SBAREA = 8192,
     SBUSED = 1376,          /* bytes of struct fs */
     DINODE = 128,
+    DINODE2 = 256,
     IPG_MAX = 32767,        /* the group header counts them in 16 bits */
-    CGHDR = 174,            /* the header and its one-cylinder tables */
+    /* what FreeBSD's CGSIZE counts besides the two maps, which must fit a
+     * block or it refuses the superblock: the header, one spare word, and for
+     * UFS1 the one-cylinder tables */
+    CGHDR = 178,
+    CGHDR2 = 172,
     DIRBLK = 512,
     MINFREE = 5,
     SYMLINKLEN = 60,
+    SYMLINKLEN2 = 120,
 };
 
 typedef struct {
     uint32_t bsize, fsize, frag, sblkno, cblkno, iblkno, dblkno;
     uint32_t ncg, fpg, ipg, cssize, cgsize;
     uint32_t size;          /* in fragments */
+    int ufs2;
+    uint32_t boot, dinode;  /* the superblock's place, an inode's size */
 } geometry;
 
 static uint32_t units(uint64_t n, uint32_t unit) {
@@ -46,18 +55,18 @@ static uint32_t frag_up(uint32_t n, uint32_t unit) {
 
 /* One inode for every four fragments, in whole inode blocks. */
 static uint32_t ipg_for(const geometry *g, uint32_t fpg) {
-    uint32_t inopb = g->bsize / DINODE, ipg = frag_up(units(fpg, 4), inopb);
+    uint32_t inopb = g->bsize / g->dinode, ipg = frag_up(units(fpg, 4), inopb);
     uint32_t max = IPG_MAX / inopb * inopb;
     return ipg < max ? ipg : max;
 }
 
 static uint32_t cg_bytes(const geometry *g, uint32_t fpg) {
-    return CGHDR + units(ipg_for(g, fpg), 8) + units(fpg, 8);
+    return (g->ufs2 ? CGHDR2 : CGHDR) + units(ipg_for(g, fpg), 8) + units(fpg, 8);
 }
 
 /* The groups of a volume of `total` fragments, or -1 if it is too small. */
 static int plan(geometry *g, uint64_t total) {
-    g->sblkno = frag_up(units(BOOT + SBAREA, g->fsize), g->frag);
+    g->sblkno = frag_up(units(g->boot + SBAREA, g->fsize), g->frag);
     g->cblkno = g->sblkno + frag_up(units(SBAREA, g->fsize), g->frag);
     g->iblkno = g->cblkno + g->frag;
     if (total > 0x7fffffffu)
@@ -72,11 +81,11 @@ static int plan(geometry *g, uint64_t total) {
         fpg = frag_up((uint32_t)total, g->frag);
     uint32_t quarter = frag_up(units(total, 4), g->frag);
     if (quarter < fpg &&
-        quarter >= 4 * (g->iblkno + ipg_for(g, quarter) / (g->bsize / DINODE) * g->frag))
+        quarter >= 4 * (g->iblkno + ipg_for(g, quarter) / (g->bsize / g->dinode) * g->frag))
         fpg = quarter;
     g->fpg = fpg;
     g->ipg = ipg_for(g, fpg);
-    g->dblkno = g->iblkno + g->ipg / (g->bsize / DINODE) * g->frag;
+    g->dblkno = g->iblkno + g->ipg / (g->bsize / g->dinode) * g->frag;
     g->ncg = units(total, fpg);
     /* a last group too short for its own metadata is left off */
     if (g->ncg > 1 && total - (uint64_t)(g->ncg - 1) * fpg < g->dblkno + g->frag) {
@@ -108,7 +117,7 @@ static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
 static void superblock(const byte_order_ops_t *bo, const geometry *g,
                        uint8_t *sb) {
     uint32_t now = (uint32_t)filsys_now();
-    uint32_t nspf = g->fsize / SECTOR, nindir = g->bsize / 4;
+    uint32_t nspf = g->fsize / SECTOR, nindir = g->bsize / (g->ufs2 ? 8 : 4);
     uint32_t csfrags = g->cssize / g->fsize;
     uint32_t dsize = g->size - g->sblkno - g->ncg * (g->dblkno - g->sblkno) - csfrags;
     uint64_t maxfile = (12 + nindir + (uint64_t)nindir * nindir +
@@ -130,18 +139,45 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         { 152, g->dblkno }, { 156, g->cssize }, { 160, g->cgsize },
         { 168, g->fpg * nspf }, { 172, g->fpg * nspf }, { 176, g->ncg },
         { 180, 1 }, { 184, g->ipg }, { 188, g->fpg },
-        { 860, g->bsize },
         { 1196, 16384 }, { 1200, 64 },          /* expected file and dir sizes */
         { 1320, SYMLINKLEN }, { 1324, 2 },      /* 4.4BSD inodes */
         { 1356, 1 }, { 1360, 1 },
         { 1372, FFS_UFS1_MAGIC },
     };
+    /* UFS2 keeps its sizes, totals and times in 64 bits further on, and
+     * leaves UFS1's fields for them empty */
+    const struct { uint16_t at; uint32_t v; } word2[] = {
+        { 8, g->sblkno }, { 12, g->cblkno }, { 16, g->iblkno }, { 20, g->dblkno },
+        { 44, g->ncg }, { 48, g->bsize }, { 52, g->fsize }, { 56, g->frag },
+        { 60, MINFREE },
+        { 72, ~(g->bsize - 1) }, { 76, ~(g->fsize - 1) },
+        { 80, shift_of(g->bsize) }, { 84, shift_of(g->fsize) },
+        { 88, 1 }, { 92, nindir }, { 96, shift_of(g->frag) },
+        { 100, shift_of(nspf) },
+        { 104, frag_up(SBUSED, g->fsize) }, { 116, nindir },
+        { 120, g->bsize / DINODE2 },
+        { 144, now }, { 148, now * 2654435761u },
+        { 156, g->cssize }, { 160, g->cgsize },
+        { 184, g->ipg }, { 188, g->fpg },
+        { 860, g->bsize },
+        { 1196, 16384 }, { 1200, 64 },
+        { 1320, SYMLINKLEN2 },
+        { 1372, FFS_UFS2_MAGIC },
+    };
     memset(sb, 0, SBUSED);
-    for (size_t i = 0; i < sizeof word / sizeof word[0]; i++)
-        bo->put32(sb + word[i].at, word[i].v);
+    if (g->ufs2)
+        for (size_t i = 0; i < sizeof word2 / sizeof word2[0]; i++)
+            bo->put32(sb + word2[i].at, word2[i].v);
+    else
+        for (size_t i = 0; i < sizeof word / sizeof word[0]; i++)
+            bo->put32(sb + word[i].at, word[i].v);
     sb[209] = 1;                                /* clean */
-    sb[211] = 0x80;                             /* the fields below are kept */
-    put64(bo, sb + 1000, BOOT);
+    /* UFS1's "updated flags" bit stays clear and its maxbsize zero, as
+     * OpenBSD's newfs leaves them.  With the bit set, NetBSD's fsck wants
+     * another cylinder count for the last group than OpenBSD's does; FreeBSD
+     * takes the totals from the old fields while maxbsize is not the block
+     * size */
+    put64(bo, sb + 1000, g->boot);
     put64(bo, sb + 1072, now);
     put64(bo, sb + 1080, g->size);
     put64(bo, sb + 1088, dsize);
@@ -169,8 +205,11 @@ static void root_dir(const byte_order_ops_t *bo, uint8_t *d) {
 }
 
 int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
-             const char **why) {
-    geometry g = { .bsize = bsize ? bsize : 16384 };
+             int freebsd, const char **why) {
+    int ufs2 = fs->desc.magic == FFS_UFS2_MAGIC;
+    geometry g = { .bsize = bsize ? bsize : ufs2 ? 32768 : 16384, .ufs2 = ufs2,
+                   .boot = ufs2 ? BOOT2 : BOOT,
+                   .dinode = ufs2 ? DINODE2 : DINODE };
     if (g.bsize < 4096 || g.bsize > 65536 || (g.bsize & (g.bsize - 1))) {
         *why = "the block size is a power of two from 4096 to 65536";
         return -EINVAL;
@@ -178,7 +217,8 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     g.fsize = g.bsize / 8;
     g.frag = 8;
     if (plan(&g, filsys_div(sectors * SECTOR, g.fsize))) {
-        *why = "the volume is too small, or too large, for UFS1";
+        *why = ufs2 ? "the volume is too small, or too large, for UFS2"
+                    : "the volume is too small, or too large, for UFS1";
         return -EINVAL;
     }
     const byte_order_ops_t *bo = fs->desc.bo;
@@ -190,7 +230,7 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     int rc = blk && sb && cx.bmap ? 0 : -ENOMEM;
 
     /* nothing left of what was there before the first group's header */
-    for (uint32_t at = 0; !rc && at < BOOT + SBAREA; at += 4096)
+    for (uint32_t at = 0; !rc && at < g.boot + SBAREA; at += 4096)
         rc = put(fs, blk, 4096, at);
     /* every group: an empty header block and empty inodes */
     for (uint32_t cg = 0; !rc && cg < g.ncg; cg++) {
@@ -208,12 +248,15 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     }
     if (!rc) {
         superblock(bo, &g, sb);
-        rc = put(fs, sb, frag_up(SBUSED, SECTOR), BOOT);
+        rc = put(fs, sb, frag_up(SBUSED, SECTOR), g.boot);
     }
     if (!rc) {
-        fs->readonly = 0;
+        /* bound as for a check, which asks only that the groups be readable:
+         * the engine does not yet write a UFS2 volume in use */
+        fs->readonly = 1;
         fs->desc.repair = 1;
         rc = ffs_bind(fs, sb);
+        fs->readonly = 0;
     }
     if (!rc) {
         filsys_inode_t root = { 0 };
@@ -234,10 +277,24 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
         if (!ffs_makefree(fs, &cx))
             rc = -EIO;
     }
+    /* One cylinder to a group leaves the last group's cylinder count to the
+     * BSDs' own rules, which differ: OpenBSD's (and NetBSD's, for a volume
+     * without the updated-flags bit) is the count modulo the groups' own, 0;
+     * FreeBSD's is 1.  Each one's fsck reports the other's as "summary
+     * information bad". */
+    if (!rc && freebsd && !ufs2) {
+        uint64_t at = ((uint64_t)(g.ncg - 1) * g.fpg + g.cblkno) * g.fsize;
+        uint8_t *hdr = blk;
+        rc = fs->io->read(fs, hdr, g.bsize, (off_t)(fs->base + at)) ? -EIO : 0;
+        if (!rc) {
+            bo->put16(hdr + 16, 1);
+            rc = put(fs, hdr, g.bsize, at);
+        }
+    }
     /* a copy of the superblock in every group, for fsck -b */
     if (!rc)
         rc = fs->io->read(fs, sb, frag_up(SBUSED, SECTOR),
-                          (off_t)(fs->base + BOOT)) ? -EIO : 0;
+                          (off_t)(fs->base + g.boot)) ? -EIO : 0;
     for (uint32_t cg = 0; !rc && cg < g.ncg; cg++)
         rc = put(fs, sb, frag_up(SBUSED, SECTOR),
                  ((uint64_t)cg * g.fpg + g.sblkno) * g.fsize);

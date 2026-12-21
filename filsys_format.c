@@ -258,7 +258,7 @@ static const filsys_desc_t ufs2 = {
     .inode_size = 256, .ndaddr = 12, .niaddr = 15, .addr_width = 8,
     .daddr_wid = 8, .nindir = 512 / 8,
     .rootino = FFS_ROOTINO, .link_max = 32767, .max_namlen = FFS_MAXNAMLEN,
-    .has_fmod = 1, .uid_max = 0xfffffffeu, .stat_unit = 512, .nomkfs = 1,
+    .has_fmod = 1, .uid_max = 0xfffffffeu, .stat_unit = 512, .nowrite = 1,
     .ifmt = V7_IFMT, .ifdir = V7_IFDIR, .ifreg = V7_IFREG,
     .ifchr = V7_IFCHR, .ifblk = V7_IFBLK, .iflnk = V8_IFLNK,
     .ifsock = BSD211_IFSOCK, .ififo = V7_IFIFO,

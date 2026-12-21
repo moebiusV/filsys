@@ -37,6 +37,7 @@ enum {
     SB_CSTOTAL64 = 1008, SB_TIME64 = 1072, SB_SNAPINUM = 1116,
     SB_NSNAP = 20, SB_FLAGS = 1308, SB_CONTIGSUMSIZE = 1316,
     SB_POSTBLFORMAT = 1356,
+    SB_MAXBSIZE = 860,          /* FreeBSD's mark that it keeps the later fields */
     SB_SBLOCKLOC = 1000, SB_SIZE64 = 1080, SB_DSIZE64 = 1088, SB_CSADDR64 = 1096,
     OLDFLAGS_UPDATED = 0x80,    /* the later fields are kept too */
     /* flags that do not stop writing: unclean (checked by fs_clean),
@@ -595,7 +596,10 @@ static void ffs_sb_totals(filsys_edition_t *fs) {
                   v[i] > UINT32_MAX ? UINT32_MAX : (uint32_t)v[i]);
     if (!f->ufs2)
         bo->put32(f->sb + SB_TIME, now);
-    if (sb_has_new(f, f->sb)) {
+    /* FreeBSD, once it has had a UFS1 volume mounted, reads these even where
+     * the flag is clear */
+    if (sb_has_new(f, f->sb) ||
+        (!f->oldcg && bo->get32(f->sb + SB_MAXBSIZE) == fs->desc.bsize)) {
         for (int i = 0; i < 4; i++)
             put64(bo, f->sb + SB_CSTOTAL64 + 8 * i, v[i]);
         put64(bo, f->sb + SB_TIME64, now);

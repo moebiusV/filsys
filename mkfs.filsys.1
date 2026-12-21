@@ -26,6 +26,8 @@ mkfs.filsys \- construct a Research Unix filesystem in a disk image
 .IR arch ]
 .RB [ \-B
 .IR bsize ]
+.RB [ \-T
+.IR target ]
 .I image
 .RI [ blocks ]
 .SH DESCRIPTION
@@ -227,6 +229,18 @@ a density flag, or a floppy's geometry: see
 .IP
 Ignored for every other edition.
 .TP
+.BI \-T " target"
+For
+.BR ufs1 :
+.B openbsd
+(the default) or
+.BR freebsd .
+The two systems' fsck programs disagree about the last cylinder group's
+cylinder count, which cannot be right for both when a group is one cylinder:
+OpenBSD's wants 0, FreeBSD's 1, and each reports the other's as "summary
+information bad", which its preening run repairs.  NetBSD's agrees with
+OpenBSD's for the volumes made here.
+.TP
 .BI \-a " arch"
 Override the byte order the format stores its multi-byte fields in.
 The V7-family editions fix their own byte order, so
@@ -266,6 +280,13 @@ and
 .BR ppc ;
 and PDP-11 middle-endian
 .BR pdp11 .
+.PP
+.B ufs2
+is made the same way, as
+.BR "newfs \-O2" (8)
+makes it: UFS2, with 64-bit block addresses, its superblock at 65536 bytes and
+256-byte inodes; the block size defaults to 32768.  filsys can check the
+result and mount it read-only, but does not write it once made.
 .TP
 .BI \-B " bsize"
 Logical block size for a System V filesystem: 512, 1024, or 2048 bytes

@@ -977,10 +977,6 @@ int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
                     uint32_t rdev, uid_t uid, gid_t gid) {
     if (uidgid_fit(fs, uid, gid))
         return -EINVAL;
-    /* V1 has no device type bits: devices are the fixed inodes 1..40, wired up
-     * by the kernel at boot (u0.s), not created with mknod(2). */
-    if (fs->ver == FILSYS_V1)
-        return -EPERM;
     /* A FIFO is made only where the edition has a type for it (IFIFO 010000:
      * System III and V, Xenix, Coherent's IFPIPE); V7 and the BSDs have none,
      * and a bogus char device would be worse than EPERM.  A regular file is
@@ -995,6 +991,10 @@ int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
         return -EPERM;
     if (isreg)
         return filsys_create_in(fs, dir, name, mode & 07777, uid, gid, NULL);
+    /* V1 has no device type bits: devices are the fixed inodes 1..40, wired up
+     * by the kernel at boot (u0.s), not created with mknod(2). */
+    if (fs->ver == FILSYS_V1)
+        return -EPERM;
     filsys_inode_t ddir;
     int rc = read_inode(fs, dir, &ddir);
     if (rc) return rc;

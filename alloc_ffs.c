@@ -120,9 +120,24 @@ static int cg_read(filsys_edition_t *fs, uint32_t cg, uint8_t **out) {
     return rc;
 }
 
+/* The old layout's tables of free blocks by cylinder, where a group is one
+ * cylinder with one rotational position: the group's count of free blocks.
+ * NetBSD's fsck compares them on a volume without the updated-flags bit. */
+static void old_tables(const filsys_edition_t *fs, uint8_t *b, uint32_t nbfree) {
+    const ffs_state *f = &fs->ffs;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    uint32_t btot = g32(fs, b + CG_BTOTOFF), boff = g32(fs, b + CG_BOFF);
+    if (!f->oldcg && !f->ufs2 && btot == CG_HDR && boff == CG_HDR + 4 &&
+        inomap_off(fs, b) == CG_HDR + 6) {
+        bo->put32(b + btot, nbfree);
+        bo->put16(b + boff, (uint16_t)nbfree);
+    }
+}
+
 /* Write group `cg` back and drop the buffer. */
 static int cg_write(filsys_edition_t *fs, uint32_t cg, uint8_t *b) {
     ffs_state *f = &fs->ffs;
+    old_tables(fs, b, g32(fs, b + CG_NBFREE));
     if (f->ufs2) {   /* UFS2 keeps the time in 64 bits, later in the header */
         uint64_t now = filsys_now();
         fs->desc.bo->put32(b + CG_FFS2_TIME, fs->desc.bo == &bo_be ? (uint32_t)(now >> 32) : (uint32_t)now);
@@ -729,14 +744,7 @@ static void recount(filsys_edition_t *fs, uint8_t *b, const uint8_t *iused,
         bit_put(imap, i, bit_get(iused, i));
         nifree += !bit_get(iused, i);
     }
-    /* the old layout's tables of free blocks by cylinder, where a group is one
-     * cylinder with one rotational position */
-    uint32_t btot = g32(fs, b + CG_BTOTOFF), boff = g32(fs, b + CG_BOFF);
-    if (!f->oldcg && btot == CG_HDR && boff == CG_HDR + 4 &&
-        inomap_off(fs, b) == CG_HDR + 6) {
-        bo->put32(b + btot, nbfree);
-        bo->put16(b + boff, (uint16_t)nbfree);
-    }
+    old_tables(fs, b, nbfree);
     bo->put32(b + CG_NDIR, ndir);
     bo->put32(b + CG_NBFREE, nbfree);
     bo->put32(b + CG_NIFREE, nifree);
@@ -888,6 +896,8 @@ int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
         bo->put32(b + CG_NDBLK, cg_ndblk(fs, cg));
         return 0;
     }
+    if (f->ufs2)
+        ncyl = 0, cpg = 0, nrpos = 0;   /* no cylinders, no rotational tables */
     uint64_t boff = CG_HDR + 4ull * cpg;
     uint64_t iused = boff + 2ull * cpg * nrpos;
     uint64_t free = iused + (f->ipg + 7) / 8;
@@ -904,11 +914,17 @@ int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
     uint32_t ndblk = cg_ndblk(fs, cg);
     bo->put32(b + CG_MAGIC_OFF, CG_MAGIC);
     bo->put32(b + CG_CGX, cg);
-    bo->put16(b + CG_NCYL, ncyl);
-    bo->put16(b + CG_NIBLK, (uint16_t)f->ipg);
     bo->put32(b + CG_NDBLK, ndblk);
-    bo->put32(b + CG_BTOTOFF, CG_HDR);
-    bo->put32(b + CG_BOFF, (uint32_t)boff);
+    if (f->ufs2) {
+        uint32_t init = 2 * f->inopb;   /* newfs sets up two inode blocks */
+        bo->put32(b + CG_FFS2_NIBLK, f->ipg);
+        bo->put32(b + CG_INITEDIBLK, init < f->ipg ? init : f->ipg);
+    } else {
+        bo->put16(b + CG_NCYL, ncyl);
+        bo->put16(b + CG_NIBLK, (uint16_t)f->ipg);
+        bo->put32(b + CG_BTOTOFF, CG_HDR);
+        bo->put32(b + CG_BOFF, (uint32_t)boff);
+    }
     bo->put32(b + CG_IUSEDOFF, (uint32_t)iused);
     bo->put32(b + CG_FREEOFF, (uint32_t)free);
     bo->put32(b + CG_NEXTFREEOFF, (uint32_t)next);
