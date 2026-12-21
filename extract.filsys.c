@@ -12,13 +12,18 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+#include <skalibs/buffer.h>
+#include <skalibs/genalloc.h>
+#include <skalibs/sgetopt.h>
+#include <skalibs/strerr.h>
+#include <skalibs/types.h>
 
 #include "filsys.h"
 #include "filsys_ops.h"
@@ -47,10 +52,8 @@ struct extract {
     int            root;     /* the destination directory */
     int            preserve; /* -p */
     int            verbose;  /* -V */
-    struct seen   *seen;
-    size_t         nseen;
-    struct later  *later;
-    size_t         nlater, caplater;
+    genalloc       seen;     /* struct seen, indexed by inode number */
+    genalloc       later;    /* struct later */
     char           path[PATH_ROOM];
     unsigned long  files, dirs, links, symlinks, devices, errors, unowned;
 };
@@ -62,19 +65,38 @@ static const char usage[] =
     "  -p: keep the disk's owners (as root), set-id bits and exact modes\n"
     "  -V: name each file as it is extracted\n";
 
+/* ---- output ----------------------------------------------------------- */
+
+/* As with stdio, a report that cannot be written does not stop the work. */
+static void outs(const char *s) {
+    (void)buffer_puts(buffer_1, s);
+}
+
+static void outu(unsigned long long v) {
+    char fmt[UINT64_FMT];
+    fmt[uint64_fmt(fmt, v)] = 0;
+    outs(fmt);
+}
+
 /* A name from the image, with nothing a terminal would act on. */
-static void put_name(FILE *f, const char *s) {
-    for (; *s; s++)
-        if ((unsigned char)*s < 0x20 || *s == 0x7f)
-            fprintf(f, "\\%03o", (unsigned char)*s);
-        else
-            putc(*s, f);
+static void put_name(buffer *b, const char *s) {
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c < 0x20 || c == 0x7f) {
+            char o[4] = {'\\', (char)('0' + (c >> 6)), (char)('0' + ((c >> 3) & 7)),
+                         (char)('0' + (c & 7))};
+            (void)buffer_put(b, o, 4);
+        } else
+            (void)buffer_put(b, s, 1);
+    }
 }
 
 static void say(const char *path, const char *what) {
-    fputs("extract.filsys: ", stderr);
-    put_name(stderr, *path ? path : ".");
-    fprintf(stderr, ": %s\n", what);
+    (void)buffer_puts(buffer_2, "extract.filsys: ");
+    put_name(buffer_2, *path ? path : ".");
+    (void)buffer_puts(buffer_2, ": ");
+    (void)buffer_puts(buffer_2, what);
+    (void)buffer_putflush(buffer_2, "\n", 1);
 }
 
 static void fail(struct extract *x, const char *what) {
@@ -82,21 +104,23 @@ static void fail(struct extract *x, const char *what) {
     x->errors++;
 }
 
+static int usage_error(void) {
+    (void)buffer_putsflush(buffer_2, usage);
+    return 2;
+}
+
 static struct seen *seen_of(struct extract *x, uint32_t ino) {
     if (ino >= INODE_MAX)
         return NULL;
-    if (ino >= x->nseen) {
-        size_t n = x->nseen ? x->nseen : 1024;
-        while (n <= ino)
-            n *= 2;
-        struct seen *s = realloc(x->seen, n * sizeof *s);
-        if (!s)
+    size_t n = genalloc_len(struct seen, &x->seen);
+    if (ino >= n) {
+        if (!genalloc_ready(struct seen, &x->seen, (size_t)ino + 1))
             return NULL;
-        memset(s + x->nseen, 0, (n - x->nseen) * sizeof *s);
-        x->seen = s;
-        x->nseen = n;
+        memset(genalloc_s(struct seen, &x->seen) + n, 0,
+               ((size_t)ino + 1 - n) * sizeof(struct seen));
+        genalloc_setlen(struct seen, &x->seen, (size_t)ino + 1);
     }
-    return &x->seen[ino];
+    return genalloc_s(struct seen, &x->seen) + ino;
 }
 
 static void times_of(const filsys_stat_t *st, struct timespec t[2]) {
@@ -168,8 +192,8 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
         return;
     }
     if (x->verbose) {
-        put_name(stdout, x->path);
-        putchar('\n');
+        put_name(buffer_1, x->path);
+        outs("\n");
     }
     if (S_ISDIR(st.mode)) {
         if (s->dir) {
@@ -193,23 +217,11 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
         x->dirs++;
         walk(x, ino, sub, depth + 1);
         close(sub);
-        if (x->nlater == x->caplater) {
-            size_t n = x->caplater ? 2 * x->caplater : 64;
-            struct later *l = realloc(x->later, n * sizeof *l);
-            if (!l) {
-                fail(x, "out of memory");
-                return;
-            }
-            x->later = l;
-            x->caplater = n;
-        }
-        char *p = strdup(x->path);
-        if (!p) {
+        struct later l = {.path = strdup(x->path), .st = st};
+        if (!l.path || !genalloc_append(struct later, &x->later, &l)) {
+            free(l.path);
             fail(x, "out of memory");
-            return;
         }
-        x->later[x->nlater].path = p;
-        x->later[x->nlater++].st = st;
         return;
     }
     if (s->path) {
@@ -260,9 +272,12 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
         /* A device node made from an untrusted image would open this
          * machine's devices. */
         char what[64];
-        snprintf(what, sizeof what, "%s device %u,%u: not made",
-                 S_ISBLK(st.mode) ? "block" : "character",
-                 (unsigned)(st.rdev >> 8) & 0xff, (unsigned)st.rdev & 0xff);
+        size_t at = S_ISBLK(st.mode) ? sizeof "block device " - 1 : sizeof "character device " - 1;
+        memcpy(what, S_ISBLK(st.mode) ? "block device " : "character device ", at);
+        at += uint64_fmt(what + at, (st.rdev >> 8) & 0xff);
+        what[at++] = ',';
+        at += uint64_fmt(what + at, st.rdev & 0xff);
+        memcpy(what + at, ": not made", sizeof ": not made");
         say(x->path, what);
         x->devices++;
         return;
@@ -296,7 +311,10 @@ static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
             fail(x, "holds a path too long to make: skipped");
             continue;
         }
-        snprintf(x->path + len, sizeof x->path - len, "%s%s", len ? "/" : "", name);
+        size_t at = len;
+        if (len)
+            x->path[at++] = '/';
+        memcpy(x->path + at, name, (size_t)n + 1);
         entry(x, child, fd, name, depth);
         x->path[len] = '\0';
     }
@@ -316,7 +334,7 @@ static int open_destination(const char *dir) {
     while ((e = readdir(d)) != NULL)
         if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) {
             closedir(d);
-            fprintf(stderr, "extract.filsys: %s is not empty\n", dir);
+            strerr_warn("extract.filsys: ", dir, " is not empty");
             return -1;
         }
     closedir(d);
@@ -324,7 +342,7 @@ static int open_destination(const char *dir) {
     if (fd >= 0)
         return fd;
 bad:
-    fprintf(stderr, "extract.filsys: %s: %s\n", dir, strerror(errno));
+    strerr_warn("extract.filsys: ", dir, ": ", strerror(errno));
     return -1;
 }
 
@@ -337,13 +355,13 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
     const char *why = NULL;
     int fd = open(image, O_RDONLY);
     if (fd < 0) {
-        fprintf(stderr, "extract.filsys: %s: %s\n", image, strerror(errno));
+        strerr_warn("extract.filsys: ", image, ": ", strerror(errno));
         return NULL;
     }
     if (!off_set) {
         int rc = filsys_label_pick(fd, label, edition, &slice, &why);
         if (rc) {
-            fprintf(stderr, "extract.filsys: %s: %s\n", image, why ? why : strerror(-rc));
+            strerr_warn("extract.filsys: ", image, ": ", why ? why : strerror(-rc));
             close(fd);
             return NULL;
         }
@@ -352,8 +370,8 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
         uint64_t size = 0;
         if (filsys_dev_size(fd, &size) != 0 ||
             filsys_detect_slice(&det, fd, offset, size, slice, label, edition, &why) != 0) {
-            fprintf(stderr, "extract.filsys: cannot determine the filesystem of %s: %s\n",
-                    image, why ? why : "no match");
+            strerr_warn("extract.filsys: cannot determine the filesystem of ", image,
+                        ": ", why ? why : "no match");
             close(fd);
             return NULL;
         }
@@ -371,8 +389,8 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
                               arch, 0, &geom, 0, &errmsg, slice, label);
     free(geom.byteorder);
     if (rc) {
-        fprintf(stderr, "extract.filsys: cannot open %s: %s\n", image,
-                errmsg ? errmsg : strerror(-rc));
+        strerr_warn("extract.filsys: cannot open ", image, ": ",
+                    errmsg ? errmsg : strerror(-rc));
         return NULL;
     }
     return fs;
@@ -383,20 +401,41 @@ int main(int argc, char **argv) {
     int edition = FILSYS_UNIX, slice = FILSYS_SLICE_NONE, off_set = 0, c;
     uint64_t offset = 0;
     const char *label = NULL, *packing = NULL, *arch = NULL;
-    while ((c = getopt(argc, argv, "v:o:S:L:P:a:pV")) != -1) {
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
+    const char *operand[2] = {NULL, NULL};
+    int noperand = 0;
+    for (;;) {
+        c = subgetopt_r(argc, args, ":v:o:S:L:P:a:pV", &l);
+        if (c == -1) {
+            /* operands may come before options, as with getopt(3) of the GNU
+             * C library; after "--" there are only operands */
+            int only = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
+            if (l.ind >= argc)
+                break;
+            do {
+                if (noperand < 2)
+                    operand[noperand] = args[l.ind];
+                noperand++;
+                l.ind++;
+            } while (only && l.ind < argc);
+            if (l.ind >= argc)
+                break;
+            continue;
+        }
         char *end = NULL;
         switch (c) {
         case 'v':
-            edition = filsys_parse_edition("extract.filsys", optarg);
+            edition = filsys_parse_edition("extract.filsys", l.arg);
             if (edition < 0)
                 return 2;
             break;
         case 'o': {
             errno = 0;
-            unsigned long long b = *optarg >= '0' && *optarg <= '9'
-                                   ? strtoull(optarg, &end, 0) : 0;
+            unsigned long long b = *l.arg >= '0' && *l.arg <= '9'
+                                   ? strtoull(l.arg, &end, 0) : 0;
             if (!end || *end || errno || b > (unsigned long long)INT64_MAX / 512) {
-                fprintf(stderr, "extract.filsys: bad offset '%s'\n", optarg);
+                strerr_warn("extract.filsys: bad offset '", l.arg, "'");
                 return 2;
             }
             offset = b * 512;
@@ -404,37 +443,38 @@ int main(int argc, char **argv) {
             break;
         }
         case 'S': {
-            long v = strtol(optarg, &end, 10);
-            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
-                fprintf(stderr, "extract.filsys: bad slice '%s'\n", optarg);
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                strerr_warn("extract.filsys: bad slice '", l.arg, "'");
                 return 2;
             }
             slice = (int)v;
             break;
         }
-        case 'L': label = optarg; break;
-        case 'P': packing = optarg; break;
-        case 'a': arch = optarg; break;
+        case 'L': label = l.arg; break;
+        case 'P': packing = l.arg; break;
+        case 'a': arch = l.arg; break;
         case 'p': x.preserve = 1; break;
         case 'V': x.verbose = 1; break;
-        default:
-            fputs(usage, stderr);
-            return 2;
+        default: {
+            char opt[2] = {(char)l.problem, 0};
+            strerr_warn(argv[0], c == ':' ? ": option requires an argument -- '"
+                                          : ": invalid option -- '", opt, "'");
+            return usage_error();
+        }
         }
     }
-    if (optind + 2 != argc) {
-        fputs(usage, stderr);
-        return 2;
-    }
+    if (noperand != 2)
+        return usage_error();
     if ((slice != FILSYS_SLICE_NONE || label) && off_set) {
-        fprintf(stderr, "extract.filsys: -S and -L cannot be combined with -o\n");
+        strerr_warn("extract.filsys: -S and -L cannot be combined with -o");
         return 2;
     }
-    x.fs = open_image(argv[optind], edition, offset, slice, label, packing, arch, off_set);
+    x.fs = open_image(operand[0], edition, offset, slice, label, packing, arch, off_set);
     if (!x.fs)
         return 2;
     filsys_set_disk_owners(x.fs, x.preserve);
-    x.root = open_destination(argv[optind + 1]);
+    x.root = open_destination(operand[1]);
     if (x.root < 0) {
         filsys_close(x.fs);
         return 2;
@@ -445,37 +485,54 @@ int main(int argc, char **argv) {
         s->dir = 1;
     walk(&x, top, x.root, 0);
     /* The directories' modes and times, each after everything inside it. */
-    for (size_t i = 0; i < x.nlater; i++) {
-        snprintf(x.path, sizeof x.path, "%s", x.later[i].path);
+    struct later *later = genalloc_s(struct later, &x.later);
+    for (size_t i = 0; i < genalloc_len(struct later, &x.later); i++) {
+        memcpy(x.path, later[i].path, strlen(later[i].path) + 1);
         int fd = openat(x.root, x.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
         if (fd < 0)
             fail(&x, strerror(errno));
         else {
-            set_meta(&x, fd, &x.later[i].st, 1);
+            set_meta(&x, fd, &later[i].st, 1);
             close(fd);
         }
-        free(x.later[i].path);
+        free(later[i].path);
     }
     x.path[0] = '\0';
     filsys_inode_t ip;
     filsys_stat_t st;
     if (x.preserve && !filsys_read_inode(x.fs, top, &ip) && !filsys_stat_inode(x.fs, &ip, &st))
         set_meta(&x, x.root, &st, 1);
-    for (size_t i = 0; i < x.nseen; i++)
-        free(x.seen[i].path);
-    free(x.seen);
-    free(x.later);
+    for (size_t i = 0; i < genalloc_len(struct seen, &x.seen); i++)
+        free(genalloc_s(struct seen, &x.seen)[i].path);
+    genalloc_free(struct seen, &x.seen);
+    genalloc_free(struct later, &x.later);
     close(x.root);
     filsys_close(x.fs);
-    if (x.unowned)
-        fprintf(stderr, "extract.filsys: %lu owners could not be set (run as root); "
-                "their set-id bits are dropped\n", x.unowned);
-    printf("%lu files, %lu directories, %lu hard links, %lu symbolic links",
-           x.files, x.dirs, x.links, x.symlinks);
-    if (x.devices)
-        printf(", %lu devices not made", x.devices);
-    if (x.errors)
-        printf(", %lu errors", x.errors);
-    printf("\n");
+    if (x.unowned) {
+        char fmt[UINT64_FMT];
+        fmt[uint64_fmt(fmt, x.unowned)] = 0;
+        strerr_warn("extract.filsys: ", fmt, " owners could not be set (run as root); "
+                    "their set-id bits are dropped");
+    }
+    outu(x.files);
+    outs(" files, ");
+    outu(x.dirs);
+    outs(" directories, ");
+    outu(x.links);
+    outs(" hard links, ");
+    outu(x.symlinks);
+    outs(" symbolic links");
+    if (x.devices) {
+        outs(", ");
+        outu(x.devices);
+        outs(" devices not made");
+    }
+    if (x.errors) {
+        outs(", ");
+        outu(x.errors);
+        outs(" errors");
+    }
+    outs("\n");
+    (void)buffer_flush(buffer_1);
     return x.errors ? 1 : 0;
 }

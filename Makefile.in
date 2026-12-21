@@ -226,7 +226,8 @@ disklabel_filsys_OBJECTS = $(am_disklabel_filsys_OBJECTS)
 disklabel_filsys_DEPENDENCIES = libfilsys.a
 am_extract_filsys_OBJECTS = extract_filsys-extract.filsys.$(OBJEXT)
 extract_filsys_OBJECTS = $(am_extract_filsys_OBJECTS)
-extract_filsys_DEPENDENCIES = libfilsys.a
+am__DEPENDENCIES_1 =
+extract_filsys_DEPENDENCIES = libfilsys.a $(am__DEPENDENCIES_1)
 extract_filsys_LINK = $(CCLD) $(extract_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c
@@ -238,7 +239,6 @@ filsys_fuzz_LINK = $(CCLD) $(filsys_fuzz_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am_findfs_filsys_OBJECTS = findfs_filsys-findfs.filsys.$(OBJEXT)
 findfs_filsys_OBJECTS = $(am_findfs_filsys_OBJECTS)
-am__DEPENDENCIES_1 =
 findfs_filsys_DEPENDENCIES = libfilsys.a $(am__DEPENDENCIES_1)
 findfs_filsys_LINK = $(CCLD) $(findfs_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
@@ -811,7 +811,7 @@ mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS)
 EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
 disklabel_filsys_LDADD = libfilsys.a
 extract_filsys_SOURCES = extract.filsys.c
-extract_filsys_LDADD = libfilsys.a
+extract_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
 extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 findfs_filsys_SOURCES = findfs.filsys.c
 findfs_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)

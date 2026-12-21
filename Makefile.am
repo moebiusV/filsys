@@ -102,7 +102,7 @@ EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
 disklabel_filsys_LDADD = libfilsys.a
 
 extract_filsys_SOURCES = extract.filsys.c
-extract_filsys_LDADD = libfilsys.a
+extract_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
 extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 findfs_filsys_SOURCES = findfs.filsys.c
