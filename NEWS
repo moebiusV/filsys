@@ -1,5 +1,5 @@
-filsys 4.4.0 (unreleased)
-=========================
+filsys 4.4.0
+============
 
 - New edition ufs1 (also ufs, ffs): the Berkeley Fast File System, 4.2BSD
   and 4.4BSD forms, either byte order: mount, extract, findfs.

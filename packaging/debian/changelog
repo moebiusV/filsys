@@ -1,3 +1,12 @@
+filsys (4.4.0-1) unstable; urgency=medium
+
+  * New upstream release: the Berkeley Fast File System (UFS1 read, write,
+    fsck and mkfs; UFS2 read); fsck -b, -r and removal of names of free
+    inodes; unveil and pledge in the OpenBSD tools; and fixes to the Linux
+    and OpenBSD kernel drivers.
+
+ -- David Walther <david@clearbrookdistillery.com>  Mon, 21 Dec 2026 00:00:00 +0000
+
 filsys (4.3.0-1) unstable; urgency=medium
 
   * New upstream release: extract.filsys; 3BSD to 4.1BSD (-v bsd41);

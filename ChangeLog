@@ -1,5 +1,10 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* Release 4.4.0.  configure.ac, NEWS, the manual pages and packaging/
+	to match.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* alloc_ffs.c, ffsfs.c, v7fs.c, filsys.c, filsys_ops.h: grow a tail by
 	fragments where no whole block is free.
 	* test_matrix.c: test it.

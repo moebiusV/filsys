@@ -1,6 +1,6 @@
-DISTNAME=	filsys-4.3.0
+DISTNAME=	filsys-4.4.0
 CATEGORIES=	sysutils
-MASTER_SITES=	https://github.com/moebiusV/filsys/releases/download/v4.3.0/
+MASTER_SITES=	https://github.com/moebiusV/filsys/releases/download/v4.4.0/
 EXTRACT_SUFX=	.tar.gz
 
 MAINTAINER=	david@clearbrookdistillery.com
