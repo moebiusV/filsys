@@ -452,6 +452,16 @@ AS_IF([test "x$have_fuse3" = xyes && test "x$have_refuse" = xno],
     [FUSE_TEST_ENV=''])
 AC_SUBST([FUSE_TEST_ENV])
 
+# skalibs (skarnet.org), which the programs are being moved to; findfs uses
+# it so far.  Elsewhere than the compiler looks: CPPFLAGS and LDFLAGS.
+AC_CHECK_HEADER([skalibs/buffer.h], [],
+  [AC_MSG_ERROR([skalibs is required: https://skarnet.org/software/skalibs/])])
+save_LIBS=$LIBS
+AC_SEARCH_LIBS([buffer_flush], [skarnet], [SKALIBS_LIBS=-lskarnet],
+  [AC_MSG_ERROR([the skalibs library, libskarnet, is required])])
+LIBS=$save_LIBS
+AC_SUBST([SKALIBS_LIBS])
+
 AC_CONFIG_FILES([Makefile
                  filsys.pc])
 AC_OUTPUT

@@ -1,5 +1,12 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* findfs.filsys.c: use skalibs.  Candidates are no longer limited to
+	256, past which real filesystems were silently not reported.
+	* configure.ac, Makefile.am: require skalibs.
+	* tools/ci-local/Dockerfile: install it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* check.c: reconnect an orphaned directory that has no "..".
 	* tools/judge/damage.sh: test it.
 

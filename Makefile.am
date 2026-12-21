@@ -106,7 +106,7 @@ extract_filsys_LDADD = libfilsys.a
 extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 findfs_filsys_SOURCES = findfs.filsys.c
-findfs_filsys_LDADD = libfilsys.a
+findfs_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;

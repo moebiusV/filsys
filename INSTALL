@@ -426,3 +426,10 @@ Foundation, Inc.
 are permitted in any medium without royalty provided the copyright
 notice and this notice are preserved.  This file is offered as-is,
 without warranty of any kind.
+
+Requirements
+============
+
+skalibs (https://skarnet.org/software/skalibs/; the package is skalibs-dev on
+Debian and Ubuntu) is needed to build.  Where its headers and library are not
+found by the compiler, say so: ./configure CPPFLAGS=-I... LDFLAGS=-L...

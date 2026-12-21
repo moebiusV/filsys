@@ -238,7 +238,8 @@ filsys_fuzz_LINK = $(CCLD) $(filsys_fuzz_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am_findfs_filsys_OBJECTS = findfs_filsys-findfs.filsys.$(OBJEXT)
 findfs_filsys_OBJECTS = $(am_findfs_filsys_OBJECTS)
-findfs_filsys_DEPENDENCIES = libfilsys.a
+am__DEPENDENCIES_1 =
+findfs_filsys_DEPENDENCIES = libfilsys.a $(am__DEPENDENCIES_1)
 findfs_filsys_LINK = $(CCLD) $(findfs_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am_fsck_filsys_OBJECTS = fsck_filsys-fsck_main.$(OBJEXT) \
@@ -279,7 +280,6 @@ am__mount_filsys_SOURCES_DIST = mount.filsys.c fuse_core.c fuse_core.h \
 @HAVE_WINFSP_TRUE@	mount_filsys-fuse_core.$(OBJEXT) \
 @HAVE_WINFSP_TRUE@	mount_filsys-fuseops_winfsp.$(OBJEXT)
 mount_filsys_OBJECTS = $(am_mount_filsys_OBJECTS)
-am__DEPENDENCIES_1 =
 mount_filsys_LINK = $(CCLD) $(mount_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__test_fuse_unlink_open_SOURCES_DIST = test_fuse_unlink_open.c
@@ -695,6 +695,7 @@ PKG_CONFIG_PATH = @PKG_CONFIG_PATH@
 RANLIB = @RANLIB@
 SET_MAKE = @SET_MAKE@
 SHELL = @SHELL@
+SKALIBS_LIBS = @SKALIBS_LIBS@
 SLOW_TESTS_ENV = @SLOW_TESTS_ENV@
 STRIP = @STRIP@
 VERSION = @VERSION@
@@ -813,7 +814,7 @@ extract_filsys_SOURCES = extract.filsys.c
 extract_filsys_LDADD = libfilsys.a
 extract_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 findfs_filsys_SOURCES = findfs.filsys.c
-findfs_filsys_LDADD = libfilsys.a
+findfs_filsys_LDADD = libfilsys.a $(SKALIBS_LIBS)
 findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;
@@ -830,7 +831,7 @@ dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
 EXTRA_DIST = $(EXTRA_DIST_WIN) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
 	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh \
-	tools/judge/compare.sh tools/judge/gen-images.sh tools/judge/run-guest.sh \
+	tools/judge/compare.sh tools/judge/damage.sh tools/judge/gen-images.sh tools/judge/run-guest.sh \
 	tools/ci-local/Dockerfile tools/ci-local/run.sh tools/ci-local/binfmt.sh fetch.sh VERSIONING.md ROADMAP.md \
 	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
 	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
