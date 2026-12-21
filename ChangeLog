@@ -1,5 +1,6 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* ROADMAP.md, tools/judge/gen-images.sh: the judge round's results.
 	* README.md: Windows; examples for bsd41, ufs1 and ufs2.
 	* ROADMAP.md: restore what 5.0.0 holds; drop the shipped 4.2.0 item.
 

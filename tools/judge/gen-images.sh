@@ -138,6 +138,8 @@ DragonFly)
     mk d1 64
     mk d1u 64 -U
     mk d1b8 64 -b 8192 -f 1024
+    # DragonFly 6.4.2's -O writes a root with no . or ..: its own fsck
+    # says so, so d0 is expected to fail
     mk d0 64 -O ;;
 *)
     mk fdef 64 -O2

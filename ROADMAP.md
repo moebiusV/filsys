@@ -88,6 +88,14 @@ OpenBSD, DragonFly, OpenIndiana), one guest at a time; never HAMMER or ZFS.
 `tools/judge` makes the volumes in each guest and compares filsys with what
 the guest sees.
 
+Round of 2026-12-20, UFS read: filsys agrees with OpenBSD 8.0 (amd64 and
+i386, UFS1 and UFS2), DragonFly 6.4.2 (UFS1), GhostBSD 26.2, HardenedBSD 15
+and MidnightBSD 4.1.0 (UFS1 and UFS2) on every volume but one: DragonFly's
+`newfs -O` writes a root directory without `.` or `..`, which its own `fsck`
+reports too.  OpenBSD's `newfs` does not make UFS0.  Still to do:
+OpenIndiana (the generator has no Solaris case) and NetBSD i386 (its guest's
+user cannot attach disks).
+
 ## Minix
 
 Minix is in scope (the author, 2026-12-20: "we'll support minix too, at least
