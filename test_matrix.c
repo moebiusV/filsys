@@ -5860,6 +5860,52 @@ static void test_mkfs_used_disk(void) {
     }
 }
 
+/* A name whose inode has been cleared: fsck -y removes the name, and the
+ * volume is then clean. */
+static void test_fsck_dangling_entry(void) {
+    static const int eds[] = {
+        FILSYS_PDP7, FILSYS_V1, FILSYS_V6, FILSYS_V7, FILSYS_32V, FILSYS_BSD211,
+        FILSYS_V8, FILSYS_V10, FILSYS_UFS1
+    };
+    const char *img = "test_matrix_dang.img";
+    for (size_t i = 0; i < sizeof eds / sizeof eds[0]; i++) {
+        const char *name = filsys_getformat(eds[i]).name;
+        char what[96], out[2048];
+        uint32_t ino = 0, kept = 0;
+        filsys_inode_t ip;
+        filsys_t *fs = NULL;
+        unlink(img);
+        int blocks = eds[i] == FILSYS_PDP7 ? 0 : eds[i] == FILSYS_V1 ? 4000 : 8000;
+        int made = mkfs_image(eds[i], img, blocks, NULL) == 0 &&
+                   filsys_open(&fs, eds[i], img, 0, 0, 0, 0, NULL) == 0;
+        if (made) {
+            made = filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 &&
+                   filsys_create(fs, "/d/gone", 0644, 0, 0, NULL) == 0 &&
+                   filsys_create(fs, "/d/kept", 0644, 0, 0, NULL) == 0 &&
+                   filsys_lookup(fs, "/d/gone", &ino, &ip) == 0;
+            filsys_close(fs);
+        }
+        snprintf(what, sizeof what, "%s: dangling entry: made", name);
+        ok(what, made);
+        if (!made)
+            continue;
+        run_fmt(out, sizeof out, "./fsck.filsys -v %s -C %u %s 2>&1; "
+                "./fsck.filsys -v %s -f -y %s 2>&1; "
+                "./fsck.filsys -v %s -n %s 2>&1; echo rc=$?",
+                name, ino, img, name, img, name, img);
+        snprintf(what, sizeof what, "%s: dangling entry: repaired, then clean", name);
+        ok(what, strstr(out, "rc=0") != NULL);
+        fs = NULL;
+        snprintf(what, sizeof what, "%s: dangling entry: only that name removed", name);
+        ok(what, filsys_open(&fs, eds[i], img, 1, 0, 0, 0, NULL) == 0 &&
+                 filsys_lookup(fs, "/d/gone", &kept, &ip) == -ENOENT &&
+                 filsys_lookup(fs, "/d/kept", &kept, &ip) == 0);
+        if (fs)
+            filsys_close(fs);
+        unlink(img);
+    }
+}
+
 /* V9's superblock as V9's own mkfs wrote it on a Sun-3 disk: the 68000's
  * 2-byte alignment of longs.  A round trip through filsys alone cannot catch a
  * wrong layout, so the offsets are pinned here.  In VAX byte order (-o
@@ -6105,6 +6151,7 @@ int main(void) {
     test_explicit_edition_geom();
     test_short_v8_image();
     test_link_limits();
+    test_fsck_dangling_entry();
     test_open_io_detects();
     test_div_32();
 

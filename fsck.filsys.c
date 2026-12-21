@@ -583,16 +583,19 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         if (brc)
             err = 1;
     }
-    if (edition == FILSYS_BSD211) {
-        /* 2.11BSD: check/preen/salvage via the shared driver; the ncheck/clri/
-         * resolve maintenance commands are not wired up for it. */
-        v7_check_t rep;
-        err |= bsd211_check(&fs, &rep, mode);
-        repaired = err && repairing && bsd211_check(&fs, &rep, again) == 0;
-    } else if (ncheck) {
+    if (ncheck) {
         err = filsys_ncheck(&fs, ino);
     } else if (clri) {
         err = filsys_clri(&fs, ino);
+    } else if (resolve && edition == FILSYS_BSD211) {
+        fprintf(stderr, "fsck.filsys: resolving duplicates is not supported on bsd211\n");
+        v7fs_close(&fs);
+        filsys_fl_free(&fs);
+        return 2;
+    } else if (edition == FILSYS_BSD211) {
+        v7_check_t rep;
+        err |= bsd211_check(&fs, &rep, mode);
+        repaired = err && repairing && bsd211_check(&fs, &rep, again) == 0;
     } else if (resolve) {
         err = filsys_resolve_dups(&fs);
     } else {

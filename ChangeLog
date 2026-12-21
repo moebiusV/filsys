@@ -1,5 +1,13 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* check.c: under -y, -p or -i, remove a directory entry that names a
+	free inode.
+	* fsck.filsys.c: -C and -N work on 2.11BSD, and -r is refused there,
+	instead of all three running an ordinary check.
+	* test_matrix.c: test both.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* alloc_ffs.c, ffsfs.c, ffs.h, filsys_common.h: write and check
 	4.2BSD cylinder groups and their rotational tables.
 	* tools/check-ufs.sh: run the write tests on such volumes; do not

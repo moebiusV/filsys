@@ -135,6 +135,40 @@ static void gvec_free(gvec_t *g) {
     g->n = g->cap = 0;
 }
 
+/* A name found naming a free inode, to be removed once the walk of the
+ * directories is over. */
+typedef struct {
+    uint32_t dir, ino;
+    char name[256];
+} dangle_t;
+
+/* Remove those names (BSD fsck's UNALLOCATED ... REMOVE).  An inode that
+ * cannot be read keeps its name: it is not known to be free.  A name found
+ * twice is removed only where looking it up gives the free inode. */
+static void remove_dangling(filsys_edition_t *fs, const gvec_t *d,
+                            uint32_t *ecount, int mode) {
+    const struct filsys_ops *o = fs->desc.ops;
+    for (size_t i = 0; i < d->n; i++) {
+        const dangle_t *e = (const dangle_t *)(d->v + i * d->w);
+        filsys_inode_t dir, ip;
+        uint32_t found = 0;
+        if (o->inode->read_inode(fs, e->ino, &ip) ||
+            o->inode->read_inode(fs, e->dir, &dir) ||
+            o->dir->dir_lookup(fs, &dir, e->name, &found) || found != e->ino ||
+            !filsys_query(mode, "remove the name \"%s\" in dir %u of free inode %u",
+                          e->name, e->dir, e->ino) ||
+            o->dir->dir_remove(fs, &dir, e->name))
+            continue;
+        ecount[e->ino]--;
+        if (ip.mode) {          /* marked free, but not cleared */
+            ip.mode = 0;
+            ip.nlink = 0;
+            (void)o->inode->write_inode(fs, e->ino, &ip);
+        }
+        printf("removed \"%s\" from dir %u\n", e->name, e->dir);
+    }
+}
+
 /* One directory entry name, NUL-padded to the longest any edition stores
  * (2.11BSD's 63 characters), so that names compare with memcmp. */
 enum { CK_NAMEW = 64 };
@@ -315,6 +349,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
      * the reachability check below; names: one directory's names at a time. */
     gvec_t edges = { NULL, 0, 0, 2 * sizeof(uint32_t) };
     gvec_t names = { NULL, 0, 0, CK_NAMEW };
+    gvec_t dangling = { NULL, 0, 0, sizeof(dangle_t) };
     if (ecount) {
         for (uint32_t ino = 1; ino <= maxino; ino++) {
             filsys_inode_t ip;
@@ -354,6 +389,15 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                     if (!filsys_in_allocated(state[dno])) {
                         printf("dir %u references free inode %u\n", ino, dno);
                         rep->errors++;
+                        dangle_t *e = !dot && state[dno] == FILSYS_IN_UNALLOC &&
+                                      namlen < sizeof e->name
+                                          ? gvec_push(&dangling) : NULL;
+                        if (e) {
+                            memset(e, 0, sizeof *e);
+                            e->dir = ino;
+                            e->ino = dno;
+                            memcpy(e->name, name, namlen);
+                        }
                     }
                     if (ecount[dno] < INT32_MAX)
                         ecount[dno]++;
@@ -380,6 +424,9 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                 }
             }
         }
+        if ((mode & (FILSYS_CK_PREEN | FILSYS_CK_YES | FILSYS_CK_ASK)) &&
+            !fs->readonly && !filerrs)
+            remove_dangling(fs, &dangling, ecount, mode);
         /* Reachability (System V fsck's pass 3, "UNREF DIR"): every directory
          * must be found from the root through names other than "." and "..".
          * A directory renamed into its own subtree, for one, keeps all its link
@@ -454,6 +501,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
     }
     gvec_free(&edges);
     gvec_free(&names);
+    gvec_free(&dangling);
 
     /* Preen clears inodes and leaves their blocks marked: rebuild again. */
     if (repair && !filerrs && rep->errors &&
