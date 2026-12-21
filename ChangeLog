@@ -1,5 +1,10 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* check.c: reconnect an orphaned directory that has no "..".
+	* tools/judge/damage.sh: test it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* check.c: on FFS, clear or trim bad inodes, salvage directories and
 	correct "." and ".."; remove names of impossible inodes.
 	* dir_ffs.c, filsys_ops.h: dir_salvage.

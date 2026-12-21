@@ -77,6 +77,14 @@ damage dirnlink $(($(di $e) + 2)) 2 9
 set -- $(entry $d c)
 damage entryrange "$1" 4 999999
 
+# what a crash inside rmdir leaves: no name in the parent, and no ".."
+set -- $(entry $d e)
+cp "$good" "$out/bad-rmdir.img"
+before=$(od -An -tu2 -j $(($2 + 4)) -N2 "$good" | tr -d ' ')
+own=$(od -An -tu2 -j $(($1 + 4)) -N2 "$good" | tr -d ' ')
+put "$out/bad-rmdir.img" $(($2 + 4)) 2 $((before + own))
+put "$out/bad-rmdir.img" $(($(db $e) * fsize + 4)) 2 512
+
 for img in "$out"/bad-*.img; do
     k=${img##*/bad-} k=${k%.img}
     cp "$img" "$out/fixed-$k.img"

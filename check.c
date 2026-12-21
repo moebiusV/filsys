@@ -910,10 +910,13 @@ void filsys_preen(filsys_edition_t *fs, const uint32_t *ecount, const uint8_t *s
              * the parent (often root) one link low, which nothing else repairs. */
             filsys_inode_t lf;
             char name[16];
+            uint32_t up;
             snprintf(name, sizeof(name), "%u", ino);
+            /* a crash inside rmdir leaves a directory with no ".." at all */
             if (filsys_query(mode, "reconnect dir inode %u to lost+found", ino) &&
                 fs->desc.ops->inode->read_inode(fs, lf_ino, &lf) == 0 &&
-                fs->desc.ops->dir->dir_remove(fs, &ip, "..") == 0 &&
+                (fs->desc.ops->dir->dir_lookup(fs, &ip, "..", &up) != 0 ||
+                 fs->desc.ops->dir->dir_remove(fs, &ip, "..") == 0) &&
                 fs->desc.ops->dir->dir_add(fs, &ip, lf_ino, "..") == 0 &&
                 fs->desc.ops->dir->dir_add(fs, &lf, ino, name) == 0) {
                 ip.nlink = 2;
