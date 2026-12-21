@@ -230,6 +230,14 @@ damage_and_repair() {   # damage_and_repair IMAGE WHAT
         fsck "$work/bad" -f ||
             bad "$2: damage to ${kind%%:*} left: $(head -8 "$work/fsck.log")"
     done
+    # the superblock gone: checked from the first group's copy, and put back
+    copy=$(($(u32 "$1" 8200) * fsize / 512))
+    cp "$1" "$work/bad"
+    dd if=/dev/zero of="$work/bad" bs=512 seek=16 count=3 conv=notrunc 2>/dev/null
+    fsck "$work/bad" -f && bad "$2: a wiped superblock not seen"
+    fsck "$work/bad" -b $copy -y
+    fsck "$work/bad" -f ||
+        bad "$2: not clean after -b $copy: $(head -8 "$work/fsck.log")"
     # all of the maps at once, and the files are still what they were
     cp "$1" "$work/bad"
     smash "${tot%:*}" "${tot#*:}"; smash $cs 16; smash $iused 16; smash $free 256

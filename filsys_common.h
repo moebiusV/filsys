@@ -202,6 +202,8 @@ typedef struct filsys_desc {
     void     (*ind_put)(const struct filsys_edition *, uint8_t *buf, uint32_t i, filsys_bno_t v);
     const struct word_codec *word;  /* PDP-7 word container codec (NULL = byte-addressed) */
     uint32_t    link_max;           /* most links an inode may have (EMLINK past it) */
+    uint64_t    sbat;               /* fsck -b: read this copy of the superblock,
+                                     * at this byte of the volume (UFS) */
     uint8_t     nocheck;            /* 1 = filsys cannot check this format yet */
     uint32_t    uid_max;            /* largest owner or group (0 = 32767) */
     uint16_t    stat_unit;          /* unit of allocated_blocks (0 = the block size) */

@@ -794,7 +794,8 @@ static int ffs_open(filsys_edition_t *fs, const char *path, int readonly,
     int rc = -EINVAL;
     uint32_t at = 0;
     for (const uint32_t *p = sb_places(fs->desc.magic); *p && rc; p++)
-        if (ffs_bytes(fs, sb, FFS_SBREAD, *p) == 0 &&
+        if (ffs_bytes(fs, sb, FFS_SBREAD,
+                      fs->desc.sbat ? fs->desc.sbat : *p) == 0 &&
             ffs_decode(sb, fs->desc.bo, fs->desc.magic, *p, &fs->ffs, &bsize,
                        &size, &why) == 0) {
             rc = 0;
@@ -819,6 +820,12 @@ static int ffs_open(filsys_edition_t *fs, const char *path, int readonly,
     fs->ffs.sbloc = at;
     rc = ffs_bind(fs, sb);
     filsys_free(FILSYS_AL_SCRATCH, sb, FFS_SBREAD);
+    /* From a copy: a repair writes it back in the superblock's own place,
+     * with totals recounted, the copy's being old. */
+    if (!rc && fs->desc.sbat && !readonly) {
+        fs->ffs.dirty = 1;
+        fs->fmod = 1;
+    }
     return rc ? ffs_fail(fs, rc) : 0;
 }
 

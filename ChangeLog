@@ -1,5 +1,10 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* fsck.filsys.c, ffsfs.c, filsys_common.h: -b, to check from a copy of
+	a UFS superblock.  fsck.filsys.1 and tools/check-ufs.sh to match.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* check.c: under -y, -p or -i, remove a directory entry that names a
 	free inode.
 	* fsck.filsys.c: -C and -N work on 2.11BSD, and -r is refused there,

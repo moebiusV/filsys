@@ -131,6 +131,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     const char *path;
     uint64_t offblock = 0;
     int edition = FILSYS_UNIX;   /* default: autodetect (-v unix); -v names one */
+    unsigned long long sbsector = 0;
     int salvage = 0, resolve = 0, ncheck = 0, clri = 0, nochange = 0;
     int preen = 0, force = 0, yes = 0, ask = 0, force_arch = 0;
     uint32_t ino = 0;
@@ -144,7 +145,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     int scan = 0;                 /* -c: read every block, add the unreadable */
     int c;
 
-    while ((c = getopt(argc, argv, "v:o:S:L:srpfinN:C:yP:a:Fg:l:c")) != -1) {
+    while ((c = getopt(argc, argv, "v:o:S:L:srpfinN:C:yP:a:Fg:l:cb:")) != -1) {
         switch (c) {
         case 'v':
             edition = filsys_parse_edition(prog, optarg);
@@ -168,6 +169,10 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             slice = (int)v;
             break;
         }
+        case 'b':
+            /* BSD's: a sector of the volume holding a superblock copy */
+            sbsector = number("superblock sector", optarg, INT64_MAX / 512);
+            break;
         case 's':
             salvage = 1;
             break;
@@ -276,7 +281,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         det_geom.freemap = det.freemap;
         det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;
         have_det_geom = (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10);
-    } else if (!force_arch) {
+    } else if (!force_arch && !sbsector) {
         /* Wrong-edition guard: warn (never refuse) so a repair isn't applied to
          * a volume mis-decoded under the wrong -v.  fsck must still run on a
          * damaged volume under an explicit -v, so this only warns. */
@@ -335,6 +340,11 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     if (sliced && (edition == FILSYS_V6 || edition == FILSYS_V1 || edition == FILSYS_PDP7)) {
         fprintf(stderr, "fsck.filsys: this edition cannot be checked in a slice\n");
         return 1;
+    }
+
+    if (sbsector && edition != FILSYS_UFS1 && edition != FILSYS_UFS2) {
+        fprintf(stderr, "fsck.filsys: -b is for UFS; name the edition with -v\n");
+        return 2;
     }
 
     if (edition == FILSYS_V6) {
@@ -501,7 +511,12 @@ int fsck_filsys(const char *prog, int argc, char **argv)
                 path, fs.desc.name);
         return 2;
     }
-    rc = filsys_resolve_byteorder(&fs.desc, path, offblock * 512,
+    /* The byte order is told by the magic, sought where the superblock is
+     * read from: with -b, as far from the usual place as the copy is. */
+    uint64_t magic_base = offblock * 512;
+    if (sbsector)
+        magic_base += sbsector * 512 - (edition == FILSYS_UFS2 ? 65536 : 8192);
+    rc = filsys_resolve_byteorder(&fs.desc, path, magic_base,
                                   arch, force_arch, &errmsg, sliced ? &fs : NULL);
     if (rc < 0) {
         if (sliced) {
@@ -526,6 +541,10 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             return 2;
         }
         fs.desc.repair = 1;
+        if (sbsector) {
+            fs.desc.sbat = sbsector * 512;
+            mode |= FILSYS_CK_FORCE;    /* a copy says what it did when made */
+        }
         rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
         if (rc < 0) {
             filsys_fl_free(&fs);
