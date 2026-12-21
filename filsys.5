@@ -101,10 +101,24 @@ selects UFS2, the form of the Fast File System with 64-bit block addresses
 and 256-byte inodes, in either byte order, NetBSD's variant with extended
 attributes included.
 .BR mkfs.filsys (1)
-makes it, but it is not written when mounted so far: it is mounted read-only,
-extracted and found, and
+makes it; it is mounted, written, extracted and found, and
 .BR fsck.filsys (1)
-checks it without repairing.
+checks it without repairing.  A volume with a journal, check hashes or
+snapshots is mounted read-only.
+.PP
+A UFS volume carries marks of the BSD that last wrote it:
+the updated-flags bit and
+.IR maxbsize ,
+the contiguous-block summary size, a mount time, the old inode format,
+NetBSD's own UFS2 magic and journal, and for UFS1 with one-cylinder groups the
+cylinder count of the last group.
+.BR findfs.filsys (1)
+names the BSD they point to: FreeBSD, NetBSD, OpenBSD, or plain
+4.4BSD (as DragonFly leaves it, and as a volume is that no BSD has mounted yet).
+.BR mkfs.filsys (1)
+.B \-T
+writes them.  The BSDs' fsck programs differ over the last group's count: 0
+for OpenBSD, 1 for FreeBSD and NetBSD.
 .PP
 .BR fsck.filsys (1)
 checks the same volumes it can write: the shared passes over files, blocks (as

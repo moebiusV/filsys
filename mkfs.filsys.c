@@ -196,6 +196,27 @@ static uint64_t number(const char *what, const char *s, uint64_t max) {
     return v;
 }
 
+/* The flavour of the BSD this program runs on, for a UFS volume made without
+ * -T; anywhere else OpenBSD's (0 stands for that).  DragonFly keeps the plain
+ * 4.4BSD form, and has no UFS2. */
+static int host_flavor(int edition) {
+#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
+    (void)edition;
+    return FILSYS_FLAVOR_FREEBSD;
+#elif defined(__NetBSD__)
+    (void)edition;
+    return FILSYS_FLAVOR_NETBSD;
+#elif defined(__OpenBSD__)
+    (void)edition;
+    return FILSYS_FLAVOR_OPENBSD;
+#elif defined(__DragonFly__)
+    return edition == FILSYS_UFS1 ? FILSYS_FLAVOR_44BSD : 0;
+#else
+    (void)edition;
+    return 0;
+#endif
+}
+
 int main(int argc, char **argv)
 {
     /* newfs_unixfs, when built into OpenBSD. */
@@ -217,7 +238,7 @@ int main(int argc, char **argv)
     const char *badfile = NULL;   /* -l: a list of bad blocks */
     int scan = 0;                 /* -c: read every block, add the unreadable */
     int off_set = 0;
-    int freebsd = 0;              /* -T freebsd */
+    int flavor = 0;               /* -T: whose newfs to imitate */
     int c;
 
     while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:L:l:T:c")) != -1) {
@@ -252,21 +273,23 @@ int main(int argc, char **argv)
         case 'l': badfile = optarg; break;
         case 'c': scan = 1; break;
         case 'T':
-            if (!strcmp(optarg, "freebsd")) freebsd = 1;
-            else if (!strcmp(optarg, "openbsd")) freebsd = 0;
+            if (!strcmp(optarg, "44bsd")) flavor = FILSYS_FLAVOR_44BSD;
+            else if (!strcmp(optarg, "openbsd")) flavor = FILSYS_FLAVOR_OPENBSD;
+            else if (!strcmp(optarg, "netbsd")) flavor = FILSYS_FLAVOR_NETBSD;
+            else if (!strcmp(optarg, "freebsd")) flavor = FILSYS_FLAVOR_FREEBSD;
             else {
-                fprintf(stderr, "%s: -T is freebsd or openbsd, not '%s'\n", prog, optarg);
+                fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd or freebsd, not '%s'\n", prog, optarg);
                 return 1;
             }
             break;
         default:
-            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T freebsd|openbsd] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", prog, filsys_editions_usage());
             return 1;
         }
     }
     if (optind >= argc) {
-        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T freebsd|openbsd] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", prog, filsys_editions_usage());
         return 1;
     }
@@ -282,6 +305,8 @@ int main(int argc, char **argv)
     if (optind + 1 < argc)
         blocks = (uint32_t)number("block count", argv[optind + 1], UINT32_MAX);
 
+    if (flavor == 0 && (edition == FILSYS_UFS1 || edition == FILSYS_UFS2))
+        flavor = host_flavor(edition);
     filsys_desc_t fmt = filsys_getformat(edition);
     /* Resolve the geometry spec and the -B block size the way the library will,
      * so the byte offset and default block count are computed in the final
@@ -349,7 +374,7 @@ int main(int argc, char **argv)
         sopts.bsize = user_bsize;
         sopts.packing = packing;
         sopts.arch = arch;
-        sopts.freebsd = freebsd;
+        sopts.flavor = flavor;
         sopts.geom = (geom_spec ? &geom : NULL);
         sopts.m = m;
         sopts.n = n;
@@ -405,7 +430,7 @@ int main(int argc, char **argv)
     opts.bsize = user_bsize;
     opts.packing = packing;
     opts.arch = arch;
-    opts.freebsd = freebsd;
+    opts.flavor = flavor;
     opts.geom = (geom_spec ? &geom : NULL);
     opts.m = m;
     opts.n = n;

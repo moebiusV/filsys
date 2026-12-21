@@ -1,5 +1,20 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_flavor, ffs_note): name the BSD that last wrote a UFS
+	volume from its marks; ffs_probe reports it in the note, and
+	filsys_detect_t carries the note to findfs's slice path.
+	* ffs_mkfs.c, filsys_ops.h, ffs.h, mkfs.filsys.c, filsys_mkfs.c: -T
+	44bsd|openbsd|netbsd|freebsd sets those marks (filsys_flavor_t); it
+	replaces the freebsd flag.
+	* mkfs.filsys.c (host_flavor), ffs_mkfs.c: without -T the flavour is the
+	BSD's the program was built on, else OpenBSD's; the openbsd flavour of
+	UFS2 sets fs_cpg and the table format as OpenBSD's newfs does.
+	* ffsfs.c, filsys_format.c, test_matrix.c: write UFS2: the refusal and
+	the nowrite flag go, and the UFS2 rows join the writing tests.
+	* alloc_ffs.c (init_inodes): a UFS2 group's inodes past its mark are
+	zeroed before they are handed out, and the mark moves.
+	* test_matrix.c: st_blocks of a UFS2 file, name length and crash tests
+	for UFS2; flavour marks and names for every flavour.
 	* ffs_mkfs.c, alloc_ffs.c, filsys_mkfs.c, mkfs.filsys.c: make UFS2.
 	* filsys_common.h, filsys_format.c: nomkfs is now nowrite.
 	* filsys.c (filsys_mknod_in): make a regular file on v1; the low-level

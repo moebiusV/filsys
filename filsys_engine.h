@@ -116,6 +116,8 @@ typedef struct {
     const char *byteorder;    /* "le"/"be", or NULL = edition default */
     const char *packing;      /* PDP-7 word container codec name, or NULL */
     filsys_probe_conf_t conf; /* how the winning probe matched */
+    const char *note;         /* what the probe knew besides: the form, and for
+                               * UFS whose newfs it was; static, or NULL */
 } filsys_detect_t;
 
 /* One file's attributes as plain integers, the POSIX-free stand-in for struct

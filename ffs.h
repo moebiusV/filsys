@@ -49,7 +49,8 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb);
 void ffs_forget(filsys_edition_t *fs);
 int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip);
 int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
-             int freebsd, const char **why);
+             int flavor, const char **why);
+const char *ffs_flavor_name(int flavor);   /* "4.4BSD", "OpenBSD", ..., or "" */
 int ffs_flush(filsys_edition_t *fs);
 
 extern const struct filsys_ops ffs_ops;

@@ -748,7 +748,7 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
         if (opts->via && (uint64_t)opts->blocks * 512 > opts->via->imgsize)
             return fail("the volume does not fit in the slice\n");
         const char *why = NULL;
-        if (ffs_mkfs(&fs, opts->blocks, opts->bsize, opts->freebsd, &why))
+        if (ffs_mkfs(&fs, opts->blocks, opts->bsize, opts->flavor, &why))
             return fail("%s\n", why ? why : "cannot make the file system");
         *written = (uint64_t)opts->blocks * 512;
         return 0;

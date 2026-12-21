@@ -1,22 +1,60 @@
 filsys 4.4.2
 ============
 
+- filsys writes UFS2 (mount.filsys and the library; the kernel drivers have
+  not been tried on it): files, directories, symbolic links, renames,
+  truncation, and the lazily made inodes of a group.  A volume with a
+  journal, check hashes or snapshots, or one not unmounted cleanly, is
+  mounted read-only, as for ufs1.  FreeBSD 15's and NetBSD 11's fsck_ffs
+  and kernels take the volumes it writes; fsck_ffs finds nothing wrong
+  before or after they mount and write them.
 - mkfs.filsys makes ufs2 volumes (-B 4096 to 65536, default 32768; either
-  byte order).  OpenBSD's fsck_ffs accepts them, mounts them and writes to
-  them.  filsys itself still does not write UFS2 once it is made.
+  byte order).  FreeBSD's, NetBSD's and OpenBSD's fsck_ffs accept them, and
+  their kernels mount them and write to them.
 - Fixed: on OpenBSD no file could be created on a mounted v1 volume.
 - Fixed: a ufs1 volume made with a small block size could have cylinder group
   headers 4 bytes too large for FreeBSD, which refused it.
-- mkfs.filsys -T freebsd (ufs1): the cylinder count FreeBSD's fsck wants in
-  the last group.  It and OpenBSD's disagree; the default is OpenBSD's.
+- Flavours.  A UFS volume carries marks of the BSD that last wrote it:
+  superblock fields the others leave alone (the updated-flags bit, maxbsize,
+  the contiguous-block summary size, a mount time, the old inode format,
+  NetBSD's own magic and journal) and the last cylinder group's cylinder
+  count.  findfs.filsys names it: "4.4BSD form, FreeBSD", "NetBSD",
+  "OpenBSD", or "plain" (the 4.4BSD form no BSD has mounted yet; DragonFly's
+  also).  Checked on volumes made by FreeBSD 15, GhostBSD, HardenedBSD,
+  MidnightBSD, NetBSD 11 (both byte orders, UFS0 to UFS2, with its journal
+  and extended attributes), OpenBSD 8 (amd64 and i386) and DragonFly 6.4.
+  It says who last wrote the volume, not who made it: a system that only
+  mounts a volume leaves some marks as they were.
+- Fixed: OpenBSD's fsck_ffs refused every ufs2 volume made here ("CPG OUT
+  OF RANGE", then "UNKNOWN ROTATIONAL TABLE FORMAT 0"): OpenBSD's own newfs
+  sets the old cylinders-per-group field and the old table format to 1,
+  FreeBSD's and NetBSD's leave them 0, and its fsck wants the 1.  The
+  openbsd flavour sets them.
+- mkfs.filsys -T 44bsd|openbsd|netbsd|freebsd makes the volume wear that
+  flavour's marks, and so settles what the BSDs' fsck programs say about it:
+  OpenBSD's fsck wants the last group's cylinder count to be 0 and FreeBSD's
+  (and NetBSD's, once the updated-flags bit is set) 1, and each reports the
+  other's as "summary information bad", which its preening run repairs.
+  Without -T, mkfs.filsys takes the flavour of the BSD it runs on (FreeBSD,
+  NetBSD, OpenBSD; DragonFly's ufs1 is 44bsd), and anywhere else openbsd.
+  What each system's fsck_ffs says (FreeBSD 15.0, NetBSD 11.0, OpenBSD 8.0,
+  amd64), the same before and after that system's kernel mounts and writes
+  the volume, whose kernel took every one:
+    ufs1 44bsd:    OpenBSD and NetBSD clean; FreeBSD "summary information bad"
+    ufs1 openbsd:  OpenBSD clean; FreeBSD and NetBSD "summary information bad"
+    ufs1 netbsd, freebsd:  FreeBSD and NetBSD clean; OpenBSD "bad"
+    ufs2 openbsd:  all three clean
+    ufs2 netbsd, freebsd:  FreeBSD and NetBSD clean; OpenBSD refuses the
+                   superblock ("CPG OUT OF RANGE")
+  The ufs1 complaint is the last group's cylinder count, on which OpenBSD
+  and FreeBSD disagree; no ufs1 flavour satisfies all three.
 - The kernel drivers and mount keep a ufs1 group's table of free blocks right
   as they allocate; they had left it as mkfs made it.
 - Fixed: NetBSD's fsck_ffs reported "SUMMARY INFORMATION BAD" on a new ufs1
-  volume.  mkfs.filsys now leaves the superblock's old flags clear, as
-  OpenBSD's newfs does.
+  volume.  -T 44bsd leaves the superblock's old flags clear, as OpenBSD's
+  newfs does.
 - Fixed: mount.filsys -o ro opened the image for writing; it now does what
   -r does.
-- A ufs2 volume is mounted read-only without being asked to; it failed.
 - findfs.filsys reads in 64 KB pieces and keeps them: on a raw device, which
   has no cache, a scan that took minutes now takes well under a second.
 - findfs.filsys, extract.filsys and mount.filsys use skalibs for option

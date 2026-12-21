@@ -345,6 +345,8 @@ static int findfs_label(const char *image, const char *label, int only, int filt
         printf("found a %s filesystem in slice %d", name, s);
         if (det.byteorder)
             printf(" (%s)", det.byteorder);
+        if (det.note && det.note[0])
+            printf(" [%s]", det.note);
         printf("\n  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
                label ? ",label=" : "", label ? label : "", image);
         found++;

@@ -231,15 +231,60 @@ Ignored for every other edition.
 .TP
 .BI \-T " target"
 For
-.BR ufs1 :
-.B openbsd
-(the default) or
+.B ufs1
+and
+.BR ufs2 :
+whose newfs to imitate,
+.BR 44bsd ,
+.BR openbsd ,
+.B netbsd
+or
 .BR freebsd .
-The two systems' fsck programs disagree about the last cylinder group's
-cylinder count, which cannot be right for both when a group is one cylinder:
-OpenBSD's wants 0, FreeBSD's 1, and each reports the other's as "summary
-information bad", which its preening run repairs.  NetBSD's agrees with
-OpenBSD's for the volumes made here.
+The flavour sets the marks a BSD leaves in the superblock (the updated-flags
+bit, maxbsize, a mount time, the old inode format; see
+.BR filsys (5)),
+which
+.BR findfs.filsys (1)
+reads back, and, for
+.BR ufs1 ,
+the last cylinder group's cylinder count.  The BSDs' fsck programs disagree
+about that count, which cannot be right for all of them when a group is one
+cylinder: OpenBSD's wants 0 and FreeBSD's 1 (NetBSD's wants 0 until the
+updated-flags bit is set, then 1), and each reports the other's as "summary
+information bad", which its preening run repairs; the data is not affected.
+.B 44bsd
+(flags clear, count 0, as no BSD has mounted it yet) is mounted by all of them;
+it is not made for
+.BR ufs2 .
+Without
+.BR \-T ,
+the flavour is that of the BSD
+.B mkfs.filsys
+was built on (FreeBSD, NetBSD or OpenBSD; DragonFly's
+.B ufs1
+is
+.BR 44bsd ),
+and
+.B openbsd
+anywhere else.
+.IP
+What each system's
+.BR fsck_ffs (8)
+says of the volumes, measured with FreeBSD 15.0, NetBSD 11.0 and OpenBSD 8.0
+(the same before and after that system's kernel mounts and writes them; every
+kernel took every volume):
+.nf
+  ufs1 44bsd             OpenBSD, NetBSD clean; FreeBSD complains
+  ufs1 openbsd           OpenBSD clean; FreeBSD, NetBSD complain
+  ufs1 netbsd, freebsd   FreeBSD, NetBSD clean; OpenBSD complains
+  ufs2 openbsd           all three clean
+  ufs2 netbsd, freebsd   FreeBSD, NetBSD clean; OpenBSD refuses the superblock
+.fi
+.IP
+The complaint about
+.B ufs1
+is "summary information bad", over the last group's cylinder count; no
+flavour satisfies all three.
 .TP
 .BI \-a " arch"
 Override the byte order the format stores its multi-byte fields in.
@@ -285,8 +330,7 @@ and PDP-11 middle-endian
 is made the same way, as
 .BR "newfs \-O2" (8)
 makes it: UFS2, with 64-bit block addresses, its superblock at 65536 bytes and
-256-byte inodes; the block size defaults to 32768.  filsys can check the
-result and mount it read-only, but does not write it once made.
+256-byte inodes; the block size defaults to 32768.
 .TP
 .BI \-B " bsize"
 Logical block size for a System V filesystem: 512, 1024, or 2048 bytes

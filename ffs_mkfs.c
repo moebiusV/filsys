@@ -43,6 +43,7 @@ typedef struct {
     uint32_t size;          /* in fragments */
     int ufs2;
     uint32_t boot, dinode;  /* the superblock's place, an inode's size */
+    int flavor;             /* filsys_flavor_t, never NONE here */
 } geometry;
 
 static uint32_t units(uint64_t n, uint32_t unit) {
@@ -172,11 +173,32 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         for (size_t i = 0; i < sizeof word / sizeof word[0]; i++)
             bo->put32(sb + word[i].at, word[i].v);
     sb[209] = 1;                                /* clean */
-    /* UFS1's "updated flags" bit stays clear and its maxbsize zero, as
-     * OpenBSD's newfs leaves them.  With the bit set, NetBSD's fsck wants
-     * another cylinder count for the last group than OpenBSD's does; FreeBSD
-     * takes the totals from the old fields while maxbsize is not the block
-     * size */
+    /* The marks of whose newfs it was (ffs_flavor reads them back).  The
+     * plain 4.4BSD UFS1 has the "updated flags" bit clear and maxbsize zero;
+     * the three BSDs set them once they have the volume (OpenBSD, NetBSD and
+     * FreeBSD mounting it do the same), and FreeBSD adds the time of the last
+     * mount.  For UFS2 maxbsize is OpenBSD's zero or the others' block size,
+     * and the old inode format is FreeBSD's 0 or the others' 4.4BSD 2.  OpenBSD
+     * also keeps one cylinder to a group (fs_cpg 1) and the old table
+     * format 1 where the others leave them 0, and its fsck wants that. */
+    if (!g->ufs2 && g->flavor != FILSYS_FLAVOR_44BSD) {
+        sb[211] |= 0x80;
+        bo->put32(sb + 860, g->bsize);
+        if (g->flavor == FILSYS_FLAVOR_FREEBSD)
+            bo->put32(sb + 1208, now);
+    }
+    if (g->ufs2) {
+        if (g->flavor == FILSYS_FLAVOR_OPENBSD) {
+            bo->put32(sb + 860, 0);
+            bo->put32(sb + 180, 1);   /* fs_cpg: its fsck refuses 0 */
+            bo->put32(sb + 1356, 1);  /* the old rotational tables' format: */
+            bo->put32(sb + 1360, 1);  /* its fsck does not know 0 */
+        }
+        if (g->flavor != FILSYS_FLAVOR_FREEBSD)
+            bo->put32(sb + 1324, 2);
+        if (g->flavor == FILSYS_FLAVOR_NETBSD)
+            sb[211] |= 0x80;
+    }
     put64(bo, sb + 1000, g->boot);
     put64(bo, sb + 1072, now);
     put64(bo, sb + 1080, g->size);
@@ -205,11 +227,17 @@ static void root_dir(const byte_order_ops_t *bo, uint8_t *d) {
 }
 
 int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
-             int freebsd, const char **why) {
+             int flavor, const char **why) {
     int ufs2 = fs->desc.magic == FFS_UFS2_MAGIC;
+    if (flavor == FILSYS_FLAVOR_NONE)
+        flavor = FILSYS_FLAVOR_OPENBSD;
+    if (ufs2 && flavor == FILSYS_FLAVOR_44BSD) {
+        *why = "UFS2 is not 4.4BSD's: -T is openbsd, netbsd or freebsd for it";
+        return -EINVAL;
+    }
     geometry g = { .bsize = bsize ? bsize : ufs2 ? 32768 : 16384, .ufs2 = ufs2,
                    .boot = ufs2 ? BOOT2 : BOOT,
-                   .dinode = ufs2 ? DINODE2 : DINODE };
+                   .dinode = ufs2 ? DINODE2 : DINODE, .flavor = flavor };
     if (g.bsize < 4096 || g.bsize > 65536 || (g.bsize & (g.bsize - 1))) {
         *why = "the block size is a power of two from 4096 to 65536";
         return -EINVAL;
@@ -252,7 +280,7 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     }
     if (!rc) {
         /* bound as for a check, which asks only that the groups be readable:
-         * the engine does not yet write a UFS2 volume in use */
+         * the flavour's marks may be ones that writing refuses to mount */
         fs->readonly = 1;
         fs->desc.repair = 1;
         rc = ffs_bind(fs, sb);
@@ -280,9 +308,9 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     /* One cylinder to a group leaves the last group's cylinder count to the
      * BSDs' own rules, which differ: OpenBSD's (and NetBSD's, for a volume
      * without the updated-flags bit) is the count modulo the groups' own, 0;
-     * FreeBSD's is 1.  Each one's fsck reports the other's as "summary
-     * information bad". */
-    if (!rc && freebsd && !ufs2) {
+     * FreeBSD's, and NetBSD's with the bit, is 1.  Each one's fsck reports the
+     * other's as "summary information bad". */
+    if (!rc && !ufs2 && (flavor == FILSYS_FLAVOR_FREEBSD || flavor == FILSYS_FLAVOR_NETBSD)) {
         uint64_t at = ((uint64_t)(g.ncg - 1) * g.fpg + g.cblkno) * g.fsize;
         uint8_t *hdr = blk;
         rc = fs->io->read(fs, hdr, g.bsize, (off_t)(fs->base + at)) ? -EIO : 0;
@@ -308,4 +336,14 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     if (blk)
         filsys_free(FILSYS_AL_BLOCK, blk, g.bsize);
     return rc;
+}
+
+const char *ffs_flavor_name(int flavor) {
+    switch (flavor) {
+    case FILSYS_FLAVOR_44BSD:   return "4.4BSD";
+    case FILSYS_FLAVOR_OPENBSD: return "OpenBSD";
+    case FILSYS_FLAVOR_NETBSD:  return "NetBSD";
+    case FILSYS_FLAVOR_FREEBSD: return "FreeBSD";
+    default:                    return "";
+    }
 }

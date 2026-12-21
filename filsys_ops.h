@@ -260,6 +260,17 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
 
 /* Options for filsys_mkfs().  Zero/NULL = the edition's default.  `boot` is a
  * pointer to a full block (bsize bytes) written at block 0, or NULL. */
+/* The BSD whose marks a UFS volume carries, and whose newfs mkfs imitates.  The
+ * four differ in a few redundant superblock fields and in the cylinder count
+ * of the last group (ffsfs.c, ffs_flavor), not in where the data lies. */
+typedef enum {
+    FILSYS_FLAVOR_NONE = 0,     /* not known; mkfs takes OpenBSD's for it */
+    FILSYS_FLAVOR_44BSD,        /* the plain 4.4BSD form: UFS1 only */
+    FILSYS_FLAVOR_OPENBSD,
+    FILSYS_FLAVOR_NETBSD,
+    FILSYS_FLAVOR_FREEBSD
+} filsys_flavor_t;
+
 typedef struct {
     filsys_bno_t      blocks;    /* filesystem size in blocks (caller resolves) */
     uint32_t      bsize;     /* System V logical block size (0 = edition default) */
@@ -272,9 +283,8 @@ typedef struct {
                               * the bad-block inode and kept off the free list */
     uint32_t      nbad;
     int           scan;      /* read every block first; add the unreadable */
-    int           freebsd;   /* UFS1: the cylinder count in the last group's
-                              * header that FreeBSD's fsck wants (1), not
-                              * OpenBSD's (0) */
+    int           flavor;    /* UFS: whose newfs to imitate, a
+                              * filsys_flavor_t; 0 is OpenBSD's */
     const filsys_edition_t *via;  /* a bound slice (filsys_label_bind), or
                                    * NULL: its transport, fd and length are
                                    * used, and io/fd/base are ignored */
