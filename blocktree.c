@@ -79,6 +79,11 @@ static int mark_run(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno,
     return 0;
 }
 
+int filsys_mark_run(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno, uint32_t n)
+{
+    return mark_run(fs, cx, bno, n);
+}
+
 int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno)
 {
     return mark_run(fs, cx, bno, fs->desc.ops->block_units
@@ -145,6 +150,8 @@ void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t
         else
             filsys_mark_tree(fs, cx, a, level);
     }
+    if (fs->desc.ops->inode->mark_extra)
+        (void)fs->desc.ops->inode->mark_extra(fs, ip, cx);
 }
 
 /* A growable list of block numbers, so a truncate can *collect* the blocks it

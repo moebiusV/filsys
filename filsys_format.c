@@ -246,6 +246,24 @@ static const filsys_desc_t ufs1 = {
     .ifsock = BSD211_IFSOCK, .ififo = V7_IFIFO,
 };
 
+/* UFS2: the same layout with 64-bit addresses, sizes and times in a 256-byte
+ * inode.  Its superblock is usually at 65536; ffs.c looks at the other places
+ * BSD does.  The magic is in the standard place, 1372 bytes in. */
+static const filsys_desc_t ufs2 = {
+    .ops = &ffs_ops, .alloc = &ffs_alloc_ops,
+    .state_size = sizeof(filsys_edition_t), .name = "ufs2",
+    .bsize = 512, .bo = &bo_le,
+    .magic = FFS_UFS2_MAGIC, .magic2 = FFS_UFS2EA_MAGIC, .magic_off = 65536 + 1372 - 512,
+    .magic_alt = { 8192 + 1372, 262144 + 1372 },
+    .inode_size = 256, .ndaddr = 12, .niaddr = 15, .addr_width = 8,
+    .daddr_wid = 8, .nindir = 512 / 8,
+    .rootino = FFS_ROOTINO, .link_max = 32767, .max_namlen = FFS_MAXNAMLEN,
+    .has_fmod = 1, .uid_max = 0xfffffffeu, .stat_unit = 512, .nomkfs = 1,
+    .ifmt = V7_IFMT, .ifdir = V7_IFDIR, .ifreg = V7_IFREG,
+    .ifchr = V7_IFCHR, .ifblk = V7_IFBLK, .iflnk = V8_IFLNK,
+    .ifsock = BSD211_IFSOCK, .ififo = V7_IFIFO,
+};
+
 filsys_desc_t filsys_getformat(int edition) {
     switch (edition) {
     case FILSYS_PDP7:   return pdp7;
@@ -254,6 +272,7 @@ filsys_desc_t filsys_getformat(int edition) {
     case FILSYS_BSD211: return bsd211;
     case FILSYS_V7:     return v7;
     case FILSYS_UFS1:   return ufs1;
+    case FILSYS_UFS2:   return ufs2;
     case FILSYS_V8:     return v8;
     case FILSYS_V9: {
         /* Ninth Edition: the Sun-3 port, 8K blocks, big-endian.  NICFREE 946
@@ -501,6 +520,11 @@ int filsys_arch_layout(filsys_desc_t *fmt, const char *arch, const char **why) {
     return 0;
 }
 
+/* Is `w` one of the edition's magic words? */
+static int magic_is(const filsys_desc_t *fmt, uint32_t w) {
+    return w == fmt->magic || (fmt->magic2 && w == fmt->magic2);
+}
+
 /* Read the 4-byte magic word at byte `off` of the filesystem: through `via`'s
  * transport when one is bound (a slice of a labelled disk, whose bytes are not
  * at a flat file offset), else from the file. */
@@ -603,12 +627,20 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
         }
     }
 
-    int le = (bo_get32le(m) == fmt->magic);
-    int be = (bo_get32be(m) == fmt->magic);
-    int me = (bo_get32me(m) == fmt->magic);
+    /* A format whose superblock may be in another place: try those too. */
+    for (int i = 0; i < 2 && fmt->magic_alt[i] && !magic_is(fmt, bo_get32le(m)) &&
+                    !magic_is(fmt, bo_get32be(m)); i++) {
+        uint8_t m3[4];
+        if (read_magic(path, via, (off_t)fmt->magic_alt[i] + (off_t)offset, m3, errmsg) == 0 &&
+            (magic_is(fmt, bo_get32le(m3)) || magic_is(fmt, bo_get32be(m3))))
+            memcpy(m, m3, sizeof m);
+    }
+    int le = magic_is(fmt, bo_get32le(m));
+    int be = magic_is(fmt, bo_get32be(m));
+    int me = magic_is(fmt, bo_get32me(m));
 
     if (arch_bo) {
-        if (arch_bo->get32(m) == fmt->magic) {
+        if (magic_is(fmt, arch_bo->get32(m))) {
             fmt->bo = arch_bo;             /* the arch matches the magic */
             return 0;
         }

@@ -90,6 +90,16 @@ snapshots or another feature that writing would break, is mounted only
 read-only.  A change to the fragments at a file's end needs one free block,
 and filsys does not keep the minfree reserve back from anyone.
 .PP
+.B ufs2
+(also
+.BR ffs2 )
+selects UFS2, the form of the Fast File System with 64-bit block addresses
+and 256-byte inodes, in either byte order, NetBSD's variant with extended
+attributes included.  It is read only so far: it is mounted read-only,
+extracted and found, and
+.BR fsck.filsys (1)
+checks it without repairing.
+.PP
 .BR fsck.filsys (1)
 checks the same volumes it can write: the shared passes over files, blocks (as
 fragments) and directories, and then each group's maps, counts, cluster map and

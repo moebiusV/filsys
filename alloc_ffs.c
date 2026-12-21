@@ -23,7 +23,7 @@ enum {
     CG_IROTOR = 48, CG_FRSUM = 52, CG_IUSEDOFF = 92, CG_FREEOFF = 96,
     CG_CLUSTERSUMOFF = 104, CG_CLUSTEROFF = 108, CG_NCLUSTERBLKS = 112,
     CG_NCYL = 16, CG_NIBLK = 18, CG_BTOTOFF = 84, CG_BOFF = 88,
-    CG_NEXTFREEOFF = 100,
+    CG_NEXTFREEOFF = 100, CG_FFS2_NIBLK = 116, CG_INITEDIBLK = 120, CG_FFS2_TIME = 136,
     CG_HDR = 168,
     SB_OLD_CPG = 180, SB_OLD_NRPOS = 1360,
     CG_MAGIC = 0x090255,
@@ -91,7 +91,13 @@ static int cg_read(filsys_edition_t *fs, uint32_t cg, uint8_t **out) {
 /* Write group `cg` back and drop the buffer. */
 static int cg_write(filsys_edition_t *fs, uint32_t cg, uint8_t *b) {
     ffs_state *f = &fs->ffs;
-    fs->desc.bo->put32(b + CG_TIME, (uint32_t)filsys_now());
+    if (f->ufs2) {   /* UFS2 keeps the time in 64 bits, later in the header */
+        uint64_t now = filsys_now();
+        fs->desc.bo->put32(b + CG_FFS2_TIME, fs->desc.bo == &bo_be ? (uint32_t)(now >> 32) : (uint32_t)now);
+        fs->desc.bo->put32(b + CG_FFS2_TIME + 4, fs->desc.bo == &bo_be ? (uint32_t)now : (uint32_t)(now >> 32));
+    } else {
+        fs->desc.bo->put32(b + CG_TIME, (uint32_t)filsys_now());
+    }
     int rc = fs->io->write(fs, b, f->cgsize,
                            (off_t)(fs->base + cg_byte_off(fs, cg))) ? -EIO : 0;
     filsys_free(FILSYS_AL_BLOCK, b, f->cgsize);
@@ -553,13 +559,25 @@ static int cg_inodes(filsys_edition_t *fs, uint32_t cg, uint8_t *used,
     int rc = 0;
     *ndir = 0;
     memset(used, 0, (f->ipg + 7) / 8);
+    /* UFS2 does not set up all of a group's inodes at once: the ones past
+     * the group's mark hold whatever was there, and are free. */
+    uint32_t lim = f->ipg;
+    uint8_t *h;
+    if (f->ufs2 && cg_read(fs, cg, &h) == 0) {
+        uint32_t init = g32(fs, h + CG_INITEDIBLK);
+        lim = init < f->ipg ? init : f->ipg;
+        cg_drop(fs, h);
+    }
     for (uint32_t i = 0; i < f->ipg && !rc; i++) {
-        if (i % f->inopb == 0)
-            rc = fs->desc.ops->read_block(fs, at + i / f->inopb * f->frag, blk)
-                     ? -EIO : 0;
-        if (rc)
-            break;
-        uint32_t mode = fs->desc.bo->get16(blk + i % f->inopb * fs->desc.inode_size);
+        uint32_t mode = 0;
+        if (i < lim) {
+            if (i % f->inopb == 0)
+                rc = fs->desc.ops->read_block(fs, at + i / f->inopb * f->frag, blk)
+                         ? -EIO : 0;
+            if (rc)
+                break;
+            mode = fs->desc.bo->get16(blk + i % f->inopb * fs->desc.inode_size);
+        }
         if (mode || (cg == 0 && i < FFS_ROOTINO))
             bit_put(used, i, 1);
         if ((mode & fs->desc.ifmt) == fs->desc.ifdir)
@@ -627,8 +645,8 @@ static uint32_t di_blocks(filsys_edition_t *fs, uint32_t cg, const uint8_t *used
     const struct filsys_inode_ops *io = fs->desc.ops->inode;
     uint32_t wrong = 0;
     for (uint32_t i = 0; i < fs->ffs.ipg; i++) {
-        uint32_t ino = cg * fs->ffs.ipg + i, want = 0;
-        uint64_t have = 0;
+        uint32_t ino = cg * fs->ffs.ipg + i;
+        uint64_t want = 0, have = 0;
         filsys_inode_t ip;
         if (!bit_get(used, i) || ino < FFS_ROOTINO ||
             io->read_inode(fs, ino, &ip) || !ip.mode ||
@@ -639,8 +657,8 @@ static uint32_t di_blocks(filsys_edition_t *fs, uint32_t cg, const uint8_t *used
         if (fix)
             (void)io->write_inode(fs, ino, &ip);
         else
-            printf("inode %u block count %llu should be %u\n", ino,
-                   (unsigned long long)have, want);
+            printf("inode %u block count %llu should be %llu\n", ino,
+                   (unsigned long long)have, (unsigned long long)want);
     }
     return wrong;
 }
@@ -672,6 +690,11 @@ static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
             printf("cylinder group %u: %s wrong\n", cg, part[i].what);
             rep->errors++;
         }
+    if (f->ufs2 && (g32(fs, b + CG_INITEDIBLK) > f->ipg ||
+                    g32(fs, b + CG_INITEDIBLK) % f->inopb)) {
+        printf("cylinder group %u: initialized inode count wrong\n", cg);
+        rep->errors++;
+    }
     const uint8_t *cs = f->cs + cg * CS_SIZE;
     for (uint32_t i = 0; i < 4; i++)
         if (g32(fs, cs + 4 * i) != g32(fs, c + CG_NDIR + 4 * i)) {

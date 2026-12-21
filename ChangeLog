@@ -1,5 +1,20 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h, filsys_format.c, filsys_names.c, filsys_detect.c,
+	findfs.filsys.c, fsck.filsys.c: edition ufs2, read-only.
+	* ffs.c: the three places a UFS2 superblock may be; skip a copy that
+	is not where it says it belongs; NetBSD's extended-attribute magic;
+	UFS1 totals from the 64-bit fields where they are kept; NetBSD's
+	journal inode.
+	* alloc_ffs.c: a UFS2 group's 64-bit time and initialised-inode count;
+	64-bit block counts.
+	* blocktree.c, check.c, filsys_ops.h, filsys_common.h: mark_extra
+	(extended attribute blocks) and the nameless journal inode.
+	* tools/check-ufs.sh: UFS2 volumes from makefs; damage the totals
+	where the superblock keeps them.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* ffs_mkfs.c: new; mkfs for UFS1, as newfs -O1 lays it out.
 	* alloc_ffs.c, blocktree.c, filsys_ops.h: a truncate freed a file's
 	fragments before writing the shortened inode, so a crash between left

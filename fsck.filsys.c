@@ -518,7 +518,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         fprintf(stderr, "%s: out of memory\n", path);
         return 2;
     }
-    if (edition == FILSYS_UFS1) {
+    if (edition == FILSYS_UFS1 || edition == FILSYS_UFS2) {
         if (badfile || scan) {
             fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
             return 2;

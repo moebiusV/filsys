@@ -3,6 +3,10 @@ filsys 4.4.0 (unreleased)
 
 - New edition ufs1 (also ufs, ffs): the Berkeley Fast File System, 4.2BSD
   and 4.4BSD forms, either byte order: mount, extract, findfs.
+- New edition ufs2 (also ffs2): UFS2, read-only: mount, extract, findfs and
+  a check without repair, on volumes FreeBSD 15, NetBSD 11 and OpenBSD 8 made.
+- Fixed: a UFS1 volume of NetBSD's keeps its current totals only in the
+  64-bit superblock fields, which are now the ones read.
 - ufs1 volumes with the 4.4BSD form of cylinder group can be written, with
   fragments, checked and repaired by fsck.filsys, and made by mkfs.filsys
   (-B 4096 to 65536, either byte order); OpenBSD's fsck_ffs accepts the

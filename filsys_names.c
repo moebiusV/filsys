@@ -32,6 +32,7 @@ static const char *const coherent_alias[] = { "coh", "33", NULL };
 static const char *const xenix_alias[]    = { "34", NULL };
 static const char *const bsd41_alias[]    = { "bsd3", "bsd4", "3bsd", "4bsd", "4.1bsd", "41", NULL };
 static const char *const ufs1_alias[]     = { "ufs", "ffs", NULL };
+static const char *const ufs2_alias[]     = { "ffs2", NULL };
 static const char *const bsd29_alias[]    = { "35", NULL };
 static const char *const bsd211_alias[]   = { "36", NULL };
 static const char *const sysiii_alias[]   = { "sys3", NULL };
@@ -51,6 +52,7 @@ static const filsys_format_t formats[] = {
     { FILSYS_XENIX,    "xenix",    xenix_alias },
     { FILSYS_BSD41,    "bsd41",    bsd41_alias },
     { FILSYS_UFS1,     "ufs1",     ufs1_alias },
+    { FILSYS_UFS2,     "ufs2",     ufs2_alias },
     { FILSYS_BSD29,    "bsd29",    bsd29_alias },
     { FILSYS_BSD211,   "bsd211",   bsd211_alias },
     { FILSYS_SYSIII,   "sysiii",   sysiii_alias },

@@ -600,6 +600,7 @@ int filsys_mark_block(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bn
  * double, 2 = triple); a duplicate indirect block is not chased. */
 void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t blk, int level);
 /* Mark every block referenced by an inode. */
+int filsys_mark_run(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno, uint32_t n);
 void filsys_mark_blocks(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t ino,
                         filsys_chkctx_t *cx);
 

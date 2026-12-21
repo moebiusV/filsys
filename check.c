@@ -411,6 +411,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
             if (o->inode->read_inode(fs, ino, &ip))
                 continue;
             int cnt = (int)ecount[ino];
+            if (fmt->hiddenino && ino == fmt->hiddenino)
+                continue;   /* a journal file: no name, one link, by design */
             /* Any allocated inode that is not a directory must carry a directory
              * entry; one with zero entries is an orphan (System III fsck's "UNREF
              * FILE").  Tested by exclusion -- !fs_is_dir -- so it holds for every
@@ -423,7 +425,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
              * entry count, and their orphan state is the preen reconnect path.
              * The allocated guard matters: a mode-0 (free) inode is not an orphan. */
             if (filsys_in_allocated(state[ino]) && !fs_is_dir(fs, &ip) &&
-                cnt == 0 && ino != fmt->rootino && ino != fmt->badino) {
+                cnt == 0 && ino != fmt->rootino && ino != fmt->badino &&
+                (!fmt->hiddenino || ino != fmt->hiddenino)) {
                 printf("%u entries=0 link=%d (unreferenced)\n", ino, ip.nlink);
                 rep->orphaned++;
                 rep->errors++;
@@ -653,7 +656,8 @@ void filsys_preen(filsys_edition_t *fs, const uint32_t *ecount, const uint8_t *s
          * shortcut (0 == 0) skip it before the reconnect below. */
         if (cnt == ip.nlink && cnt != 0)
             continue;
-        if (ino == fs->desc.rootino || ino == lf_ino || ino == fs->desc.badino)
+        if (ino == fs->desc.rootino || ino == lf_ino || ino == fs->desc.badino ||
+            (fs->desc.hiddenino && ino == fs->desc.hiddenino))
             continue;   /* root/lost+found: nlink just set, ecount stale; the
                          * bad-block inode is nameless by design (nlink 0, no entry) */
         if (cnt == 0) {

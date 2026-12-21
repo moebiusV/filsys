@@ -33,9 +33,11 @@ enum {
     SB_NFFREE = 204, SB_MAXSYMLINKLEN = 1320, SB_INODEFMT = 1324,
     SB_CBLKNO = 12, SB_NDIR = 192, SB_CSADDR = 152, SB_CSSIZE = 156,
     SB_CGSIZE = 160, SB_FMOD = 208, SB_CLEAN = 209, SB_OLDFLAGS = 211,
+    SB_JOURNAL_VERSION = 864, SB_JOURNAL_LOCATION = 865, SB_JOURNALLOCS = 872,
     SB_CSTOTAL64 = 1008, SB_TIME64 = 1072, SB_SNAPINUM = 1116,
     SB_NSNAP = 20, SB_FLAGS = 1308, SB_CONTIGSUMSIZE = 1316,
     SB_POSTBLFORMAT = 1356,
+    SB_SBLOCKLOC = 1000, SB_SIZE64 = 1080, SB_DSIZE64 = 1088, SB_CSADDR64 = 1096,
     OLDFLAGS_UPDATED = 0x80,    /* the later fields are kept too */
     /* flags that do not stop writing: unclean (checked by fs_clean),
      * soft updates, ACLs, multilabel, updated, trim */
@@ -44,19 +46,84 @@ enum {
     SB_MAGIC = FFS_MAGIC_OFF - FFS_SBOFF,
 };
 
-/* Inode field offsets. */
+/* Inode field offsets that are the same in both forms, and 4.2BSD's owners. */
 enum {
-    DI_MODE = 0, DI_NLINK = 2, DI_UID16 = 4, DI_GID16 = 6, DI_SIZE = 8,
-    DI_ATIME = 16, DI_MTIME = 24, DI_CTIME = 32, DI_DB = 40,
-    DI_ATIMENS = 20, DI_MTIMENS = 28, DI_CTIMENS = 36,
-    DI_BLOCKS = 104, DI_GEN = 108, DI_UID = 112, DI_GID = 116,
+    DI_MODE = 0, DI_NLINK = 2, DI_UID16 = 4, DI_GID16 = 6,
+    DI2_BLKSIZE = 12, DI2_BTIME = 56, DI2_BIRTHNS = 76, DI2_EXTSIZE = 92,
+    DI2_EXTB = 96, NXADDR = 2,
 };
+
+/* Where the rest is, in UFS1's inode (128 bytes) and UFS2's (256). */
+struct diform {
+    uint8_t size, atime, mtime, ctime, atimens, mtimens, ctimens, blocks, gen;
+    uint8_t db, uid, gid;
+};
+static const struct diform di1 = {
+    .size = 8, .atime = 16, .mtime = 24, .ctime = 32, .atimens = 20,
+    .mtimens = 28, .ctimens = 36, .blocks = 104, .gen = 108, .db = 40,
+    .uid = 112, .gid = 116,
+};
+static const struct diform di2 = {
+    .size = 16, .atime = 32, .mtime = 40, .ctime = 48, .atimens = 68,
+    .mtimens = 64, .ctimens = 72, .blocks = 24, .gen = 80, .db = 112,
+    .uid = 4, .gid = 8,
+};
+static const struct diform *dif(const filsys_edition_t *fs) {
+    return fs->ffs.ufs2 ? &di2 : &di1;
+}
 
 /* A 64-bit field: two words in the volume's byte order, which also orders
  * them.  (4.2BSD's quad on the VAX and the big-endian ports reads the same.) */
 static uint64_t get64(const byte_order_ops_t *bo, const uint8_t *p) {
     uint64_t a = bo->get32(p), b = bo->get32(p + 4);
     return bo == &bo_be ? a << 32 | b : b << 32 | a;
+}
+
+static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
+    bo->put32(p, bo == &bo_be ? (uint32_t)(v >> 32) : (uint32_t)v);
+    bo->put32(p + 4, bo == &bo_be ? (uint32_t)v : (uint32_t)(v >> 32));
+}
+
+/* A time as the engine holds it, 32 bits: one UFS2 has outside them reads as
+ * the nearest it can show, and is left as it is unless it is changed. */
+static uint32_t get_time(const filsys_edition_t *fs, const uint8_t *di, int at) {
+    if (!fs->ffs.ufs2)
+        return fs->desc.bo->get32(di + at);
+    int64_t t = (int64_t)get64(fs->desc.bo, di + at);
+    return t < 0 ? 0 : t > 0xffffffffll ? 0xffffffffu : (uint32_t)t;
+}
+
+static void put_time(const filsys_edition_t *fs, uint8_t *di, int at, int nsat,
+                     uint32_t t) {
+    if (get_time(fs, di, at) == t)
+        return;
+    if (fs->ffs.ufs2)
+        put64(fs->desc.bo, di + at, t);
+    else
+        fs->desc.bo->put32(di + at, t);
+    fs->desc.bo->put32(di + nsat, 0);
+}
+
+/* Is `w` the volume's magic, or its extended-attribute twin? */
+static int ffs_magic_is(uint32_t w, uint32_t magic) {
+    return w == magic || (magic == FFS_UFS2_MAGIC && w == FFS_UFS2EA_MAGIC);
+}
+
+/* NetBSD's logging file system (WAPBL) keeps its journal in an inode of the
+ * volume that no directory names: the superblock says version 1, location
+ * "in the file system" and the inode number.  The inode must exist, be a
+ * regular file and have one link, or it is not taken for a journal. */
+static void ffs_find_journal(filsys_edition_t *fs, const uint8_t *sb) {
+    const byte_order_ops_t *bo = fs->desc.bo;
+    fs->desc.hiddenino = 0;
+    if (sb[SB_JOURNAL_VERSION] != 1 || sb[SB_JOURNAL_LOCATION] != 2)
+        return;
+    uint64_t ino = get64(bo, sb + SB_JOURNALLOCS + 8 * 3);
+    filsys_inode_t ip;
+    if (ino < 3 || ino > fs->maxino || fs->desc.ops->inode->read_inode(fs, (uint32_t)ino, &ip))
+        return;
+    if ((ip.mode & fs->desc.ifmt) == fs->desc.ifreg && ip.nlink == 1)
+        fs->desc.hiddenino = (uint32_t)ino;
 }
 
 static int power_of_2(uint32_t v) {
@@ -66,16 +133,22 @@ static int power_of_2(uint32_t v) {
 /* Decode the superblock `sb` in byte order `bo` into `f`, and the block size
  * and size in fragments.  0, or -1 with *why. */
 static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
-                      ffs_state *f, uint32_t *bsize, filsys_bno_t *size,
-                      const char **why) {
+                      uint32_t magic, uint32_t sbloc, ffs_state *f,
+                      uint32_t *bsize, filsys_bno_t *size, const char **why) {
     uint32_t (*get32)(const uint8_t *) = bo->get32;
-    if (get32(sb + SB_MAGIC) != FFS_UFS1_MAGIC) {
-        *why = "no UFS1 magic";
+    int u2 = magic == FFS_UFS2_MAGIC;
+    if (get32(sb + SB_MAGIC) != magic && !(u2 && get32(sb + SB_MAGIC) == FFS_UFS2EA_MAGIC)) {
+        *why = u2 ? "no UFS2 magic" : "no UFS1 magic";
+        return -1;
+    }
+    if (u2 && get64(bo, sb + SB_SBLOCKLOC) != sbloc) {
+        *why = "the superblock is not where it says it is";
         return -1;
     }
     memset(f, 0, sizeof *f);
+    f->ufs2 = (uint8_t)u2;
     *bsize = get32(sb + SB_BSIZE);
-    *size = get32(sb + SB_SIZE);
+    *size = u2 ? get64(bo, sb + SB_SIZE64) : get32(sb + SB_SIZE);
     f->fsize = get32(sb + SB_FSIZE);
     f->frag = get32(sb + SB_FRAG);
     f->sblkno = get32(sb + SB_SBLKNO);
@@ -87,23 +160,43 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
     f->ipg = get32(sb + SB_IPG);
     f->fpg = get32(sb + SB_FPG);
     f->inopb = get32(sb + SB_INOPB);
-    f->dsize = get32(sb + SB_DSIZE);
     f->minfree = get32(sb + SB_MINFREE);
-    f->nbfree = get32(sb + SB_NBFREE);
-    f->nifree = get32(sb + SB_NIFREE);
-    f->nffree = get32(sb + SB_NFFREE);
-    f->time = get32(sb + SB_TIME);
     f->cblkno = get32(sb + SB_CBLKNO);
     f->cgsize = get32(sb + SB_CGSIZE);
-    f->csaddr = get32(sb + SB_CSADDR);
     f->cssize = get32(sb + SB_CSSIZE);
-    f->ndir = get32(sb + SB_NDIR);
-    f->sbloc = FFS_SBOFF;
-    f->dinosize = 128;
+    if (u2) {
+        f->dsize = get64(bo, sb + SB_DSIZE64);
+        f->csaddr = get64(bo, sb + SB_CSADDR64);
+        f->time = get64(bo, sb + SB_TIME64);
+        f->ndir = get64(bo, sb + SB_CSTOTAL64);
+        f->nbfree = get64(bo, sb + SB_CSTOTAL64 + 8);
+        f->nifree = get64(bo, sb + SB_CSTOTAL64 + 16);
+        f->nffree = get64(bo, sb + SB_CSTOTAL64 + 24);
+    } else {
+        f->dsize = get32(sb + SB_DSIZE);
+        f->csaddr = get32(sb + SB_CSADDR);
+        f->time = get32(sb + SB_TIME);
+        f->ndir = get32(sb + SB_NDIR);
+        f->nbfree = get32(sb + SB_NBFREE);
+        f->nifree = get32(sb + SB_NIFREE);
+        f->nffree = get32(sb + SB_NFFREE);
+        /* A volume that has the later fields keeps its current totals there:
+         * NetBSD leaves the old 32-bit copy as newfs wrote it. */
+        if ((sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED) &&
+            (get64(bo, sb + SB_CSTOTAL64) | get64(bo, sb + SB_CSTOTAL64 + 8) |
+             get64(bo, sb + SB_CSTOTAL64 + 16) | get64(bo, sb + SB_CSTOTAL64 + 24))) {
+            f->ndir = get64(bo, sb + SB_CSTOTAL64);
+            f->nbfree = get64(bo, sb + SB_CSTOTAL64 + 8);
+            f->nifree = get64(bo, sb + SB_CSTOTAL64 + 16);
+            f->nffree = get64(bo, sb + SB_CSTOTAL64 + 24);
+        }
+    }
+    f->sbloc = sbloc;
+    f->dinosize = u2 ? 256 : 128;
     f->contigsumsize = get32(sb + SB_CONTIGSUMSIZE);
     if (f->contigsumsize > 16)
         f->contigsumsize = 0;   /* a 4.2 volume has something else there */
-    f->newfmt = get32(sb + SB_INODEFMT) == 2;
+    f->newfmt = u2 || get32(sb + SB_INODEFMT) == 2;
     if (f->newfmt)
         f->maxsymlinklen = get32(sb + SB_MAXSYMLINKLEN);
 
@@ -116,13 +209,22 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
     if (!f->ncg || !f->ipg || !f->fpg || f->fpg % f->frag || f->inopb != *bsize / f->dinosize ||
         f->ipg % f->inopb || f->iblkno >= f->fpg ||
         (uint64_t)f->ncg * f->ipg > 0xffffffffu || !*size ||
+        f->csaddr >= *size ||
         *size > (uint64_t)f->ncg * f->fpg ||
         *size <= (uint64_t)(f->ncg - 1) * f->fpg ||
-        f->maxsymlinklen > (FILSYS_NADDR * 4)) {
+        f->maxsymlinklen > (uint32_t)(FILSYS_NADDR * (u2 ? 8 : 4))) {
         *why = "cylinder group geometry does not add up";
         return -1;
     }
     return 0;
+}
+
+/* Where the superblock may be, in the order BSD looks: UFS2's usual place
+ * first, then 4.2BSD's, then the one after a boot loader. */
+static const uint32_t sb_places2[] = { 65536, 8192, 262144, 0 };
+static const uint32_t sb_places1[] = { 8192, 0 };
+static const uint32_t *sb_places(uint32_t magic) {
+    return magic == FFS_UFS2_MAGIC ? sb_places2 : sb_places1;
 }
 
 /* Read `n` bytes (whole sectors) at filesystem byte `off`. */
@@ -206,16 +308,17 @@ int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino) {
     int rc = ffs_dinode(fs, ino, di);
     if (rc)
         return rc;
-    uint32_t gen = fs->desc.bo->get32(di + DI_GEN) + 1;
+    const struct diform *d = dif(fs);
+    uint32_t gen = fs->desc.bo->get32(di + d->gen) + 1;
     memset(di, 0, sizeof di);
-    fs->desc.bo->put32(di + DI_GEN, gen ? gen : 1);
+    fs->desc.bo->put32(di + d->gen, gen ? gen : 1);
     return ffs_dinode_put(fs, ino, di);
 }
 
 /* Is this a symlink whose target is in the inode, where the addresses go? */
 static int ffs_short_link(const filsys_edition_t *fs, const uint8_t *di) {
     return (fs->desc.bo->get16(di + DI_MODE) & fs->desc.ifmt) == fs->desc.iflnk &&
-           get64(fs->desc.bo, di + DI_SIZE) < fs->ffs.maxsymlinklen;
+           get64(fs->desc.bo, di + dif(fs)->size) < fs->ffs.maxsymlinklen;
 }
 
 static uint64_t ffs_max_file(const filsys_desc_t *d) {
@@ -228,45 +331,69 @@ static int ffs_read_inode(filsys_edition_t *fs, uint32_t ino, filsys_inode_t *ip
     int rc = ffs_dinode(fs, ino, di);
     if (rc)
         return rc;
+    const struct diform *d = dif(fs);
     uint16_t (*get16)(const uint8_t *) = fs->desc.bo->get16;
     uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
     memset(ip, 0, sizeof *ip);
     ip->ino = ino;
     ip->mode = get16(di + DI_MODE);
     ip->nlink = (int16_t)get16(di + DI_NLINK);
-    ip->uid = fs->ffs.newfmt ? get32(di + DI_UID) : get16(di + DI_UID16);
-    ip->gid = fs->ffs.newfmt ? get32(di + DI_GID) : get16(di + DI_GID16);
-    ip->size = get64(fs->desc.bo, di + DI_SIZE);
+    ip->uid = fs->ffs.newfmt ? get32(di + d->uid) : get16(di + DI_UID16);
+    ip->gid = fs->ffs.newfmt ? get32(di + d->gid) : get16(di + DI_GID16);
+    ip->size = get64(fs->desc.bo, di + d->size);
     if (ip->size > ffs_max_file(&fs->desc))
         return -EIO;   /* no block map reaches that far: damage */
-    ip->atime = get32(di + DI_ATIME);
-    ip->mtime = get32(di + DI_MTIME);
-    ip->ctime = get32(di + DI_CTIME);
+    ip->atime = get_time(fs, di, d->atime);
+    ip->mtime = get_time(fs, di, d->mtime);
+    ip->ctime = get_time(fs, di, d->ctime);
     uint32_t t = ip->mode & fs->desc.ifmt;
+    int w = fs->ffs.ufs2 ? 8 : 4;
     if (t == fs->desc.ifchr || t == fs->desc.ifblk)
-        ip->addr[0] = get32(di + DI_DB);
+        ip->addr[0] = fs->ffs.ufs2 ? get64(fs->desc.bo, di + d->db) : get32(di + d->db);
     else if (!ffs_short_link(fs, di))
         for (int i = 0; i < fs->desc.niaddr; i++)
-            ip->addr[i] = get32(di + DI_DB + 4 * i);
+            ip->addr[i] = fs->ffs.ufs2 ? get64(fs->desc.bo, di + d->db + w * i)
+                                       : get32(di + d->db + w * i);
     return 0;
 }
 
-static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
-    bo->put32(p, bo == &bo_be ? (uint32_t)(v >> 32) : (uint32_t)v);
-    bo->put32(p + 4, bo == &bo_be ? (uint32_t)v : (uint32_t)(v >> 32));
+/* The runs of fragments that hold a UFS2 inode's extended attributes: up to
+ * NXADDR, each of a block, the last as long as the attributes need.  Returns
+ * how many, and sets bno[] and n[]. */
+static int ffs_ext_runs(filsys_edition_t *fs, uint32_t ino, filsys_bno_t *bno,
+                        uint32_t *n) {
+    if (!fs->ffs.ufs2)
+        return 0;
+    uint8_t di[FFS_DINODE];
+    if (ffs_dinode(fs, ino, di))
+        return 0;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    uint64_t left = bo->get32(di + DI2_EXTSIZE);
+    int k = 0;
+    for (int i = 0; i < NXADDR && left; i++) {
+        uint64_t take = left > fs->desc.bsize ? fs->desc.bsize : left;
+        filsys_bno_t a = get64(bo, di + DI2_EXTB + 8 * i);
+        left -= take;
+        if (!a)
+            continue;
+        bno[k] = a;
+        n[k++] = (uint32_t)((take + fs->ffs.fsize - 1) / fs->ffs.fsize);
+    }
+    return k;
 }
 
-static void put_time(const byte_order_ops_t *bo, uint8_t *di, int at, int nsat,
-                     uint32_t t) {
-    if (bo->get32(di + at) != t) {
-        bo->put32(di + at, t);
-        bo->put32(di + nsat, 0);
-    }
+int ffs_mark_extra(filsys_edition_t *fs, const filsys_inode_t *ip, filsys_chkctx_t *cx) {
+    filsys_bno_t bno[NXADDR];
+    uint32_t n[NXADDR];
+    int k = ffs_ext_runs(fs, ip->ino, bno, n);
+    for (int i = 0; i < k; i++)
+        filsys_mark_run(fs, cx, bno[i], n[i]);
+    return 0;
 }
 
 /* di_blocks: the sectors the inode's blocks take, the tail being only as long
  * as the size needs. */
-int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t *out) {
+int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out) {
     uint64_t blocks;
     int rc = filsys_allocated_blocks(fs, ip, &blocks);
     if (rc)
@@ -278,7 +405,12 @@ int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t *out) {
         if (lbn < (filsys_bno_t)fs->desc.ndaddr && ip->addr[lbn])
             frags -= fs->ffs.frag - ffs_nfrags(fs, lbn, ip->size);
     }
-    *out = (uint32_t)(frags * (fs->ffs.fsize / FFS_SECTOR));
+    filsys_bno_t xb[NXADDR];
+    uint32_t xn[NXADDR];
+    int k = ffs_ext_runs(fs, ip->ino, xb, xn);
+    for (int i = 0; i < k; i++)
+        frags += xn[i];
+    *out = frags * (fs->ffs.fsize / FFS_SECTOR);
     return 0;
 }
 
@@ -292,45 +424,68 @@ static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inod
     int rc = ffs_dinode(fs, ino, di);
     if (rc)
         return rc;
+    const struct diform *d = dif(fs);
+    int u2 = fs->ffs.ufs2, w = u2 ? 8 : 4;
     int wasdir = (bo->get16(di + DI_MODE) & fs->desc.ifmt) == fs->desc.ifdir;
     int isdir = (ip->mode & fs->desc.ifmt) == fs->desc.ifdir;
+    filsys_bno_t xb[NXADDR];
+    uint32_t xn[NXADDR];
+    int nx = 0;
 
     if (ip->mode == 0) {   /* freed: nothing left but the generation */
-        uint32_t gen = bo->get32(di + DI_GEN);
+        nx = ffs_ext_runs(fs, ino, xb, xn);   /* its attributes go with it */
+        uint32_t gen = bo->get32(di + d->gen);
         memset(di, 0, sizeof di);
-        bo->put32(di + DI_GEN, gen);
+        bo->put32(di + d->gen, gen);
     } else {
-        uint32_t sectors = 0;
+        uint64_t sectors = 0;
         rc = ffs_sectors(fs, ip, &sectors);
         if (rc)
             return rc;
         bo->put16(di + DI_MODE, (uint16_t)ip->mode);
         bo->put16(di + DI_NLINK, (uint16_t)ip->nlink);
         if (fs->ffs.newfmt) {
-            bo->put32(di + DI_UID, ip->uid);
-            bo->put32(di + DI_GID, ip->gid);
+            bo->put32(di + d->uid, ip->uid);
+            bo->put32(di + d->gid, ip->gid);
         } else {
             bo->put16(di + DI_UID16, (uint16_t)ip->uid);
             bo->put16(di + DI_GID16, (uint16_t)ip->gid);
         }
-        put64(bo, di + DI_SIZE, ip->size);
-        put_time(bo, di, DI_ATIME, DI_ATIMENS, ip->atime);
-        put_time(bo, di, DI_MTIME, DI_MTIMENS, ip->mtime);
-        put_time(bo, di, DI_CTIME, DI_CTIMENS, ip->ctime);
-        bo->put32(di + DI_BLOCKS, sectors);
+        put64(bo, di + d->size, ip->size);
+        put_time(fs, di, d->atime, d->atimens, ip->atime);
+        put_time(fs, di, d->mtime, d->mtimens, ip->mtime);
+        put_time(fs, di, d->ctime, d->ctimens, ip->ctime);
+        if (u2) {
+            put64(bo, di + d->blocks, sectors);
+            if (!bo->get32(di + DI2_BLKSIZE))
+                bo->put32(di + DI2_BLKSIZE, fs->desc.bsize);
+            if (!get64(bo, di + DI2_BTIME))
+                put64(bo, di + DI2_BTIME, ip->ctime);   /* created now */
+        } else {
+            bo->put32(di + d->blocks, (uint32_t)sectors);
+        }
         uint32_t t = ip->mode & fs->desc.ifmt;
         if (t == fs->desc.ifchr || t == fs->desc.ifblk) {
-            bo->put32(di + DI_DB, (uint32_t)ip->addr[0]);
+            if (u2)
+                put64(bo, di + d->db, ip->addr[0]);
+            else
+                bo->put32(di + d->db, (uint32_t)ip->addr[0]);
         } else {
             /* a short symlink has no addresses: its bytes stay where they are */
             int inl = t == fs->desc.iflnk && ip->size < fs->ffs.maxsymlinklen &&
                       !sectors;
             if (!inl)
-                for (int i = 0; i < fs->desc.niaddr; i++)
-                    bo->put32(di + DI_DB + 4 * i, (uint32_t)ip->addr[i]);
+                for (int i = 0; i < fs->desc.niaddr; i++) {
+                    if (u2)
+                        put64(bo, di + d->db + w * i, ip->addr[i]);
+                    else
+                        bo->put32(di + d->db + w * i, (uint32_t)ip->addr[i]);
+                }
         }
     }
     rc = ffs_dinode_put(fs, ino, di);
+    for (int i = 0; !rc && i < nx; i++)
+        rc = ffs_free_run(fs, xb[i], xn[i]);   /* after the inode no longer names them */
     if (!rc && wasdir != isdir)
         rc = ffs_count_dir(fs, ino, isdir ? 1 : -1);
     return rc;
@@ -343,8 +498,8 @@ static int ffs_inline_write(filsys_edition_t *fs, filsys_inode_t *ip,
     uint8_t di[FFS_DINODE];
     int rc = ffs_dinode(fs, ip->ino, di);
     if (!rc) {
-        memset(di + DI_DB, 0, FILSYS_NADDR * 4);
-        memcpy(di + DI_DB, target, len);
+        memset(di + dif(fs)->db, 0, FILSYS_NADDR * (fs->ffs.ufs2 ? 8 : 4));
+        memcpy(di + dif(fs)->db, target, len);
         rc = ffs_dinode_put(fs, ip->ino, di);
     }
     if (!rc) {
@@ -372,7 +527,7 @@ static int ffs_inline_read(filsys_edition_t *fs, const filsys_inode_t *ip,
         size_t n = (size_t)(ip->size - (uint64_t)off);
         if (n > size)
             n = size;
-        memcpy(buf, di + DI_DB + off, n);
+        memcpy(buf, di + dif(fs)->db + off, n);
         *done = (ssize_t)n;
     }
     return 1;
@@ -397,21 +552,32 @@ static int ffs_allocated(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_
     int rc = ffs_dinode(fs, ip->ino, di);
     if (rc)
         return rc;
-    *out = fs->desc.bo->get32(di + DI_BLOCKS);
+    *out = fs->ffs.ufs2 ? get64(fs->desc.bo, di + di2.blocks)
+                        : fs->desc.bo->get32(di + di1.blocks);
     return 0;
 }
 
 /* The totals into the superblock, in the old fields and, where they are kept,
  * the later ones. */
+/* Does the superblock keep the fields that came after 4.4BSD's? */
+static int sb_has_new(const ffs_state *f, const uint8_t *sb) {
+    return f->ufs2 || (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED);
+}
+
 static void ffs_sb_totals(filsys_edition_t *fs) {
     const byte_order_ops_t *bo = fs->desc.bo;
     const ffs_state *f = &fs->ffs;
     const uint64_t v[4] = { f->ndir, f->nbfree, f->nifree, f->nffree };
     uint32_t now = (uint32_t)filsys_now();
-    for (int i = 0; i < 4; i++)
+    /* the old fields: UFS1's own, and a UFS2 volume's copy where it keeps one */
+    int old = !f->ufs2;
+    for (int i = 0; i < 4 && !old; i++)
+        old = bo->get32(f->sb + SB_NDIR + 4 * i) != 0;
+    for (int i = 0; i < 4 && old; i++)
         bo->put32(f->sb + SB_NDIR + 4 * i, (uint32_t)v[i]);
-    bo->put32(f->sb + SB_TIME, now);
-    if (f->sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED) {
+    if (!f->ufs2)
+        bo->put32(f->sb + SB_TIME, now);
+    if (sb_has_new(f, f->sb)) {
         for (int i = 0; i < 4; i++)
             put64(bo, f->sb + SB_CSTOTAL64 + 8 * i, v[i]);
         put64(bo, f->sb + SB_TIME64, now);
@@ -437,7 +603,7 @@ static int ffs_set_clean(filsys_edition_t *fs, int clean) {
         return 0;
     fs->ffs.sb[SB_CLEAN] = (uint8_t)clean;
     fs->ffs.sb[SB_FMOD] = 0;
-    if (clean && (fs->ffs.sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED))
+    if (clean && sb_has_new(&fs->ffs, fs->ffs.sb))
         fs->desc.bo->put32(fs->ffs.sb + SB_FLAGS,
                            fs->desc.bo->get32(fs->ffs.sb + SB_FLAGS) &
                                ~(uint32_t)FLAGS_NEEDSFSCK);
@@ -465,7 +631,7 @@ static int ffs_mark_clean(filsys_edition_t *fs) {
 /* Why this volume's groups cannot be read for writing or checking, or NULL. */
 static const char *ffs_no_maps(const filsys_edition_t *fs, const uint8_t *sb) {
     const ffs_state *f = &fs->ffs;
-    if (fs->desc.bo->get32(sb + SB_POSTBLFORMAT) != 1)
+    if (!f->ufs2 && fs->desc.bo->get32(sb + SB_POSTBLFORMAT) != 1)
         return "the 4.2BSD form of cylinder group is not supported yet";
     if (!f->cgsize || f->cgsize > fs->desc.bsize || f->cgsize % f->fsize ||
         f->cssize % f->fsize || f->cssize < (uint64_t)f->ncg * 16 ||
@@ -482,13 +648,15 @@ static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb)
     const char *why = ffs_no_maps(fs, sb);
     if (why)
         return why;
+    if (fs->ffs.ufs2)
+        return "writing UFS2 is not supported yet";
     uint32_t harmless = FLAGS_HARMLESS;
     if (fs->desc.repair)
         harmless |= FLAGS_NEEDSFSCK;
-    if ((sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED) && (get32(sb + SB_FLAGS) & ~harmless))
+    if (sb_has_new(&fs->ffs, sb) && (get32(sb + SB_FLAGS) & ~harmless))
         return "it uses a journal, check hashes or another feature that writing "
                "would break";
-    if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
+    if (sb_has_new(&fs->ffs, sb))
         for (int i = 0; i < SB_NSNAP; i++)
             if (get32(sb + SB_SNAPINUM + 4 * i))
                 return "it has snapshots, which writing would break";
@@ -537,15 +705,19 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
     uint32_t bsize = 0;
     filsys_bno_t size = 0;
     const char *why = NULL;
-    if (ffs_decode(sb, fs->desc.bo, &fs->ffs, &bsize, &size, &why))
+    uint32_t at = fs->ffs.sbloc ? fs->ffs.sbloc : sb_places(fs->desc.magic)[0];
+    if (ffs_decode(sb, fs->desc.bo, fs->desc.magic, at, &fs->ffs, &bsize, &size, &why))
         return -EINVAL;
     fs->desc.bsize = bsize;
-    fs->desc.nindir = bsize / 4;
+    fs->desc.nindir = bsize / fs->desc.daddr_wid;
     fs->fsize = size;
     fs->maxino = fs->ffs.ncg * fs->ffs.ipg - 1;
     fs->time = fs->ffs.time;
     fs->fmod = sb[SB_CLEAN] != 1;
-    return ffs_load(fs, sb);
+    int rc = ffs_load(fs, sb);
+    if (rc == 0)
+        ffs_find_journal(fs, sb);
+    return rc;
 }
 
 /* Write the root inode of a volume being made, before its groups exist to
@@ -556,14 +728,22 @@ int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip) {
     int rc = ffs_dinode(fs, ip->ino, di);
     if (rc)
         return rc;
+    const struct diform *d = dif(fs);
     bo->put16(di + DI_MODE, (uint16_t)ip->mode);
     bo->put16(di + DI_NLINK, (uint16_t)ip->nlink);
-    put64(bo, di + DI_SIZE, ip->size);
-    put_time(bo, di, DI_ATIME, DI_ATIMENS, ip->atime);
-    put_time(bo, di, DI_MTIME, DI_MTIMENS, ip->mtime);
-    put_time(bo, di, DI_CTIME, DI_CTIMENS, ip->ctime);
-    bo->put32(di + DI_DB, (uint32_t)ip->addr[0]);
-    bo->put32(di + DI_BLOCKS, fs->ffs.fsize / FFS_SECTOR);
+    put64(bo, di + d->size, ip->size);
+    put_time(fs, di, d->atime, d->atimens, ip->atime);
+    put_time(fs, di, d->mtime, d->mtimens, ip->mtime);
+    put_time(fs, di, d->ctime, d->ctimens, ip->ctime);
+    if (fs->ffs.ufs2) {
+        put64(bo, di + d->db, ip->addr[0]);
+        put64(bo, di + d->blocks, fs->ffs.fsize / FFS_SECTOR);
+        bo->put32(di + DI2_BLKSIZE, fs->desc.bsize);
+        put64(bo, di + DI2_BTIME, ip->ctime);
+    } else {
+        bo->put32(di + d->db, (uint32_t)ip->addr[0]);
+        bo->put32(di + d->blocks, fs->ffs.fsize / FFS_SECTOR);
+    }
     return ffs_dinode_put(fs, ip->ino, di);
 }
 
@@ -582,12 +762,18 @@ static int ffs_open(filsys_edition_t *fs, const char *path, int readonly,
     uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, FFS_SBREAD, 0);
     if (!sb)
         return ffs_fail(fs, -ENOMEM);
-    int rc = ffs_bytes(fs, sb, FFS_SBREAD, FFS_SBOFF);
     uint32_t bsize = 0;
     filsys_bno_t size = 0;
     const char *why = NULL;
-    if (!rc && ffs_decode(sb, fs->desc.bo, &fs->ffs, &bsize, &size, &why))
-        rc = -EINVAL;
+    int rc = -EINVAL;
+    uint32_t at = 0;
+    for (const uint32_t *p = sb_places(fs->desc.magic); *p && rc; p++)
+        if (ffs_bytes(fs, sb, FFS_SBREAD, *p) == 0 &&
+            ffs_decode(sb, fs->desc.bo, fs->desc.magic, *p, &fs->ffs, &bsize,
+                       &size, &why) == 0) {
+            rc = 0;
+            at = *p;
+        }
     if (rc) {
         filsys_free(FILSYS_AL_SCRATCH, sb, FFS_SBREAD);
         return ffs_fail(fs, rc);
@@ -604,6 +790,7 @@ static int ffs_open(filsys_edition_t *fs, const char *path, int readonly,
     if (!bound)
         fs->imgsize = end > rawsize ? end : rawsize;
 
+    fs->ffs.sbloc = at;
     rc = ffs_bind(fs, sb);
     filsys_free(FILSYS_AL_SCRATCH, sb, FFS_SBREAD);
     return rc ? ffs_fail(fs, rc) : 0;
@@ -621,8 +808,7 @@ static int ffs_close(filsys_edition_t *fs) {
 static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
                      int bsize, uint64_t nbytes, filsys_probe_t *res) {
     (void)bsize;
-    if (base + FFS_SBOFF + FFS_SBREAD > nbytes)
-        return 0;
+    uint32_t magic = fmt->desc.magic;
     uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, FFS_SBREAD, 0);
     if (!sb)
         return 0;
@@ -631,16 +817,23 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
     uint32_t bs = 0;
     filsys_bno_t size = 0;
     const char *why = NULL;
-    if (io->read(fmt, sb, FFS_SBREAD, (off_t)(base + FFS_SBOFF)) == 0) {
+    for (const uint32_t *p = sb_places(magic); *p && !found; p++) {
+        if (base + *p + FFS_SBREAD > nbytes ||
+            io->read(fmt, sb, FFS_SBREAD, (off_t)(base + *p)) != 0)
+            continue;
         const byte_order_ops_t *bo =
-            bo_le.get32(sb + SB_MAGIC) == FFS_UFS1_MAGIC ? &bo_le :
-            bo_be.get32(sb + SB_MAGIC) == FFS_UFS1_MAGIC ? &bo_be : NULL;
+            ffs_magic_is(bo_le.get32(sb + SB_MAGIC), magic) ? &bo_le :
+            ffs_magic_is(bo_be.get32(sb + SB_MAGIC), magic) ? &bo_be : NULL;
+        /* A UFS2 superblock found elsewhere than where it says it belongs is
+         * a copy (with 64 KB blocks a group's copy can sit at 65536): look on. */
+        if (bo && magic == FFS_UFS2_MAGIC && get64(bo, sb + SB_SBLOCKLOC) != *p)
+            continue;
         if (bo) {
-            res->class = "UFS1";
+            res->class = magic == FFS_UFS2_MAGIC ? "UFS2" : "UFS1";
             res->byteorder = bo == &bo_le ? "le" : "be";
             res->bitmap = 1;
             res->conf = FILSYS_PROBE_MAGIC;
-            if (ffs_decode(sb, bo, &f, &bs, &size, &why)) {
+            if (ffs_decode(sb, bo, magic, *p, &f, &bs, &size, &why)) {
                 res->why = why;
                 found = 2;
             } else if (base + size * f.fsize > nbytes) {
@@ -650,7 +843,7 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                 /* findfs reckons the end as fsize * blocksize */
                 res->blocksize = f.fsize;
                 res->fsize = size;
-                res->note = f.newfmt ? "4.4BSD form" : "4.2BSD form";
+                res->note = f.ufs2 ? "64-bit addresses" : f.newfmt ? "4.4BSD form" : "4.2BSD form";
                 found = 1;
             }
         }
@@ -709,6 +902,7 @@ static const struct filsys_inode_ops inode_ffs = {
     .trim_tail = ffs_trim_tail,
     .drop_tail = ffs_drop_tail,
     .free_run = ffs_free_run,
+    .mark_extra = ffs_mark_extra,
 };
 
 const struct filsys_ops ffs_ops = {

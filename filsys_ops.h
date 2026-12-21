@@ -338,6 +338,10 @@ struct filsys_inode_ops {
     int (*drop_tail)(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first,
                      filsys_blklist_t *later);
     int (*free_run)(filsys_edition_t *fs, filsys_bno_t bno, uint32_t n);
+    /* Blocks an inode holds outside its address slots (UFS2's attributes):
+     * mark them in the checker.  NULL where there are none. */
+    int (*mark_extra)(filsys_edition_t *fs, const filsys_inode_t *ip,
+                      filsys_chkctx_t *cx);
 };
 
 struct filsys_ops {

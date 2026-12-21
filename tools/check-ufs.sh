@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: ISC
-# Make, read, write, damage, check and repair UFS1 volumes, in both byte
+# Make, read, write, damage, check and repair UFS volumes, in both byte
 # orders and a range of block sizes: mkfs.filsys's own, and those makefs(8),
 # NetBSD's image maker, writes.  Then damaged volumes, which must not crash
 # anything.  MAKEFS=PATH names the program; without one the parts that need it
@@ -28,23 +28,27 @@ echo long >"$t/sub/$(printf 'n%.0s' $(seq 1 255))"
 for i in $(seq 1 200); do : >"$t/sub/file$i"; done
 
 if [ -n "$makefs" ]; then
+for version in 1 2; do
 for endian in le be; do
     for sizes in 4096:512 8192:1024 16384:2048 32768:4096 65536:8192; do
-        what="$endian $sizes"
+        what="ufs$version $endian $sizes"
         img=$work/img
         rm -rf "$img" "$work/out"
         if ! "$makefs" -t ffs -B $endian -s 32m \
-            -o version=1,bsize=${sizes%:*},fsize=${sizes#*:} \
+            -o version=$version,bsize=${sizes%:*},fsize=${sizes#*:} \
             "$img" "$t" >"$work/log" 2>&1; then
             bad "$what: makefs: $(tail -3 "$work/log")"; continue
         fi
-        "$build/findfs.filsys" "$img" | grep -q UFS1 || bad "$what: findfs"
+        "$build/findfs.filsys" "$img" | grep -q UFS$version || bad "$what: findfs"
         # -v is left out: the edition is found by looking
         "$build/extract.filsys" "$img" "$work/out" >"$work/log" 2>&1 ||
             bad "$what: extract: $(tail -3 "$work/log")"
         diff -r --no-dereference "$t" "$work/out" >"$work/log" 2>&1 ||
             bad "$what: $(head -5 "$work/log")"
+        "$build/fsck.filsys" -n "$img" >"$work/log" 2>&1 ||
+            bad "$what: fsck: $(tail -3 "$work/log")"
     done
+done
 done
 
 # the same volume through FUSE: names, types, modes, links, sizes, times
@@ -173,7 +177,13 @@ damage_and_repair() {   # damage_and_repair IMAGE WHAT
     iused=$((cg + $(u32 "$1" $((cg + 92)))))
     free=$((cg + $(u32 "$1" $((cg + 96)))))
     clu=$((cg + $(u32 "$1" $((cg + 108)))))
-    for kind in totals:$((8192 + 192)):16 summary:$cs:16 counts:$((cg + 24)):16 \
+    # the totals are in the 64-bit fields where the superblock keeps them
+    if [ $(($(od -An -tu1 -j $((8192 + 211)) -N1 "$1") & 128)) -ne 0 ]; then
+        tot=$((8192 + 1008)):32
+    else
+        tot=$((8192 + 192)):16
+    fi
+    for kind in totals:$tot summary:$cs:16 counts:$((cg + 24)):16 \
                 runs:$((cg + 52)):32 inodes:$iused:16 free:$free:64 \
                 clusters:$clu:8 header:$((cg + 4)):4 blocks:$((ino + 360)):4; do
         at=${kind#*:}
@@ -187,7 +197,7 @@ damage_and_repair() {   # damage_and_repair IMAGE WHAT
     done
     # all of the maps at once, and the files are still what they were
     cp "$1" "$work/bad"
-    smash $((8192 + 192)) 16; smash $cs 16; smash $iused 16; smash $free 256
+    smash "${tot%:*}" "${tot#*:}"; smash $cs 16; smash $iused 16; smash $free 256
     fsck "$work/bad" -s
     fsck "$work/bad" -f ||
         bad "$2: salvage left: $(head -8 "$work/fsck.log")"

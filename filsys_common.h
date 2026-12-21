@@ -159,7 +159,10 @@ typedef struct filsys_desc {
     uint8_t     long_align;         /* V8 family: how its machine aligned a long */
     uint8_t     interleave;         /* Coherent s_m/s_n interleave */
     uint32_t    magic;              /* superblock magic word (0 = none) */
+    uint32_t    magic2;             /* a second magic word of the same layout (0 = none) */
     int         magic_off;          /* byte offset of magic in the superblock */
+    uint32_t    magic_alt[2];       /* other byte offsets of the magic in the volume (UFS2's
+                                     * superblock may be in one of three places; 0 ends) */
     uint8_t     dyn_bsize;          /* block size comes from s_type (System V) */
     uint8_t     has_dinfo;          /* s_dinfo[4] sits before s_tfree (System III/V) */
     uint8_t     has_state;          /* s_state field present (SysV R4; R2/R3 leave s_fill[12]) */
@@ -187,6 +190,7 @@ typedef struct filsys_desc {
                                      * own to_disk_mode. */
     uint8_t     large_single;       /* single-indirect slots in the large layout */
     uint8_t     large_double;       /* double-indirect slots in the large layout (0/1) */
+    uint32_t    hiddenino;          /* an inode with no name by design (a journal file; 0 = none), set at open */
     uint8_t     badino;             /* bad-block inode (records bad i-list blocks; 0 = none).
                                      * A descriptor whose mkfs reserves a nameless inode must
                                      * set this, or fsck reports it as an unreferenced orphan. */

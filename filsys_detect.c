@@ -60,6 +60,7 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     else if (!strcmp(class, "v8 or v10, bs=4096, bitmap")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; candidates[2] = v9_vax; blocksize = 4096; freemap = FILSYS_FREEMAP_BITMAP; }
     else if (!strcmp(class, "v10, bs=4096, bigmap")) { candidates[0] = FILSYS_V10; blocksize = 4096; freemap = FILSYS_FREEMAP_BIGMAP; }
     else if (!strcmp(class, "UFS1"))        { candidates[0] = FILSYS_UFS1; blocksize = 0; }
+    else if (!strcmp(class, "UFS2"))        { candidates[0] = FILSYS_UFS2; blocksize = 0; }
     else if (!strcmp(class, "PDP-7"))       { candidates[0] = FILSYS_PDP7; blocksize = 0; }
     else {
         if (why)

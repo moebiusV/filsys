@@ -8,6 +8,8 @@
 
 enum {
     FFS_UFS1_MAGIC = 0x011954,
+    FFS_UFS2_MAGIC = 0x19540119,
+    FFS_UFS2EA_MAGIC = 0x19012038,   /* NetBSD's UFS2 with extended attributes: the same layout */
     FFS_MAGIC_OFF  = 8192 + 1372,   /* byte offset of fs_magic in the volume */
     FFS_MAXNAMLEN  = 255,
     FFS_ROOTINO    = 2,
@@ -25,7 +27,8 @@ int ffs_count_dir(filsys_edition_t *fs, uint32_t ino, int d);
 
 /* ffs.c */
 int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino);
-int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint32_t *out);
+int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out);
+int ffs_mark_extra(filsys_edition_t *fs, const filsys_inode_t *ip, filsys_chkctx_t *cx);
 void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep);
 filsys_bno_t ffs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx);
 int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
