@@ -5906,6 +5906,72 @@ static void test_fsck_dangling_entry(void) {
     }
 }
 
+/* Two files naming the same blocks: fsck -r gives the second copies of its
+ * own, and the volume is then clean with both files whole. */
+static void test_fsck_dups(void) {
+    static const int eds[] = { FILSYS_V7, FILSYS_UFS1 };
+    const char *img = "test_matrix_dups.img";
+    static uint8_t data[40000], back[40000];
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (uint8_t)(i * 7 + i / 512);
+    for (size_t k = 0; k < sizeof eds / sizeof eds[0]; k++) {
+        const char *name = filsys_getformat(eds[k]).name;
+        /* a direct block or more and, on UFS, a tail of fragments */
+        size_t len = eds[k] == FILSYS_UFS1 ? 20000 : 3000;
+        char what[96], out[2048];
+        uint32_t a = 0, b = 0;
+        filsys_inode_t ai, bi;
+        filsys_t *fs = NULL;
+        unlink(img);
+        int made = mkfs_image(eds[k], img, 8000, NULL) == 0 &&
+                   filsys_open(&fs, eds[k], img, 0, 0, 0, 0, NULL) == 0;
+        if (made) {
+            made = filsys_create(fs, "/a", 0644, 0, 0, NULL) == 0 &&
+                   filsys_create(fs, "/b", 0644, 0, 0, NULL) == 0 &&
+                   filsys_lookup(fs, "/a", &a, &ai) == 0 &&
+                   filsys_lookup(fs, "/b", &b, &bi) == 0 &&
+                   filsys_write_ino(fs, a, data, len, 0) == (ssize_t)len &&
+                   filsys_write_ino(fs, b, data + 1000, len, 0) == (ssize_t)len;
+            filsys_close(fs);
+        }
+        filsys_edition_t e;
+        memset(&e, 0, sizeof e);
+        e.desc = filsys_getformat(eds[k]);
+        made = made && !filsys_fl_alloc(&e, &e.desc) &&
+               e.desc.ops->open(&e, img, 0, &e.desc, 0) == 0;
+        if (made) {
+            made = e.desc.ops->inode->read_inode(&e, a, &ai) == 0 &&
+                   e.desc.ops->inode->read_inode(&e, b, &bi) == 0;
+            bi.addr[0] = ai.addr[0];
+            bi.addr[1] = ai.addr[1];
+            made = made && e.desc.ops->inode->write_inode(&e, b, &bi) == 0 &&
+                   e.desc.ops->close(&e) == 0;
+            filsys_fl_free(&e);
+        }
+        snprintf(what, sizeof what, "%s: duplicate blocks: made", name);
+        ok(what, made);
+        if (!made)
+            continue;
+        run_fmt(out, sizeof out, "./fsck.filsys -v %s -r %s 2>&1; "
+                "./fsck.filsys -v %s -f -y %s 2>&1; "
+                "./fsck.filsys -v %s -n %s 2>&1; echo rc=$?",
+                name, img, name, img, name, img);
+        snprintf(what, sizeof what, "%s: duplicate blocks: resolved, then clean", name);
+        ok(what, strstr(out, "resolved 2/2") != NULL && strstr(out, "rc=0") != NULL);
+        fs = NULL;
+        int same = filsys_open(&fs, eds[k], img, 1, 0, 0, 0, NULL) == 0 &&
+                   filsys_read_ino(fs, a, back, len, 0) == (ssize_t)len &&
+                   !memcmp(back, data, len) &&
+                   filsys_read_ino(fs, b, back, len, 0) == (ssize_t)len &&
+                   !memcmp(back, data, eds[k] == FILSYS_UFS1 ? len : 1024);
+        snprintf(what, sizeof what, "%s: duplicate blocks: both files read", name);
+        ok(what, same);
+        if (fs)
+            filsys_close(fs);
+        unlink(img);
+    }
+}
+
 /* V9's superblock as V9's own mkfs wrote it on a Sun-3 disk: the 68000's
  * 2-byte alignment of longs.  A round trip through filsys alone cannot catch a
  * wrong layout, so the offsets are pinned here.  In VAX byte order (-o
@@ -6152,6 +6218,7 @@ int main(void) {
     test_short_v8_image();
     test_link_limits();
     test_fsck_dangling_entry();
+    test_fsck_dups();
     test_open_io_detects();
     test_div_32();
 

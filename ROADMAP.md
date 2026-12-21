@@ -75,7 +75,7 @@ The order of work:
    (src/openbsd/test.sh).
 4. `mkfs` and `fsck`.  Done for the 4.4BSD form, and `fsck` for the 4.2BSD
    form, which `mkfs` does not make yet.  Still to do (details tbd):
-   resolving duplicate blocks.
+   resolving duplicates met under indirect blocks, on any edition.
 5. UFS2 and the modern systems' features.  An image with a journal that
    cannot be replayed, or a feature filsys does not know, is not written to;
    check hashes (FreeBSD's crc32c on the superblock, groups and inodes) are

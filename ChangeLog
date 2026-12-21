@@ -1,5 +1,12 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* fsck.filsys.c: accept -r again.
+	* check.c: resolve duplicate blocks and tails on UFS1; say when a
+	duplicate lies under an indirect block and is left.
+	* test_matrix.c: test -r.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* fsck.filsys.c, ffsfs.c, filsys_common.h: -b, to check from a copy of
 	a UFS superblock.  fsck.filsys.1 and tools/check-ufs.sh to match.
 

@@ -794,10 +794,6 @@ void filsys_preen(filsys_edition_t *fs, const uint32_t *ecount, const uint8_t *s
  * fresh block and re-point the second reference, then rebuild the free list. */
 int filsys_resolve_dups(filsys_edition_t *fs)
 {
-    if (fs->desc.ops->block_units) {
-        printf("resolving duplicates is not supported on %s\n", fs->desc.name);
-        return -ENOTSUP;
-    }
     uint32_t maxino = fs->desc.ops->maxino(fs);
     filsys_bno_t dstart = fs->desc.ops->data_start(fs);
     filsys_bno_t dend   = fs->desc.ops->data_end(fs);
@@ -810,9 +806,16 @@ int filsys_resolve_dups(filsys_edition_t *fs)
     if (!cx.bmap)
         return -ENOMEM;
 
-    struct dup { filsys_bno_t blk; uint32_t ino; int idx; };
+    /* `units` of them: the fragments, where a format's blocks have parts */
+    struct dup { filsys_bno_t blk; uint32_t ino, units; int idx; };
     struct dup *dups = NULL;
     size_t ndup = 0, cap = 0;
+
+    /* what the format itself holds is nobody else's */
+    if (fs->desc.ops->claim_meta)
+        fs->desc.ops->claim_meta(fs, &cx);
+    uint32_t full = fs->desc.ops->block_units
+                        ? fs->desc.ops->block_units(fs, NULL, 0) : 1;
 
     for (uint32_t ino = 1; ino <= maxino; ino++) {
         filsys_inode_t ip;
@@ -832,13 +835,17 @@ int filsys_resolve_dups(filsys_edition_t *fs)
                 filsys_mark_tree(fs, &cx, a, level);
                 continue;
             }
-            if (a < dstart || a >= dend) {
+            uint32_t units = fs->desc.ops->block_units
+                ? fs->desc.ops->block_units(fs, &ip, (filsys_bno_t)i) : 1;
+            if (a < dstart || a >= dend || units > dend - a) {
                 printf("block %llu bad; inode=%u\n", a, ino);
                 continue;
             }
             filsys_bno_t off = a - dstart;
-            uint8_t  m = (uint8_t)(1u << (off & 7));
-            if (cx.bmap[off >> 3] & m) {
+            int taken = 0;
+            for (uint32_t u = 0; u < units; u++)
+                taken |= cx.bmap[(off + u) >> 3] >> ((off + u) & 7) & 1;
+            if (taken) {
                 if (ndup == cap) {
                     size_t ncap = cap ? cap * 2 : 16;
                     struct dup *nb = filsys_alloc(FILSYS_AL_SCRATCH, ncap * sizeof(*nb), 0);
@@ -857,18 +864,27 @@ int filsys_resolve_dups(filsys_edition_t *fs)
                 dups[ndup].blk = a;
                 dups[ndup].ino = ino;
                 dups[ndup].idx = i;
+                dups[ndup].units = units;
                 ndup++;
             } else {
-                cx.bmap[off >> 3] |= m;
-                cx.used_blocks++;
+                for (uint32_t u = 0; u < units; u++)
+                    cx.bmap[(off + u) >> 3] |= (uint8_t)(1u << ((off + u) & 7));
+                cx.used_blocks += units;
             }
         }
+        if (fs->desc.ops->inode->mark_extra)
+            (void)fs->desc.ops->inode->mark_extra(fs, &ip, &cx);
     }
+    /* those met while walking indirect blocks, which are left as they are */
+    filsys_bno_t deeper = cx.dup_blocks;
+    if (deeper)
+        printf("%llu duplicate(s) under indirect blocks: not resolved\n", deeper);
 
     if (ndup == 0) {
-        printf("no duplicate blocks\n");
+        if (!deeper)
+            printf("no duplicate blocks\n");
         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
-        return 0;
+        return deeper ? -1 : 0;
     }
 
     printf("%zu duplicate block(s); rebuilding free list\n", ndup);
@@ -900,9 +916,16 @@ int filsys_resolve_dups(filsys_edition_t *fs)
             continue;
         }
         ip.addr[idx] = nb;
+        /* a new block is whole: give back what a tail does not use */
+        uint32_t units = dups[k].units;
+        if (units < full &&
+            fs->desc.ops->inode->free_run(fs, nb + units, full - units))
+            printf("block %llu dup; inode=%u: could not free the rest\n", blk, ino);
         fs->desc.ops->inode->write_inode(fs, ino, &ip);
-        filsys_bno_t off = nb - dstart;
-        cx.bmap[off >> 3] |= (uint8_t)(1u << (off & 7));
+        for (uint32_t u = 0; u < units; u++) {
+            filsys_bno_t off = nb - dstart + u;
+            cx.bmap[off >> 3] |= (uint8_t)(1u << (off & 7));
+        }
         printf("block %llu dup; inode=%u: copied to %llu\n", blk, ino, nb);
         resolved++;
     }
@@ -911,7 +934,7 @@ int filsys_resolve_dups(filsys_edition_t *fs)
     printf("resolved %d/%zu duplicates; finalizing free list\n", resolved, ndup);
     fs->desc.ops->makefree(fs, &cx);
     filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
-    return resolved == (int)ndup ? 0 : -1;
+    return resolved == (int)ndup && !deeper ? 0 : -1;
 }
 
 /* ---- adding bad blocks to a filesystem (fsck -l, -c) ---------------------

@@ -182,6 +182,9 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         case 'f':
             force = 1;
             break;
+        case 'r':
+            resolve = 1;
+            break;
         case 'i':
             ask = 1;
             break;
