@@ -1,5 +1,9 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* packaging/: 4.4.1's checksums.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* Release 4.4.1.  configure.ac, NEWS, the manual pages and packaging/
 	to match.
 
