@@ -76,38 +76,6 @@ static int check_iter_begin(filsys_edition_t *fs, const filsys_inode_t *ip,
     *out = st;
     return 0;
 }
-/* icheck pass 1: mark every block an inode references in cx (bmap: used;
- * owner: the first inode to claim it), set state[] per inode, and count
- * used inodes and errors into rep. */
-static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
-                     filsys_chkctx_t *cxp, filsys_check_t *rep) {
-    const struct filsys_ops *o = fs->desc.ops;
-    filsys_chkctx_t cx = *cxp;
-    for (uint32_t ino = 1; ino <= maxino; ino++) {
-        filsys_inode_t ip;
-        if (o->inode->read_inode(fs, ino, &ip)) {
-            printf("inode %u unreadable\n", ino);
-            rep->errors++;
-            continue;
-        }
-        uint8_t st = o->inode->inode_state(fs, ino, ip.mode);
-        state[ino] = st;
-        if (st == FILSYS_IN_UNALLOC)
-            continue;   /* mode says free */
-        rep->used_inodes++;
-        if (st == FILSYS_IN_UNKNOWN) {
-            printf("inode %u unknown type 0%o\n", ino, ip.mode & 0177777);
-            rep->errors++;
-            continue;   /* unknown type: block addresses are untrusted */
-        }
-        if (st == FILSYS_IN_ICHR || st == FILSYS_IN_IBLK)
-            continue;   /* device inode: addr[0] is a device number, not a block */
-        cx.ino = ino;
-        filsys_mark_blocks(fs, &ip, ino, &cx);
-    }
-    *cxp = cx;
-}
-
 /* A growable vector for the directory pass: grown by alloc-copy-free, as the
  * engine's allocator has no realloc. */
 typedef struct { uint8_t *v; size_t n, cap, w; } gvec_t;
@@ -135,6 +103,120 @@ static void gvec_free(gvec_t *g) {
     g->n = g->cap = 0;
 }
 
+/* An inode the first pass found fault with. */
+typedef struct {
+    uint32_t ino;
+    uint8_t clear;   /* nothing in it can be trusted, else only what is past its end */
+} suspect_t;
+
+/* The first block number the address slot `i` of an FFS inode covers. */
+static filsys_bno_t slot_first(const filsys_edition_t *fs, const filsys_inode_t *ip,
+                               int i) {
+    int level = filsys_slot_level(fs, ip->mode, i);
+    if (level < 0)
+        return (filsys_bno_t)i;
+    filsys_bno_t first = (filsys_bno_t)fs->desc.ndaddr, span = fs->desc.nindir;
+    while (level-- > 0) {
+        first += span;
+        span *= fs->desc.nindir;
+    }
+    return first;
+}
+
+/* Address slots of an FFS file or directory that lie wholly past its size
+ * (fsck_ffs rejects such an inode).  With `drop` they are emptied.  Returns
+ * how many. */
+static int past_end(const filsys_edition_t *fs, filsys_inode_t *ip, int drop) {
+    filsys_bno_t blocks = ip->size ? filsys_div(ip->size - 1, fs->desc.bsize) + 1 : 0;
+    int n = 0;
+    for (int i = 0; i < fs->desc.niaddr; i++) {
+        if (!ip->addr[i] || slot_first(fs, ip, i) < blocks)
+            continue;
+        n++;
+        if (drop)
+            ip->addr[i] = 0;
+    }
+    return n;
+}
+
+static void suspect(gvec_t *s, uint32_t ino, int clear) {
+    suspect_t *e = s ? gvec_push(s) : NULL;
+    if (e) {
+        e->ino = ino;
+        e->clear = (uint8_t)clear;
+    }
+}
+
+/* Clear or trim what the first pass found, as fsck_ffs does.  Returns how many
+ * inodes were changed. */
+static int mend_inodes(filsys_edition_t *fs, const gvec_t *s, int mode) {
+    const struct filsys_ops *o = fs->desc.ops;
+    int changed = 0;
+    for (size_t k = 0; k < s->n; k++) {
+        const suspect_t *e = (const suspect_t *)(s->v + k * s->w);
+        filsys_inode_t ip;
+        if (e->clear) {
+            if (e->ino == fs->desc.rootino ||
+                !filsys_query(mode, "clear inode %u", e->ino))
+                continue;
+            memset(&ip, 0, sizeof ip);
+            ip.ino = e->ino;
+        } else {
+            if (o->inode->read_inode(fs, e->ino, &ip) || !ip.mode ||
+                !past_end(fs, &ip, 1) ||
+                !filsys_query(mode, "drop the blocks past the end of inode %u", e->ino))
+                continue;
+        }
+        if (!o->inode->write_inode(fs, e->ino, &ip))
+            changed++;
+    }
+    return changed;
+}
+
+/* icheck pass 1: mark every block an inode references in cx (bmap: used;
+ * owner: the first inode to claim it), set state[] per inode, and count
+ * used inodes and errors into rep. */
+static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
+                     filsys_chkctx_t *cxp, filsys_check_t *rep, gvec_t *bad) {
+    const struct filsys_ops *o = fs->desc.ops;
+    filsys_chkctx_t cx = *cxp;
+    for (uint32_t ino = 1; ino <= maxino; ino++) {
+        filsys_inode_t ip;
+        if (o->inode->read_inode(fs, ino, &ip)) {
+            printf("inode %u unreadable\n", ino);
+            rep->errors++;
+            continue;
+        }
+        uint8_t st = o->inode->inode_state(fs, ino, ip.mode);
+        state[ino] = st;
+        if (st == FILSYS_IN_UNALLOC)
+            continue;   /* mode says free */
+        rep->used_inodes++;
+        if (st == FILSYS_IN_UNKNOWN) {
+            printf("inode %u unknown type 0%o\n", ino, ip.mode & 0177777);
+            rep->errors++;
+            if (o->block_units)
+                suspect(bad, ino, 1);
+            continue;   /* unknown type: block addresses are untrusted */
+        }
+        if (st == FILSYS_IN_ICHR || st == FILSYS_IN_IBLK)
+            continue;   /* device inode: addr[0] is a device number, not a block */
+        cx.ino = ino;
+        filsys_bno_t were = cx.bad_blocks;
+        filsys_mark_blocks(fs, &ip, ino, &cx);
+        if (!o->block_units)
+            continue;
+        if (cx.bad_blocks != were) {
+            suspect(bad, ino, 1);
+        } else if (past_end(fs, &ip, 0)) {
+            printf("inode %u has blocks past its end\n", ino);
+            rep->errors++;
+            suspect(bad, ino, 0);
+        }
+    }
+    *cxp = cx;
+}
+
 /* A name found naming a free inode, to be removed once the walk of the
  * directories is over. */
 typedef struct {
@@ -152,14 +234,17 @@ static void remove_dangling(filsys_edition_t *fs, const gvec_t *d,
         const dangle_t *e = (const dangle_t *)(d->v + i * d->w);
         filsys_inode_t dir, ip;
         uint32_t found = 0;
-        if (o->inode->read_inode(fs, e->ino, &ip) ||
+        int none = e->ino > o->maxino(fs);
+        ip.mode = 0;
+        if ((!none && o->inode->read_inode(fs, e->ino, &ip)) ||
             o->inode->read_inode(fs, e->dir, &dir) ||
             o->dir->dir_lookup(fs, &dir, e->name, &found) || found != e->ino ||
-            !filsys_query(mode, "remove the name \"%s\" in dir %u of free inode %u",
-                          e->name, e->dir, e->ino) ||
+            !filsys_query(mode, "remove the name \"%s\" in dir %u of %s inode %u",
+                          e->name, e->dir, none ? "impossible" : "free", e->ino) ||
             o->dir->dir_remove(fs, &dir, e->name))
             continue;
-        ecount[e->ino]--;
+        if (!none)
+            ecount[e->ino]--;
         if (ip.mode) {          /* marked free, but not cleared */
             ip.mode = 0;
             ip.nlink = 0;
@@ -167,6 +252,49 @@ static void remove_dangling(filsys_edition_t *fs, const gvec_t *d,
         }
         printf("removed \"%s\" from dir %u\n", e->name, e->dir);
     }
+}
+
+/* FFS keeps "." and ".." on disk, and they must name the directory and the one
+ * that names it; `edges` says which that is.  A directory with no one parent
+ * is left to the other passes.  Repaired where `mode` allows. */
+static void check_dots(filsys_edition_t *fs, uint32_t maxino, const uint8_t *state,
+                       const gvec_t *edges, uint32_t *ecount, filsys_check_t *rep,
+                       int mode) {
+    const struct filsys_ops *o = fs->desc.ops;
+    uint32_t *parent = filsys_alloc(FILSYS_AL_SCRATCH,
+                                    ((size_t)maxino + 1) * sizeof(uint32_t), 1);
+    if (!parent)
+        return;
+    for (size_t i = 0; i < edges->n; i++) {
+        const uint32_t *e = (const uint32_t *)(edges->v + i * edges->w);
+        parent[e[1]] = parent[e[1]] ? UINT32_MAX : e[0];
+    }
+    parent[fs->desc.rootino] = fs->desc.rootino;
+    for (uint32_t ino = 1; ino <= maxino; ino++) {
+        if (state[ino] != FILSYS_IN_IDIR)
+            continue;
+        for (int up = 0; up < 2; up++) {
+            const char *name = up ? ".." : ".";
+            uint32_t want = up ? parent[ino] : ino, have = 0;
+            filsys_inode_t ip;
+            if (!want || want == UINT32_MAX || o->inode->read_inode(fs, ino, &ip))
+                continue;
+            int there = !o->dir->dir_lookup(fs, &ip, name, &have);
+            if (there && have == want)
+                continue;
+            printf("dir %u: \"%s\" names %u, not %u\n", ino, name, have, want);
+            rep->errors++;
+            if (!filsys_query(mode, "correct \"%s\" in dir %u", name, ino) ||
+                (there && o->dir->dir_remove(fs, &ip, name)) ||
+                o->dir->dir_add(fs, &ip, want, name) ||
+                o->inode->write_inode(fs, ino, &ip))
+                continue;
+            if (there && have <= maxino && ecount[have])
+                ecount[have]--;
+            ecount[want]++;
+        }
+    }
+    filsys_free(FILSYS_AL_SCRATCH, parent, ((size_t)maxino + 1) * sizeof(uint32_t));
 }
 
 /* One directory entry name, NUL-padded to the longest any edition stores
@@ -248,8 +376,24 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
     /* 2. icheck pass 1: mark every block referenced by an inode. */
     if (o->claim_meta)
         o->claim_meta(fs, &cx);
-    own_pass(fs, maxino, state, &cx, rep);
+    gvec_t bad = { NULL, 0, 0, sizeof(suspect_t) };
+    own_pass(fs, maxino, state, &cx, rep, &bad);
     rep->errors += cx.errors;
+    /* Clearing a file loses it, so preen leaves that to a person.  What was
+     * found stays counted; the maps are read afresh. */
+    if (!fs->readonly && (mode & (FILSYS_CK_YES | FILSYS_CK_ASK)) &&
+        !(mode & FILSYS_CK_PREEN) && mend_inodes(fs, &bad, mode)) {
+        filsys_check_t again;
+        memset(&again, 0, sizeof again);
+        memset(cx.bmap, 0, (nblk + 7) / 8);
+        memset(cx.owner, 0, (nblk + 1) * sizeof(uint32_t));
+        cx.errors = cx.bad_blocks = cx.dup_blocks = cx.used_blocks = 0;
+        if (o->claim_meta)
+            o->claim_meta(fs, &cx);
+        own_pass(fs, maxino, state, &cx, &again, NULL);
+        rep->used_inodes = again.used_inodes;
+    }
+    gvec_free(&bad);
 
     /* Too many bad blocks leave the accounting untrustworthy (BSD fsck's
      * errflag), so skip the free-list and directory phases rather than report
@@ -359,6 +503,16 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                 continue;
             filsys_iter_state_t *it = NULL;
             names.n = 0;
+            uint64_t where = 0;
+            if (o->dir->dir_salvage &&
+                o->dir->dir_salvage(fs, &ip, 0, &where) == 1) {
+                printf("dir %u: corrupt at byte %llu\n", ino,
+                       (unsigned long long)where);
+                rep->errors++;
+                if (!fs->readonly && !(mode & FILSYS_CK_PREEN) &&
+                    filsys_query(mode, "salvage dir %u", ino))
+                    (void)o->dir->dir_salvage(fs, &ip, 1, &where);
+            }
             if (check_iter_begin(fs, &ip, &it) == 0) {
                 uint32_t dno; const char *name; uint16_t namlen; uint64_t next;
                 int rc;
@@ -384,6 +538,14 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                     if (dno > maxino) {
                         printf("%u bad; %u/%.*s\n", dno, ino, (int)namlen, name);
                         rep->errors++;
+                        dangle_t *e = !dot && namlen < sizeof e->name
+                                          ? gvec_push(&dangling) : NULL;
+                        if (e) {
+                            memset(e, 0, sizeof *e);
+                            e->dir = ino;
+                            e->ino = dno;
+                            memcpy(e->name, name, namlen);
+                        }
                         continue;
                     }
                     if (!filsys_in_allocated(state[dno])) {
@@ -425,8 +587,12 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
             }
         }
         if ((mode & (FILSYS_CK_PREEN | FILSYS_CK_YES | FILSYS_CK_ASK)) &&
-            !fs->readonly && !filerrs)
+            !fs->readonly && !cx.errors)
             remove_dangling(fs, &dangling, ecount, mode);
+        if (o->block_units)
+            check_dots(fs, maxino, state, &edges, ecount, rep,
+                       !fs->readonly && !cx.errors &&
+                           !(mode & FILSYS_CK_PREEN) ? mode : 0);
         /* Reachability (System V fsck's pass 3, "UNREF DIR"): every directory
          * must be found from the root through names other than "." and "..".
          * A directory renamed into its own subtree, for one, keeps all its link
@@ -511,7 +677,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         memset(cx.bmap, 0, mapsize);
         cx.errors = 0;
         o->claim_meta(fs, &cx);
-        own_pass(fs, maxino, state, &cx, &scratch);
+        own_pass(fs, maxino, state, &cx, &scratch, NULL);
         if (!cx.errors)
             o->makefree(fs, &cx);
     }
@@ -1009,7 +1175,7 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
     }
     filsys_check_t scratch;
     memset(&scratch, 0, sizeof scratch);
-    own_pass(fs, maxino, state, &cx, &scratch);
+    own_pass(fs, maxino, state, &cx, &scratch, NULL);
 
     /* the bad-block file's present list */
     filsys_inode_t bip;

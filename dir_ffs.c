@@ -216,9 +216,47 @@ static int ffs_dir_remove(filsys_edition_t *fs, filsys_inode_t *ip, const char *
     return rc;
 }
 
+/* The record before a malformed one is made to reach the end of its chunk; a
+ * chunk whose first record is malformed becomes one free record. */
+static int ffs_dir_salvage(filsys_edition_t *fs, filsys_inode_t *ip, int fix,
+                           uint64_t *at_out) {
+    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, DIRBLK, 0);
+    if (!c)
+        return -ENOMEM;
+    int found = 0, rc = 0;
+    for (uint64_t at = 0; !rc && at + DIRBLK <= ip->size; at += DIRBLK) {
+        rc = chunk_read(fs, ip, c, at);
+        if (rc)
+            break;
+        uint16_t reclen, nlen;
+        size_t prev = DIRBLK;
+        for (size_t rel = 0; rel < DIRBLK; prev = rel, rel += reclen) {
+            if (!record(fs, c, rel, &reclen, &nlen))
+                continue;
+            if (!found)
+                *at_out = at + rel;
+            found = 1;
+            if (fix) {
+                if (prev == DIRBLK) {
+                    memset(c, 0, DIRBLK);
+                    fs->desc.bo->put16(c + 4, DIRBLK);
+                } else {
+                    fs->desc.bo->put16(c + prev + 4, (uint16_t)(DIRBLK - prev));
+                }
+                ssize_t w = filsys_file_write(fs, ip, c, DIRBLK, (off_t)at);
+                rc = w < 0 ? (int)w : 0;
+            }
+            break;
+        }
+    }
+    filsys_free(FILSYS_AL_BLOCK, c, DIRBLK);
+    return rc ? rc : found;
+}
+
 const struct filsys_dir_ops dir_ffs = {
     .dir_iter   = ffs_dir_iter,
     .dir_add    = ffs_dir_add,
     .dir_remove = ffs_dir_remove,
     .dir_lookup = ffs_dir_lookup,
+    .dir_salvage = ffs_dir_salvage,
 };

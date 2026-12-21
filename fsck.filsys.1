@@ -60,6 +60,15 @@ rebuild them, preen as for the other editions, and mark clean a volume they
 leave without errors;
 .B \-s
 rebuilds them only.
+With
+.B \-y
+or
+.B \-i
+an inode of unknown type or with an impossible block number is cleared, and
+the file is lost;
+.B \-p
+leaves it.  Blocks past the end of a file are dropped, a damaged directory
+block is cut at its last good entry, and "." and ".." are corrected.
 .B \-r
 copies the second claim on a block or a tail of fragments, where an inode
 names it directly; one met under an indirect block is reported and left, as

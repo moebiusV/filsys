@@ -301,6 +301,11 @@ struct filsys_dir_ops {
     int (*dir_add)(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t ino, const char *name);
     int (*dir_remove)(filsys_edition_t *fs, filsys_inode_t *ip, const char *name);
     int (*dir_lookup)(filsys_edition_t *fs, filsys_inode_t *ip, const char *name, uint32_t *ino);
+    /* Optional, for directories of variable records (NULL elsewhere): 1 with
+     * *at the byte offset of the first malformed record, 0 if there is none,
+     * or -errno.  With `fix` what follows the last good record of each
+     * damaged chunk is given up. */
+    int (*dir_salvage)(filsys_edition_t *fs, filsys_inode_t *ip, int fix, uint64_t *at);
 };
 
 /* Inode-format sub-vtable: the ops that differ with the on-disk inode layout

@@ -1,3 +1,14 @@
+filsys 4.4.1 (unreleased)
+=========================
+
+- fsck.filsys on UFS1 now finds, and repairs as fsck_ffs does: blocks past
+  the end of a file, a damaged directory block, and a wrong "." or "..".
+  It had called such volumes clean, or left them so after repair.
+- With -y or -i (not -p) it also clears a UFS inode of unknown type or with
+  an impossible block number, as fsck_ffs does; it had only reported them.
+- A directory entry naming an inode that cannot exist is removed, on every
+  edition.
+
 filsys 4.4.0
 ============
 

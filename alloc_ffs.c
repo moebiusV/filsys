@@ -755,6 +755,7 @@ static uint32_t di_blocks(filsys_edition_t *fs, uint32_t cg, const uint8_t *used
         filsys_inode_t ip;
         if (!bit_get(used, i) || ino < FFS_ROOTINO ||
             io->read_inode(fs, ino, &ip) || !ip.mode ||
+            io->inode_state(fs, ino, ip.mode) == FILSYS_IN_UNKNOWN ||
             ffs_sectors(fs, &ip, &want) || io->allocated_blocks(fs, &ip, &have) ||
             want == have)
             continue;

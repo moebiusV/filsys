@@ -475,5 +475,26 @@ done
 
 [ $slow -le 10 ] || bad "$slow of 200 damaged volumes timed out"
 
+# damaged inodes and directories: clean after repair, and where nothing had to
+# be given up, the files as they were
+if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
+    dmg=$work/dmg
+    builddir=$build sh "$(dirname "$0")/judge/damage.sh" "$dmg" >"$work/log" 2>&1 ||
+        bad "damage.sh: $(tail -5 "$work/log")"
+    "$build/extract.filsys" "$dmg/good.img" "$dmg/good" >/dev/null 2>&1 ||
+        bad "damage: extract"
+    for img in "$dmg"/fixed-*.img; do
+        kind=${img##*/fixed-} kind=${kind%.img}
+        "$build/fsck.filsys" -f -n "$img" >"$work/log" 2>&1 ||
+            bad "damaged $kind: not repaired: $(head -6 "$work/log")"
+        case $kind in
+        blocks|dirnlink|dotdot|nlink)
+            "$build/extract.filsys" "$img" "$dmg/$kind" >"$work/log" 2>&1 &&
+                diff -r -x lost+found "$dmg/good" "$dmg/$kind" >"$work/log" 2>&1 ||
+                bad "damaged $kind: files changed: $(head -5 "$work/log")" ;;
+        esac
+    done
+fi
+
 [ $fails -eq 0 ] || { echo "FAIL: $fails check(s)"; exit 1; }
 echo PASS

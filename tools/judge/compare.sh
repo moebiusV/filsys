@@ -24,7 +24,8 @@ for dir in "$@"; do
                 find . -type d | sort | sed 's/^/D /'; }) |
                 grep -v 'lost+found\|\.snap\|sujournal' >"$work/got"
             grep -v 'lost+found\|\.snap\|sujournal' "$dir/$n.manifest" | grep -v '^[0-9a-f]* \./fifo' >"$work/want"
-            diff <(sort "$work/want") <(sort "$work/got") >"$work/log" 2>&1 ||
+            sort "$work/want" -o "$work/want" && sort "$work/got" -o "$work/got" &&
+                diff "$work/want" "$work/got" >"$work/log" 2>&1 ||
                 why="$why contents differ: $(head -3 "$work/log" | tr '\n' ' ');"
         fi
         "$build/fsck.filsys" -n "$img" >"$work/log" 2>&1

@@ -1,5 +1,14 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* check.c: on FFS, clear or trim bad inodes, salvage directories and
+	correct "." and ".."; remove names of impossible inodes.
+	* dir_ffs.c, filsys_ops.h: dir_salvage.
+	* alloc_ffs.c: no block count for an inode of unknown type.
+	* tools/judge/compare.sh: run under any sh.
+	* tools/judge/damage.sh: new.  tools/check-ufs.sh: run it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* packaging/: 4.4.0's checksums.
 
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
