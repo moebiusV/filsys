@@ -80,7 +80,7 @@ mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # FUSE's high-level API runs single-threaded here (main passes -s) because the
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
-mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS)
+mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS) $(SKALIBS_LIBS)
 if HAVE_WINFSP
 # The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
 mount_filsys_DEPENDENCIES = libfilsys.a libwinfsp-delay.a

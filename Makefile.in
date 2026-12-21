@@ -100,7 +100,7 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 @HAVE_FUSE_TRUE@sbin_PROGRAMS = mount.filsys$(EXEEXT)
 @WINDOWS_TRUE@am__append_1 = compat/win/posix.c
 @HAVE_WINFSP_FALSE@mount_filsys_DEPENDENCIES = libfilsys.a \
-@HAVE_WINFSP_FALSE@	$(am__DEPENDENCIES_1)
+@HAVE_WINFSP_FALSE@	$(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
 @WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) $(am__append_2) \
 @WINDOWS_FALSE@	$(am__append_3) $(am__append_4) $(am__EXEEXT_2)
 @WINDOWS_TRUE@TESTS = $(am__append_2) $(am__append_3) $(am__append_4) \
@@ -801,7 +801,7 @@ mount_filsys_CPPFLAGS = $(AM_CPPFLAGS) $(FUSE_CPPFLAGS) $(FUSE_CFLAGS)
 # FUSE's high-level API runs single-threaded here (main passes -s) because the
 # in-core superblock is shared state; a second thread would race on nfree/free[].
 # No -lpthread is needed.
-mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS)
+mount_filsys_LDADD = libfilsys.a $(FUSE_LIBS) $(SKALIBS_LIBS)
 # The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
 @HAVE_WINFSP_TRUE@mount_filsys_DEPENDENCIES = libfilsys.a libwinfsp-delay.a
 @HAVE_WINFSP_TRUE@CLEANFILES = libwinfsp-delay.a winfsp-delay.def

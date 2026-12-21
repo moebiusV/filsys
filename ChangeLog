@@ -1,5 +1,7 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* mount.filsys.c: use skalibs.  -o options passed to FUSE are no longer
+	limited to 512 bytes.
 	* extract.filsys.c: use skalibs.
 	* findfs.filsys.c: use skalibs.  Candidates are no longer limited to
 	256, past which real filesystems were silently not reported.
