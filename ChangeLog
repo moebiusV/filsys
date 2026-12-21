@@ -8,6 +8,25 @@
 	* configure.ac, Makefile.am: require skalibs.
 	* tools/ci-local/Dockerfile: install it.
 
+	* configure.ac, Makefile.am: queue a test only on systems that can
+	run it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
+	* findfs.filsys.c: candidates are no longer limited to 256, past which
+	real filesystems were silently not reported.  Candidates at one place
+	are listed in the order found, on every C library.
+	* test_matrix.c: check it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
+	* packaging/: 4.4.1's checksums.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
+	* Release 4.4.1.  configure.ac, NEWS, the manual pages and packaging/
+	to match.
+
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
 	* check.c: reconnect an orphaned directory that has no "..".

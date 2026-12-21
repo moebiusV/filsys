@@ -1,6 +1,6 @@
 # Maintainer: David Walther <david@clearbrookdistillery.com>
 pkgname=filsys
-pkgver=4.4.0
+pkgver=4.4.1
 pkgrel=1
 pkgdesc="FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images"
 arch=('x86_64')
@@ -11,7 +11,7 @@ optdepends=('prebsd: boot the images on simh')
 makedepends=('pkg-config')
 options=('staticlibs')   # libfilsys.a is the library package's whole point
 source=("https://github.com/moebiusV/filsys/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
-sha256sums=('72ea9a59da45b195ba2d769450bfcbbd81c59296fc59b210ab3edd3c015f8039')
+sha256sums=('09565028f786412663577a7fda7758b07e22c20960de5c90d6a80c2ae34e67d9')
 
 build() {
   cd "$pkgname-$pkgver"

@@ -101,21 +101,20 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 @WINDOWS_TRUE@am__append_1 = compat/win/posix.c
 @HAVE_WINFSP_FALSE@mount_filsys_DEPENDENCIES = libfilsys.a \
 @HAVE_WINFSP_FALSE@	$(am__DEPENDENCIES_1)
-@WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) \
-@WINDOWS_FALSE@	tools/check-kernel-includes.sh \
-@WINDOWS_FALSE@	tools/check-ufs.sh $(am__append_2) \
-@WINDOWS_FALSE@	$(am__EXEEXT_2)
-@WINDOWS_TRUE@TESTS = tools/check-kernel-includes.sh \
-@WINDOWS_TRUE@	tools/check-ufs.sh $(am__append_2) \
+@WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) $(am__append_2) \
+@WINDOWS_FALSE@	$(am__append_3) $(am__append_4) $(am__EXEEXT_2)
+@WINDOWS_TRUE@TESTS = $(am__append_2) $(am__append_3) $(am__append_4) \
 @WINDOWS_TRUE@	$(am__EXEEXT_2)
 @WINDOWS_FALSE@check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) \
 @WINDOWS_FALSE@	$(am__EXEEXT_2)
 @WINDOWS_TRUE@check_PROGRAMS = $(am__EXEEXT_1) $(am__EXEEXT_2)
-@ENABLE_IMAGE_TESTS_TRUE@am__append_2 = test.sh
+@TEST_KERNEL_TRUE@am__append_2 = tools/check-kernel-includes.sh
+@TEST_UFS_TRUE@am__append_3 = tools/check-ufs.sh
+@ENABLE_IMAGE_TESTS_TRUE@am__append_4 = test.sh
 # test.sh's fstat/ftruncate-on-unlinked-open probe.  It exercises the FUSE
 # boundary (the layer where that bug lived) through a live mount, so it is built
 # only with the image tests; test.sh runs it while the copy is mounted.
-@ENABLE_IMAGE_TESTS_TRUE@am__append_3 = test_fuse_unlink_open
+@ENABLE_IMAGE_TESTS_TRUE@am__append_5 = test_fuse_unlink_open
 
 # The external-oracle test (test_oracle) writes a hard-linked directory into a
 # V7 image and validates it with the *historical* icheck/dcheck under simh, via
@@ -123,8 +122,8 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 # rp06-0.disk, prebsd, and the `pdp11` simh binary, so it is a separate opt-in
 # (--enable-oracle-tests); when enabled it *fails* rather than skips on a
 # missing prerequisite, so an explicitly-enabled run cannot pass silently.
-@ENABLE_ORACLE_TESTS_TRUE@am__append_4 = test_oracle
-@ENABLE_ORACLE_TESTS_TRUE@am__append_5 = test_oracle
+@ENABLE_ORACLE_TESTS_TRUE@am__append_6 = test_oracle
+@ENABLE_ORACLE_TESTS_TRUE@am__append_7 = test_oracle
 @ENABLE_FUZZING_TRUE@noinst_PROGRAMS = filsys-fuzz$(EXEEXT)
 subdir = .
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4

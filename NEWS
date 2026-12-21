@@ -1,5 +1,12 @@
-filsys 4.4.1 (unreleased)
-=========================
+filsys 4.4.2
+============
+
+- Fixed: findfs.filsys kept 256 candidates and dropped the rest without
+  saying so, so that on a large or damaged image filesystems could go
+  unreported.
+
+filsys 4.4.1
+============
 
 - fsck.filsys on UFS1 now finds, and repairs as fsck_ffs does: blocks past
   the end of a file, a damaged directory block, and a wrong "." or "..".

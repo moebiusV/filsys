@@ -7,8 +7,8 @@
 class Filsys < Formula
   desc "FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images"
   homepage "https://github.com/moebiusV/filsys"
-  url "https://github.com/moebiusV/filsys/releases/download/v4.4.0/filsys-4.4.0.tar.gz"
-  sha256 "72ea9a59da45b195ba2d769450bfcbbd81c59296fc59b210ab3edd3c015f8039"
+  url "https://github.com/moebiusV/filsys/releases/download/v4.4.1/filsys-4.4.1.tar.gz"
+  sha256 "09565028f786412663577a7fda7758b07e22c20960de5c90d6a80c2ae34e67d9"
   # ISC (see COPYING).
   license "ISC"
 

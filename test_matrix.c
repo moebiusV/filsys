@@ -4814,6 +4814,15 @@ static void real_image_detect_tests(void) {
        strstr(out, "at block 0 ") && strstr(out, "at block 1000 "));
     unlink(a); unlink(b2);
 
+    /* It kept 256 candidates and dropped the rest without a word. */
+    unlink(a); unlink(b2);
+    snprintf(cmd, sizeof cmd,
+             "./mkfs.filsys -v v7 %s 100 >/dev/null 2>&1 && i=0; while [ $i -lt 300 ]; do cat %s; i=$((i+1)); done >%s; "
+             "./findfs.filsys %s 2>&1 | grep -c '^found a '", a, a, b2, b2);
+    tool_out(cmd, out, sizeof out);
+    ok("findfs reports more than 256 filesystems", strtol(out, NULL, 10) == 300);
+    unlink(a); unlink(b2);
+
     /* simh grows a disk file only as far as the guest wrote: a filesystem may
      * run a few blocks past the end of its file.  Those read as zeros; a
      * superblock claiming much more than the file is still refused. */

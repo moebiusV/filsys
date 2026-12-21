@@ -1,3 +1,10 @@
+filsys (4.4.1-1) unstable; urgency=medium
+
+  * New upstream release: fsck finds and repairs damaged UFS1 inodes and
+    directories, and reconnects a directory left by an interrupted rmdir.
+
+ -- David Walther <david@clearbrookdistillery.com>  Mon, 21 Dec 2026 00:00:00 +0000
+
 filsys (4.4.0-1) unstable; urgency=medium
 
   * New upstream release: the Berkeley Fast File System (UFS1 read, write,

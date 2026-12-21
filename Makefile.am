@@ -188,7 +188,12 @@ test_matrix_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 # -- the var via --enable-slow-tests, so `make check` is a fast gate by default.
 AM_TESTS_ENVIRONMENT = $(SLOW_TESTS_ENV) $(FUSE_TEST_ENV)
 
-TESTS += tools/check-kernel-includes.sh tools/check-ufs.sh
+if TEST_KERNEL
+TESTS += tools/check-kernel-includes.sh
+endif
+if TEST_UFS
+TESTS += tools/check-ufs.sh
+endif
 
 if ENABLE_IMAGE_TESTS
 TESTS += test.sh
