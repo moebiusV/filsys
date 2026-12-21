@@ -8,6 +8,9 @@
  * read-write unless -o rdonly (mount -r) asks otherwise.  An update
  * (-o update) changes no file system and needs no edition.
  *
+ * There is no pledge(2) here, as in the base system's mount helpers: no
+ * promise allows mount(2).
+ *
  * SPDX-License-Identifier: ISC */
 #include <sys/types.h>
 #include <sys/mount.h>

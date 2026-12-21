@@ -40,6 +40,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+#include "filsys_sandbox.h"
 #include "filsys.h"
 #include "unixpc.h"
 #include "filsys_ops.h"
@@ -422,6 +423,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     const char *path = argv[optind];
+    /* -k sets the kernel's label, an ioctl no promise of pledge(2) allows */
+    filsys_sandbox(path, kind || desc || active || incore, bootfile, !incore);
     if (incore) {
         if (kind || desc || bootfile || active || (label && nslices)) {
             fprintf(stderr, "%s: -k takes the label found (or -L's), or -s slices; "

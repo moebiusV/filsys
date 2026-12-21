@@ -190,7 +190,8 @@ am__libfilsys_a_SOURCES_DIST = filsys.c filsys_path.c filsys.h \
 	v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c \
 	dir_bsd211.c dir_ffs.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c \
 	alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c \
-	filsys_dev.c unixpc.c unixpc.h unixpc_iv.h compat/win/posix.c
+	filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h \
+	compat/win/posix.c
 am__dirstamp = $(am__leading_dot)dirstamp
 @WINDOWS_TRUE@am__objects_1 = compat/win/libfilsys_a-posix.$(OBJEXT)
 am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
@@ -771,8 +772,8 @@ libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h \
 	check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h \
 	pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c dir_ffs.c ffsfs.c \
 	ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c \
-	filsys_alloc_user.c label.c filsys_dev.c unixpc.c unixpc.h \
-	unixpc_iv.h $(am__append_1)
+	filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h \
+	unixpc.c unixpc.h unixpc_iv.h $(am__append_1)
 EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys

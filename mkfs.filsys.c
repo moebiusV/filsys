@@ -43,6 +43,7 @@
 #include <sys/stat.h>
 #include <stdarg.h>
 
+#include "filsys_sandbox.h"
 #include "filsys.h"
 #include "filsys_ops.h"
 #include "v7fs.h"
@@ -268,6 +269,7 @@ int main(int argc, char **argv)
     struct badblocks_list bad = { NULL, 0, 0 };
     if (badfile && badblocks_list_parse(badfile, &bad))
         return 1;
+    filsys_sandbox(path, 1, bootfile, 1);   /* the bad list is read */
     if (optind + 1 < argc)
         blocks = (uint32_t)number("block count", argv[optind + 1], UINT32_MAX);
 

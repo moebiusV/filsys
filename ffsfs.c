@@ -44,6 +44,7 @@ enum {
     FLAGS_HARMLESS = 0x01 | 0x02 | 0x10 | 0x20 | 0x80 | 0x400,
     FLAGS_NEEDSFSCK = 0x04,     /* fsck may open it; writing clears it */
     SB_MAGIC = FFS_MAGIC_OFF - FFS_SBOFF,
+    FFS_MAXCG = 1 << 20,        /* 16 MB of group summaries */
 };
 
 /* Inode field offsets that are the same in both forms, and 4.2BSD's owners. */
@@ -208,6 +209,7 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
     }
     if (!f->ncg || !f->ipg || !f->fpg || f->fpg % f->frag || f->inopb != *bsize / f->dinosize ||
         f->ipg % f->inopb || f->iblkno >= f->fpg ||
+        f->ipg > *bsize * 8 ||         /* a group's inode map fits a block */
         (uint64_t)f->ncg * f->ipg > 0xffffffffu || !*size ||
         f->csaddr >= *size ||
         *size > (uint64_t)f->ncg * f->fpg ||
@@ -636,6 +638,8 @@ static const char *ffs_no_maps(const filsys_edition_t *fs, const uint8_t *sb) {
     const ffs_state *f = &fs->ffs;
     if (!f->ufs2 && fs->desc.bo->get32(sb + SB_POSTBLFORMAT) != 1)
         return "the 4.2BSD form of cylinder group is not supported yet";
+    if (f->ncg > FFS_MAXCG)
+        return "it has more cylinder groups than are supported";
     if (!f->cgsize || f->cgsize > fs->desc.bsize || f->cgsize % f->fsize ||
         f->cssize % f->fsize || f->cssize < (uint64_t)f->ncg * 16 ||
         f->cssize > (uint64_t)f->ncg * 16 + 65536 ||

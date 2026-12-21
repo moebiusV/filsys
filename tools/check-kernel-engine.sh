@@ -33,6 +33,13 @@ flags="$target -nostdinc -I$sys -I$work -I$sys/arch -D_KERNEL
  -msoft-float -fno-omit-frame-pointer -ffreestanding -fno-pie"
 
 failed=0
+# an object file is named for its source: one of libkern's names would win
+for f in $(grep -v '^#' "$top/MANIFEST.kernel" | grep '\.c$'); do
+    if [ -e "$sys/lib/libkern/$f" ]; then
+        echo "FAIL  $f: sys/lib/libkern has a $f of its own"
+        failed=1
+    fi
+done
 for f in $(grep -v '^#' "$top/MANIFEST.kernel" | grep '\.c$'); do
     if $cc $flags -c "$top/$f" -o "$work/${f%.c}.o" 2>"$work/err"; then
         echo "ok    $f"

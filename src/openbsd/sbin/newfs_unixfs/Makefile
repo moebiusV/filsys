@@ -21,7 +21,7 @@ FILSYS_SRCS=	mkfs.filsys.c \
 		label.c \
 		filsys_dev.c \
 		unixpc.c
-FILSYS_HDRS=	badblocks_list.h hbnf_conf.h unixpc.h unixpc_iv.h
+FILSYS_HDRS=	badblocks_list.h hbnf_conf.h unixpc.h unixpc_iv.h filsys_sandbox.h
 
 ENGINE=	${.CURDIR}/../../sys/unixfs/engine
 ENGINE_SRCS!=	grep '\.c$$' ${ENGINE}/MANIFEST.kernel

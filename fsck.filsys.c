@@ -48,6 +48,7 @@
 
 #include "filsys.h"
 #include "filsys_ops.h"
+#include "filsys_sandbox.h"
 #include "badblocks_list.h"
 #include "v1fs.h"
 #include "v7fs.h"
@@ -219,6 +220,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         return usage(prog);
     }
     path = argv[optind];
+    filsys_sandbox(path, !nochange, badfile, 1);
 
     /* A disk label names the slices (label.c): check a named -S exists, or
      * with none named find the one slice holding a filesystem.  -o means the

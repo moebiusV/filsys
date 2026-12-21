@@ -1,5 +1,14 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_sandbox.h: new; unveil and pledge for fsck, mkfs and
+	disklabel on OpenBSD, once their options name their files.
+	* ffsfs.c: bound the cylinder groups and the inodes in one.
+	* tools/check-kernel-includes.sh: compile against kernel headers, and
+	say skipped where there are none.  check-kernel-engine.sh: refuse a
+	file name that libkern has.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* instrument.c, label.c, unixpc.h: enum and const, not #define.
 	* test_matrix.c, tests/comparison: checked number parsing and bounded
 	copies, no sscanf, atoi, atol, strcpy or sprintf.

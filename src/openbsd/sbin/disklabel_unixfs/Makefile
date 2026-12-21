@@ -19,7 +19,7 @@ FILSYS_SRCS=	disklabel.filsys.c \
 		label.c \
 		filsys_dev.c \
 		unixpc.c
-FILSYS_HDRS=	unixpc.h unixpc_iv.h
+FILSYS_HDRS=	unixpc.h unixpc_iv.h filsys_sandbox.h
 
 ENGINE=	${.CURDIR}/../../sys/unixfs/engine
 ENGINE_SRCS!=	grep '\.c$$' ${ENGINE}/MANIFEST.kernel
