@@ -7,6 +7,8 @@ filsys 4.4.0 (unreleased)
   a check without repair, on volumes FreeBSD 15, NetBSD 11 and OpenBSD 8 made.
 - Fixed: a UFS1 volume of NetBSD's keeps its current totals only in the
   64-bit superblock fields, which are now the ones read.
+- Fixed: on a 32-bit host a write of more than SSIZE_MAX bytes to a UFS1
+  volume was accepted and read past the caller's buffer; it is EFBIG.
 - ufs1 volumes with the 4.4BSD form of cylinder group can be written, with
   fragments, checked and repaired by fsck.filsys, and made by mkfs.filsys
   (-B 4096 to 65536, either byte order); OpenBSD's fsck_ffs accepts the

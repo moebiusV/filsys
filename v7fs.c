@@ -600,6 +600,11 @@ static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const
  * (a kernel stack is small; see docs/openbsd-native-fs/). */
 ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off)
 {
+    /* The count written is returned signed.  A 32-bit host can ask for more
+     * than that holds, and a format with a ceiling above 4 GB (UFS1) would
+     * take it and read on past the caller's buffer. */
+    if (size > (size_t)-1 / 2)
+        return -EFBIG;
     size_t bufsz = filsys_bufsize(fs);
     uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
     if (!blk) {

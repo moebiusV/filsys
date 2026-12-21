@@ -15,6 +15,11 @@
 
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* v7fs.c (filsys_file_write): refuse a count over SSIZE_MAX (test_matrix
+	crashed on m68k, writing SIZE_MAX bytes to a UFS1 volume).
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* ffs_mkfs.c: new; mkfs for UFS1, as newfs -O1 lays it out.
 	* alloc_ffs.c, blocktree.c, filsys_ops.h: a truncate freed a file's
 	fragments before writing the shortened inode, so a crash between left
