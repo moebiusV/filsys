@@ -1,5 +1,5 @@
 Name:           filsys
-Version:        4.4.0
+Version:        4.4.1
 Release:        1%{?dist}
 Summary:        FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images
 
@@ -67,6 +67,9 @@ headers filsys/filsys.h and filsys/filsys_engine.h, and filsys.pc.
 %{_libdir}/pkgconfig/filsys.pc
 
 %changelog
+* Mon Dec 21 2026 David Walther <david@clearbrookdistillery.com> - 4.4.1-1
+- fsck fixes: damaged UFS1 inodes and directories, and interrupted rmdir.
+
 * Mon Dec 21 2026 David Walther <david@clearbrookdistillery.com> - 4.4.0-1
 - UFS1 read and write, UFS2 read; fsck -b and -r; fixes to the kernel drivers.
 
