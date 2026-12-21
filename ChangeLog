@@ -1,5 +1,12 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* findfs.filsys.c: candidates are no longer limited to 256, past which
+	real filesystems were silently not reported.  Candidates at one place
+	are listed in the order found, on every C library.
+	* test_matrix.c: check it.
+
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
 	* packaging/: 4.4.1's checksums.
 
 2026-12-21  David Walther  <david@clearbrookdistillery.com>

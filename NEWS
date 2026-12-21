@@ -1,3 +1,10 @@
+filsys 4.4.2
+============
+
+- Fixed: findfs.filsys kept 256 candidates and dropped the rest without
+  saying so, so that on a large or damaged image filesystems could go
+  unreported.
+
 filsys 4.4.1
 ============
 

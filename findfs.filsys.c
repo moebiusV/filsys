@@ -31,6 +31,7 @@
 #include <config.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <stdint.h>
 #include <fcntl.h>
@@ -114,22 +115,32 @@ struct cand {
     uint64_t end;
     const char *why;
     int      drop;
+    int      seq;          /* the order found in, which settles ties */
 };
 
-enum { MAXCAND = 256 };
-static struct cand cands[MAXCAND];
+static struct cand *cands;
 static int ncand;
+static int ncap;
 
 static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char *note,
                      uint16_t isz, filsys_bno_t fsz, uint32_t segs, int root,
                      int bitmap, int valid, uint64_t end, const char *why) {
-    if (ncand >= MAXCAND)
-        return;
+    if (ncand == ncap) {
+        int n = ncap ? 2 * ncap : 256;
+        struct cand *p = ncap < INT_MAX / 2 ? realloc(cands, (size_t)n * sizeof *p) : NULL;
+        if (!p) {
+            fprintf(stderr, "findfs.filsys: out of memory\n");
+            exit(1);
+        }
+        cands = p;
+        ncap = n;
+    }
     struct cand *c = &cands[ncand++];
     c->blk = blk; c->byte = byte; c->isz = isz; c->fsz = fsz;
     c->segs = segs; c->root = root; c->bitmap = bitmap;
     c->valid = valid; c->end = end; c->why = why;
     c->drop = 0;
+    c->seq = ncand - 1;
     snprintf(c->class_desc, sizeof c->class_desc, "%s", class);
     snprintf(c->ed, sizeof c->ed, "%s", canonical_token(class));
     snprintf(c->note, sizeof c->note, "%s", note ? note : "");
@@ -165,7 +176,8 @@ static int cand_cmp(const void *a, const void *b) {
         return ca->valid ? -1 : 1;
     if (ca->byte != cb->byte)
         return ca->byte < cb->byte ? -1 : 1;
-    return 0;
+    /* qsort() need not keep the order of equals, and the C libraries differ */
+    return ca->seq < cb->seq ? -1 : ca->seq > cb->seq;
 }
 
 static void emit(const char *image, int verbose) {
