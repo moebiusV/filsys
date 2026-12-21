@@ -30,6 +30,9 @@
  */
 #include <config.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <fcntl.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -38,7 +41,6 @@
 
 #include <skalibs/alloc.h>
 #include <skalibs/buffer.h>
-#include <skalibs/djbunix.h>
 #include <skalibs/genalloc.h>
 #include <skalibs/sgetopt.h>
 #include <skalibs/strerr.h>
@@ -146,6 +148,7 @@ struct cand {
     uint64_t end;
     const char *why;
     int      drop;
+    size_t   seq;          /* the order found in, which settles ties */
 };
 
 static genalloc cands_ga = GENALLOC_ZERO;   /* struct cand */
@@ -155,7 +158,8 @@ static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char 
                      int bitmap, int valid, uint64_t end, const char *why) {
     struct cand c = { .blk = blk, .byte = byte, .isz = isz, .fsz = fsz,
                       .segs = segs, .root = root, .bitmap = bitmap,
-                      .valid = valid, .end = end, .why = why };
+                      .valid = valid, .end = end, .why = why,
+                      .seq = genalloc_len(struct cand, &cands_ga) };
     copy(c.class_desc, sizeof c.class_desc, class);
     copy(c.ed, sizeof c.ed, canonical_token(class));
     copy(c.note, sizeof c.note, note ? note : "");
@@ -197,7 +201,8 @@ static int cand_cmp(const void *a, const void *b) {
         return ca->valid ? -1 : 1;
     if (ca->byte != cb->byte)
         return ca->byte < cb->byte ? -1 : 1;
-    return 0;
+    /* qsort() need not keep the order of equals, and the C libraries differ */
+    return ca->seq < cb->seq ? -1 : ca->seq > cb->seq;
 }
 
 static void emit(const char *image, int verbose) {
@@ -268,7 +273,7 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
  * else the exit status. */
 static int findfs_label(const char *image, const char *label, int only, int filter,
                         int verbose) {
-    int fd = open_read(image);
+    int fd = open(image, O_RDONLY);
     if (fd < 0) { strerr_warnsys(image); return 1; }
     filsys_edition_t ed;
     memset(&ed, 0, sizeof ed);
@@ -398,7 +403,7 @@ int main(int argc, char **argv) {
         return lrc;
     }
 
-    int fd = open_read(image);
+    int fd = open(image, O_RDONLY);
     if (fd < 0) { strerr_warnsys(image); return 1; }
     uint64_t sz = 0;
     if (filsys_dev_size(fd, &sz) || sz < BSIZE) { strerr_warn("cannot size image"); return 1; }

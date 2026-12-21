@@ -2,6 +2,8 @@
 
 	* findfs.filsys.c: use skalibs.  Candidates are no longer limited to
 	256, past which real filesystems were silently not reported.
+	Candidates at one place are listed in the order found, on every
+	C library.  Open with open(), for Windows.
 	* configure.ac, Makefile.am: require skalibs.
 	* tools/ci-local/Dockerfile: install it.
 
