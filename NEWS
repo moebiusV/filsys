@@ -9,11 +9,14 @@ filsys 4.4.0 (unreleased)
   64-bit superblock fields, which are now the ones read.
 - Fixed: on a 32-bit host a write of more than SSIZE_MAX bytes to a UFS1
   volume was accepted and read past the caller's buffer; it is EFBIG.
-- ufs1 volumes with the 4.4BSD form of cylinder group can be written, with
-  fragments, checked and repaired by fsck.filsys, and made by mkfs.filsys
-  (-B 4096 to 65536, either byte order); OpenBSD's fsck_ffs accepts the
-  results, from mkfs.filsys and from the OpenBSD kernel driver, which writes
-  them too.  Not yet: the 4.2BSD form (SunOS, 4.3BSD).
+- ufs1 volumes can be written, with fragments, and checked and repaired by
+  fsck.filsys, in both forms of cylinder group; those of the 4.4BSD form can
+  be made by mkfs.filsys (-B 4096 to 65536, either byte order).  OpenBSD's
+  fsck_ffs accepts the results, from mkfs.filsys and from the OpenBSD kernel
+  driver, which writes them too.  The 4.2BSD form (SunOS, 4.3BSD) has not
+  been tried against a system of its own time.
+- Fixed: the Linux driver did not build on Linux 6.19 and later, and several
+  functions used more than 1024 bytes of kernel stack.
 - OpenBSD: fsck_unixfs, newfs_unixfs and disklabel_unixfs use unveil and
   pledge.
 - Fixed: the OpenBSD kernel did not link with the UFS code (its libkern has

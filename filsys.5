@@ -82,9 +82,12 @@ bsd211 widens them to 32 bits and uses variable-length directory entries).
 .BR ffs )
 selects the Berkeley Fast File System, UFS1: the 4.2BSD form (also 4.3BSD and
 SunOS) and the 4.4BSD form, told apart by the superblock, in either byte
-order.  A volume whose cylinder groups are in the 4.4BSD form, as OpenBSD,
-NetBSD and FreeBSD make them, can be written; one with the 4.2BSD form (with
-rotational tables, as SunOS and 4.3BSD make them) is read-only so far.  A
+order.  Both forms of cylinder group can be written and checked: that of
+4.4BSD, as OpenBSD, NetBSD and FreeBSD make it, and that of 4.2BSD, with its
+tables of free blocks by cylinder and rotational position (superblock
+rotational table format \-1), which
+.BR mkfs.filsys (1)
+does not make.  A
 volume that was not unmounted cleanly, or that has a journal, check hashes,
 snapshots or another feature that writing would break, is mounted only
 read-only.  A change to the fragments at a file's end needs one free block,

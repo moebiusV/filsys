@@ -1,3 +1,15 @@
+2026-12-21  David Walther  <david@clearbrookdistillery.com>
+
+	* alloc_ffs.c, ffsfs.c, ffs.h, filsys_common.h: write and check
+	4.2BSD cylinder groups and their rotational tables.
+	* tools/check-ufs.sh: run the write tests on such volumes; do not
+	wait for ever on a server that is slow to mount.
+	* src/linux/unixfs_inode.c: build on Linux 6.19 and later.
+	* v1fs.c, v7fs.c, pdp7fs.c, alloc_freelist.c, filsys.c: keep stack
+	frames under 1024 bytes.
+	* tools/check-kernel-includes.sh: hold the Linux build to that.
+	* filsys.5, fsck.filsys.1, README.md, ROADMAP.md, NEWS: to match.
+
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
 	* ROADMAP.md, tools/judge/gen-images.sh: the judge round's results.

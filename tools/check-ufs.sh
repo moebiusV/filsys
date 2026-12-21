@@ -165,6 +165,36 @@ smash() {  # smash OFFSET COUNT: random bytes into $work/bad
     head -c "$2" /dev/urandom |
         dd of="$work/bad" bs=1 seek="$1" conv=notrunc 2>/dev/null
 }
+put32() {  # put32 IMAGE OFFSET VALUE, in the byte order of $order
+    b0=$(($3 & 255)) b1=$(($3 >> 8 & 255)) b2=$(($3 >> 16 & 255)) b3=$(($3 >> 24 & 255))
+    [ $order = little ] || set -- "$1" "$2" $b3 $b2 $b1 $b0
+    [ $order = big ] || set -- "$1" "$2" $b0 $b1 $b2 $b3
+    printf "$(printf '\\%03o\\%03o\\%03o\\%03o' "$3" "$4" "$5" "$6")" |
+        dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null
+}
+# Turn a new volume into 4.2BSD's form: four cylinders to a group and four
+# tracks to a cylinder, so that the rotational tables have something to say.
+# The group headers are wiped and built again by fsck.
+make42() {  # make42 IMAGE
+    order=little
+    [ "$(u32 "$1" 9564)" = 72020 ] || order=big
+    fsize=$(u32 "$1" 8244) ncg=$(u32 "$1" 8236) fpg=$(u32 "$1" 8380)
+    sblk=$(u32 "$1" 8200) cblk=$(u32 "$1" 8204)
+    spc=$((fpg * (fsize / 512) / 4))
+    g=0
+    while [ $g -lt $ncg ]; do
+        for sb in 8192 $(((g * fpg + sblk) * fsize)); do
+            put32 "$1" $((sb + 132)) $((spc / 4)); put32 "$1" $((sb + 136)) 1
+            put32 "$1" $((sb + 168)) $((spc / 4)); put32 "$1" $((sb + 172)) $spc
+            put32 "$1" $((sb + 176)) $((ncg * 4)); put32 "$1" $((sb + 180)) 4
+            put32 "$1" $((sb + 1356)) 4294967295; put32 "$1" $((sb + 1360)) 8
+            printf '\000' | dd of="$1" bs=1 seek=$((sb + 211)) conv=notrunc 2>/dev/null
+        done
+        dd if=/dev/zero of="$1" bs=$fsize seek=$((g * fpg + cblk)) count=1 \
+            conv=notrunc 2>/dev/null
+        g=$((g + 1))
+    done
+}
 damage_and_repair() {   # damage_and_repair IMAGE WHAT
     fsck "$1" -f ||
         { bad "$2: not clean: $(head -8 "$work/fsck.log")"; return; }
@@ -177,6 +207,11 @@ damage_and_repair() {   # damage_and_repair IMAGE WHAT
     iused=$((cg + $(u32 "$1" $((cg + 92)))))
     free=$((cg + $(u32 "$1" $((cg + 96)))))
     clu=$((cg + $(u32 "$1" $((cg + 108)))))
+    header=$((cg + 4)) tables=
+    if [ "$(u32 "$1" 9548)" = 4294967295 ]; then    # 4.2BSD's fixed places
+        iused=$((cg + 724)) free=$((cg + 984)) clu=$cg header=$((cg + 980))
+        tables=tables:$((cg + 84)):64
+    fi
     # the totals are in the 64-bit fields where the superblock keeps them
     if [ $(($(od -An -tu1 -j $((8192 + 211)) -N1 "$1") & 128)) -ne 0 ]; then
         tot=$((8192 + 1008)):32
@@ -185,7 +220,7 @@ damage_and_repair() {   # damage_and_repair IMAGE WHAT
     fi
     for kind in totals:$tot summary:$cs:16 counts:$((cg + 24)):16 \
                 runs:$((cg + 52)):32 inodes:$iused:16 free:$free:64 \
-                clusters:$clu:8 header:$((cg + 4)):4 blocks:$((ino + 360)):4; do
+                clusters:$clu:8 header:$header:4 blocks:$((ino + 360)):4 $tables; do
         at=${kind#*:}
         [ "${kind%%:*}" != clusters ] || [ "$clu" -gt "$cg" ] || continue
         cp "$1" "$work/bad"
@@ -239,7 +274,8 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
     # VOLUMES="FILE ..." writes to copies of those (BSD newfs's own, say)
     for spec in ${VOLUMES:-$(for e in le be ${makefs:+made-le made-be}; do
         for z in 4096:512 8192:1024 16384:2048 32768:4096 65536:8192; do
-            echo "$e:$z"; done; done)}; do
+            echo "$e:$z"; done; done
+        echo old-le:8192:1024 old-be:16384:2048)}; do
             what="write $spec"
             img=$work/w.img
             rm -rf "$img" "$work/mirror"
@@ -255,8 +291,8 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
                 endian=${spec%%:*} sizes=${spec#*:}
                 name=$endian-${sizes%:*}
                 case $endian in
-                le) a=x86 ;;
-                be) a=sparc ;;
+                le | old-le) a=x86 ;;
+                be | old-be) a=sparc ;;
                 esac
                 case $endian in
                 made-*)
@@ -268,6 +304,11 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
                     "$build/mkfs.filsys" -v ufs1 -a $a -B ${sizes%:*} \
                         "$img" 49152 >"$work/log" 2>&1 ||
                         { bad "$what: mkfs: $(tail -3 "$work/log")"; continue; }
+                    case $endian in
+                    old-*)
+                        make42 "$img"
+                        fsck "$img" -s ;;
+                    esac
                     fsck "$img" -f ||
                         bad "$what: new: $(head -8 "$work/fsck.log")" ;;
                 esac
@@ -391,10 +432,14 @@ while [ $i -lt 200 ]; do
         "$build/mount.filsys" -v ufs1 -f "$work/img" "$work/mnt" >"$work/log" 2>&1 &
         pid=$!
         n=0
-        while ! mountpoint -q "$work/mnt" && kill -0 $pid 2>/dev/null && [ $n -lt 50 ]; do
+        while ! mountpoint -q "$work/mnt" && kill -0 $pid 2>/dev/null && [ $n -lt 200 ]; do
             sleep 0.05; n=$((n + 1))
         done
-        if mountpoint -q "$work/mnt"; then
+        # A server that is neither mounted nor gone would be waited for
+        # forever: a slow one is stopped, and one that mounts is unmounted.
+        if ! mountpoint -q "$work/mnt"; then
+            kill $pid 2>/dev/null
+        else
             (
                 cd "$work/mnt" || exit
                 head -c 70000 "$work/rand" >new
@@ -405,10 +450,13 @@ while [ $i -lt 200 ]; do
                 mv file6 d/y
                 rm -r d
             ) >/dev/null 2>&1
-            fusermount3 -u "$work/mnt" 2>/dev/null || fusermount -u "$work/mnt"
+            fusermount3 -u "$work/mnt" 2>/dev/null || fusermount -u "$work/mnt" ||
+                { bad "damaged volume $i: cannot unmount"; kill $pid; }
         fi
         wait $pid
         rc=$?
+        ! mountpoint -q "$work/mnt" ||
+            { fusermount3 -u -z "$work/mnt"; bad "damaged volume $i: left mounted"; }
         if [ $rc -gt 124 ] || grep -q "Sanitizer\|runtime error" "$work/log"; then
             bad "damaged volume $i written: status $rc: $(head -5 "$work/log")"
             break

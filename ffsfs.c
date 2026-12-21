@@ -43,6 +43,8 @@ enum {
      * soft updates, ACLs, multilabel, updated, trim */
     FLAGS_HARMLESS = 0x01 | 0x02 | 0x10 | 0x20 | 0x80 | 0x400,
     FLAGS_NEEDSFSCK = 0x04,     /* fsck may open it; writing clears it */
+    SB_NSPF = 124, SB_NPSECT = 132, SB_INTERLEAVE = 136, SB_TRACKSKEW = 140,
+    SB_NSECT = 168, SB_SPC = 172, SB_CPG = 180,
     SB_MAGIC = FFS_MAGIC_OFF - FFS_SBOFF,
     FFS_MAXCG = 1 << 20,        /* 16 MB of group summaries */
 };
@@ -197,6 +199,17 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
     f->contigsumsize = get32(sb + SB_CONTIGSUMSIZE);
     if (f->contigsumsize > 16)
         f->contigsumsize = 0;   /* a 4.2 volume has something else there */
+    f->oldcg = !f->ufs2 && get32(sb + SB_POSTBLFORMAT) == 0xffffffffu;
+    if (f->oldcg) {
+        f->contigsumsize = 0;   /* in the midst of its rotation tables */
+        f->nspf = get32(sb + SB_NSPF);
+        f->npsect = get32(sb + SB_NPSECT);
+        f->interleave = get32(sb + SB_INTERLEAVE);
+        f->trackskew = get32(sb + SB_TRACKSKEW);
+        f->nsect = get32(sb + SB_NSECT);
+        f->spc = get32(sb + SB_SPC);
+        f->cpg = get32(sb + SB_CPG);
+    }
     f->newfmt = u2 || get32(sb + SB_INODEFMT) == 2;
     if (f->newfmt)
         f->maxsymlinklen = get32(sb + SB_MAXSYMLINKLEN);
@@ -565,7 +578,7 @@ static int ffs_allocated(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_
  * the later ones. */
 /* Does the superblock keep the fields that came after 4.4BSD's? */
 static int sb_has_new(const ffs_state *f, const uint8_t *sb) {
-    return f->ufs2 || (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED);
+    return f->ufs2 || (!f->oldcg && (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED));
 }
 
 static void ffs_sb_totals(filsys_edition_t *fs) {
@@ -636,8 +649,14 @@ static int ffs_mark_clean(filsys_edition_t *fs) {
 /* Why this volume's groups cannot be read for writing or checking, or NULL. */
 static const char *ffs_no_maps(const filsys_edition_t *fs, const uint8_t *sb) {
     const ffs_state *f = &fs->ffs;
-    if (!f->ufs2 && fs->desc.bo->get32(sb + SB_POSTBLFORMAT) != 1)
-        return "the 4.2BSD form of cylinder group is not supported yet";
+    if (!f->ufs2 && !f->oldcg && fs->desc.bo->get32(sb + SB_POSTBLFORMAT) != 1)
+        return "its form of cylinder group is not known";
+    if (f->oldcg &&
+        (!f->cpg || f->cpg > OCG_MAXCPG || f->ipg > OCG_MAXIPG || !f->nspf ||
+         f->nspf > 128 || !f->spc || !f->nsect ||
+         (uint64_t)(f->fpg - 1) * f->nspf / f->spc >= f->cpg ||
+         OCG_FREE + ((uint64_t)f->fpg + 7) / 8 > f->cgsize))
+        return "its 4.2BSD cylinder groups do not add up";
     if (f->ncg > FFS_MAXCG)
         return "it has more cylinder groups than are supported";
     if (!f->cgsize || f->cgsize > fs->desc.bsize || f->cgsize % f->fsize ||

@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 David Walther */
 /* SPDX-License-Identifier: ISC */
 /* alloc_ffs.c - Fast File System allocation: blocks, fragments and inodes in
- * the 4.4BSD form of cylinder group, with its summaries and cluster maps, and
- * the fragment tail of a small file.
+ * the 4.4BSD and 4.2BSD forms of cylinder group, with their summaries,
+ * cluster maps and rotational tables, and the fragment tail of a small file.
  *
  * Only the last block of a file of no more than the direct blocks may be a
  * run of fragments.  The shared write and truncate code deals in whole blocks,
@@ -25,7 +25,7 @@ enum {
     CG_NCYL = 16, CG_NIBLK = 18, CG_BTOTOFF = 84, CG_BOFF = 88,
     CG_NEXTFREEOFF = 100, CG_FFS2_NIBLK = 116, CG_INITEDIBLK = 120, CG_FFS2_TIME = 136,
     CG_HDR = 168,
-    SB_OLD_CPG = 180, SB_OLD_NRPOS = 1360,
+    SB_OLD_NCYL = 176, SB_OLD_CPG = 180, SB_OLD_NRPOS = 1360,
     CG_MAGIC = 0x090255,
 };
 
@@ -38,6 +38,33 @@ static uint32_t g32(const filsys_edition_t *fs, const uint8_t *p) {
 
 static void add32(const filsys_edition_t *fs, uint8_t *p, int d) {
     fs->desc.bo->put32(p, fs->desc.bo->get32(p) + (uint32_t)d);
+}
+
+/* Where the group's inode map and free map start. */
+static uint32_t inomap_off(const filsys_edition_t *fs, const uint8_t *b) {
+    return fs->ffs.oldcg ? (uint32_t)OCG_IUSED : g32(fs, b + CG_IUSEDOFF);
+}
+
+static uint32_t freemap_off(const filsys_edition_t *fs, const uint8_t *b) {
+    return fs->ffs.oldcg ? (uint32_t)OCG_FREE : g32(fs, b + CG_FREEOFF);
+}
+
+/* One free block more or fewer, at fragment `blk` of a 4.2BSD group, in its
+ * tables by cylinder and rotational position (the superblock was checked to
+ * keep the cylinder in range). */
+static void rot_count(const filsys_edition_t *fs, uint8_t *b, uint32_t blk,
+                      int d) {
+    const ffs_state *f = &fs->ffs;
+    uint64_t s = (uint64_t)blk * f->nspf, in = s % f->spc;
+    uint32_t cyl = (uint32_t)(s / f->spc);
+    uint64_t at = in % f->nsect, per = f->nsect;
+    if (f->interleave && f->npsect >= f->nsect) {   /* 4.3BSD's skews */
+        at = (in / f->nsect * f->trackskew + at * f->interleave) % f->nsect;
+        per = f->npsect;
+    }
+    uint8_t *n = b + OCG_B + (cyl * OCG_NRPOS + at * OCG_NRPOS / per) * 2;
+    add32(fs, b + OCG_BTOT + 4 * cyl, d);
+    fs->desc.bo->put16(n, (uint16_t)(fs->desc.bo->get16(n) + d));
 }
 
 static int bit_get(const uint8_t *map, uint32_t i) {
@@ -66,13 +93,17 @@ static int cg_read(filsys_edition_t *fs, uint32_t cg, uint8_t **out) {
         return -ENOMEM;
     int rc = -EIO;
     if (fs->io->read(fs, b, f->cgsize, (off_t)(fs->base + cg_byte_off(fs, cg))) == 0 &&
-        g32(fs, b + CG_MAGIC_OFF) == CG_MAGIC && g32(fs, b + CG_CGX) == cg) {
+        g32(fs, b + (f->oldcg ? OCG_MAGIC_OFF : CG_MAGIC_OFF)) == CG_MAGIC &&
+        g32(fs, b + CG_CGX) == cg) {
         uint32_t ndblk = g32(fs, b + CG_NDBLK);
-        uint32_t iused = g32(fs, b + CG_IUSEDOFF), free = g32(fs, b + CG_FREEOFF);
+        /* the superblock's check keeps a 4.2BSD group's fixed maps inside */
+        uint32_t iused = inomap_off(fs, b), free = freemap_off(fs, b);
         uint32_t sum = g32(fs, b + CG_CLUSTERSUMOFF);
         uint32_t clu = g32(fs, b + CG_CLUSTEROFF);
         uint32_t ncl = g32(fs, b + CG_NCLUSTERBLKS);
-        if (ndblk <= f->fpg && iused >= CG_HDR &&
+        if (f->oldcg)
+            rc = ndblk <= f->fpg ? 0 : -EIO;
+        else if (ndblk <= f->fpg && iused >= CG_HDR &&
             (uint64_t)iused + (f->ipg + 7) / 8 <= f->cgsize && free >= CG_HDR &&
             (uint64_t)free + (f->fpg + 7) / 8 <= f->cgsize &&
             (!f->contigsumsize ||
@@ -170,7 +201,7 @@ static void cluster_sum(filsys_edition_t *fs, uint8_t *b) {
 static int set_frags(filsys_edition_t *fs, uint32_t cg, uint8_t *b, uint32_t at,
                      uint32_t n, int free) {
     ffs_state *f = &fs->ffs;
-    uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+    uint8_t *map = b + freemap_off(fs, b);
     uint32_t blk = at - at % f->frag;
     for (uint32_t k = at; k < at + n; k++)
         if (bit_get(map, k) == free)
@@ -179,8 +210,10 @@ static int set_frags(filsys_edition_t *fs, uint32_t cg, uint8_t *b, uint32_t at,
     account(fs, cg, b, old, -1);
     for (uint32_t k = at; k < at + n; k++)
         bit_put(map, k, free);
-    uint32_t now = blk_mask(fs, map, blk);
+    uint32_t now = blk_mask(fs, map, blk), all = (1u << f->frag) - 1;
     account(fs, cg, b, now, 1);
+    if (f->oldcg && (old == all) != (now == all))
+        rot_count(fs, b, blk, now == all ? 1 : -1);
     if (f->contigsumsize && blk / f->frag < g32(fs, b + CG_NCLUSTERBLKS)) {
         bit_put(b + g32(fs, b + CG_CLUSTEROFF), blk / f->frag,
                 now == (1u << f->frag) - 1);
@@ -194,7 +227,7 @@ static int set_frags(filsys_edition_t *fs, uint32_t cg, uint8_t *b, uint32_t at,
  * block.  -1 if the group has neither. */
 static long find_frags(filsys_edition_t *fs, const uint8_t *b, uint32_t n) {
     ffs_state *f = &fs->ffs;
-    const uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+    const uint8_t *map = b + freemap_off(fs, b);
     uint32_t ndblk = g32(fs, b + CG_NDBLK), all = (1u << f->frag) - 1;
     uint32_t fit = 0;
     for (uint32_t k = n; k < f->frag && !fit; k++)
@@ -243,7 +276,7 @@ static int alloc_frags(filsys_edition_t *fs, uint32_t n, int packed,
         if (rc)
             return rc;
         long at = find_frags(fs, b, n);
-        if (at < 0 || (packed && blk_mask(fs, b + g32(fs, b + CG_FREEOFF),
+        if (at < 0 || (packed && blk_mask(fs, b + freemap_off(fs, b),
                                           (uint32_t)at - (uint32_t)at % f->frag) ==
                                  (1u << f->frag) - 1)) {
             cg_drop(fs, b);
@@ -461,7 +494,7 @@ static int ffs_ialloc(filsys_edition_t *fs, uint32_t *ino) {
         int rc = cg_read(fs, cg, &b);
         if (rc)
             return rc;
-        uint8_t *map = b + g32(fs, b + CG_IUSEDOFF);
+        uint8_t *map = b + inomap_off(fs, b);
         for (uint32_t i = 0; i < f->ipg; i++) {
             /* inodes 0 and 1 are never handed out, 2 is the root */
             if ((cg == 0 && i <= FFS_ROOTINO) || bit_get(map, i))
@@ -489,7 +522,7 @@ static void ffs_ifree(filsys_edition_t *fs, uint32_t ino) {
     uint8_t *b;
     if (cg_read(fs, cg, &b))
         return;   /* left marked used: fsck finds it */
-    uint8_t *map = b + g32(fs, b + CG_IUSEDOFF);
+    uint8_t *map = b + inomap_off(fs, b);
     if (!bit_get(map, i)) {
         cg_drop(fs, b);
         return;
@@ -593,10 +626,12 @@ static void recount(filsys_edition_t *fs, uint8_t *b, const uint8_t *iused,
                     uint32_t ndir) {
     const ffs_state *f = &fs->ffs;
     const byte_order_ops_t *bo = fs->desc.bo;
-    const uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+    const uint8_t *map = b + freemap_off(fs, b);
     uint32_t ndblk = g32(fs, b + CG_NDBLK), all = (1u << f->frag) - 1;
     uint32_t nbfree = 0, nffree = 0, nifree = 0;
     memset(b + CG_FRSUM, 0, 32);
+    if (f->oldcg)
+        memset(b + OCG_BTOT, 0, OCG_IUSED - OCG_BTOT);
     for (uint32_t i = 0; i < ndblk; i += f->frag) {
         uint32_t m = 0, run = 0;
         for (uint32_t k = 0; k < f->frag && i + k < ndblk; k++)
@@ -605,6 +640,8 @@ static void recount(filsys_edition_t *fs, uint8_t *b, const uint8_t *iused,
             bit_put(b + g32(fs, b + CG_CLUSTEROFF), i / f->frag, m == all);
         if (m == all) {
             nbfree++;
+            if (f->oldcg)
+                rot_count(fs, b, i, 1);
             continue;
         }
         for (uint32_t k = 0; k <= f->frag; k++) {
@@ -619,7 +656,7 @@ static void recount(filsys_edition_t *fs, uint8_t *b, const uint8_t *iused,
     }
     if (f->contigsumsize)
         cluster_sum(fs, b);
-    uint8_t *imap = b + g32(fs, b + CG_IUSEDOFF);
+    uint8_t *imap = b + inomap_off(fs, b);
     for (uint32_t i = 0; i < f->ipg; i++) {
         bit_put(imap, i, bit_get(iused, i));
         nifree += !bit_get(iused, i);
@@ -627,8 +664,8 @@ static void recount(filsys_edition_t *fs, uint8_t *b, const uint8_t *iused,
     /* the old layout's tables of free blocks by cylinder, where a group is one
      * cylinder with one rotational position */
     uint32_t btot = g32(fs, b + CG_BTOTOFF), boff = g32(fs, b + CG_BOFF);
-    if (btot == CG_HDR && boff == CG_HDR + 4 &&
-        g32(fs, b + CG_IUSEDOFF) == CG_HDR + 6) {
+    if (!f->oldcg && btot == CG_HDR && boff == CG_HDR + 4 &&
+        inomap_off(fs, b) == CG_HDR + 6) {
         bo->put32(b + btot, nbfree);
         bo->put16(b + boff, (uint16_t)nbfree);
     }
@@ -678,12 +715,13 @@ static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
     const struct { const char *what; uint32_t at, len; } part[] = {
         { "counts", CG_NDIR, 16 },
         { "fragment run counts", CG_FRSUM, 32 },
-        { "inode map", g32(fs, b + CG_IUSEDOFF), (f->ipg + 7) / 8 },
+        { "inode map", inomap_off(fs, b), (f->ipg + 7) / 8 },
         { "cluster map", f->contigsumsize ? g32(fs, b + CG_CLUSTEROFF) : 0,
           f->contigsumsize ? (g32(fs, b + CG_NCLUSTERBLKS) + 7) / 8 : 0 },
         { "cluster summary",
           f->contigsumsize ? g32(fs, b + CG_CLUSTERSUMOFF) : 0,
           f->contigsumsize ? 4 * (f->contigsumsize + 1) : 0 },
+        { "rotational tables", OCG_BTOT, f->oldcg ? OCG_IUSED - OCG_BTOT : 0 },
     };
     for (size_t i = 0; i < sizeof part / sizeof part[0]; i++)
         if (memcmp(b + part[i].at, c + part[i].at, part[i].len)) {
@@ -723,7 +761,7 @@ void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *re
             rep->errors++;
             continue;
         }
-        const uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+        const uint8_t *map = b + freemap_off(fs, b);
         filsys_bno_t base = (filsys_bno_t)cg * f->fpg;
         for (uint32_t i = 0; i < cg_ndblk(fs, cg); i++) {
             if (!bit_get(map, i))
@@ -769,6 +807,18 @@ int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
     const byte_order_ops_t *bo = fs->desc.bo;
     if (cpg > 4096 || nrpos > 64)
         return -1;
+    /* newfs's rule, which fsck_ffs holds the last group to: ncyl % cpg */
+    uint16_t ncyl = (uint16_t)(cg == f->ncg - 1 && cpg ? f->ncg % cpg : cpg);
+    if (f->oldcg) {
+        bo->put32(b + OCG_MAGIC_OFF, CG_MAGIC);
+        bo->put32(b + CG_CGX, cg);
+        bo->put16(b + CG_NCYL,
+                  cg == f->ncg - 1 ? (uint16_t)(g32(fs, f->sb + SB_OLD_NCYL) % cpg)
+                                   : (uint16_t)cpg);
+        bo->put16(b + CG_NIBLK, (uint16_t)f->ipg);
+        bo->put32(b + CG_NDBLK, cg_ndblk(fs, cg));
+        return 0;
+    }
     uint64_t boff = CG_HDR + 4ull * cpg;
     uint64_t iused = boff + 2ull * cpg * nrpos;
     uint64_t free = iused + (f->ipg + 7) / 8;
@@ -785,10 +835,7 @@ int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
     uint32_t ndblk = cg_ndblk(fs, cg);
     bo->put32(b + CG_MAGIC_OFF, CG_MAGIC);
     bo->put32(b + CG_CGX, cg);
-    /* newfs's rule, which fsck_ffs holds the last group to: ncyl % cpg,
-     * nothing where a group is one cylinder */
-    bo->put16(b + CG_NCYL,
-              (uint16_t)(cg == f->ncg - 1 && cpg ? f->ncg % cpg : cpg));
+    bo->put16(b + CG_NCYL, ncyl);
     bo->put16(b + CG_NIBLK, (uint16_t)f->ipg);
     bo->put32(b + CG_NDBLK, ndblk);
     bo->put32(b + CG_BTOTOFF, CG_HDR);
@@ -835,7 +882,7 @@ filsys_bno_t ffs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
             failed = 1;
             break;
         }
-        uint8_t *map = b + g32(fs, b + CG_FREEOFF);
+        uint8_t *map = b + freemap_off(fs, b);
         filsys_bno_t base = (filsys_bno_t)cg * f->fpg;
         uint32_t ndblk = cg_ndblk(fs, cg);
         for (uint32_t i = 0; i < f->fpg; i++) {

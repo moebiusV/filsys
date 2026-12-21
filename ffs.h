@@ -25,6 +25,14 @@ int ffs_drop_tail(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t first,
 int ffs_free_run(filsys_edition_t *fs, filsys_bno_t bno, uint32_t n);
 int ffs_count_dir(filsys_edition_t *fs, uint32_t ino, int d);
 
+/* 4.2BSD's cylinder group, struct ocg: everything at a fixed place. */
+enum {
+    OCG_BTOT = 84,              /* free blocks in each of 32 cylinders */
+    OCG_B = 212,                /* and at each of 8 rotational positions */
+    OCG_IUSED = 724, OCG_MAGIC_OFF = 980, OCG_FREE = 984,
+    OCG_MAXCPG = 32, OCG_NRPOS = 8, OCG_MAXIPG = 2048,
+};
+
 /* ffsfs.c */
 int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino);
 int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out);
