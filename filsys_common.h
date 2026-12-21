@@ -195,7 +195,7 @@ typedef struct filsys_desc {
                                      * A descriptor whose mkfs reserves a nameless inode must
                                      * set this, or fsck reports it as an unreferenced orphan. */
     filsys_bno_t (*ind_get)(const struct filsys_edition *, const uint8_t *buf, uint32_t i);
-    void     (*ind_put)(const struct filsys_edition *, uint8_t *buf, uint32_t i, uint32_t v);
+    void     (*ind_put)(const struct filsys_edition *, uint8_t *buf, uint32_t i, filsys_bno_t v);
     const struct word_codec *word;  /* PDP-7 word container codec (NULL = byte-addressed) */
     uint32_t    link_max;           /* most links an inode may have (EMLINK past it) */
     uint8_t     nocheck;            /* 1 = filsys cannot check this format yet */

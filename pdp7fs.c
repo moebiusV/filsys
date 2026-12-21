@@ -245,8 +245,9 @@ int p7fs_write_block(p7fs_t *fs, filsys_bno_t bno, const uint8_t *buf) {
 filsys_bno_t p7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i) {
     return fs->desc.word->get(buf, i);
 }
-void p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v) {
-    fs->desc.word->put(buf, i, v);
+void p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, filsys_bno_t v) {
+    /* a block number here is below the volume's size, which fits 18 bits */
+    fs->desc.word->put(buf, i, (uint32_t)v);
 }
 
 /* Data-block codec: 64 words <-> bsize (128) logical bytes, two 7-bit ASCII

@@ -1,5 +1,12 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_common.h, pdp7fs.c, pdp7fs.h, blocktree.c: ind_put takes a
+	whole block number; the cast to 32 bits would have cut a UFS2 one.
+	* ffs.c: a UFS2 volume's old 32-bit totals stop at their limit; a UFS1
+	file with more sectors than 32 bits count is EFBIG.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h, filsys_format.c, filsys_names.c, filsys_detect.c,
 	findfs.filsys.c, fsck.filsys.c: edition ufs2, read-only.
 	* ffs.c: the three places a UFS2 superblock may be; skip a copy that

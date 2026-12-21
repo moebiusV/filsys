@@ -113,7 +113,7 @@ extern const alloc_ops_t pdp7_alloc_ops;
 /* PDP-7's indirect-entry codec (the descriptor's ind_get/ind_put override): an
  * 18-bit word packed in a 4-byte little-endian slot. */
 filsys_bno_t p7_ind_get(const filsys_edition_t *fs, const uint8_t *buf, uint32_t i);
-void     p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, uint32_t v);
+void     p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, filsys_bno_t v);
 
 /* ---- block mapping / directories ---------------------------------------- */
 

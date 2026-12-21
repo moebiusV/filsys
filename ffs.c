@@ -442,6 +442,8 @@ static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inod
         rc = ffs_sectors(fs, ip, &sectors);
         if (rc)
             return rc;
+        if (!u2 && sectors > UINT32_MAX)
+            return -EFBIG;   /* UFS1 counts a file's sectors in 32 bits */
         bo->put16(di + DI_MODE, (uint16_t)ip->mode);
         bo->put16(di + DI_NLINK, (uint16_t)ip->nlink);
         if (fs->ffs.newfmt) {
@@ -574,7 +576,8 @@ static void ffs_sb_totals(filsys_edition_t *fs) {
     for (int i = 0; i < 4 && !old; i++)
         old = bo->get32(f->sb + SB_NDIR + 4 * i) != 0;
     for (int i = 0; i < 4 && old; i++)
-        bo->put32(f->sb + SB_NDIR + 4 * i, (uint32_t)v[i]);
+        bo->put32(f->sb + SB_NDIR + 4 * i,   /* UFS2's copy stops at its limit */
+                  v[i] > UINT32_MAX ? UINT32_MAX : (uint32_t)v[i]);
     if (!f->ufs2)
         bo->put32(f->sb + SB_TIME, now);
     if (sb_has_new(f, f->sb)) {

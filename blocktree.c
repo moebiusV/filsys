@@ -22,7 +22,7 @@ static inline filsys_bno_t ind_get(const filsys_edition_t *fs, const uint8_t *bu
     return fs->desc.ind_get ? fs->desc.ind_get(fs, buf, i) : v7_ind_get(fs, buf, i);
 }
 static inline void ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, filsys_bno_t v) {
-    if (fs->desc.ind_put) fs->desc.ind_put(fs, buf, i, (uint32_t)v);
+    if (fs->desc.ind_put) fs->desc.ind_put(fs, buf, i, v);
     else v7_ind_put(fs, buf, i, v);
 }
 
