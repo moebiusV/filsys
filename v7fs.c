@@ -249,7 +249,7 @@ int v7fs_mark_dirty(filsys_edition_t *fs) {
     return flush_fs(fs);
 }
 
-int v7fs_mark_clean(filsys_edition_t *fs) {
+static int v7fs_mark_clean(filsys_edition_t *fs) {
     if (fs->readonly)
         return 0;
     fs->fmod = 0;

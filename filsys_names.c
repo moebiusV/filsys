@@ -13,6 +13,7 @@
 #include "filsys_sys.h"
 #include "filsys.h"
 #include "byteorder.h"
+#include "v7fs.h"
 
 /* `name` is the canonical "-v" spelling; `aliases` are the alternates the tools
  * have always accepted: the numeric edition numbers, the pre-rename spellings,

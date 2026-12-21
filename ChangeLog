@@ -1,5 +1,10 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_names.c, v7fs.c: no missing prototypes in the kernel build.
+	* src/linux/test.sh: test ufs1.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_common.h, pdp7fs.c, pdp7fs.h, blocktree.c: ind_put takes a
 	whole block number; the cast to 32 bits would have cut a UFS2 one.
 	* ffs.c: a UFS2 volume's old 32-bit totals stop at their limit; a UFS1
