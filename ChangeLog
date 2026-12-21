@@ -12,6 +12,8 @@
 
 	* configure.ac, Makefile.am: queue a test only on systems that can
 	run it.
+	* Makefile.am, test_matrix.c, tools/check-ufs.sh: name every test left
+	out, and why.
 
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 

@@ -2442,7 +2442,7 @@ distcleancheck: distclean
 	       exit 1; } >&2
 check-am: all-am
 	$(MAKE) $(AM_MAKEFLAGS) $(check_PROGRAMS)
-	$(MAKE) $(AM_MAKEFLAGS) check-TESTS
+	$(MAKE) $(AM_MAKEFLAGS) check-TESTS check-local
 check: check-am
 all-am: Makefile $(PROGRAMS) $(LIBRARIES) $(MANS) $(DATA) $(HEADERS) \
 		config.h all-local
@@ -2669,7 +2669,7 @@ uninstall-man: uninstall-man1 uninstall-man5
 .MAKE: all check-am install-am install-strip
 
 .PHONY: CTAGS GTAGS TAGS all all-am all-local am--depfiles am--refresh \
-	check check-TESTS check-am clean clean-binPROGRAMS \
+	check check-TESTS check-am check-local clean clean-binPROGRAMS \
 	clean-checkPROGRAMS clean-cscope clean-generic \
 	clean-libLIBRARIES clean-noinstPROGRAMS clean-sbinPROGRAMS \
 	cscope cscopelist-am ctags ctags-am dist dist-all dist-bzip2 \
@@ -2709,6 +2709,23 @@ dist-hook:
 # to produce false greens after an edit to the library.  Build the test programs
 # with `all` too, so `make && ./test_matrix` tests the code just built.
 all-local: $(check_PROGRAMS)
+
+# Every test left out is named on the console with the reason: those never
+# queued for this system or configuration, those that skipped themselves, and
+# the single cases the queued tests skipped.
+check-local: check-TESTS
+	@echo "--- not tested here ---"
+@WINDOWS_TRUE@	@echo "skip test_matrix: it needs fork(); tools/wine-test.sh and test.ps1 are the Windows tests"
+@TEST_KERNEL_FALSE@	@echo "skip tools/check-kernel-includes.sh: there is no driver of ours for this kernel"
+@TEST_UFS_FALSE@	@echo "skip tools/check-ufs.sh: it needs Linux and GNU tools"
+@ENABLE_IMAGE_TESTS_FALSE@	@echo "skip test.sh: needs ./configure --enable-image-tests, rp06-0.disk and FUSE"
+@ENABLE_ORACLE_TESTS_FALSE@	@echo "skip test_oracle: needs ./configure --enable-oracle-tests and simh"
+	@for t in $(TESTS); do \
+	    b=$$t; test -f $$b.log || b=`echo $$t | sed 's/\.sh$$//'`; \
+	    test -f $$b.log || continue; \
+	    grep -q '^:test-result: SKIP' $$b.trs && echo "skip $$t: `grep -v '^SKIP\|^$$' $$b.log | tail -1`"; \
+	    grep -E '^ *skip' $$b.log | sed 's/^ *//' | sort -u; \
+	done; true
 
 # Convenience target: run the harness for 60 s.  `make fuzz` needs the
 # sanitizer-instrumented library (configure CFLAGS) for full coverage.

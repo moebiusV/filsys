@@ -205,6 +205,33 @@ test_fuse_unlink_open_SOURCES = test_fuse_unlink_open.c
 test_fuse_unlink_open_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 endif
 
+# Every test left out is named on the console with the reason: those never
+# queued for this system or configuration, those that skipped themselves, and
+# the single cases the queued tests skipped.
+check-local: check-TESTS
+	@echo "--- not tested here ---"
+if WINDOWS
+	@echo "skip test_matrix: it needs fork(); tools/wine-test.sh and test.ps1 are the Windows tests"
+endif
+if !TEST_KERNEL
+	@echo "skip tools/check-kernel-includes.sh: there is no driver of ours for this kernel"
+endif
+if !TEST_UFS
+	@echo "skip tools/check-ufs.sh: it needs Linux and GNU tools"
+endif
+if !ENABLE_IMAGE_TESTS
+	@echo "skip test.sh: needs ./configure --enable-image-tests, rp06-0.disk and FUSE"
+endif
+if !ENABLE_ORACLE_TESTS
+	@echo "skip test_oracle: needs ./configure --enable-oracle-tests and simh"
+endif
+	@for t in $(TESTS); do \
+	    b=$$t; test -f $$b.log || b=`echo $$t | sed 's/\.sh$$//'`; \
+	    test -f $$b.log || continue; \
+	    grep -q '^:test-result: SKIP' $$b.trs && echo "skip $$t: `grep -v '^SKIP\|^$$' $$b.log | tail -1`"; \
+	    grep -E '^ *skip' $$b.log | sed 's/^ *//' | sort -u; \
+	done; true
+
 # The external-oracle test (test_oracle) writes a hard-linked directory into a
 # V7 image and validates it with the *historical* icheck/dcheck under simh, via
 # the `prebsd` driver (sibling repo; $PREBSD overrides its path).  It needs

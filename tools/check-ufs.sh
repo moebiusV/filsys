@@ -14,6 +14,7 @@ work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 fails=0
 bad() { echo "FAIL: $*"; fails=$((fails + 1)); }
+skip() { echo "skip $*"; }
 
 t=$work/tree
 mkdir -p "$t/sub"
@@ -27,6 +28,9 @@ ln "$t/f" "$t/sub/hard"
 echo long >"$t/sub/$(printf 'n%.0s' $(seq 1 255))"
 for i in $(seq 1 200); do : >"$t/sub/file$i"; done
 
+if [ -z "$makefs" ]; then
+    skip "UFS1 and UFS2 volumes made by makefs: no makefs (MAKEFS=PATH)"
+fi
 if [ -n "$makefs" ]; then
 for version in 1 2; do
 for endian in le be; do
@@ -222,7 +226,10 @@ damage_and_repair() {   # damage_and_repair IMAGE WHAT
                 runs:$((cg + 52)):32 inodes:$iused:16 free:$free:64 \
                 clusters:$clu:8 header:$header:4 blocks:$((ino + 360)):4 $tables; do
         at=${kind#*:}
-        [ "${kind%%:*}" != clusters ] || [ "$clu" -gt "$cg" ] || continue
+        if [ "${kind%%:*}" = clusters ] && [ "$clu" -le "$cg" ]; then
+            skip "$2: damage to clusters: the volume has no cluster summary"
+            continue
+        fi
         cp "$1" "$work/bad"
         smash "${at%:*}" "${at#*:}"
         fsck "$work/bad" -f && bad "$2: damage to ${kind%%:*} not seen"
@@ -379,6 +386,9 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
             crash "$img" "$what"
     done
     img=$work/img
+else
+    skip "the same volume through FUSE: no mount.filsys, or no /dev/fuse"
+    skip "writing through FUSE: no mount.filsys, or no /dev/fuse"
 fi
 
 # what mkfs refuses, it does not write
@@ -389,6 +399,7 @@ for args in "100" "-B 1000 20000" "-B 131072 20000"; do
 done
 
 [ -n "$makefs" ] || {
+    skip "damaged small volumes: no makefs"
     [ $fails -eq 0 ] || { echo "FAIL: $fails check(s)"; exit 1; }
     echo PASS
     exit 0
