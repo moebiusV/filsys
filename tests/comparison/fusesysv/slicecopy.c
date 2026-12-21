@@ -16,11 +16,24 @@
 #include "filsys_ops.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+/* A command-line number: all digits, in range, or the program stops. */
+static long num(const char *s) {
+    char *end;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno || end == s || *end || v < 0 || v > INT_MAX) {
+        fprintf(stderr, "not a number: %s\n", s);
+        exit(2);
+    }
+    return v;
+}
 
 int main(int argc, char **argv) {
     if (argc < 4) {
@@ -34,7 +47,7 @@ int main(int argc, char **argv) {
     if (ed.fd < 0) { perror(argv[2]); return 1; }
     ed.io = &filsys_io_file;
     const char *why = NULL;
-    int rc = filsys_label_bind(&ed, atoi(argv[3]), &why);
+    int rc = filsys_label_bind(&ed, (int)num(argv[3]), &why);
     if (rc) {
         fprintf(stderr, "bind: %s (%s)\n", why ? why : "?", strerror(-rc));
         return 1;

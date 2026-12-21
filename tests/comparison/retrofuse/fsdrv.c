@@ -13,6 +13,7 @@
  * Build: see build.sh (links the filsys tree's libfilsys.a).
  */
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -206,6 +207,18 @@ static void dump(const char *dir)
 	free(v);
 }
 
+/* A command-line number: all digits, in range, or the program stops. */
+static long num(const char *s) {
+    char *end;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno || end == s || *end || v < 0 || v > INT_MAX) {
+        fprintf(stderr, "not a number: %s\n", s);
+        exit(2);
+    }
+    return v;
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -221,7 +234,7 @@ int main(int argc, char **argv)
 	if (rc) { printf("init = %s\n", ename(rc)); return 1; }
 	filsys_set_io(FS, &hook_io);
 	trace = getenv("FSDRV_TRACE") != NULL;
-	if (argc >= 7) { fmode = atoi(argv[5]); fn = atol(argv[6]); }
+	if (argc >= 7) { fmode = (int)num(argv[5]); fn = num(argv[6]); }
 	nw = nr = hits = 0;
 	for (int i = 0; i < opscript_count(sc); i++)
 		run_op(sc, i);

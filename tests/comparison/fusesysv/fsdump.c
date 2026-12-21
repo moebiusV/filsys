@@ -18,6 +18,7 @@
 #include "filsys_ops.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <openssl/evp.h>
 #include <stdio.h>
@@ -119,15 +120,26 @@ static void dump(uint32_t ino, const char *rel, int depth) {
     if (r < 0)
         printf("%s\tWALKERR:%s\n", rel, strerror(-r));
     for (size_t i = 0; i < n; i++) {
-        char *p = malloc(strlen(rel) + strlen(v[i].name) + 2);
-        if (!strcmp(rel, "."))
-            strcpy(p, v[i].name);
-        else
-            sprintf(p, "%s/%s", rel, v[i].name);
+        size_t len = strlen(rel) + strlen(v[i].name) + 2;
+        char *p = malloc(len);
+        int top = !strcmp(rel, ".");
+        snprintf(p, len, "%s%s%s", top ? "" : rel, top ? "" : "/", v[i].name);
         dump(v[i].ino, p, depth + 1);
         free(p);
     }
     free(v);
+}
+
+/* A command-line number: all digits, in range, or the program stops. */
+static long num(const char *s) {
+    char *end;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno || end == s || *end || v < 0 || v > INT_MAX) {
+        fprintf(stderr, "not a number: %s\n", s);
+        exit(2);
+    }
+    return v;
 }
 
 int main(int argc, char **argv) {
@@ -140,7 +152,7 @@ int main(int argc, char **argv) {
     int fd = open(argv[1], O_RDONLY);
     if (fd < 0) { perror(argv[1]); return 1; }
     if (argc > 2 && strcmp(argv[2], "flat"))
-        slice = atoi(argv[2]);
+        slice = (int)num(argv[2]);
     else if (argc <= 2 && filsys_label_pick(fd, FILSYS_UNIX, &slice, &why)) {
         fprintf(stderr, "label: %s\n", why ? why : "?");
         return 1;

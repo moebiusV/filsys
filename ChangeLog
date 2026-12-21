@@ -1,5 +1,11 @@
 2026-12-20  David Walther  <david@clearbrookdistillery.com>
 
+	* instrument.c, label.c, unixpc.h: enum and const, not #define.
+	* test_matrix.c, tests/comparison: checked number parsing and bounded
+	copies, no sscanf, atoi, atol, strcpy or sprintf.
+
+2026-12-20  David Walther  <david@clearbrookdistillery.com>
+
 	* tools/openbsd-drop.sh: remove copies of engine files from the
 	programs' directories; one left by an older drop was built instead
 	of the engine's, and fsck_unixfs did not know UFS.  Make clean before

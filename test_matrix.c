@@ -72,6 +72,20 @@ static int mkfs_image(int edition, const char *img, int blocks,
     return rc;
 }
 
+/* The decimal number after `key` in `s`, and where it ends. */
+static int count_after(const char *s, const char *key, unsigned long *v,
+                       const char **end) {
+    const char *p = strstr(s, key);
+    if (!p)
+        return 0;
+    p += strlen(key);
+    char *e;
+    errno = 0;
+    *v = strtoul(p, &e, 10);
+    *end = e;
+    return !errno && e != p;
+}
+
 /* Run fsck -f and return whether it reports a clean filesystem (no errors, no
  * missing, no duplicate blocks). */
 static int fsck_is_clean(const char *name, const char *img) {
@@ -145,12 +159,11 @@ static int fsck_free_counts(const char *name, const char *img,
     (void)!fread(out, 1, sizeof out - 1, p);
     pclose(p);
 
-    char *fb = strstr(out, "free blocks=");
-    unsigned long fbv = 0, used = 0, total = 0;
-    if (!fb || sscanf(fb, "free blocks=%lu", &fbv) != 1)
-        return -1;
-    char *ino = strstr(out, "inodes=");
-    if (!ino || sscanf(ino, "inodes=%lu/%lu used", &used, &total) != 2)
+    unsigned long fbv, used, total;
+    const char *end;
+    if (!count_after(out, "free blocks=", &fbv, &end) ||
+        !count_after(out, "inodes=", &used, &end) || *end != '/' ||
+        !count_after(end, "/", &total, &end))
         return -1;
     *fblocks = fbv;
     *finodes = total - used;

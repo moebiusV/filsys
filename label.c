@@ -29,7 +29,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#define SECT 512u
+enum { SECT = 512 };
 
 
 static int lfail(const char **why, const char *msg, int rc) {

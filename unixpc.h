@@ -13,10 +13,12 @@
 
 #include <stdio.h>
 
-#define UNIXPC_MAGIC   0x55515651u
-#define UNIXPC_SECTOR  512
-#define UNIXPC_VHB     1024   /* the home block: logical block 0, sectors 0 and 1 */
-#define UNIXPC_NSLICE  16
+enum {
+    UNIXPC_MAGIC  = 0x55515651,
+    UNIXPC_SECTOR = 512,
+    UNIXPC_VHB    = 1024,   /* the home block: logical block 0, sectors 0 and 1 */
+    UNIXPC_NSLICE = 16,
+};
 
 typedef struct unixpc_vhb {
     uint16_t cyls, heads, psectrk, pseccyl, sectorsz;

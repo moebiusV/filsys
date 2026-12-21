@@ -27,6 +27,7 @@
  * a regular file or the target of a symbolic link, "-" otherwise.
  */
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -256,6 +257,18 @@ static int openimg(const char *img)
 	return rc;
 }
 
+/* A command-line number: all digits, in range, or the program stops. */
+static long num(const char *s) {
+    char *end;
+    errno = 0;
+    long v = strtol(s, &end, 10);
+    if (errno || end == s || *end || v < 0 || v > INT_MAX) {
+        fprintf(stderr, "not a number: %s\n", s);
+        exit(2);
+    }
+    return v;
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -282,13 +295,14 @@ int main(int argc, char **argv)
 		 * front end does for each request (setfscontext); default root. */
 		const char *u = getenv("RF_UID");
 		if (u) {
-			unsigned uid = 0, gid = 0;
-			sscanf(u, "%u:%u", &uid, &gid);
+			char *end;
+			unsigned uid = (unsigned)strtoul(u, &end, 10);
+			unsigned gid = *end == ':' ? (unsigned)strtoul(end + 1, NULL, 10) : 0;
 			F->setreuid(uid, uid);
 			F->setregid(gid, gid);
 		}
 		if (argc >= 6)
-			dsk_fault_arm(atoi(argv[4]), atol(argv[5]));
+			dsk_fault_arm((int)num(argv[4]), num(argv[5]));
 		else
 			dsk_fault_arm(0, 0);
 		for (int i = 0; i < opscript_count(sc); i++)

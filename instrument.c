@@ -18,7 +18,7 @@
 #include <string.h>
 
 /* A block not yet assigned to an inode (just handed out by the allocator). */
-#define INO_ALLOC 0xffffffffu
+static const uint32_t INO_ALLOC = 0xffffffffu;
 
 typedef struct {
     uint32_t ino;    /* 0 free, INO_ALLOC allocated-unassigned, else owner */
