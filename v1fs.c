@@ -28,10 +28,15 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
     if (rc)
         return rc;
 
-    uint8_t sb[V1_BSIZE * 2];
-    if (v1fs_read_block(fs, 0, sb) || v1fs_read_block(fs, 1, sb + V1_BSIZE)) {
+    /* two blocks: from the allocator, a kernel's stack being small */
+    uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, V1_BSIZE * 2, 0);
+    if (!sb) {
         filsys_host_detach(fs);
-        return -EIO;
+        return -ENOMEM;
+    }
+    if (v1fs_read_block(fs, 0, sb) || v1fs_read_block(fs, 1, sb + V1_BSIZE)) {
+        rc = -EIO;
+        goto fail;
     }
 
     fs->bm.freemap_bytes = bo_get16le(sb + 0);
@@ -43,8 +48,8 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
     /* Reject a superblock whose maps spill past blocks 0+1, or a zero map. */
     if (fs->bm.freemap_bytes == 0 ||
         inodemap_off + fs->bm.inodemap_bytes > V1_BSIZE * 2) {
-        filsys_host_detach(fs);
-        return -EINVAL;
+        rc = -EINVAL;
+        goto fail;
     }
 
     fs->fsize = (uint32_t)fs->bm.freemap_bytes * 8;
@@ -56,8 +61,8 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
     if (filsys_dev_size(fs->fd, &imgsize) != 0 ||
         fs->base + (uint64_t)fs->fsize * V1_BSIZE > imgsize ||
         fs->fsize <= v1_data_start(fs->maxino)) {
-        filsys_host_detach(fs);
-        return -EINVAL;
+        rc = -EINVAL;
+        goto fail;
     }
     fs->imgsize = imgsize;
 
@@ -66,11 +71,12 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
     if (!fs->bm.freemap || !fs->bm.inodemap) {
         filsys_free(FILSYS_AL_MOUNT, fs->bm.freemap, fs->bm.freemap_bytes);
         filsys_free(FILSYS_AL_MOUNT, fs->bm.inodemap, fs->bm.inodemap_bytes);
-        filsys_host_detach(fs);
-        return -ENOMEM;
+        rc = -ENOMEM;
+        goto fail;
     }
     memcpy(fs->bm.freemap, sb + freemap_off, fs->bm.freemap_bytes);
     memcpy(fs->bm.inodemap, sb + inodemap_off, fs->bm.inodemap_bytes);
+    filsys_free(FILSYS_AL_SCRATCH, sb, V1_BSIZE * 2);
 
     /* Seed the free-space totals for statfs. */
     for (filsys_bno_t b = v1_data_start(fs->maxino); b < fs->fsize; b++)
@@ -82,6 +88,10 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
             fs->bm.tinode++;
     }
     return 0;
+fail:
+    filsys_free(FILSYS_AL_SCRATCH, sb, V1_BSIZE * 2);
+    filsys_host_detach(fs);
+    return rc;
 }
 
 int v1fs_close(v1fs_t *fs) {
@@ -127,17 +137,23 @@ int v1fs_write_block(v1fs_t *fs, filsys_bno_t bno, const uint8_t *buf) {
 static int super_write(v1fs_t *fs) {
     if (fs->readonly)
         return 0;
-    uint8_t sb[V1_BSIZE * 2];
+    uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, V1_BSIZE * 2, 0);
+    if (!sb)
+        return -ENOMEM;
+    int rc = -EIO;
     if (v1fs_read_block(fs, 0, sb) || v1fs_read_block(fs, 1, sb + V1_BSIZE))
-        return -EIO;
+        goto done;
     uint32_t freemap_off = 2;
     uint32_t inodemap_off = freemap_off + fs->bm.freemap_bytes + 2;
     memcpy(sb + freemap_off, fs->bm.freemap, fs->bm.freemap_bytes);
     memcpy(sb + inodemap_off, fs->bm.inodemap, fs->bm.inodemap_bytes);
     if (v1fs_write_block(fs, 0, sb) || v1fs_write_block(fs, 1, sb + V1_BSIZE))
-        return -EIO;
+        goto done;
     fs->fl_dirty = 0;
-    return 0;
+    rc = 0;
+done:
+    filsys_free(FILSYS_AL_SCRATCH, sb, V1_BSIZE * 2);
+    return rc;
 }
 
 /* ---- inode io ---------------------------------------------------------- */
@@ -362,16 +378,19 @@ static int v1_probe(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
 {
     (void)bsize;
-    uint8_t sb[V1_BSIZE * 2];
-    if (io->read(fmt, sb, sizeof sb, (off_t)base) != 0)
+    /* the maps' two lengths are all that is wanted of blocks 0 and 1 */
+    uint8_t len[2];
+    if (io->read(fmt, len, sizeof len, (off_t)base) != 0)
         return 0;
-    uint16_t freemap_bytes = fmt->desc.bo->get16(sb + 0);
+    uint16_t freemap_bytes = fmt->desc.bo->get16(len);
     if (freemap_bytes == 0)
         return 0;
     uint32_t inodemap_bytes_off = 2 + freemap_bytes;
     if (inodemap_bytes_off + 2 > V1_BSIZE * 2)
         return 0;
-    uint16_t inodemap_bytes = fmt->desc.bo->get16(sb + inodemap_bytes_off);
+    if (io->read(fmt, len, sizeof len, (off_t)(base + inodemap_bytes_off)) != 0)
+        return 0;
+    uint16_t inodemap_bytes = fmt->desc.bo->get16(len);
     uint32_t inodemap_off = inodemap_bytes_off + 2;
     if (inodemap_bytes == 0 || inodemap_off + inodemap_bytes > V1_BSIZE * 2)
         return 0;

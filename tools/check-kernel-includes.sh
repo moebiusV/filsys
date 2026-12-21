@@ -21,7 +21,8 @@ kdir=${LINUX_KBUILD:-/lib/modules/$(uname -r)/build}
 if [ "$(uname -s)" = Linux ] && [ -f "$kdir/Makefile" ]; then
     work=$(mktemp -d) || exit 1
     trap 'rm -rf "$work"' EXIT INT TERM
-    if ! KCFLAGS=-Werror sh "$top/tools/linux-drop.sh" "$work" "$kdir" >"$work/log" 2>&1
+    # 1024 bytes of frame is the limit some distributions build with
+    if ! KCFLAGS="-Werror -Wframe-larger-than=1024" sh "$top/tools/linux-drop.sh" "$work" "$kdir" >"$work/log" 2>&1
     then
         grep -E 'error|warning|undefined' "$work/log" || tail -20 "$work/log"
         echo "the Linux driver does not build against $kdir" >&2

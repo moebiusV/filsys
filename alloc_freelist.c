@@ -578,13 +578,13 @@ void v6_count_free(filsys_edition_t *fs, filsys_bno_t *nblk, uint32_t *nino) {
     copy_cache(cur, V6_NICFREE, fs);
     filsys_bno_t blocks = 0, guard = 0;
     uint16_t (*get16)(const uint8_t *) = fs->desc.bo->get16;
-    while (n > 0) {
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, V6_BSIZE, 0);
+    while (blk && n > 0) {
         filsys_bno_t bno = cur[--n];
         if (bno == 0)
             break;
         blocks++;
         if (n == 0) {
-            uint8_t blk[V6_BSIZE];
             if (v7fs_read_block(fs, bno, blk))
                 break;
             n = get16(blk + 0);
@@ -595,6 +595,8 @@ void v6_count_free(filsys_edition_t *fs, filsys_bno_t *nblk, uint32_t *nino) {
             break;
     }
     *nblk = blocks;
+    if (blk)
+        filsys_free(FILSYS_AL_BLOCK, blk, V6_BSIZE);
 
     uint32_t maxino = v6_maxino(fs->isize), used = 0;
     for (uint32_t ino = 1; ino <= maxino; ino++) {

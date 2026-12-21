@@ -755,16 +755,15 @@ static int p7_probe_read(filsys_edition_t *fmt, const filsys_io_t *io,
     return 0;
 }
 
-static int p7_probe_surface(filsys_edition_t *fmt, const filsys_io_t *io,
+static int p7_probe_blocks(filsys_edition_t *fmt, const filsys_io_t *io,
                             const word_codec_t *wc, uint64_t base,
-                            uint32_t *segs, const char **why) {
-    uint32_t words[P7_WSIZE];
+                            uint32_t *segs, const char **why,
+                           uint32_t *words, uint8_t *seen) {
     if (p7_probe_read(fmt, io, wc, base, 0, words) != 0)
         return 0;
     filsys_bno_t head = words[0];
     if (head == 0)
         return 0;
-    uint8_t seen[P7_NBLOCKS / 8] = {0};
     uint32_t hops = 0, s = 0;
     while (head != 0) {
         if (head < P7_DATASTART || head >= P7_KDATA) { *why = "chain leaves fs"; return 0; }
@@ -799,6 +798,20 @@ static int p7_probe_surface(filsys_edition_t *fmt, const filsys_io_t *io,
         if (d[i] != 0 && (d[i] < P7_DATASTART || d[i] >= P7_KDATA)) { *why = "root block out of range"; return 0; }
     *segs = s;
     return 1;
+}
+
+static int p7_probe_surface(filsys_edition_t *fmt, const filsys_io_t *io,
+                            const word_codec_t *wc, uint64_t base,
+                            uint32_t *segs, const char **why) {
+    /* a block and the chain's marks: too much for a kernel's stack */
+    enum { WORDS = P7_WSIZE * sizeof(uint32_t), LEN = WORDS + P7_NBLOCKS / 8 };
+    uint32_t *words = filsys_alloc(FILSYS_AL_SCRATCH, LEN, 1);
+    if (!words)
+        return 0;
+    int found = p7_probe_blocks(fmt, io, wc, base, segs, why, words,
+                                (uint8_t *)words + WORDS);
+    filsys_free(FILSYS_AL_SCRATCH, words, LEN);
+    return found;
 }
 
 static int p7_probe(filsys_edition_t *fmt, const filsys_io_t *io,

@@ -5,6 +5,7 @@
  * mmap: read copies through the engine.
  *
  * SPDX-License-Identifier: ISC */
+#include <linux/version.h>
 #include <linux/slab.h>
 #include <linux/uio.h>
 
@@ -170,6 +171,16 @@ static const struct inode_operations unixfs_symlink_iops = {
 
 static const struct inode_operations unixfs_file_iops = { };
 
+/* Is this inode one iget_locked() has just made?  6.19 hid the state word. */
+static bool unixfs_inode_is_new(struct inode *inode)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 19, 0)
+	return inode_state_read_once(inode) & I_NEW;
+#else
+	return inode->i_state & I_NEW;
+#endif
+}
+
 struct inode *unixfs_iget(struct super_block *sb, uint32_t ino)
 {
 	struct unixfs_sb *u = unixfs_sb(sb);
@@ -182,7 +193,7 @@ struct inode *unixfs_iget(struct super_block *sb, uint32_t ino)
 	inode = iget_locked(sb, ino);
 	if (!inode)
 		return ERR_PTR(-ENOMEM);
-	if (!(inode->i_state & I_NEW))
+	if (!unixfs_inode_is_new(inode))
 		return inode;
 
 	nofs = unixfs_lock(u);

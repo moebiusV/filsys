@@ -1188,8 +1188,9 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
  * (now ino-keyed) can outlive the directory entry. */
 enum { FS_RENAME_NOREPLACE = 1 };
 
-int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
-                     uint32_t tdir, const char *tname, unsigned int flags, int defer) {
+static int rename_with(filsys_t *fs, uint32_t sdir, const char *sname,
+                       uint32_t tdir, const char *tname, unsigned int flags,
+                       int defer, filsys_inode_t *tip_saved) {
     if (flags & ~FS_RENAME_NOREPLACE) return -EINVAL;   /* EXCHANGE/unknown unsupported */
     /* "." and ".." name a directory's own links, which rename would break */
     if (!strcmp(sname, ".") || !strcmp(sname, "..") ||
@@ -1239,7 +1240,7 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
      * may only replace another directory (and then only an empty one), and a
      * non-directory may only replace a non-directory. */
     uint32_t tino = 0;
-    filsys_inode_t tip_saved;          /* snapshot of the removed target */
+    filsys_inode_t other;              /* ".."'s, and a parent losing a link */
     int had_target = 0;
     int tisdir = 0;                    /* the removed target was a directory */
     uint32_t tup = 0;                  /* the parent its ".." counted, if it is freed */
@@ -1257,7 +1258,7 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
             if (e < 0) return e;
             if (!e) return -ENOTEMPTY;
         }
-        tip_saved = tip;
+        *tip_saved = tip;
         had_target = 1;
         /* ---- validation/mutation line: no persistent write above ---- */
         /* Drop the target's name now, but defer freeing its blocks and inode
@@ -1306,7 +1307,7 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
             /* rollback: re-add the removed target's name and inode (B/C at
              * worst; unchecked, per the policy above). */
             dir_add(fs, &tdirip, tino, tname);
-            write_inode(fs, tino, &tip_saved);
+            write_inode(fs, tino, tip_saved);
         }
         return rc;
     }
@@ -1317,7 +1318,7 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
         if (had_target) {
             /* rollback: restore the removed target's name and inode (B/C). */
             dir_add(fs, &tdirip, tino, tname);
-            write_inode(fs, tino, &tip_saved);
+            write_inode(fs, tino, tip_saved);
         }
         return rc;
     }
@@ -1341,18 +1342,16 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
             rc = write_inode(fs, tdir, &tdirip);
             if (rc) return rc;
         }
-        filsys_inode_t cip;
-        if (move_dotdot && read_inode(fs, sino, &cip) == 0) {
-            rc = dir_remove(fs, &cip, "..");
+        if (move_dotdot && read_inode(fs, sino, &other) == 0) {
+            rc = dir_remove(fs, &other, "..");
             if (rc) return rc;
-            rc = dir_add(fs, &cip, tdir, "..");
+            rc = dir_add(fs, &other, tdir, "..");
             if (rc) return rc;
         }
         if (move_dotdot) {
-            filsys_inode_t fddir;
-            if (read_inode(fs, sdir, &fddir) == 0) {
-                if (fddir.nlink > 1) fddir.nlink--;
-                rc = write_inode(fs, sdir, &fddir);
+            if (read_inode(fs, sdir, &other) == 0) {
+                if (other.nlink > 1) other.nlink--;
+                rc = write_inode(fs, sdir, &other);
                 if (rc) return rc;
             }
         }
@@ -1374,20 +1373,31 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
         } else {
             /* commit: tear the orphaned target down.  On failure it stays an
              * orphan -- a recoverable leak (B), not aliasing. */
-            (void)inode_destroy(fs, tino, &tip_saved);
+            (void)inode_destroy(fs, tino, tip_saved);
         }
     }
     /* A freed directory's ".." counted its parent (tdir, unless it was linked
      * from elsewhere); with the directory gone (or orphaned, deferred) that
      * parent loses the reference.  Lowered last, so that a crash before it
      * leaves the count one high, never short. */
-    filsys_inode_t uip;
-    if (tup && read_inode(fs, tup, &uip) == 0 && uip.nlink > 1) {
-        uip.nlink--;
-        rc = write_inode(fs, tup, &uip);
+    if (tup && read_inode(fs, tup, &other) == 0 && other.nlink > 1) {
+        other.nlink--;
+        rc = write_inode(fs, tup, &other);
         if (rc) return rc;
     }
     return 0;
+}
+
+int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
+                      uint32_t tdir, const char *tname, unsigned int flags, int defer) {
+    /* the replaced target as it was: with the others, too much for a
+     * kernel's stack */
+    filsys_inode_t *saved = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *saved, 1);
+    if (!saved)
+        return -ENOMEM;
+    int rc = rename_with(fs, sdir, sname, tdir, tname, flags, defer, saved);
+    filsys_free(FILSYS_AL_SCRATCH, saved, sizeof *saved);
+    return rc;
 }
 
 /* Shared truncate body: shrink or extend inode `ino` (whose decoded state is

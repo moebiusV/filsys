@@ -1017,21 +1017,24 @@ static int probe_bsd211_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
         return 0;
     const uint8_t *d = ib + 64;
     filsys_bno_t rootblk = bo_get32me(d + 12);
-    uint8_t rb[1024];
-    if (io->read(fmt, rb, sizeof rb, (off_t)(base + (uint64_t)rootblk * bsize)) != 0)
-        return 0;
-
+    /* an entry at a time: a directory block is too big for a kernel stack */
+    enum { DIRLEN = 1024, HEAD = 8 };
+    uint64_t dir = base + (uint64_t)rootblk * bsize;
     uint32_t off = 0;
     int dot = 0, dotdot = 0;
-    while (off + 6 <= sizeof rb) {
-        uint16_t reclen = bo_get16me(rb + off + 2);
-        uint16_t namlen = bo_get16me(rb + off + 4);
-        if (reclen < 6 || reclen % 4 != 0 || off + reclen > sizeof rb ||
+    while (off + 6 <= DIRLEN) {
+        uint8_t e[HEAD] = { 0 };
+        if (io->read(fmt, e, DIRLEN - off < HEAD ? DIRLEN - off : HEAD,
+                     (off_t)(dir + off)) != 0)
+            return 0;
+        uint16_t reclen = bo_get16me(e + 2);
+        uint16_t namlen = bo_get16me(e + 4);
+        if (reclen < 6 || reclen % 4 != 0 || off + reclen > DIRLEN ||
             namlen < 1 || namlen > 63)
             return 0;
-        if (namlen == 1 && rb[off + 6] == '.')
+        if (namlen == 1 && e[6] == '.')
             dot = 1;
-        else if (namlen == 2 && rb[off + 6] == '.' && rb[off + 7] == '.')
+        else if (namlen == 2 && e[6] == '.' && e[7] == '.')
             dotdot = 1;
         off += reclen;
         if (dot && dotdot)
