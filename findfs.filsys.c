@@ -167,12 +167,15 @@ static int inode_block(const uint8_t *b) {
 
 /* ---- candidate collection + reporting -------------------------------------- */
 
+static int show_tells;        /* -V: print the tells that named a UFS volume's system */
+
 struct cand {
     uint64_t blk;
     uint64_t byte;
     char     class_desc[48];
     char     ed[16];
     char     note[48];
+    char     marks[352];
     uint16_t isz;
     filsys_bno_t fsz;
     uint32_t segs;
@@ -188,7 +191,7 @@ struct cand {
 static genalloc cands_ga = GENALLOC_ZERO;   /* struct cand */
 
 static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char *note,
-                     uint16_t isz, filsys_bno_t fsz, uint32_t segs, int root,
+                     const char *marks, uint16_t isz, filsys_bno_t fsz, uint32_t segs, int root,
                      int bitmap, int valid, uint64_t end, const char *why) {
     struct cand c = { .blk = blk, .byte = byte, .isz = isz, .fsz = fsz,
                       .segs = segs, .root = root, .bitmap = bitmap,
@@ -197,6 +200,7 @@ static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char 
     snprintf(c.class_desc, sizeof c.class_desc, "%s", class);
     snprintf(c.ed, sizeof c.ed, "%s", canonical_token(class));
     snprintf(c.note, sizeof c.note, "%s", note ? note : "");
+    snprintf(c.marks, sizeof c.marks, "%s", marks ? marks : "");
     if (!genalloc_append(struct cand, &cands_ga, &c)) {
         fprintf(stderr, "findfs.filsys: out of memory\n");
         exit(1);
@@ -216,6 +220,8 @@ static void print_cand(const char *image, const struct cand *c) {
     if (c->root)
         printf(", root inode ok");
     printf("\n");
+    if (show_tells && c->marks[0])
+        printf("  tells: %s\n", c->marks);
     printf("  mount.filsys -v %s -o offset=%llu %s /mnt\n",
            c->ed, (unsigned long long)c->byte, image);
 }
@@ -347,6 +353,8 @@ static int findfs_label(const char *image, const char *label, int only, int filt
             printf(" (%s)", det.byteorder);
         if (det.note && det.note[0])
             printf(" [%s]", det.note);
+        if (verbose && det.marks[0])
+            printf("\n  tells: %s", det.marks);
         printf("\n  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
                label ? ",label=" : "", label ? label : "", image);
         found++;
@@ -401,7 +409,7 @@ int main(int argc, char **argv) {
             break;
         }
         case 'i': backtrace = 1; break;
-        case 'V': verbose = 1; break;
+        case 'V': verbose = 1; show_tells = 1; break;
         case 'L': label = l.arg; break;
         case 'S': {
             char *end = NULL;
@@ -478,7 +486,7 @@ int main(int argc, char **argv) {
                     int r = probe_one(f, fd, base, bsize, sz, &res);
                     if (r == 1 && matches(edition_filter, res.class)) {
                         uint64_t de = base + (uint64_t)res.fsize * res.blocksize;
-                        add_cand(base512, base, res.class, res.note, res.isize, res.fsize, res.segs,
+                        add_cand(base512, base, res.class, res.note, res.marks, res.isize, res.fsize, res.segs,
                                  strcmp(res.class, "v4, v5, v6 or usgpg3") != 0,
                                  res.bitmap, 1, de, NULL);
                         if (de > skip_end)
@@ -487,7 +495,7 @@ int main(int argc, char **argv) {
                             strong_hit = 1;
                         found++;
                     } else if (r == 2 && matches(edition_filter, res.class)) {
-                        add_cand(base512, base, res.class, res.note, res.isize, res.fsize, 0,
+                        add_cand(base512, base, res.class, res.note, res.marks, res.isize, res.fsize, 0,
                                  0, res.bitmap, 0, 0, res.why);
                         found++;
                     }

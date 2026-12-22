@@ -905,6 +905,7 @@ void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *re
         rep->errors++;
     }
     filsys_free(FILSYS_AL_SCRATCH, iused, (f->ipg + 7) / 8);
+    ffs_check_marks(fs);
 }
 
 /* A new header and empty maps for group `cg` in `b` (cgsize zeroed bytes),

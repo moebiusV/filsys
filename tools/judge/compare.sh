@@ -15,6 +15,19 @@ for dir in "$@"; do
         why=
         class=$("$build/findfs.filsys" "$img" 2>&1 | sed -n 's/^found a \([A-Za-z0-9]*\).*/\1/p' | head -1)
         [ -n "$class" ] || why="$why not found;"
+        # the flavour findfs names against the system that made the volume
+        # (gen-images.sh leaves its uname in SYSTEM)
+        if [ -f "$dir/SYSTEM" ]; then
+            case $(cat "$dir/SYSTEM") in
+            OpenBSD) want=OpenBSD ;;
+            NetBSD) want=NetBSD ;;
+            DragonFly) want=4.4BSD ;;
+            *BSD) want=FreeBSD ;;    # FreeBSD and its derivatives
+            *) want= ;;
+            esac
+            got=$("$build/findfs.filsys" -V "$img" 2>&1 | sed -n 's/^  tells: \([^:( ]*\).*/\1/p' | head -1)
+            [ -z "$want" ] || [ "$got" = "$want" ] || why="$why flavour $got, expected $want;"
+        fi
         rm -rf "$work/out"
         "$build/extract.filsys" "$img" "$work/out" >"$work/log" 2>&1 || why="$why extract: $(tail -1 "$work/log");"
         if [ -d "$work/out" ]; then

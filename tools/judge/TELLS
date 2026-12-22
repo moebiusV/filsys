@@ -1,0 +1,99 @@
+Whose volume it is: the tells
+=============================
+
+findfs.filsys (and the library, for mount.filsys, fsck.filsys and every write)
+names the BSD that last wrote a UFS volume, from marks each BSD leaves in the
+superblock and the cylinder groups.  A tell is entered in ffsfs.c
+(ffs_classify) only if all of these hold:
+
+  1. the field is named in the system's own sys/ufs/ffs/fs.h or ufs/dinode.h
+     (offsets taken from a compile of struct fs, struct cg and the inode
+     structs: tools/judge/fs-layouts.py, not read off by eye);
+  2. the system's newfs (sbin/newfs/mkfs.c) or kernel writes it, or leaves it
+     alone, at the line named below;
+  3. volumes made and mounted by that system have it (tools/judge/tell-survey.py
+     lists every field that differs between systems over a set of volumes).
+
+Each tell names the systems that write it; the verdict is the systems every
+tell allows (ffs_classify).  Several left: plain 4.4BSD if nothing rules it
+out, else OpenBSD, NetBSD, FreeBSD.  None left: the system with most tells,
+and the disagreement is reported ("the tells disagree").  `findfs.filsys -V`
+prints the verdict with its tells.
+
+Sources read (2026-12-21): FreeBSD main, NetBSD trunk, OpenBSD master (their
+GitHub mirrors).  DragonFly's tells are measured only (no source read).
+Volumes: FreeBSD 15, 14.5 i386, GhostBSD, HardenedBSD, MidnightBSD; NetBSD 11
+(amd64, both byte orders; UFS0 to UFS2, WAPBL, extended attributes); OpenBSD 8
+(amd64, i386); DragonFly 6.4.2.
+
+Where the systems' struct fs differ (the reason a tell must be read per system)
+-----------------------------------------------------------------------------
+  1308  FreeBSD fs_metackhash          NetBSD (spare)              OpenBSD fs_flags
+  1312  FreeBSD fs_flags               NetBSD fs_flags             OpenBSD fs_fscktime
+   864  FreeBSD fs_unrefs              NetBSD fs_journal_version   OpenBSD (spare)
+   872  FreeBSD fs_providersize        NetBSD fs_journallocs[0]    OpenBSD (spare)
+   880  FreeBSD fs_metaspace           NetBSD fs_journallocs[1]    OpenBSD (spare)
+   992  FreeBSD fs_sblockactualloc     (spare)                     (spare)
+  1208  FreeBSD fs_mtime               (spare)                     (spare)
+  OpenBSD's struct fs is 1384 bytes, the others' 1376: fs_space follows fs_magic.
+Reading fs_flags at 1308 on every system (as filsys did until 4.4.2) took
+FreeBSD's check-hash mask for flags, and never saw FreeBSD's or NetBSD's own
+flags (soft-updates journal, WAPBL).
+
+The tells
+---------
+UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
+
+  fs_magic 0x19012038           NetBSD only (NetBSD fs.h FS_UFS2EA_MAGIC;
+                                 mkfs.c:190).
+  fs_maxbsize -1 (and all the   NetBSD only: newfs -O 0 (UFS0) fills the
+   fields after the old ones     fields after the old ones with -1; nothing
+   -1)                           after it is read.
+  fs_journal_version 1, place   NetBSD only (WAPBL; fs.h fs_journal_version).
+   1 or 2 (864, 865)             FreeBSD's fs_unrefs shares the place: its
+                                 second byte is 0 below 256.
+  fs_mtime (1208) set           FreeBSD only (fs.h:429 "Last mount or fsck
+                                 time"); the others have it as spare.
+  fs_sblockactualloc (992)      FreeBSD only (mkfs.c:279 UFS1, :299 UFS2).
+  fs_metackhash 2..0x1f (1308)  FreeBSD only, UFS2 (mkfs.c:510-516).
+                                 OpenBSD's fs_flags there is 0, 1, 0x80, 0x81.
+  fs_old_inodefmt 0 (UFS2)      FreeBSD only: it never sets it for UFS2
+                                 (mkfs.c:284 is the UFS1 branch); NetBSD
+                                 (mkfs.c:234) and OpenBSD (mkfs.c:283,293)
+                                 set 2.  2: OpenBSD or NetBSD.
+  fs_maxbsize 0 (UFS2)          OpenBSD only: FreeBSD (mkfs.c:231-237) and
+                                 NetBSD (mkfs.c:295-299) always set it.
+  fs_maxbsize 0 (UFS1)          plain 4.4BSD or OpenBSD (FreeBSD, NetBSD set
+                                 it; OpenBSD's kernel sets it when it mounts).
+  fs_old_flags & 0x80 (211)     UFS2: FreeBSD or NetBSD (FreeBSD mkfs.c:146,
+                                 NetBSD mkfs.c:237); OpenBSD keeps its flags
+                                 at 1308.  UFS1: set by all three once
+                                 written (OpenBSD: its kernel at mount);
+                                 clear: not FreeBSD (it always sets it).
+  fs_cpg 1, fs_postblformat 1,  UFS2: OpenBSD only (OpenBSD mkfs.c:212,
+   fs_nrpos 1, fs_interleave 1   265-266, 289): the others leave the old
+                                 cylinder tables of a UFS2 volume empty
+                                 (FreeBSD mkfs.c:291-296 and NetBSD
+                                 mkfs.c:346-351 are in the UFS1 branch).
+  fs_cpg over 1 (UFS1)          plain 4.4BSD only (cylinder layout; DragonFly).
+  fs_contigsumsize (1316) and   plain 4.4BSD (Lite2's clusters), NetBSD or
+   cluster blocks in group 0     FreeBSD; never OpenBSD (no clusters).
+   (cg 112)                      FreeBSD mkfs.c:253, NetBSD mkfs.c:308.
+  fs_providersize (872) (UFS1)  FreeBSD or NetBSD (the journal places).
+  last group's cg_ncyl 1 with   plain 4.4BSD, NetBSD or FreeBSD (it counts the
+   fs_cpg 1 (UFS1)               whole group); OpenBSD leaves 0 (OpenBSD
+                                 mkfs.c:659-661; NetBSD mkfs.c:823-828 does
+                                 so when its flags are not updated).
+
+Not tells (looked at, rejected)
+-------------------------------
+  fs_minfree (8 in FreeBSD, 5 in the others): a default, set by -m.
+  fs_avgfilesize, fs_avgfpdir: the same in all three.
+  fs_maxcontig and fs_contigsumsize as numbers: they follow the machine's
+   MAXPHYS (FreeBSD 14.5 i386: 4, amd64: 16): a 32-bit machine's volume
+   differs in nothing else.
+  fs_cgrotor, fs_time, fs_id, fs_cstotal, the in-core pointers at 824..852
+   and the 64-bit copies of the totals: they change with use.
+  Inode fields (di_modrev, di_dirdepth: FreeBSD updates them) and the
+   directory entries: read in the survey; not used (the superblock and
+   group tells are enough, and an inode read would cost a probe a seek).

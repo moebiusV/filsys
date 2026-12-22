@@ -94,6 +94,7 @@ typedef struct {
     const char *why;        /* near-miss rejection reason, or NULL */
     uint64_t    base;       /* matched fs-start byte (PDP-7 surface; 0 elsewhere) */
     filsys_probe_conf_t conf; /* how confident this match is (MAGIC/STRUCTURAL/...) */
+    char        marks[352];   /* UFS: the tells that named the flavour, as text */
 } filsys_probe_t;
 
 /* The decoded inode is the public filsys type (no per-backend copy, so the ops
@@ -147,6 +148,11 @@ typedef struct {
     uint8_t  *sb;               /* the superblock's sectors */
     uint8_t  *cs;               /* the summary area, as on disk */
     uint8_t  dirty;             /* the summaries need writing */
+    /* whose volume it is (ffsfs.c, ffs_classify): a filsys_flavor_t, and what
+     * the classifier read outside the superblock; -1 where it could not */
+    uint8_t  flavor;
+    int32_t  last_ncyl;         /* cylinders the last group's header counts */
+    int32_t  cg0_clusters;      /* cluster blocks group 0's header counts */
 } ffs_state;
 
 typedef struct filsys_desc {

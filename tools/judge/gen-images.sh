@@ -14,6 +14,7 @@ if [ "$(id -u)" != 0 ]; then
 fi
 os=$(uname -s)
 rm -f ./*.img ./*.manifest ./*.verdict
+uname -s >SYSTEM
 tree=$PWD/tree
 mnt=/mnt
 

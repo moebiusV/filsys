@@ -118,6 +118,7 @@ typedef struct {
     filsys_probe_conf_t conf; /* how the winning probe matched */
     const char *note;         /* what the probe knew besides: the form, and for
                                * UFS whose newfs it was; static, or NULL */
+    char        marks[352];   /* UFS: the tells that named whose it was */
 } filsys_detect_t;
 
 /* One file's attributes as plain integers, the POSIX-free stand-in for struct

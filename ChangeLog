@@ -1,5 +1,25 @@
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_classify, tell, ffs_judge, ffs_marks_text, ffs_flavor_of,
+	ffs_check_marks): the flavour is the systems every tell allows; the
+	verdict is kept in ffs_state (filsys_common.h) when the volume is bound.
+	New tells: FreeBSD's fs_sblockactualloc, fs_metackhash, fs_providersize,
+	UFS2's fs_cpg, fs_postblformat, fs_nrpos and fs_interleave (OpenBSD's),
+	the cluster maps of group 0, NetBSD's -O 0 fill and journal version.
+	* ffsfs.c (ffs_flags_at, ffs_flags_refuse, ffs_set_clean): fs_flags is
+	read where the volume's system keeps it (OpenBSD 1308, FreeBSD and
+	NetBSD 1312), and each system's journal, check hashes and quotas keep a
+	volume read-only; it was read at 1308 for all.
+	* ffsfs.c (ffs_note_parent), dir_ffs.c (ffs_dir_add): on a FreeBSD
+	volume a directory's ".." sets its di_dirdepth to the parent's plus one.
+	* alloc_ffs.c (ffs_walk_free): fsck notes the marks.
+	* filsys_common.h, filsys_engine.h, filsys_detect.c, findfs.filsys.c:
+	the probe result and detect result carry the tells' text; findfs -V
+	prints it.
+	* test_matrix.c: test_ufs_tells and test_ufs_flags_by_system.
+	* tools/judge/TELLS, fs-layouts.py, tell-survey.py: the tells, each tied
+	to the line of the BSD's source that writes it, and how to find them.
+
 	* ffsfs.c (ffs_flavor, ffs_note): name the BSD that last wrote a UFS
 	volume from its marks; ffs_probe reports it in the note, and
 	filsys_detect_t carries the note to findfs's slice path.

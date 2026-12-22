@@ -62,6 +62,14 @@ positives a block-by-block scan of file data produces.
 .B \-i
 Also trace inode-table runs backwards to their superblocks.
 .TP
+.B \-V
+Be verbose: also name the slices that were rejected, and, for a UFS volume, print the
+tells that name the BSD that last wrote it (see
+.BR filsys (5)
+and
+.I tools/judge/TELLS
+in the source tree).
+.TP
 .BI \-S " slice"
 Report only slice
 .I slice

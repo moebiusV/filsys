@@ -92,6 +92,7 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     out->packing   = (edition == FILSYS_PDP7) ? res->packing : NULL;
     out->conf      = res->conf;
     out->note      = res->note;
+    memcpy(out->marks, res->marks, sizeof out->marks);
     return 0;
 }
 

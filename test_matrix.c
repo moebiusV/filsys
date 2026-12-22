@@ -18,6 +18,7 @@
 #include "filsys.h"
 #include "v7fs.h"
 #include "filsys_ops.h"
+#include "ffs.h"
 #include "pdp7fs.h"
 #include "unixpc.h"
 #include "unixpc_iv.h"
@@ -6087,6 +6088,196 @@ static void test_ufs_cgsize(void) {
 /* The last group's cylinder count follows the flavour: 0 for the plain 4.4BSD
  * form and OpenBSD, 1 for NetBSD and FreeBSD; and findfs names the flavour
  * back from the marks mkfs left, for UFS1 and UFS2 alike. */
+/* Whose volume it is decides how it is written: each system keeps its
+ * fs_flags in its own place, and what its journals and check hashes would
+ * make of a write that does not keep them.  A volume made for each system is
+ * opened for writing with the flags of that system set, one at a time. */
+static int ufs_writable_with(int ed, int flavor, int blocks, off_t sbat, int at,
+                             uint32_t value, const char *img) {
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = (uint64_t)blocks;
+    opts.flavor = flavor;
+    uint64_t written = 0;
+    const char *err = NULL;
+    int made = fd >= 0 && ftruncate(fd, (off_t)blocks * 512) == 0 &&
+               filsys_mkfs(ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+    const byte_order_ops_t *bo = filsys_getformat(ed).bo;
+    uint8_t w[4];
+    bo->put32(w, value);
+    made = made && pwrite(fd, w, 4, sbat + at) == 4;
+    if (fd >= 0)
+        close(fd);
+    if (!made)
+        return -1;
+    filsys_t *fs;
+    int rc = filsys_open(&fs, ed, img, 0, 0, 0, 0, NULL);
+    if (rc == 0)
+        filsys_close(fs);
+    return rc == 0;
+}
+
+static void test_ufs_flags_by_system(void) {
+    static const struct {
+        int ed, flavor, at;
+        uint32_t value;
+        int writable;
+        const char *what;
+    } t[] = {
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x2, 1, "soft updates" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x100, 1, "NFSv4 ACLs" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x8, 0, "the soft-updates journal" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x40, 0, "gjournal" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1308, 0x7, 0, "check hashes" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 1312, 0x2, 1, "soft updates" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 1312, 0x8, 0, "the soft-updates journal" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x2, 1, "soft updates" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x100, 0, "WAPBL, the log" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x200, 0, "in-filesystem quotas" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD, 1312, 0x100, 0, "WAPBL, the log" },
+        /* OpenBSD's flags are at 1308; what is at 1312 is the time of its fsck */
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 1312, 0x5f000000, 1, "fs_fscktime" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 1308, 0x10, 0, "a flag it does not have" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_OPENBSD, 1312, 0x5f000000, 1, "fs_fscktime" },
+    };
+    for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+        const char *img = "test_matrix_flags.img";
+        int blocks = t[k].ed == FILSYS_UFS2 ? 70000 : 8000;
+        off_t sbat = t[k].ed == FILSYS_UFS2 ? 65536 : 8192;
+        int r = ufs_writable_with(t[k].ed, t[k].flavor, blocks, sbat, t[k].at,
+                                  t[k].value, img);
+        char what[128];
+        snprintf(what, sizeof what, "%s %s volume with %s is %s",
+                 t[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", ffs_flavor_name(t[k].flavor),
+                 t[k].what, t[k].writable ? "writable" : "refused for writing");
+        ok(what, r == t[k].writable);
+        unlink(img);
+    }
+}
+
+/* Every tell of every system, as the table in tools/judge/TELLS lists them:
+ * a volume made for a system, and then given one mark of another, is named
+ * for the system the most tells agree on, and the tells' disagreement shows. */
+static void test_ufs_tells(void) {
+    static const struct { int ed, flavor, blocks; off_t sbat; } v[] = {
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD,   8000,  8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_OPENBSD, 8000,  8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD,  8000,  8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 8000,  8192 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 70000, 65536 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD,  70000, 65536 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 70000, 65536 },
+    };
+    for (size_t k = 0; k < sizeof v / sizeof v[0]; k++) {
+        const char *img = "test_matrix_tells.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = (uint64_t)v[k].blocks;
+        opts.flavor = v[k].flavor;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)v[k].blocks * 512) == 0 &&
+                   filsys_mkfs(v[k].ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        const byte_order_ops_t *bo = filsys_getformat(v[k].ed).bo;
+        char what[128], cmd[160], out[1024] = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s 2>&1", img);
+        FILE *pp = made ? popen(cmd, "r") : NULL;
+        if (pp) {
+            (void)!fread(out, 1, sizeof out - 1, pp);
+            pclose(pp);
+        }
+        const char *name = ffs_flavor_name(v[k].flavor);
+        char want[48];
+        snprintf(want, sizeof want, "tells: %s", name);
+        snprintf(what, sizeof what, "%s -T %s: the tells say %s",
+                 v[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", name, name);
+        ok(what, made && strstr(out, want) != NULL);
+        /* a mark of a system that does not write the others': FreeBSD's mount
+         * time on a volume of another, which is then a disagreement of tells */
+        if (made && v[k].flavor != FILSYS_FLAVOR_FREEBSD && v[k].ed == FILSYS_UFS1 &&
+            v[k].flavor != FILSYS_FLAVOR_44BSD) {
+            uint8_t w[4];
+            bo->put32(w, 1700000000u);
+            made = pwrite(fd, w, 4, v[k].sbat + 1208) == 4;
+            out[0] = 0;
+            pp = popen(cmd, "r");
+            if (pp) {
+                (void)!fread(out, 1, sizeof out - 1, pp);
+                pclose(pp);
+            }
+            snprintf(what, sizeof what, "ufs1 -T %s with FreeBSD's mount time: tells disagree",
+                     name);
+            ok(what, made && strstr(out, "fs_mtime") != NULL);
+        }
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+/* FreeBSD keeps each directory's depth below the root in its inode, one more
+ * than its parent's, and its fsck asks to start tracking depths when a
+ * directory below the root has 0; the other systems have no such field. */
+static void test_ufs_dirdepth(void) {
+    static const struct { int ed, flavor, blocks; off_t sbat; int at, want_ab; } t[] = {
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 8000,  8192,  4,   1 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 70000, 65536, 240, 1 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD,  8000,  8192,  4,   0 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 70000, 65536, 240, 0 },
+    };
+    for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+        const char *img = "test_matrix_depth.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = (uint64_t)t[k].blocks;
+        opts.flavor = t[k].flavor;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)t[k].blocks * 512) == 0 &&
+                   filsys_mkfs(t[k].ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        filsys_t *fs = NULL;
+        uint32_t ia = 0, ib = 0, ic = 0;
+        int bad = !made || filsys_open(&fs, t[k].ed, img, 0, 0, 0, 0, NULL) != 0;
+        if (!bad) {
+            bad |= filsys_mkdir(fs, "/a", 0755, 0, 0) != 0;
+            bad |= filsys_mkdir(fs, "/a/b", 0755, 0, 0) != 0;
+            bad |= filsys_mkdir(fs, "/c", 0755, 0, 0) != 0;
+            bad |= filsys_walk(fs, 2, "a", &ia) != 0;
+            bad |= filsys_walk(fs, ia, "b", &ib) != 0;
+            bad |= filsys_walk(fs, 2, "c", &ic) != 0;
+            /* move b under c: its depth is c's, plus one */
+            bad |= filsys_rename(fs, "/a/b", "/c/b", 0, 0) != 0;
+            filsys_close(fs);
+        }
+        const byte_order_ops_t *bo = filsys_getformat(t[k].ed).bo;
+        uint8_t sb[1536];
+        uint32_t isz = t[k].ed == FILSYS_UFS2 ? 256 : 128;
+        int rd = !bad && pread(fd, sb, sizeof sb, t[k].sbat) == (ssize_t)sizeof sb;
+        uint32_t depth[3] = { 99, 99, 99 };
+        const uint32_t ino[3] = { ia, ib, ic };
+        for (int i = 0; rd && i < 3; i++) {
+            uint8_t w[4];
+            uint32_t ipg = bo->get32(sb + 184), fpg = bo->get32(sb + 188), inopb = bo->get32(sb + 120);
+            uint32_t fsize = bo->get32(sb + 52), frag = bo->get32(sb + 56), iblkno = bo->get32(sb + 16);
+            off_t fsba = (off_t)(ino[i] / ipg) * fpg + iblkno + (off_t)((ino[i] % ipg) / inopb) * frag;
+            off_t at = fsba * fsize + (off_t)(ino[i] % inopb) * isz + t[k].at;
+            if (pread(fd, w, 4, at) == 4)
+                depth[i] = bo->get32(w);
+        }
+        char what[128];
+        snprintf(what, sizeof what, "%s -T %s: directory depths /a=%u /c=%u moved b=%u",
+                 t[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", ffs_flavor_name(t[k].flavor),
+                 depth[0], depth[2], depth[1]);
+        if (!rd)
+            printf("# depth test: made=%d bad=%d err=%s\n", made, bad, err ? err : "-");
+        ok(what, rd && (t[k].want_ab ? (depth[0] == 1 && depth[2] == 1 && depth[1] == 2)
+                                     : (depth[0] == 0 && depth[1] == 0 && depth[2] == 0)));
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 static void test_ufs_last_ncyl(void) {
     static const struct { int flavor; const char *name; uint16_t ncyl; } fl[] = {
         { FILSYS_FLAVOR_44BSD,   "44bsd",   0 },
@@ -6464,6 +6655,9 @@ int main(void) {
     test_fsck_dups();
     test_ufs_cgsize();
     test_ufs_last_ncyl();
+    test_ufs_tells();
+    test_ufs_dirdepth();
+    test_ufs_flags_by_system();
     test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();

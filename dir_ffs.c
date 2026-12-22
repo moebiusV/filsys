@@ -174,6 +174,8 @@ static int ffs_dir_add(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t ino,
     /* the type byte is the inode's type bits */
     rc = add_in(fs, ip, c, ino, name, len, (uint8_t)(target.mode >> 12));
     filsys_free(FILSYS_AL_BLOCK, c, DIRBLK);
+    if (rc == 0 && len == 2 && name[0] == '.' && name[1] == '.')
+        rc = ffs_note_parent(fs, ip->ino, ino);
     return rc;
 }
 

@@ -15,6 +15,13 @@ enum {
     FFS_ROOTINO    = 2,
 };
 
+/* ffsfs.c: whose volume it is (a filsys_flavor_t), the tells that say so as
+ * text, and fsck's notes on them; the number of tells that disagree. */
+int ffs_flavor_of(const filsys_edition_t *fs);
+int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n);
+int ffs_check_marks(filsys_edition_t *fs);
+int ffs_note_parent(filsys_edition_t *fs, uint32_t dir, uint32_t parent);
+
 /* alloc_ffs.c */
 uint32_t ffs_nfrags(const filsys_edition_t *fs, filsys_bno_t lbn, uint64_t size);
 int ffs_grow_tail(filsys_edition_t *fs, filsys_inode_t *ip, uint64_t size);

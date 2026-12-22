@@ -106,19 +106,37 @@ makes it; it is mounted, written, extracted and found, and
 checks it without repairing.  A volume with a journal, check hashes or
 snapshots is mounted read-only.
 .PP
-A UFS volume carries marks of the BSD that last wrote it:
-the updated-flags bit and
+A UFS volume carries marks of the BSD that last wrote it, the tells:
+the updated-flags bit,
 .IR maxbsize ,
-the contiguous-block summary size, a mount time, the old inode format,
-NetBSD's own UFS2 magic and journal, and for UFS1 with one-cylinder groups the
-cylinder count of the last group.
+the contiguous-block summary size and the cluster maps of the groups,
+a mount time and the place of the superblock (FreeBSD's),
+the old inode format, the old cylinder-table fields of a UFS2 volume
+(OpenBSD sets them, the others leave them empty),
+NetBSD's own UFS2 magic and journal, FreeBSD's check hashes, and for UFS1
+with one-cylinder groups the cylinder count of the last group.
+Each tell names the systems that write it, and the verdict is the systems
+all of them allow: FreeBSD, NetBSD, OpenBSD, or plain 4.4BSD (as DragonFly
+leaves it, and as a volume is that no BSD has mounted yet).
 .BR findfs.filsys (1)
-names the BSD they point to: FreeBSD, NetBSD, OpenBSD, or plain
-4.4BSD (as DragonFly leaves it, and as a volume is that no BSD has mounted yet).
+.B \-V
+prints the verdict with its tells; where they disagree it says so.
+Every tool follows the verdict: the superblock's
+.I fs_flags
+is read where that system keeps it (at byte 1308 in OpenBSD's superblock, at
+1312 in FreeBSD's and NetBSD's), and a volume whose own system's features
+writing would break is mounted read-only: FreeBSD's soft-updates journal,
+gjournal and check hashes, NetBSD's WAPBL and quotas.
+.BR fsck.filsys (1)
+notes what the system's own fsck holds the volume to, and any disagreement
+of the tells.
 .BR mkfs.filsys (1)
 .B \-T
-writes them.  The BSDs' fsck programs differ over the last group's count: 0
-for OpenBSD, 1 for FreeBSD and NetBSD.
+writes the marks of a system.  The BSDs' fsck programs differ over the last
+group's count: 0 for OpenBSD, 1 for FreeBSD and NetBSD.
+The tells, each with the line of the system's source that writes it, are in
+.I tools/judge/TELLS
+of the source tree.
 .PP
 .BR fsck.filsys (1)
 checks the same volumes it can write: the shared passes over files, blocks (as
