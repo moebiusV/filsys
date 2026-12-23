@@ -13,6 +13,7 @@ if [ "$(id -u)" != 0 ]; then
     exit $?
 fi
 os=$(uname -s)
+command -v fsck_ffs >/dev/null 2>&1 || fsck_ffs() { fsck "$@"; }   # DragonFly: fsck is its UFS checker (no fsck_ffs)
 rm -f ./*.img ./*.manifest ./*.verdict
 uname -s >SYSTEM
 tree=$PWD/tree

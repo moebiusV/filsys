@@ -1,5 +1,10 @@
 2026-12-23  David Walther  <david@clearbrookdistillery.com>
 
+	* tools/judge/gen-images.sh: on DragonFly, whose UFS checker is fsck and which has no fsck_ffs, fsck_ffs
+	runs fsck.
+
+2026-12-23  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_note), test_matrix.c: findfs names a UFS1 volume none of FreeBSD,
 	NetBSD and OpenBSD has left a tell on "44bsd" (as mkfs -T does), not "plain".
 
