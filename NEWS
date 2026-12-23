@@ -1,6 +1,10 @@
 filsys 4.4.2
 ============
 
+- findfs names a UFS1 volume with the old inodes 43bsd (fs_inodefmt -1, which newfs -O 0
+  makes in OpenBSD up to 7.4, NetBSD and DragonFly, and OpenBSD's fsck calls "too old"),
+  and the tell rules FreeBSD out.  Checked on real volumes: OpenBSD 5.4's own
+  (the last release whose kernel mounts them), NetBSD 11's and DragonFly 6.4.2's.
 - filsys writes UFS2 (mount.filsys and the library; the kernel drivers have
   not been tried on it): files, directories, symbolic links, renames,
   truncation, and the lazily made inodes of a group.  A volume with a

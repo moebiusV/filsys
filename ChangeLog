@@ -1,5 +1,13 @@
 2026-12-23  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_classify, ffs_note), tools/judge/TELLS, filsys.5, test_matrix.c: a UFS1 volume whose
+	fs_inodefmt is -1 (4.3BSD inodes: newfs -O 0 of OpenBSD to 7.4, NetBSD, DragonFly; the check OpenBSD's fsck
+	makes in fsck_ffs/setup.c) has a tell that allows every system but FreeBSD, and findfs names its form
+	43bsd.  The form was already read through newfmt; before this it was shown as "4.2BSD form", which is the
+	name of the old cylinder groups (fs_postblformat -1), and NetBSD's -O 0 volumes were taken for that.
+
+2026-12-23  David Walther  <david@clearbrookdistillery.com>
+
 	* tools/judge/gen-images.sh: on DragonFly, whose UFS checker is fsck and which has no fsck_ffs, fsck_ffs
 	runs fsck.
 

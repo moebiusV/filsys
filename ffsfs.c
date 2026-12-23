@@ -253,6 +253,12 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
     if (sb[SB_JOURNAL_VERSION] == 1 && (sb[SB_JOURNAL_VERSION + 1] == 1 ||
                                         sb[SB_JOURNAL_VERSION + 1] == 2))
         tell(v, "fs_journal_version", FLM_NB);
+    /* The old inodes, which OpenBSD's newfs(8) calls "4.3BSD format": fs_inodefmt -1 (and fs_maxsymlinklen 0, symlinks never in the inode).  This is what OpenBSD's
+     * fsck calls "Format of filesystem is too old" (sbin/fsck_ffs/setup.c: fs_inodefmt < FS_44INODEFMT), and what
+     * newfs -O 0 makes in OpenBSD (to 7.4), NetBSD and DragonFly; FreeBSD's newfs makes only 4.4BSD inodes and its
+     * fsck refuses these in the same words, so no FreeBSD volume has it */
+    if (!ufs2 && bo->get32(sb + SB_INODEFMT) == 0xffffffffu)
+        tell(v, "fs_inodefmt -1 (43bsd)", FLM_NOTFB);
     /* NetBSD's -O 0 fills the fields after the old ones with -1, in 4.2BSD's
      * groups and in the 4.4BSD form alike: nothing after it can be read */
     if (maxbsize == 0xffffffffu)
@@ -375,14 +381,16 @@ static void ffs_verdict_text(const ffs_verdict *v, char *buf, size_t n) {
 }
 
 static const char *ffs_note(const ffs_state *f, int flavor) {
-    static const char *const note[3][5] = {
+    static const char *const note[4][5] = {
         { "4.2BSD form", "4.2BSD form", "4.2BSD form", "4.2BSD form, NetBSD", "4.2BSD form" },
         { "4.4BSD form", "4.4BSD form, 44bsd", "4.4BSD form, OpenBSD",
           "4.4BSD form, NetBSD", "4.4BSD form, FreeBSD" },
         { "64-bit addresses", "64-bit addresses", "64-bit addresses, OpenBSD",
           "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD" },
+        /* 43bsd: the old inodes in 4.4BSD's groups, as newfs -O 0 makes them in OpenBSD, NetBSD and DragonFly */
+        { "43bsd form", "43bsd form, 44bsd", "43bsd form, OpenBSD", "43bsd form, NetBSD", "43bsd form" },
     };
-    return note[f->ufs2 ? 2 : f->newfmt ? 1 : 0][flavor];
+    return note[f->ufs2 ? 2 : f->newfmt ? 1 : f->oldcg ? 0 : 3][flavor];
 }
 
 /* The marks outside the superblock, from the headers of the first group

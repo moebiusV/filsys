@@ -6279,6 +6279,65 @@ static void test_ufs_dirdepth(void) {
     }
 }
 
+/* The old inodes (fs_inodefmt -1, fs_maxsymlinklen 0), which newfs -O 0 makes in OpenBSD to 7.4, NetBSD and
+ * DragonFly: findfs names the form 43bsd and the tell is there for every flavour, FreeBSD's too (the tell says
+ * which systems can have made it; the volume's other marks then disagree).  A volume with 4.4BSD inodes never
+ * says it.  Real volumes of the three systems are judged by tools/judge. */
+static void test_ufs_43bsd(void) {
+    static const int fl[] = { FILSYS_FLAVOR_44BSD, FILSYS_FLAVOR_OPENBSD, FILSYS_FLAVOR_NETBSD,
+                              FILSYS_FLAVOR_FREEBSD };
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+    for (size_t k = 0; k < sizeof fl / sizeof fl[0]; k++) {
+        const char *img = "test_matrix_ifmt.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 8000;
+        opts.flavor = fl[k];
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, 8000L * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        char cmd[96], out[1536] = "", what[128];
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s 2>&1", img);
+        FILE *pp = made ? popen(cmd, "r") : NULL;
+        if (pp) {
+            (void)!fread(out, 1, sizeof out - 1, pp);
+            pclose(pp);
+        }
+        snprintf(what, sizeof what, "ufs1 -T %s: 4.4BSD inodes, no 43bsd", ffs_flavor_name(fl[k]));
+        ok(what, made && strstr(out, "43bsd") == NULL);
+        uint8_t w[8];
+        bo->put32(w, 0);                  /* fs_maxsymlinklen 0 */
+        bo->put32(w + 4, 0xffffffffu);    /* fs_inodefmt -1 */
+        made = made && pwrite(fd, w, 8, 8192 + 1320) == 8;
+        out[0] = 0;
+        pp = made ? popen(cmd, "r") : NULL;
+        if (pp) {
+            (void)!fread(out, 1, sizeof out - 1, pp);
+            pclose(pp);
+        }
+        snprintf(what, sizeof what, "ufs1 -T %s with the old inodes: tell and form 43bsd",
+                 ffs_flavor_name(fl[k]));
+        ok(what, made && strstr(out, "fs_inodefmt -1 (43bsd)") != NULL &&
+                     strstr(out, "(43bsd form") != NULL);
+        if (fl[k] != FILSYS_FLAVOR_FREEBSD) {
+            char want[48];
+            snprintf(want, sizeof want, "43bsd form, %s", fl[k] == FILSYS_FLAVOR_44BSD ? "44bsd"
+                                                                                   : ffs_flavor_name(fl[k]));
+            snprintf(what, sizeof what, "ufs1 -T %s with the old inodes is still named for it",
+                     ffs_flavor_name(fl[k]));
+            ok(what, made && strstr(out, want) != NULL);
+        } else {
+            /* FreeBSD never makes these: its marks and the tell disagree, and the tell's three are not FreeBSD */
+            ok("ufs1 -T freebsd with the old inodes: the tells disagree, FreeBSD is not alone",
+               made && strstr(out, "the tells disagree") != NULL);
+        }
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 static void test_ufs_last_ncyl(void) {
     static const struct { int flavor; const char *name; uint16_t ncyl; } fl[] = {
         { FILSYS_FLAVOR_44BSD,   "44bsd",   0 },
@@ -6657,6 +6716,7 @@ int main(void) {
     test_ufs_cgsize();
     test_ufs_last_ncyl();
     test_ufs_tells();
+    test_ufs_43bsd();
     test_ufs_dirdepth();
     test_ufs_flags_by_system();
     test_ufs_full_tail();

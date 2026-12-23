@@ -61,6 +61,17 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
                                  (mkfs.c:284 is the UFS1 branch); NetBSD
                                  (mkfs.c:234) and OpenBSD (mkfs.c:283,293)
                                  set 2.  2: OpenBSD or NetBSD.
+  fs_inodefmt -1 (UFS1)         not FreeBSD: the old inodes (16-bit uid and
+                                 gid, no symlink in the inode,
+                                 fs_maxsymlinklen 0) that newfs -O 0 makes in
+                                 OpenBSD (to 7.4: mkfs.c:283-284, which its
+                                 newfs(8) calls "4.3BSD format"), NetBSD
+                                 (mkfs.c:230) and DragonFly.  OpenBSD's fsck
+                                 says "Format of filesystem is too old"
+                                 (fsck_ffs/setup.c:303) and FreeBSD's refuses
+                                 it likewise (setup.c:144).  findfs names the
+                                 form 43bsd.  Seen on real volumes made by
+                                 OpenBSD 5.4, NetBSD 11 and DragonFly 6.4.2.
   fs_maxbsize 0 (UFS2)          OpenBSD only: FreeBSD (mkfs.c:231-237) and
                                  NetBSD (mkfs.c:295-299) always set it.
   fs_maxbsize 0 (UFS1)          plain 4.4BSD or OpenBSD (FreeBSD, NetBSD set
