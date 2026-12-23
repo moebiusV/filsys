@@ -5,6 +5,14 @@ filsys 4.4.2
   makes in OpenBSD up to 7.4, NetBSD and DragonFly, and OpenBSD's fsck calls "too old"),
   and the tell rules FreeBSD out.  Checked on real volumes: OpenBSD 5.4's own
   (the last release whose kernel mounts them), NetBSD 11's and DragonFly 6.4.2's.
+  filsys writes such volumes, and OpenBSD 5.4's kernel takes them: four of its own newfs -O 0
+  volumes (default, 4096/512, 16384/2048, 8192/1024 block and fragment) were filled by filsys
+  (467 inodes: a tree, a 3 MB file, a symlink, renames), mounted by the 5.4 kernel, which saw all of
+  it and wrote more (a 900 KB file, symlinks with the target in a block, 60 files, a rename, a
+  copy); fsck.filsys then finds no error and extract returns what the kernel wrote.  The
+  superblock's words from 1320 to 1359 (where the old form keeps fs_state and the quad masks)
+  are the same before and after.  OpenBSD 5.4's own fsck_ffs refuses these volumes, so the kernel
+  is the only judge on that side.
 - filsys writes UFS2 (mount.filsys and the library; the kernel drivers have
   not been tried on it): files, directories, symbolic links, renames,
   truncation, and the lazily made inodes of a group.  A volume with a

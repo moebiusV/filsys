@@ -1,5 +1,11 @@
 2026-12-23  David Walther  <david@clearbrookdistillery.com>
 
+	* tools/judge/43bsd-guest.sh, filsys.5, NEWS: writing a 43bsd volume judged against OpenBSD 5.4's kernel
+	(see NEWS); the script is what runs in the 5.4 guest: it mounts each volume, looks for what filsys wrote,
+	writes, unmounts and reads it back.
+
+2026-12-23  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_classify, ffs_note), tools/judge/TELLS, filsys.5, test_matrix.c: a UFS1 volume whose
 	fs_inodefmt is -1 (4.3BSD inodes: newfs -O 0 of OpenBSD to 7.4, NetBSD, DragonFly; the check OpenBSD's fsck
 	makes in fsck_ffs/setup.c) has a tell that allows every system but FreeBSD, and findfs names its form

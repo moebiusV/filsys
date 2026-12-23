@@ -87,8 +87,9 @@ superblock's inode format \-1, which newfs \-O 0 makes in OpenBSD up to 7.4,
 NetBSD and DragonFly; OpenBSD's newfs calls it "4.3BSD format" and FreeBSD
 never makes it) is named 43bsd by
 .BR findfs.filsys (1),
-as a volume with nothing that rules out 4.4BSD is named 44bsd; it is read, and
-writing it has not been judged against those systems' kernels.  Both forms of cylinder group can be written and checked: that of
+as a volume with nothing that rules out 4.4BSD is named 44bsd; it is read and
+written (OpenBSD 5.4's kernel, the last whose mount takes it, mounts what filsys
+wrote and writes it again, and filsys then finds nothing wrong).  Both forms of cylinder group can be written and checked: that of
 4.4BSD, as OpenBSD, NetBSD and FreeBSD make it, and that of 4.2BSD, with its
 tables of free blocks by cylinder and rotational position (superblock
 rotational table format \-1), which
