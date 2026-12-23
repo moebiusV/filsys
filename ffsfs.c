@@ -377,7 +377,7 @@ static void ffs_verdict_text(const ffs_verdict *v, char *buf, size_t n) {
 static const char *ffs_note(const ffs_state *f, int flavor) {
     static const char *const note[3][5] = {
         { "4.2BSD form", "4.2BSD form", "4.2BSD form", "4.2BSD form, NetBSD", "4.2BSD form" },
-        { "4.4BSD form", "4.4BSD form, plain", "4.4BSD form, OpenBSD",
+        { "4.4BSD form", "4.4BSD form, 44bsd", "4.4BSD form, OpenBSD",
           "4.4BSD form, NetBSD", "4.4BSD form, FreeBSD" },
         { "64-bit addresses", "64-bit addresses", "64-bit addresses, OpenBSD",
           "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD" },

@@ -23,7 +23,7 @@ filsys 4.4.2
   the contiguous-block summary size, a mount time, the old inode format,
   NetBSD's own magic and journal) and the last cylinder group's cylinder
   count.  findfs.filsys names it: "4.4BSD form, FreeBSD", "NetBSD",
-  "OpenBSD", or "plain" (the 4.4BSD form no BSD has mounted yet; DragonFly's
+  "OpenBSD", or "44bsd" (the 4.4BSD form none of them has changed; DragonFly's
   also).  Checked on volumes made by FreeBSD 15, GhostBSD, HardenedBSD,
   MidnightBSD, NetBSD 11 (both byte orders, UFS0 to UFS2, with its journal
   and extended attributes), OpenBSD 8 (amd64 and i386) and DragonFly 6.4.

@@ -116,8 +116,10 @@ the old inode format, the old cylinder-table fields of a UFS2 volume
 NetBSD's own UFS2 magic and journal, FreeBSD's check hashes, and for UFS1
 with one-cylinder groups the cylinder count of the last group.
 Each tell names the systems that write it, and the verdict is the systems
-all of them allow: FreeBSD, NetBSD, OpenBSD, or plain 4.4BSD (as DragonFly
-leaves it, and as a volume is that no BSD has mounted yet).
+all of them allow: FreeBSD, NetBSD, OpenBSD, or 44bsd, the 4.4BSD form that none of the
+three has changed (as DragonFly leaves it, and as a volume is that no BSD has
+mounted yet).  Every volume the three systems' own newfs programs make carries at
+least one tell, so a volume with none is 44bsd.
 .BR findfs.filsys (1)
 .B \-V
 prints the verdict with its tells; where they disagree it says so.

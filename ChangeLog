@@ -1,3 +1,8 @@
+2026-12-23  David Walther  <david@clearbrookdistillery.com>
+
+	* ffsfs.c (ffs_note), test_matrix.c: findfs names a UFS1 volume none of FreeBSD,
+	NetBSD and OpenBSD has left a tell on "44bsd" (as mkfs -T does), not "plain".
+
 2026-12-22  David Walther  <david@clearbrookdistillery.com>
 
 	* mkfs.filsys.1 (-T): the cylinder count of the last group of a ufs1

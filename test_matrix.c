@@ -6286,7 +6286,7 @@ static void test_ufs_last_ncyl(void) {
         { FILSYS_FLAVOR_NETBSD,  "netbsd",  1 },
         { FILSYS_FLAVOR_FREEBSD, "freebsd", 1 },
     };
-    static const char *const shown[] = { "4.4BSD form, plain", "4.4BSD form, OpenBSD",
+    static const char *const shown[] = { "4.4BSD form, 44bsd", "4.4BSD form, OpenBSD",
                                          "4.4BSD form, NetBSD", "4.4BSD form, FreeBSD" };
     static const char *const shown2[] = { NULL, "64-bit addresses, OpenBSD",
                                           "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD" };
