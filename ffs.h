@@ -20,6 +20,8 @@ enum {
 int ffs_flavor_of(const filsys_edition_t *fs);
 int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n);
 int ffs_check_marks(filsys_edition_t *fs);
+uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n);
+uint32_t ffs_ckhash_kept(const filsys_edition_t *fs);
 int ffs_note_parent(filsys_edition_t *fs, uint32_t dir, uint32_t parent);
 
 /* alloc_ffs.c */

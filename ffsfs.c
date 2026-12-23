@@ -19,6 +19,7 @@
 
 enum {
     FFS_SBOFF  = 8192,          /* byte offset of the superblock */
+    FFS_SBMAX = 65536,          /* the most fs_sbsize a hash is made over */
     FFS_SBREAD = 1536,          /* sectors holding the fields used here */
     FFS_DINODE = 256,           /* room for the larger of the inode forms */
     FFS_SECTOR = 512,
@@ -39,6 +40,8 @@ enum {
     SB_POSTBLFORMAT = 1356,
     SB_FLAGS_OBSD = 1308,       /* OpenBSD's fs_flags */
     SB_FLAGS_BSD = 1312,        /* FreeBSD's and NetBSD's fs_flags */
+    SB_CKHASH = 1304, SB_SBSIZE = 104, DI2_CKHASH = 244,
+    CK_SUPERBLOCK = 1, CK_CYLGRP = 2, CK_INODE = 4, CK_OTHERS = 0x18,
     SB_METACKHASH = 1308,       /* FreeBSD's fs_metackhash, where OpenBSD has its flags */
     SB_SBLOCKACTUALLOC = 992,   /* FreeBSD's byte offset of this superblock */
     SB_PROVIDERSIZE = 872,      /* FreeBSD's size of the provider (NetBSD: journal places) */
@@ -87,6 +90,33 @@ static const struct diform di2 = {
 };
 static const struct diform *dif(const filsys_edition_t *fs) {
     return fs->ffs.ufs2 ? &di2 : &di1;
+}
+
+/* crc32c (Castagnoli, reflected 0x82f63b78), the way FreeBSD's calculate_crc32c
+ * runs it for its check hashes: started from all ones, and the result is NOT
+ * inverted at the end (checked against the hashes on FreeBSD 14.5's volumes). */
+uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n) {
+    static const uint32_t nib[16] = {
+        0x00000000, 0x105ec76f, 0x20bd8ede, 0x30e349b1, 0x417b1dbc, 0x5125dad3,
+        0x61c69362, 0x7198540d, 0x82f63b78, 0x92a8fc17, 0xa24bb5a6, 0xb21572c9,
+        0xc38d26c4, 0xd3d3e1ab, 0xe330a81a, 0xf36e6f75,
+    };
+    while (n--) {
+        crc ^= *p++;
+        crc = (crc >> 4) ^ nib[crc & 15];
+        crc = (crc >> 4) ^ nib[crc & 15];
+    }
+    return crc;
+}
+
+/* Which of FreeBSD's check hashes does this volume keep (CK_*)?  Only UFS2
+ * has them. */
+static uint32_t ffs_ckkept(const ffs_state *f, const byte_order_ops_t *bo) {
+    return f->ufs2 && f->sb ? bo->get32(f->sb + SB_METACKHASH) : 0;
+}
+
+uint32_t ffs_ckhash_kept(const filsys_edition_t *fs) {
+    return ffs_ckkept(&fs->ffs, fs->desc.bo);
 }
 
 /* A 64-bit field: two words in the volume's byte order, which also orders
@@ -572,6 +602,11 @@ static int ffs_dinode_put(filsys_edition_t *fs, uint32_t ino, const uint8_t *di)
     if (ffs_bytes(fs, sec, sizeof sec, at))
         return -EIO;
     memcpy(sec + (off & (FFS_SECTOR - 1)), di, fs->ffs.dinosize);
+    if ((ffs_ckkept(&fs->ffs, fs->desc.bo) & CK_INODE) && fs->desc.bo->get16(di)) {
+        uint8_t *p = sec + (off & (FFS_SECTOR - 1));
+        fs->desc.bo->put32(p + DI2_CKHASH, 0);
+        fs->desc.bo->put32(p + DI2_CKHASH, ffs_crc32c(~(uint32_t)0, p, fs->ffs.dinosize));
+    }
     return ffs_put(fs, sec, sizeof sec, at);
 }
 
@@ -871,6 +906,25 @@ int ffs_flush(filsys_edition_t *fs) {
     if (ffs_put(fs, f->cs, f->cssize, (uint64_t)f->csaddr * f->fsize))
         return -EIO;
     ffs_sb_totals(fs);
+    if (ffs_ckkept(f, fs->desc.bo) & CK_SUPERBLOCK) {
+        /* the hash covers fs_sbsize bytes, of which the engine keeps the first
+         * FFS_SBREAD: take the rest as it is on the volume */
+        uint32_t n = fs->desc.bo->get32(f->sb + SB_SBSIZE);
+        if (n < FFS_SBREAD || n > FFS_SBMAX)
+            return -EIO;
+        uint8_t *all = filsys_alloc(FILSYS_AL_SCRATCH, n, 0);
+        if (!all)
+            return -ENOMEM;
+        int rc = ffs_bytes(fs, all, n, f->sbloc);
+        if (!rc) {
+            memcpy(all, f->sb, FFS_SBREAD);
+            fs->desc.bo->put32(all + SB_CKHASH, 0);
+            fs->desc.bo->put32(f->sb + SB_CKHASH, ffs_crc32c(~(uint32_t)0, all, n));
+        }
+        filsys_free(FILSYS_AL_SCRATCH, all, n);
+        if (rc)
+            return -EIO;
+    }
     if (ffs_put(fs, f->sb, FFS_SBREAD, f->sbloc))
         return -EIO;
     f->dirty = 0;
@@ -957,12 +1011,12 @@ static const char *ffs_flags_refuse(const ffs_state *f, const byte_order_ops_t *
     switch (f->flavor) {
     case FILSYS_FLAVOR_FREEBSD:
         harmless |= FLAGS_FBSD_MORE;
-        if (bo->get32(sb + SB_METACKHASH))
-            return "it keeps check hashes (fs_metackhash), which writing would "
-                   "break";
+        if (bo->get32(sb + SB_METACKHASH) & CK_OTHERS)
+            return "it keeps check hashes of indirect blocks or directories "
+                   "(fs_metackhash), which writing would break";
         if (fl & (FLAGS_SUJ | FLAGS_GJOURNAL))
             return "it has a journal, which writing would break";
-        harmless |= 0x200;      /* check hashes switched on, none kept */
+        harmless |= 0x200;      /* check hashes switched on (kept up here) */
         break;
     case FILSYS_FLAVOR_NETBSD:
         harmless |= FLAGS_NBSD_MORE;

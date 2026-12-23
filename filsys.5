@@ -88,7 +88,7 @@ tables of free blocks by cylinder and rotational position (superblock
 rotational table format \-1), which
 .BR mkfs.filsys (1)
 does not make.  A
-volume that was not unmounted cleanly, or that has a journal, check hashes,
+volume that was not unmounted cleanly, or that has a journal, check hashes of directories,
 snapshots or another feature that writing would break, is mounted only
 read-only.  The fragments at a file's end grow without a free block while the
 file stays within that block, and filsys does not keep the minfree reserve
@@ -103,7 +103,7 @@ attributes included.
 .BR mkfs.filsys (1)
 makes it; it is mounted, written, extracted and found, and
 .BR fsck.filsys (1)
-checks it without repairing.  A volume with a journal, check hashes or
+checks it without repairing.  A volume with a journal, directory check hashes or
 snapshots is mounted read-only.
 .PP
 A UFS volume carries marks of the BSD that last wrote it, the tells:
@@ -126,7 +126,7 @@ Every tool follows the verdict: the superblock's
 is read where that system keeps it (at byte 1308 in OpenBSD's superblock, at
 1312 in FreeBSD's and NetBSD's), and a volume whose own system's features
 writing would break is mounted read-only: FreeBSD's soft-updates journal,
-gjournal and check hashes, NetBSD's WAPBL and quotas.
+gjournal and directory check hashes, NetBSD's WAPBL and quotas.
 .BR fsck.filsys (1)
 notes what the system's own fsck holds the volume to, and any disagreement
 of the tells.

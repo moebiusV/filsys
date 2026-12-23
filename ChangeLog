@@ -1,3 +1,11 @@
+2026-12-22  David Walther  <david@clearbrookdistillery.com>
+
+	* mkfs.filsys.1 (-T): the cylinder count of the last group of a ufs1
+	volume (0 in OpenBSD's own newfs, 1 in NetBSD's and FreeBSD's) is a
+	difference between the systems, seen on every byte order and word size.
+	* tools/judge/KNOWN-DIFFERENCES: new: what FreeBSD's and NetBSD's
+	fsck_ffs say of openbsd- and 44bsd-flavour ufs1 volumes, and why.
+
 2026-12-21  David Walther  <david@clearbrookdistillery.com>
 
 	* ffsfs.c (ffs_classify, tell, ffs_judge, ffs_marks_text, ffs_flavor_of,
@@ -10,6 +18,10 @@
 	read where the volume's system keeps it (OpenBSD 1308, FreeBSD and
 	NetBSD 1312), and each system's journal, check hashes and quotas keep a
 	volume read-only; it was read at 1308 for all.
+	* ffsfs.c (ffs_crc32c, ffs_ckkept, ffs_ckhash_kept), alloc_ffs.c
+	(cg_write), ffsfs.c (ffs_dinode_put, ffs_flush): keep FreeBSD's
+	check hashes (CK_SUPERBLOCK, CK_CYLGRP, CK_INODE) when the volume has
+	them; ffs_flags_refuse refuses only bits 8 and 16 of fs_metackhash.
 	* ffsfs.c (ffs_note_parent), dir_ffs.c (ffs_dir_add): on a FreeBSD
 	volume a directory's ".." sets its di_dirdepth to the parent's plus one.
 	* alloc_ffs.c (ffs_walk_free): fsck notes the marks.

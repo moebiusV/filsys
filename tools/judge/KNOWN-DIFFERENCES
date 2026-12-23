@@ -1,0 +1,21 @@
+KNOWN-DIFFERENCES: what one BSD's fsck_ffs says of a volume another BSD's
+newfs (or filsys's mkfs, imitating it) made, which is not damage in the volume.
+The judge scripts expect exactly these and count anything else as a failure.
+
+FreeBSD, UFS1, flavours openbsd and 44bsd: one "SUMMARY INFORMATION BAD" and
+one "SALVAGE?" line (read-only run), before and after the kernel writes.
+  Cause: the cylinder count (cg_ncyl, FreeBSD's cg_old_ncyl) in the header of
+  the LAST cylinder group.  OpenBSD's newfs writes 0 there (sbin/newfs/mkfs.c,
+  "Hack to maintain compatibility with old fsck"; its fsck_ffs pass5.c expects
+  fs_ncyl % fs_cpg, which is 0 when the groups are one cylinder each).  FreeBSD's
+  fsck_ffs pass5.c rebuilds the header with howmany(cg_ndblk, fs_fpg / fs_old_cpg),
+  which is 1, and compares the first 168 bytes.  NetBSD's newfs writes 1.
+  Seen identically on FreeBSD 14.5 i386, 14.5 powerpc, 15.0 powerpc64 and
+  15.0 amd64, so it does not depend on byte order or word size.
+  The kernel mounts and writes the volume; only the read-only check complains.
+  Documented in mkfs.filsys(1), option -T.
+
+NetBSD, UFS1, flavour openbsd (4.4BSD flavour is clean): the same one SUMMARY INFORMATION BAD and SALVAGE? line, then
+"UNRESOLVED INCONSISTENCIES REMAIN" in a read-only run, fsck_ffs exit status 2, before and after the kernel writes.  The same
+cause: NetBSD's fsck_ffs also rebuilds the last group's header with a cylinder count of 1.
+  Seen on NetBSD 11.0 sparc64 (64-bit big-endian).

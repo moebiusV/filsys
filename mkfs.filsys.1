@@ -285,6 +285,20 @@ The complaint about
 .B ufs1
 is "summary information bad", over the last group's cylinder count; no
 flavour satisfies all three.
+It is a difference between the systems, not damage in the volume: OpenBSD's own
+.BR newfs (8)
+writes the 0 in that field of the last group (its source calls it a
+compatibility hack for its old fsck; checked on volumes it made on amd64,
+i386, macppc and sparc64), and FreeBSD's
+.BR fsck_ffs (8)
+rebuilds the group's header with 1 and compares the two.
+The complaint is the same on little- and big-endian systems and on 32- and
+64-bit ones (FreeBSD 14.5 i386 and powerpc, 15.0 powerpc64 and amd64), it is
+the only one, and the kernel mounts and writes the volumes regardless.
+The judge in
+.I tools/judge
+expects exactly this complaint, once, for these volumes on FreeBSD, and counts
+any other as a failure.
 .TP
 .BI \-a " arch"
 Override the byte order the format stores its multi-byte fields in.

@@ -24,7 +24,7 @@ enum {
     CG_IROTOR = 48, CG_FRSUM = 52, CG_IUSEDOFF = 92, CG_FREEOFF = 96,
     CG_CLUSTERSUMOFF = 104, CG_CLUSTEROFF = 108, CG_NCLUSTERBLKS = 112,
     CG_NCYL = 16, CG_NIBLK = 18, CG_BTOTOFF = 84, CG_BOFF = 88,
-    CG_NEXTFREEOFF = 100, CG_FFS2_NIBLK = 116, CG_INITEDIBLK = 120, CG_FFS2_TIME = 136,
+    CG_NEXTFREEOFF = 100, CG_FFS2_NIBLK = 116, CG_INITEDIBLK = 120, CG_FFS2_TIME = 136, CG_CKHASH = 132,
     CG_HDR = 168,
     SB_OLD_NCYL = 176, SB_OLD_CPG = 180, SB_OLD_NRPOS = 1360,
     CG_MAGIC = 0x090255,
@@ -144,6 +144,10 @@ static int cg_write(filsys_edition_t *fs, uint32_t cg, uint8_t *b) {
         fs->desc.bo->put32(b + CG_FFS2_TIME + 4, fs->desc.bo == &bo_be ? (uint32_t)now : (uint32_t)(now >> 32));
     } else {
         fs->desc.bo->put32(b + CG_TIME, (uint32_t)filsys_now());
+    }
+    if (ffs_ckhash_kept(fs) & 2) {   /* CK_CYLGRP: FreeBSD's hash over the group */
+        fs->desc.bo->put32(b + CG_CKHASH, 0);
+        fs->desc.bo->put32(b + CG_CKHASH, ffs_crc32c(~(uint32_t)0, b, f->cgsize));
     }
     int rc = fs->io->write(fs, b, f->cgsize,
                            (off_t)(fs->base + cg_byte_off(fs, cg))) ? -EIO : 0;
