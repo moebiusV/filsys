@@ -18,4 +18,15 @@ one "SALVAGE?" line (read-only run), before and after the kernel writes.
 NetBSD, UFS1, flavour openbsd (4.4BSD flavour is clean): the same one SUMMARY INFORMATION BAD and SALVAGE? line, then
 "UNRESOLVED INCONSISTENCIES REMAIN" in a read-only run, fsck_ffs exit status 2, before and after the kernel writes.  The same
 cause: NetBSD's fsck_ffs also rebuilds the last group's header with a cylinder count of 1.
-  Seen on NetBSD 11.0 sparc64 (64-bit big-endian).
+  Seen on NetBSD 11.0 sparc64 (64-bit big-endian), macppc (32-bit big-endian) and i386.
+
+OpenBSD, UFS1, flavours netbsd and freebsd (openbsd and 44bsd are clean): fsck_ffs says SUMMARY INFORMATION BAD and SALVAGE? once
+each, exit status 0, before and after the kernel writes.  The cause is the same field seen from the other side: OpenBSD's fsck_ffs
+expects the last group's cylinder count to be fs_ncyl % fs_cpg (0 here), and these flavours write 1.
+  Seen on OpenBSD 8.0 sparc64, macppc and i386.
+
+OpenBSD, UFS2, flavours netbsd and freebsd (openbsd is clean): fsck_ffs prints "BAD SUPER BLOCK: CPG OUT OF RANGE" and
+"NOT LABELED AS A BSD FILE SYSTEM" and checks nothing else, exit status 0.  OpenBSD's fsck_ffs does not take the superblock these
+two systems write; OpenBSD's kernel does mount the volume and take the writes.  So there is no read-only check of these volumes
+on OpenBSD; FreeBSD's and NetBSD's fsck_ffs judge them.
+  Seen on OpenBSD 8.0 sparc64 (64-bit big-endian), macppc and i386.
