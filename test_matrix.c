@@ -81,6 +81,41 @@ static int mkfs_image(int edition, const char *img, int blocks,
     return rc;
 }
 
+/* Run a program with no shell between: argv as it stands, its stdout and
+ * stderr into `out` (cut to n-1 bytes).  Returns the exit status, or -1. */
+static int run_argv(const char *const argv[], char *out, size_t n) {
+    int fd[2];
+    out[0] = '\0';
+    if (pipe(fd))
+        return -1;
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(fd[1], 1);
+        dup2(fd[1], 2);
+        close(fd[0]);
+        close(fd[1]);
+        execv(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    close(fd[1]);
+    size_t got = 0;
+    char spill[512];
+    ssize_t r;
+    do {    /* read to the end, so that the program is never cut off */
+        size_t room = n - 1 - got;
+        r = read(fd[0], room ? out + got : spill, room ? room : sizeof spill);
+        if (r > 0 && room)
+            got += (size_t)r;
+    } while (r > 0 || (r < 0 && errno == EINTR));
+    out[got] = '\0';
+    close(fd[0]);
+    int st;
+    if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+        return -1;
+    return WEXITSTATUS(st);
+}
+
 /* The decimal number after `key` in `s`, and where it ends. */
 static int count_after(const char *s, const char *key, unsigned long *v,
                        const char **end) {
@@ -6185,13 +6220,10 @@ static void test_ufs2_openbsd_flags_no_hashes(void) {
         off_t cg = made ? (off_t)bo->get32(sb + 12) * bo->get32(sb + 52) : 0;
         made = made && pread(fd, hsb, 4, sbat + 1304) == 4 && pread(fd, hcg, 4, cg + 132) == 4;
 
-        char what[160], cmd[160], out[1024] = "";
-        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s 2>&1", img);
-        FILE *pp = made ? popen(cmd, "r") : NULL;
-        if (pp) {
-            (void)!fread(out, 1, sizeof out - 1, pp);
-            pclose(pp);
-        }
+        char what[160], out[1024] = "";
+        const char *const find[] = { "./findfs.filsys", "-V", img, NULL };
+        if (made)
+            run_argv(find, out, sizeof out);
         snprintf(what, sizeof what, "ufs2 -T openbsd with flags 0x%x is judged OpenBSD", flags[k]);
         ok(what, made && strstr(out, "tells: OpenBSD") != NULL && !strstr(out, "fs_metackhash"));
 
@@ -6204,8 +6236,8 @@ static void test_ufs2_openbsd_flags_no_hashes(void) {
             filsys_close(fs);
         }
         if (made && (flags[k] & 0x04)) {
-            snprintf(cmd, sizeof cmd, "./fsck.filsys -f -y -v ufs2 %s >/dev/null 2>&1", img);
-            (void)!system(cmd);
+            const char *const fsck[] = { "./fsck.filsys", "-f", "-y", "-v", "ufs2", img, NULL };
+            ok("ufs2 -T openbsd: fsck.filsys runs to the end", run_argv(fsck, out, sizeof out) >= 0);
         }
         int same = made && pread(fd, a, 4, sbat + 1304) == 4 && pread(fd, b, 4, cg + 132) == 4 &&
                    !memcmp(a, hsb, 4) && !memcmp(b, hcg, 4);
