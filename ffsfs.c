@@ -221,7 +221,7 @@ typedef struct {
     int clusters;
 } ffs_cgmarks;
 
-static void tell(ffs_verdict *v, const char *name, unsigned allow) {
+static void ffs_add_tell(ffs_verdict *v, const char *name, unsigned allow) {
     if (v->n < FFS_NTELL) {
         v->t[v->n].name = name;
         v->t[v->n].allow = (uint8_t)allow;
@@ -247,22 +247,22 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
     uint32_t cpg = bo->get32(sb + SB_CPG);
     /* NetBSD's own */
     if (bo->get32(sb + SB_MAGIC) == FFS_UFS2EA_MAGIC)
-        tell(v, "extended-attribute magic", FLM_NB);
+        ffs_add_tell(v, "extended-attribute magic", FLM_NB);
     /* NetBSD's log: fs_journal_version 1, in a place 1 or 2 (not FreeBSD's
      * fs_unrefs, whose second byte is zero unless it counts to 256) */
     if (sb[SB_JOURNAL_VERSION] == 1 && (sb[SB_JOURNAL_VERSION + 1] == 1 ||
                                         sb[SB_JOURNAL_VERSION + 1] == 2))
-        tell(v, "fs_journal_version", FLM_NB);
+        ffs_add_tell(v, "fs_journal_version", FLM_NB);
     /* The old inodes, which OpenBSD's newfs(8) calls "4.3BSD format": fs_inodefmt -1 (and fs_maxsymlinklen 0, symlinks never in the inode).  This is what OpenBSD's
      * fsck calls "Format of filesystem is too old" (sbin/fsck_ffs/setup.c: fs_inodefmt < FS_44INODEFMT), and what
      * newfs -O 0 makes in OpenBSD (to 7.4), NetBSD and DragonFly; FreeBSD's newfs makes only 4.4BSD inodes and its
      * fsck refuses these in the same words, so no FreeBSD volume has it */
     if (!ufs2 && bo->get32(sb + SB_INODEFMT) == 0xffffffffu)
-        tell(v, "fs_inodefmt -1 (43bsd)", FLM_NOTFB);
+        ffs_add_tell(v, "fs_inodefmt -1 (43bsd)", FLM_NOTFB);
     /* NetBSD's -O 0 fills the fields after the old ones with -1, in 4.2BSD's
      * groups and in the 4.4BSD form alike: nothing after it can be read */
     if (maxbsize == 0xffffffffu)
-        tell(v, "fs_maxbsize -1", FLM_NB);
+        ffs_add_tell(v, "fs_maxbsize -1", FLM_NB);
     if (oldcg || maxbsize == 0xffffffffu) {
         v->flavor = v->n ? mask_flavor(v->allow) : FILSYS_FLAVOR_NONE;
         return;
@@ -270,59 +270,59 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
     /* FreeBSD's own: it keeps its mount time, the place of its superblock,
      * and (UFS2) the check hashes; neither of the others writes these */
     if (bo->get32(sb + SB_FBSD_MTIME))
-        tell(v, "fs_mtime", FLM_FB);
+        ffs_add_tell(v, "fs_mtime", FLM_FB);
     if (bo->get32(sb + SB_SBLOCKACTUALLOC) || bo->get32(sb + SB_SBLOCKACTUALLOC + 4))
-        tell(v, "fs_sblockactualloc", FLM_FB);
+        ffs_add_tell(v, "fs_sblockactualloc", FLM_FB);
     if (ufs2) {
         uint32_t ck = bo->get32(sb + SB_METACKHASH);
         if (ck > 1 && ck <= 0x1f)
-            tell(v, "fs_metackhash", FLM_FB);   /* OpenBSD's flags are 0, 1, 0x80 or 0x81 */
+            ffs_add_tell(v, "fs_metackhash", FLM_FB);   /* OpenBSD's flags are 0, 1, 0x80 or 0x81 */
         uint32_t ifmt = bo->get32(sb + SB_INODEFMT);
         if (ifmt == 0)
-            tell(v, "fs_old_inodefmt 0", FLM_FB);   /* the others set 2 */
+            ffs_add_tell(v, "fs_old_inodefmt 0", FLM_FB);   /* the others set 2 */
         else if (ifmt == 2)
-            tell(v, "fs_old_inodefmt 2", FLM_OB | FLM_NB);
+            ffs_add_tell(v, "fs_old_inodefmt 2", FLM_OB | FLM_NB);
         if (maxbsize == 0)
-            tell(v, "fs_maxbsize 0", FLM_OB);   /* FreeBSD and NetBSD always set it */
+            ffs_add_tell(v, "fs_maxbsize 0", FLM_OB);   /* FreeBSD and NetBSD always set it */
         else
-            tell(v, "fs_maxbsize set", FLM_FB | FLM_NB);
+            ffs_add_tell(v, "fs_maxbsize set", FLM_FB | FLM_NB);
         if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
-            tell(v, "fs_old_flags updated", FLM_FB | FLM_NB);
+            ffs_add_tell(v, "fs_old_flags updated", FLM_FB | FLM_NB);
         /* OpenBSD's newfs sets these for UFS2 as for UFS1; the others leave
          * the old fields of the cylinder tables empty in UFS2 */
         if (cpg == 1)
-            tell(v, "fs_cpg 1", FLM_OB);
+            ffs_add_tell(v, "fs_cpg 1", FLM_OB);
         if (bo->get32(sb + SB_POSTBLFORMAT) == 1)
-            tell(v, "fs_postblformat 1", FLM_OB);
+            ffs_add_tell(v, "fs_postblformat 1", FLM_OB);
         if (bo->get32(sb + SB_NRPOS) == 1)
-            tell(v, "fs_nrpos 1", FLM_OB);
+            ffs_add_tell(v, "fs_nrpos 1", FLM_OB);
         if (bo->get32(sb + SB_INTERLEAVE_U2) == 1)
-            tell(v, "fs_interleave 1", FLM_OB);
+            ffs_add_tell(v, "fs_interleave 1", FLM_OB);
     } else {
         if (maxbsize == 0)
-            tell(v, "fs_maxbsize 0", FLM_44 | FLM_OB);  /* not set by FreeBSD, NetBSD */
+            ffs_add_tell(v, "fs_maxbsize 0", FLM_44 | FLM_OB);  /* not set by FreeBSD, NetBSD */
         else
-            tell(v, "fs_maxbsize set", FLM_NEW);
+            ffs_add_tell(v, "fs_maxbsize set", FLM_NEW);
         if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
-            tell(v, "fs_old_flags updated", FLM_NEW);
+            ffs_add_tell(v, "fs_old_flags updated", FLM_NEW);
         else
-            tell(v, "fs_old_flags clear", FLM_NOTFB);   /* FreeBSD's newfs sets it */
+            ffs_add_tell(v, "fs_old_flags clear", FLM_NOTFB);   /* FreeBSD's newfs sets it */
         if (cpg > 1)
-            tell(v, "fs_cpg over 1", FLM_44);   /* the cylinder layout of 4.4BSD itself */
+            ffs_add_tell(v, "fs_cpg over 1", FLM_44);   /* the cylinder layout of 4.4BSD itself */
         /* the cylinder count of the last group: newfs of FreeBSD and NetBSD
          * (updated) count the whole of it, OpenBSD's leaves 0 */
         if (cpg == 1 && cg->last_ncyl == 1)
-            tell(v, "last group counts a cylinder", FLM_44 | FLM_FB | FLM_NB);
+            ffs_add_tell(v, "last group counts a cylinder", FLM_44 | FLM_FB | FLM_NB);
         if (bo->get32(sb + SB_PROVIDERSIZE) || bo->get32(sb + SB_PROVIDERSIZE + 4))
-            tell(v, "fs_providersize", FLM_FB | FLM_NB);
+            ffs_add_tell(v, "fs_providersize", FLM_FB | FLM_NB);
     }
     /* clusters, which 4.4BSD-Lite2 brought: OpenBSD has none */
     if (contig)
-        tell(v, "fs_contigsumsize", FLM_44 | FLM_FB | FLM_NB);
+        ffs_add_tell(v, "fs_contigsumsize", FLM_44 | FLM_FB | FLM_NB);
     if (cg->clusters > 0)
-        tell(v, "cluster blocks in group 0", FLM_44 | FLM_FB | FLM_NB);
+        ffs_add_tell(v, "cluster blocks in group 0", FLM_44 | FLM_FB | FLM_NB);
     if (ufs2 && (bo->get32(sb + SB_PROVIDERSIZE) || bo->get32(sb + SB_PROVIDERSIZE + 4)))
-        tell(v, "fs_providersize", FLM_FB | FLM_NB);
+        ffs_add_tell(v, "fs_providersize", FLM_FB | FLM_NB);
     /* the verdict: the one system left; else the most tells; of those left
      * the plain 4.4BSD form if nothing rules it out, then OpenBSD, NetBSD,
      * FreeBSD */

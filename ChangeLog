@@ -1,3 +1,8 @@
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
+	* ffsfs.c (ffs_add_tell): renamed from tell, which MinGW-w64 (io.h) and illumos (unistd.h) declare: the
+	build had failed on Windows and OpenIndiana since 4.4.1.
+
 2026-12-23  David Walther  <david@clearbrookdistillery.com>
 
 	* tools/judge/43bsd-guest.sh, filsys.5, NEWS: writing a 43bsd volume judged against OpenBSD 5.4's kernel
