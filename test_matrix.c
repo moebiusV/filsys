@@ -6412,6 +6412,49 @@ static int findfs_says(const char *img, const char *what) {
     return run_argv(argv, out, sizeof out) == 0 && strstr(out, what) != NULL;
 }
 
+/* A UFS1 volume with Solaris's fs_state beside fs_time, in either byte order:
+ * findfs names it, offers it read-only, and nothing opens it for writing. */
+static void test_ufs_solaris(void) {
+    const char *img = "test_matrix_solaris.img";
+    for (int be = 0; be <= 1; be++) {
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 70000;
+        opts.arch = be ? "sparc" : "x86";
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        /* fs_time at 32; fs_state at 132, or 1336 in the big-endian layout */
+        uint8_t t[4], s[4];
+        made = made && pread(fd, t, 4, 8192 + 32) == 4;
+        const byte_order_ops_t *bo = be ? &bo_be : &bo_le;
+        if (made) {
+            bo->put32(s, 0x7c269d38u - bo->get32(t));
+            made = pwrite(fd, s, 4, 8192 + (be ? 1336 : 132)) == 4;
+        }
+        if (fd >= 0)
+            close(fd);
+        filsys_t *fs = NULL;
+        int refused = made && filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) != 0;
+        if (made && !refused)
+            filsys_close(fs);
+        fs = NULL;
+        int reads = made && filsys_open(&fs, FILSYS_UFS1, img, 1, 0, 0, 0, NULL) == 0;
+        if (reads)
+            filsys_close(fs);
+        char what[96];
+        snprintf(what, sizeof what, "Solaris volume (%s): not opened for writing", opts.arch);
+        ok(what, refused);
+        snprintf(what, sizeof what, "Solaris volume (%s): read", opts.arch);
+        ok(what, reads);
+        snprintf(what, sizeof what, "Solaris volume (%s): findfs offers it read-only", opts.arch);
+        ok(what, made && findfs_says(img, "(Solaris form, read-only)") &&
+           findfs_says(img, "-o ro,offset=0"));
+    }
+    unlink(img);
+}
+
 static void test_ufs_root_tells(void) {
     const char *img = "test_matrix_root.img";
     for (int v = 1; v <= 2; v++) {
@@ -7068,6 +7111,7 @@ int main(void) {
     test_ufs_openbsd_cgsize();
     test_ufs2_check_hashes();
     test_ufs_root_tells();
+    test_ufs_solaris();
     test_v6_bad_chain_count();
     test_ufs_full_tail();
     test_open_io_detects();

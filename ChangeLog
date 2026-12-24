@@ -1,5 +1,12 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_solaris): a Solaris volume is not written.
+	(ffs_probe): name it, and say it is read-only.
+	* findfs.filsys.c (print_cand): offer it with -o ro.
+	* filsys_common.h (filsys_probe_t): readonly.
+	* test_matrix.c (test_ufs_solaris): new.
+	* filsys.5: say so.
+
 	* tools/release/netbsd.sh: unset PKG_PATH, which pkgsrc refuses.
 	* tools/release/openbsd.sh: copy the package by its own path.
 

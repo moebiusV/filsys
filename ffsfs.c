@@ -21,6 +21,9 @@ enum {
     FFS_SBOFF  = 8192,          /* byte offset of the superblock */
     FFS_SBMAX = 65536,          /* the most fs_sbsize a hash is made over */
     FFS_SBREAD = 1536,          /* sectors holding the fields used here */
+    /* Solaris's fs_state, which its byte orders keep in different places, and
+     * what it adds up to with fs_time (illumos ufs_fs.h, FSOKAY) */
+    SB_SUNSTATE_LE = 132, SB_SUNSTATE_BE = 1336, FFS_FSOKAY = 0x7c269d38,
     FFS_DINODE = 256,           /* room for the larger of the inode forms */
     FFS_SECTOR = 512,
 };
@@ -1165,12 +1168,22 @@ static const char *ffs_flags_refuse(const ffs_state *f, const byte_order_ops_t *
     return NULL;
 }
 
+/* A Solaris volume: its fs_state goes with fs_time, and no BSD keeps such a
+ * pair there (one has its sectors per track). */
+static int ffs_solaris(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2) {
+    uint32_t state = bo->get32(sb + (bo == &bo_le ? SB_SUNSTATE_LE : SB_SUNSTATE_BE));
+    return !ufs2 && (uint32_t)(state + bo->get32(sb + SB_TIME)) == FFS_FSOKAY;
+}
+
 /* Why this volume may not be written, or NULL. */
 static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb) {
     uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
     const char *why = ffs_no_maps(fs, sb);
     if (why)
         return why;
+    if (ffs_solaris(sb, fs->desc.bo, fs->ffs.ufs2))
+        return "it is a Solaris file system, whose fs_state writing here "
+               "would leave wrong";
     /* a plain 4.4BSD volume has both places spare, later fields or not;
      * 4.2BSD's has its rotational tables there */
     int plain = !fs->ffs.oldcg && (fs->ffs.flavor == FILSYS_FLAVOR_44BSD ||
@@ -1485,6 +1498,11 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                     filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
                 res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
                                                    sizeof res->marks));
+                if (ffs_solaris(sb, bo, f.ufs2)) {
+                    res->note = "Solaris form, read-only";
+                    res->readonly = 1;
+                    memcpy(res->marks, "Solaris: fs_state goes with fs_time", 36);
+                }
                 found = 1;
             }
         }

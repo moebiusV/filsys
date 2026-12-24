@@ -181,6 +181,7 @@ struct cand {
     uint32_t segs;
     int      root;
     int      bitmap;
+    int      readonly;
     int      valid;
     uint64_t end;
     const char *why;
@@ -222,8 +223,8 @@ static void print_cand(const char *image, const struct cand *c) {
     printf("\n");
     if (show_tells && c->marks[0])
         printf("  tells: %s\n", c->marks);
-    printf("  mount.filsys -v %s -o offset=%llu %s /mnt\n",
-           c->ed, (unsigned long long)c->byte, image);
+    printf("  mount.filsys -v %s -o %soffset=%llu %s /mnt\n",
+           c->ed, c->readonly ? "ro," : "", (unsigned long long)c->byte, image);
 }
 
 static void print_miss(const struct cand *c) {
@@ -489,6 +490,8 @@ int main(int argc, char **argv) {
                         add_cand(base512, base, res.class, res.note, res.marks, res.isize, res.fsize, res.segs,
                                  strcmp(res.class, "v4, v5, v6 or usgpg3") != 0,
                                  res.bitmap, 1, de, NULL);
+                        genalloc_s(struct cand, &cands_ga)[genalloc_len(struct cand, &cands_ga) - 1]
+                            .readonly = res.readonly;
                         if (de > skip_end)
                             skip_end = de;
                         if (pass == 0)

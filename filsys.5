@@ -82,7 +82,9 @@ bsd211 widens them to 32 bits and uses variable-length directory entries).
 .BR ffs )
 selects the Berkeley Fast File System, UFS1: the 4.2BSD form (also 4.3BSD and
 SunOS) and the 4.4BSD form, told apart by the superblock, in either byte
-order.  A volume with the old inodes but 4.4BSD's cylinder groups (the
+order.  A Solaris volume (its fs_state and fs_time add up to FSOKAY,
+0x7c269d38) is read and not written: a write would leave fs_state wrong, and
+Solaris would refuse to mount it.  A volume with the old inodes but 4.4BSD's cylinder groups (the
 superblock's inode format \-1, which newfs \-O 0 makes in OpenBSD up to 7.4,
 NetBSD and DragonFly; OpenBSD's newfs calls it "4.3BSD format" and FreeBSD
 never makes it) is named 43bsd by

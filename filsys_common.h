@@ -95,6 +95,7 @@ typedef struct {
     uint64_t    base;       /* matched fs-start byte (PDP-7 surface; 0 elsewhere) */
     filsys_probe_conf_t conf; /* how confident this match is (MAGIC/STRUCTURAL/...) */
     char        marks[352];   /* UFS: the tells that named the flavour, as text */
+    int         readonly;     /* 1 = it can be read, and is not written */
 } filsys_probe_t;
 
 /* The decoded inode is the public filsys type (no per-backend copy, so the ops
