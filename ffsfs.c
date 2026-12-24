@@ -233,6 +233,7 @@ enum {
     ROOT_NOTIMES = 2,           /* a UFS1 root without times: NetBSD's */
     ROOT_PEEK = 1024,           /* group 0's first inodes: 2 and 3 are in them */
     ROOT_DIRPEEK = 512,
+    ROOT_BUF = ROOT_PEEK + ROOT_DIRPEEK,    /* too much for a kernel's stack */
     GID_OPERATOR = 5
 };
 
@@ -698,14 +699,16 @@ int ffs_dinode_rehash(const filsys_edition_t *fs, uint8_t *di) {
     return was != want;
 }
 
-int ffs_may_mend(const filsys_edition_t *fs, int mode, const char *what, uint32_t n) {
+int ffs_may_mend(const filsys_edition_t *fs, int mode, filsys_ask_t *ask,
+                 const char *what, uint32_t n) {
     return !fs->readonly && (mode & (FILSYS_CK_YES | FILSYS_CK_PREEN | FILSYS_CK_ASK)) &&
-           filsys_query(mode, what, n);
+           ask(mode, what, n);
 }
 
 /* FreeBSD's check hashes: the superblock's here, then the groups' and the
  * inodes'.  A wrong one counts as an error whether or not it is mended. */
-void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode) {
+void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
+                       filsys_ask_t *ask) {
     ffs_state *f = &fs->ffs;
     const byte_order_ops_t *bo = fs->desc.bo;
     uint32_t kept = ffs_ckkept(f, bo);
@@ -724,14 +727,14 @@ void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode) {
             if (was != ffs_crc32c(~(uint32_t)0, all, n)) {
                 printf("superblock: check hash wrong\n");
                 rep->errors++;
-                if (ffs_may_mend(fs, mode, "rewrite superblock %u", 0))
+                if (ffs_may_mend(fs, mode, ask, "rewrite superblock %u", 0))
                     f->dirty = 1;       /* written with its hash */
             }
         }
         if (all)
             filsys_free(FILSYS_AL_SCRATCH, all, n);
     }
-    ffs_verify_cg_hashes(fs, rep, mode);
+    ffs_verify_cg_hashes(fs, rep, mode, ask);
 }
 
 /* A newly allocated inode: all zero but the next generation number. */
@@ -1243,12 +1246,15 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
                       ((uint64_t)(f->ncg - 1) * f->fpg + f->cblkno) * f->fsize) == 0;
         ffs_cgmarks m;
         ffs_cgmarks_of(f, fs->desc.bo, ok0 ? h0 : NULL, okl ? hl : NULL, &m);
-        uint8_t ino[ROOT_PEEK], dir[ROOT_DIRPEEK];
-        if (ffs_bytes(fs, ino, ROOT_PEEK, (uint64_t)f->iblkno * f->fsize) == 0) {
+        uint8_t *ino = filsys_alloc(FILSYS_AL_SCRATCH, ROOT_BUF, 0);
+        uint8_t *dir = ino ? ino + ROOT_PEEK : NULL;
+        if (ino && ffs_bytes(fs, ino, ROOT_PEEK, (uint64_t)f->iblkno * f->fsize) == 0) {
             uint64_t dat = ffs_root_dir_at(f, fs->desc.bo, ino, size);
             int okd = dat && ffs_bytes(fs, dir, ROOT_DIRPEEK, dat * f->fsize) == 0;
             m.root = ffs_rootmarks(f, fs->desc.bo, ino, okd ? dir : NULL);
         }
+        if (ino)
+            filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
         f->root_marks = m.root;
         f->last_ncyl = m.last_ncyl;
         f->cg0_clusters = m.clusters;
@@ -1464,9 +1470,10 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                           io->read(fmt, hl, CG_PEEK, (off_t)atl) == 0;
                 ffs_cgmarks m;
                 ffs_cgmarks_of(&f, bo, ok0 ? h0 : NULL, okl ? hl : NULL, &m);
-                uint8_t ino[ROOT_PEEK], dir[ROOT_DIRPEEK];
+                uint8_t *ino = filsys_alloc(FILSYS_AL_SCRATCH, ROOT_BUF, 0);
+                uint8_t *dir = ino ? ino + ROOT_PEEK : NULL;
                 uint64_t ati = base + (uint64_t)f.iblkno * f.fsize;
-                if (ati + ROOT_PEEK <= nbytes &&
+                if (ino && ati + ROOT_PEEK <= nbytes &&
                     io->read(fmt, ino, ROOT_PEEK, (off_t)ati) == 0) {
                     uint64_t at = ffs_root_dir_at(&f, bo, ino, size);
                     uint64_t atd = base + at * f.fsize;
@@ -1474,6 +1481,8 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                               io->read(fmt, dir, ROOT_DIRPEEK, (off_t)atd) == 0;
                     m.root = ffs_rootmarks(&f, bo, ino, okd ? dir : NULL);
                 }
+                if (ino)
+                    filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
                 res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
                                                    sizeof res->marks));
                 found = 1;

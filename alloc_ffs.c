@@ -859,7 +859,8 @@ static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
 
 /* FreeBSD's check hashes of the groups and of the inodes in use.  A group that
  * cannot be read at all is the free-space walk's to report. */
-void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode) {
+void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
+                          filsys_ask_t *ask) {
     const ffs_state *f = &fs->ffs;
     const byte_order_ops_t *bo = fs->desc.bo;
     uint32_t kept = ffs_ckhash_kept(fs);
@@ -886,7 +887,7 @@ void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode) {
             if (was != want) {
                 printf("cylinder group %u: check hash wrong\n", cg);
                 rep->errors++;
-                mend = ffs_may_mend(fs, mode, "rewrite cylinder group %u", cg);
+                mend = ffs_may_mend(fs, mode, ask, "rewrite cylinder group %u", cg);
             }
         }
         if (!mend)
@@ -910,7 +911,7 @@ void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode) {
                     continue;
                 printf("inode %u: check hash wrong\n", ino);
                 rep->errors++;
-                if (ffs_may_mend(fs, mode, "rewrite inode %u", ino))
+                if (ffs_may_mend(fs, mode, ask, "rewrite inode %u", ino))
                     changed = 1;
                 else
                     bo->put32(di + DI2_CKHASH_AT, was);

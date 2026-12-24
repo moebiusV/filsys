@@ -31,9 +31,12 @@ enum {
  * in `di`, for the caller to write or not. */
 int ffs_dinode_rehash(const filsys_edition_t *fs, uint8_t *di);
 /* May the check repair this?  Asks as the mode says. */
-int ffs_may_mend(const filsys_edition_t *fs, int mode, const char *what, uint32_t n);
-void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode);
-void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode);
+int ffs_may_mend(const filsys_edition_t *fs, int mode, filsys_ask_t *ask,
+                 const char *what, uint32_t n);
+void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
+                       filsys_ask_t *ask);
+void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
+                          filsys_ask_t *ask);
 int ffs_note_parent(filsys_edition_t *fs, uint32_t dir, uint32_t parent);
 
 /* alloc_ffs.c */

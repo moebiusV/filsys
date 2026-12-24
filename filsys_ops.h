@@ -366,6 +366,10 @@ struct filsys_inode_ops {
                       filsys_chkctx_t *cx);
 };
 
+/* The checker's question (check.c's filsys_query), handed to a format's verify
+ * so that the engine, which the kernels build, does not call the checker. */
+typedef int filsys_ask_t(int mode, const char *fmt, ...);
+
 struct filsys_ops {
     const char *name;
     uint8_t transport;   /* opens through a transport bound before it */
@@ -435,7 +439,8 @@ struct filsys_ops {
     void     (*claim_meta)(filsys_edition_t *fs, filsys_chkctx_t *cx);
     /* Optional: the format's own checksums, checked before anything is
      * written and, where the check may repair, put right. */
-    void     (*verify)(filsys_edition_t *fs, filsys_check_t *rep, int mode);
+    void     (*verify)(filsys_edition_t *fs, filsys_check_t *rep, int mode,
+                       filsys_ask_t *ask);
 
     /* fill the edition-specific statvfs totals (blocks / free / files / free) */
     void (*statfs)(filsys_edition_t *fs, filsys_statfs_t *st);

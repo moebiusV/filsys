@@ -347,7 +347,7 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         return -1;
     }
     if (o->verify)
-        o->verify(fs, rep, mode);
+        o->verify(fs, rep, mode, filsys_query);
     filsys_bno_t nblk = dend - dstart;
     if (nblk >= SIZE_MAX / sizeof(uint32_t) - 1) {
         printf("too large to check on this machine\n");
