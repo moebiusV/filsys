@@ -27,4 +27,4 @@ make makesum
 make package
 make port-lib-depends-check
 /usr/ports/infrastructure/bin/portcheck
-cp "$(make show=_PACKAGE_COOKIES)" "$out/filsys-$v.openbsd-$(uname -p).tgz"
+cp "/usr/ports/packages/$(uname -p)/all/filsys-$v.tgz" "$out/filsys-$v.openbsd-$(uname -p).tgz"

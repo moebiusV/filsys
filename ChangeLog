@@ -1,5 +1,10 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* tools/release/netbsd.sh: unset PKG_PATH, which pkgsrc refuses.
+	* tools/release/openbsd.sh: copy the package by its own path.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* .github/workflows/release.yml: new; a tag builds every package from the
 	release tarball and drafts a release with them.
 	* tools/release/: new; versions.sh, deb.sh, rpm.sh, apk.sh, freebsd.sh,

@@ -7,6 +7,10 @@ set -eu
 top=$(cd "$(dirname "$0")/../.." && pwd)
 tarball=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2")
 v=$(basename "$tarball" .tar.gz); v=${v#filsys-}
+# the build tools as binary packages where a repository is set; pkgsrc itself
+# refuses to work while PKG_PATH is set
+/usr/sbin/pkg_add gmake pkgconf >/dev/null 2>&1 || true
+unset PKG_PATH
 if [ ! -f /usr/pkgsrc/mk/bsd.pkg.mk ]; then
     ftp -o /var/tmp/pkgsrc.tar.gz https://cdn.NetBSD.org/pub/pkgsrc/current/pkgsrc.tar.gz
     tar -C /usr -xzf /var/tmp/pkgsrc.tar.gz
