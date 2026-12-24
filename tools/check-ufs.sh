@@ -15,6 +15,21 @@ trap 'rm -rf "$work"' EXIT
 fails=0
 bad() { echo "FAIL: $*"; fails=$((fails + 1)); }
 skip() { echo "skip $*"; }
+# Unmount $work/mnt.  Another process may hold it for a moment (on a loaded
+# machine it was "busy"), and waiting on a server still mounted never ends.
+unmount() {
+    n=0
+    until fusermount3 -u "$work/mnt" 2>"$work/umount.log" ||
+          fusermount -u "$work/mnt" 2>>"$work/umount.log"; do
+        n=$((n + 1))
+        if [ $n -ge 50 ]; then
+            bad "cannot unmount: $(cat "$work/umount.log")"
+            fusermount3 -u -z "$work/mnt" || fusermount -u -z "$work/mnt"
+            return
+        fi
+        sleep 0.2
+    done
+}
 
 t=$work/tree
 mkdir -p "$t/sub"
@@ -73,7 +88,7 @@ if [ -x "$build/mount.filsys" ] && [ -w /dev/fuse ]; then
         cmp -s "$t/big" "$work/mnt/big" || bad "mounted read"
         [ "$(stat -c %b "$work/mnt/big")" -ge 17000 ] || bad "block count of a big file"
         touch "$work/mnt/new" 2>/dev/null && bad "a mounted volume took a write"
-        fusermount3 -u "$work/mnt" 2>/dev/null || fusermount -u "$work/mnt"
+        unmount
         wait $pid
     else
         bad "mount: $(cat "$work/fuse.log")"
@@ -140,7 +155,7 @@ mounted() {   # mounted IMAGE [OPTION]: on $work/mnt, $pid its server
     return 1
 }
 unmounted() {
-    fusermount3 -u "$work/mnt" 2>/dev/null || fusermount -u "$work/mnt"
+    unmount
     wait $pid || bad "mount.filsys: status $?: $(head -5 "$work/fuse.log")"
     ! grep -q "Sanitizer\|runtime error" "$work/fuse.log" ||
         bad "mount.filsys: $(head -8 "$work/fuse.log")"

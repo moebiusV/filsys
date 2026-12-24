@@ -1,5 +1,10 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* tools/check-ufs.sh (unmount): retry a busy unmount and fail if it stays busy; one "busy" on a loaded
+	machine left make check waiting for ever on the server.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* check.c, filsys_ops.h: an optional verify op, for a format's own checksums.
 	* ffsfs.c (ffs_verify_hashes, ffs_dinode_rehash, ffs_may_mend), alloc_ffs.c
 	(ffs_verify_cg_hashes): fsck.filsys verifies and repairs FreeBSD's check
