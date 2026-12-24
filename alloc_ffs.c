@@ -24,7 +24,7 @@ enum {
     CG_IROTOR = 48, CG_FRSUM = 52, CG_IUSEDOFF = 92, CG_FREEOFF = 96,
     CG_CLUSTERSUMOFF = 104, CG_CLUSTEROFF = 108, CG_NCLUSTERBLKS = 112,
     CG_NCYL = 16, CG_NIBLK = 18, CG_BTOTOFF = 84, CG_BOFF = 88,
-    CG_NEXTFREEOFF = 100, CG_FFS2_NIBLK = 116, CG_INITEDIBLK = 120, CG_FFS2_TIME = 136, CG_CKHASH = 132,
+    CG_NEXTFREEOFF = 100, CG_FFS2_NIBLK = 116, CG_INITEDIBLK = 120, CG_FFS2_TIME = 136, CG_CKHASH = 132, DI2_CKHASH_AT = 244,
     CG_HDR = 168,
     SB_OLD_NCYL = 176, SB_OLD_CPG = 180, SB_OLD_NRPOS = 1360,
     CG_MAGIC = 0x090255,
@@ -855,6 +855,73 @@ static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
             break;
         }
     filsys_free(FILSYS_AL_BLOCK, c, f->cgsize);
+}
+
+/* FreeBSD's check hashes of the groups and of the inodes in use.  A group that
+ * cannot be read at all is the free-space walk's to report. */
+void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode) {
+    const ffs_state *f = &fs->ffs;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    uint32_t kept = ffs_ckhash_kept(fs);
+    if (!(kept & (CK_CYLGRP | CK_INODE)))
+        return;
+    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, fs->desc.bsize, 0);
+    if (!blk) {
+        printf("check hashes not verified: out of memory\n");
+        rep->errors++;
+        return;
+    }
+    for (uint32_t cg = 0; cg < f->ncg; cg++) {
+        uint8_t *b;
+        if (cg_read(fs, cg, &b))
+            continue;
+        uint32_t init = g32(fs, b + CG_INITEDIBLK);
+        uint32_t lim = init < f->ipg ? init : f->ipg;
+        int mend = 0;
+        if (kept & CK_CYLGRP) {
+            uint32_t was = g32(fs, b + CG_CKHASH);
+            bo->put32(b + CG_CKHASH, 0);
+            uint32_t want = ffs_crc32c(~(uint32_t)0, b, f->cgsize);
+            bo->put32(b + CG_CKHASH, was);
+            if (was != want) {
+                printf("cylinder group %u: check hash wrong\n", cg);
+                rep->errors++;
+                mend = ffs_may_mend(fs, mode, "rewrite cylinder group %u", cg);
+            }
+        }
+        if (!mend)
+            cg_drop(fs, b);
+        else if (cg_write(fs, cg, b)) {
+            printf("cylinder group %u: cannot write it\n", cg);
+            rep->errors++;
+        }
+        for (uint32_t i = 0; (kept & CK_INODE) && i < lim; i += f->inopb) {
+            filsys_bno_t at = cg_start(fs, cg) + f->iblkno + i / f->inopb * f->frag;
+            if (fs->desc.ops->read_block(fs, at, blk)) {
+                printf("inode %u: cannot read it\n", cg * f->ipg + i);
+                rep->errors++;
+                continue;
+            }
+            int changed = 0;
+            for (uint32_t j = 0; j < f->inopb; j++) {
+                uint8_t *di = blk + j * f->dinosize;
+                uint32_t ino = cg * f->ipg + i + j, was = g32(fs, di + DI2_CKHASH_AT);
+                if (!ffs_dinode_rehash(fs, di))
+                    continue;
+                printf("inode %u: check hash wrong\n", ino);
+                rep->errors++;
+                if (ffs_may_mend(fs, mode, "rewrite inode %u", ino))
+                    changed = 1;
+                else
+                    bo->put32(di + DI2_CKHASH_AT, was);
+            }
+            if (changed && fs->desc.ops->write_block(fs, at, blk)) {
+                printf("inode %u: cannot write its block\n", cg * f->ipg + i);
+                rep->errors++;
+            }
+        }
+    }
+    filsys_free(FILSYS_AL_BLOCK, blk, fs->desc.bsize);
 }
 
 /* The checker's walk of the free space: mark the free fragments, and check

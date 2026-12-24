@@ -22,6 +22,18 @@ int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n);
 int ffs_check_marks(filsys_edition_t *fs);
 uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n);
 uint32_t ffs_ckhash_kept(const filsys_edition_t *fs);
+/* FreeBSD's fs_metackhash bits, and the flag that says they are in force */
+enum {
+    CK_SUPERBLOCK = 1, CK_CYLGRP = 2, CK_INODE = 4, CK_OTHERS = 0x18,
+    FLAGS_METACKHASH = 0x200
+};
+/* 1 if the inode `di` is in use and its check hash is wrong: it is put right
+ * in `di`, for the caller to write or not. */
+int ffs_dinode_rehash(const filsys_edition_t *fs, uint8_t *di);
+/* May the check repair this?  Asks as the mode says. */
+int ffs_may_mend(const filsys_edition_t *fs, int mode, const char *what, uint32_t n);
+void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode);
+void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode);
 int ffs_note_parent(filsys_edition_t *fs, uint32_t dir, uint32_t parent);
 
 /* alloc_ffs.c */

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: ISC
-# gen-images.sh: run in a BSD guest, in a scratch directory.  Makes UFS volumes
+# gen-images.sh: run in a BSD or illumos guest, in a scratch directory.  Makes UFS volumes
 # with the system's own newfs (or makefs), fills them, and leaves NAME.img,
 # NAME.manifest (what the system sees in it) and NAME.verdict (what its fsck
 # says) beside the script.  tools/judge/run-guest.sh drives it; the host then
@@ -22,7 +22,7 @@ mnt=/mnt
 populate() {   # populate DIR
     (cd "$1" || exit 1
      mkdir -p d1 d2 d1/sub; echo hello >a; ln -s a sl; ln a hl
-     ln -s "$(jot -b x -s '' 200)" longlink
+     ln -s "$(printf %200s '' | tr ' ' x)" longlink
      dd if=/dev/urandom of=big bs=1000 count=3000 2>/dev/null
      dd if=/dev/urandom of=d1/mid bs=1000 count=100 2>/dev/null
      dd if=/dev/urandom of=sparse bs=1 count=100 seek=50000000 2>/dev/null
@@ -43,7 +43,16 @@ manifest() {   # manifest DIR NAME
 }
 
 # ---- attaching an image file as a disk, per system
+newfs_it() { newfs "$@"; }
+mount_it_as() { mount "$@"; }
 case $os in
+SunOS)  # illumos and Solaris: a lofi device, and newfs asks before it writes
+    attach() { devbase=$(lofiadm -a "$PWD/$1.img") || return 1
+               rdevbase=$(echo "$devbase" | sed 's,/lofi/,/rlofi/,'); parts=""; }
+    detach() { lofiadm -d "$devbase"; }
+    newfs_it() { echo y | newfs "$@"; }
+    mount_it_as() { mount -F ufs "$@"; }
+    fsck_ffs() { shift; fsck -F ufs -n "$@"; } ;;   # shift: its -fn is -n here
 NetBSD)
     attach() { vnconfig vnd0 "$PWD/$1.img" || return 1
                devbase=/dev/vnd0; rdevbase=/dev/rvnd0; parts="a d c"; }
@@ -65,7 +74,7 @@ esac
 # the partition that holds it; sets dev and rdev
 mount_it() {
     for p in $parts ""; do
-        if mount "$@" "$devbase$p" "$mnt" 2>/dev/null; then
+        if mount_it_as "$@" "$devbase$p" "$mnt" 2>/dev/null; then
             dev=$devbase$p; rdev=$rdevbase$p; return 0
         fi
     done
@@ -85,7 +94,7 @@ mk() {
     NetBSD) newfs -F -s $((mb * 2048)) "$@" "$n.img" >/dev/null || { echo "!! $n: newfs failed"; return; }
             attach "$n" || return ;;
     *)      attach "$n" || return
-            newfs "$@" "${rdevbase}${parts%% *}" >/dev/null || { echo "!! $n: newfs failed"; detach; return; } ;;
+            newfs_it "$@" "${rdevbase}${parts%% *}" >/dev/null || { echo "!! $n: newfs failed"; detach; return; } ;;
     esac
     mount_it || { echo "!! $n: mount failed"; detach; return; }
     populate "$mnt"
@@ -112,6 +121,10 @@ mkm() {
 
 mkdir -p "$tree" "$mnt"; populate "$tree"
 case $os in
+SunOS)
+    mk s1 64
+    mk s1b8 64 -b 8192 -f 8192
+    mk s1i8k 64 -i 8192 ;;
 NetBSD)
     mk n0 64 -O 0
     mk n1 64 -O 1
@@ -157,6 +170,8 @@ esac
 for h in ufs/ffs/fs.h ufs/ufs/dinode.h; do
     [ -f "/usr/include/$h" ] && cp "/usr/include/$h" "ref-$(echo "$h" | tr / -)"
 done
+# Solaris tar, which brings the results back, cannot hold the tree's long link
+[ "$os" = SunOS ] && rm -rf "$tree"
 uname -a >uname.txt
 chmod -R a+rw . 2>/dev/null
 echo "done"

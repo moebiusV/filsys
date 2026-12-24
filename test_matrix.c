@@ -6302,6 +6302,107 @@ static void test_ufs_openbsd_cgsize(void) {
     }
 }
 
+/* The check hashes of a FreeBSD UFS2 volume: there as mkfs makes it and after
+ * writing; fsck.filsys finds a wrong one in the superblock, a group or an
+ * inode, and -y rewrites it; without FreeBSD's flag they are stale and are not
+ * looked at. */
+static int hashes_said(const char *img, const char *mode, int *wrong) {
+    char out[4096];
+    const char *const argv[] = { "./fsck.filsys", "-f", mode, "-v", "ufs2", img, NULL };
+    int rc = run_argv(argv, out, sizeof out);
+    *wrong = 0;
+    for (const char *q = out; (q = strstr(q, "check hash wrong")) != NULL; q++)
+        (*wrong)++;
+    return rc < 0 ? 0 : strstr(out, "errors=0") != NULL;
+}
+
+static void test_ufs2_check_hashes(void) {
+    const char *img = "test_matrix_hash.img";
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS2).bo;
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = 70000;
+    opts.flavor = FILSYS_FLAVOR_FREEBSD;
+    uint64_t written = 0;
+    const char *err = NULL;
+    uint8_t sb[1536], junk[65536];
+    memset(junk, 0xa5, sizeof junk);    /* a disk that held something else */
+    int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0;
+    for (off_t o = 0; made && o + (off_t)sizeof junk <= (off_t)70000 * 512; o += sizeof junk)
+        made = pwrite(fd, junk, sizeof junk, o) == (ssize_t)sizeof junk;
+    made = made && filsys_mkfs(FILSYS_UFS2, &filsys_io_file, fd, 0, &opts, &written, &err) == 0 &&
+               pread(fd, sb, sizeof sb, 65536) == (ssize_t)sizeof sb;
+    ok("ufs2 -T freebsd: hashes of superblock, groups and inodes, with their flag",
+       made && bo->get32(sb + 1308) == 7 && (bo->get32(sb + 1312) & 0x200) &&
+       bo->get32(sb + 992 + (bo == &bo_be ? 4 : 0)) == 65536);
+    int wrong = -1;
+    int clean = made && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: a new volume's hashes are right", clean && wrong == 0);
+
+    int copies = made;
+    for (uint32_t cg = 0; copies && cg < bo->get32(sb + 44); cg++) {
+        uint8_t c[8192];
+        uint32_t n = bo->get32(sb + 104);
+        off_t at = ((off_t)cg * bo->get32(sb + 188) + bo->get32(sb + 8)) * bo->get32(sb + 52);
+        copies = n <= sizeof c && pread(fd, c, n, at) == (ssize_t)n;
+        if (!copies)
+            break;
+        uint32_t was = bo->get32(c + 1304);
+        bo->put32(c + 1304, 0);
+        copies = was == ffs_crc32c(~(uint32_t)0, c, n) &&
+                 bo->get32(c + 992 + (bo == &bo_be ? 4 : 0)) == (uint32_t)at;
+    }
+    ok("ufs2 -T freebsd: each superblock copy has its place and its hash", copies);
+
+    filsys_t *fs = NULL;
+    int wrote = 0;
+    if (made && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0) {
+        wrote = filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 &&
+                filsys_create(fs, "/d/f", 0644, 0, 0, NULL) == 0 &&
+                filsys_write(fs, "/d/f", sb, sizeof sb, 0) == (int)sizeof sb;
+        filsys_close(fs);
+    }
+    wrong = -1;
+    clean = wrote && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: hashes right after writing", clean && wrong == 0);
+
+    /* one byte of each kind of hash */
+    off_t at[3] = { 65536 + 1304, 0, 0 };
+    if (made) {
+        off_t fsize = bo->get32(sb + 52);
+        at[1] = bo->get32(sb + 12) * fsize + 132;
+        at[2] = bo->get32(sb + 16) * fsize + 2 * 256 + 244;
+    }
+    int broke = made;
+    for (int i = 0; broke && i < 3; i++) {
+        uint8_t c;
+        broke = pread(fd, &c, 1, at[i]) == 1;
+        c ^= 0x55;
+        broke = broke && pwrite(fd, &c, 1, at[i]) == 1;
+    }
+    wrong = -1;
+    clean = broke && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: fsck -n finds the three wrong hashes and changes nothing",
+       broke && !clean && wrong == 3);
+    wrong = -1;
+    if (broke)
+        hashes_said(img, "-y", &wrong);
+    ok("ufs2 -T freebsd: fsck -y is told of the three", wrong == 3);
+    wrong = -1;
+    clean = broke && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: and has rewritten them", clean && wrong == 0);
+
+    /* FreeBSD's flag cleared (an older kernel had it): the hashes are stale */
+    uint8_t zero[4] = {0}, c = 0x5a;
+    int stale = made && pwrite(fd, zero, 4, 65536 + 1312) == 4 && pwrite(fd, &c, 1, at[1]) == 1;
+    wrong = -1;
+    clean = stale && hashes_said(img, "-n", &wrong);
+    ok("ufs2: without the flag, stale hashes are not faults", clean && wrong == 0);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 /* Every tell of every system, as the table in tools/judge/TELLS lists them:
  * a volume made for a system, and then given one mark of another, is named
  * for the system the most tells agree on, and the tells' disagreement shows. */
@@ -6867,6 +6968,7 @@ int main(void) {
     test_ufs_flags_by_system();
     test_ufs2_openbsd_flags_no_hashes();
     test_ufs_openbsd_cgsize();
+    test_ufs2_check_hashes();
     test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();

@@ -76,8 +76,10 @@ on every edition.
 .B \-l
 and
 .B \-c
-are not available.  A volume using a journal, check hashes or snapshots can at
-most be read; see
+are not available.  FreeBSD's check hashes of a ufs2 volume's superblock,
+cylinder groups and inodes are verified, and a wrong one is rewritten when
+repairing.  A volume using a journal, check hashes of directories or indirect
+blocks, or snapshots can at most be read; see
 .BR filsys (5).
 .PP
 The Seventh Edition had no single

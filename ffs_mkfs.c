@@ -202,6 +202,16 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         if (g->flavor == FILSYS_FLAVOR_NETBSD)
             sb[211] |= 0x80;
     }
+    if (g->flavor == FILSYS_FLAVOR_FREEBSD) {
+        /* as its newfs: where this superblock is, and for UFS2 check hashes
+         * of the superblock, the groups and the inodes, with their flag */
+        put64(bo, sb + 992, g->boot);
+        if (g->ufs2) {
+            sb[211] |= 0x80;
+            bo->put32(sb + 1308, CK_SUPERBLOCK | CK_CYLGRP | CK_INODE);
+            bo->put32(sb + 1312, FLAGS_METACKHASH);
+        }
+    }
     put64(bo, sb + 1000, g->boot);
     put64(bo, sb + 1072, now);
     put64(bo, sb + 1080, g->size);
@@ -254,7 +264,9 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     }
     const byte_order_ops_t *bo = fs->desc.bo;
     uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, g.bsize, 1);
-    uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, frag_up(SBUSED, SECTOR), 1);
+    /* fs_sbsize: what a copy's check hash covers */
+    size_t sbn = frag_up(SBUSED, g.fsize);
+    uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, sbn, 1);
     size_t mapsize = ((size_t)g.size + 7) / 8;
     filsys_chkctx_t cx = { 0 };
     cx.bmap = filsys_alloc(FILSYS_AL_SCRATCH, mapsize, 1);
@@ -279,7 +291,7 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     }
     if (!rc) {
         superblock(bo, &g, sb);
-        rc = put(fs, sb, frag_up(SBUSED, SECTOR), g.boot);
+        rc = put(fs, sb, sbn, g.boot);
     }
     if (!rc) {
         /* bound as for a check, which asks only that the groups be readable:
@@ -324,18 +336,26 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     }
     /* a copy of the superblock in every group, for fsck -b */
     if (!rc)
-        rc = fs->io->read(fs, sb, frag_up(SBUSED, SECTOR),
+        rc = fs->io->read(fs, sb, sbn,
                           (off_t)(fs->base + g.boot)) ? -EIO : 0;
-    for (uint32_t cg = 0; !rc && cg < g.ncg; cg++)
-        rc = put(fs, sb, frag_up(SBUSED, SECTOR),
-                 ((uint64_t)cg * g.fpg + g.sblkno) * g.fsize);
+    for (uint32_t cg = 0; !rc && cg < g.ncg; cg++) {
+        uint64_t at = ((uint64_t)cg * g.fpg + g.sblkno) * g.fsize;
+        if (flavor == FILSYS_FLAVOR_FREEBSD) {      /* each copy says where it is */
+            put64(bo, sb + 992, at);
+            if (ufs2) {
+                bo->put32(sb + 1304, 0);
+                bo->put32(sb + 1304, ffs_crc32c(~(uint32_t)0, sb, bo->get32(sb + 104)));
+            }
+        }
+        rc = put(fs, sb, sbn, at);
+    }
     ffs_forget(fs);
     if (rc)
         *why = rc == -ENOMEM ? "out of memory" : "write error";
     if (cx.bmap)
         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, mapsize);
     if (sb)
-        filsys_free(FILSYS_AL_SCRATCH, sb, frag_up(SBUSED, SECTOR));
+        filsys_free(FILSYS_AL_SCRATCH, sb, sbn);
     if (blk)
         filsys_free(FILSYS_AL_BLOCK, blk, g.bsize);
     return rc;

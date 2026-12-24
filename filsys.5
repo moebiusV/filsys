@@ -110,8 +110,8 @@ attributes included.
 .BR mkfs.filsys (1)
 makes it; it is mounted, written, extracted and found, and
 .BR fsck.filsys (1)
-checks it without repairing.  A volume with a journal, directory check hashes or
-snapshots is mounted read-only.
+checks and repairs it.  A volume with a journal, check hashes of directories or
+indirect blocks, or snapshots is mounted read-only.
 .PP
 A UFS volume carries marks of the BSD that last wrote it, the tells:
 the updated-flags bit,
@@ -138,7 +138,11 @@ writing would break is mounted read-only: FreeBSD's soft-updates journal,
 gjournal and directory check hashes, NetBSD's WAPBL and quotas.
 4.4BSD has no flags in either place, so a 44bsd volume with anything but the
 unclean bit there is mounted read-only too.
-FreeBSD's check hashes are written only on a volume judged FreeBSD's.
+FreeBSD's check hashes are written only on a volume judged FreeBSD's that has
+its FS_METACKHASH flag set; without the flag they are stale.
+.BR fsck.filsys (1)
+verifies those of the superblock, the cylinder groups and the inodes, and
+rewrites a wrong one when repairing.
 .BR fsck.filsys (1)
 notes what the system's own fsck holds the volume to, and any disagreement
 of the tells.

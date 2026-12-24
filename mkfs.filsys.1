@@ -240,6 +240,14 @@ whose newfs to imitate,
 .B netbsd
 or
 .BR freebsd .
+A
+.B ufs2
+volume of the
+.B freebsd
+flavour has check hashes of its superblock, cylinder groups and inodes, as
+FreeBSD's
+.BR newfs (8)
+makes them.
 The flavour sets the marks a BSD leaves in the superblock (the updated-flags
 bit, maxbsize, a mount time, the old inode format; see
 .BR filsys (5)),

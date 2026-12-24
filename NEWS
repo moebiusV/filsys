@@ -18,8 +18,8 @@ filsys 4.4.2
 - filsys writes UFS2 (mount.filsys and the library; the kernel drivers have
   not been tried on it): files, directories, symbolic links, renames,
   truncation, and the lazily made inodes of a group.  A volume with a
-  journal, check hashes or snapshots, or one not unmounted cleanly, is
-  mounted read-only, as for ufs1.  FreeBSD 15's and NetBSD 11's fsck_ffs
+  journal, check hashes of directories or indirect blocks, or snapshots, or
+  one not unmounted cleanly, is mounted read-only, as for ufs1.  FreeBSD 15's and NetBSD 11's fsck_ffs
   and kernels take the volumes it writes; fsck_ffs finds nothing wrong
   before or after they mount and write them.
 - The one complaint FreeBSD's and NetBSD's fsck_ffs make of mkfs's openbsd and 44bsd
@@ -62,6 +62,15 @@ filsys 4.4.2
   cluster size that does not match the groups, and what the volume's own
   system's fsck would insist on (OpenBSD's UFS2 fields, the last group's
   cylinder count).
+- fsck.filsys verifies FreeBSD's check hashes of the superblock, the cylinder
+  groups and the inodes, counts each wrong one as an error, and rewrites it
+  when repairing (-y, -p, -i).  A volume whose FS_METACKHASH flag is clear has
+  stale hashes, which are neither checked nor written.
+- mkfs.filsys -T freebsd makes a ufs2 volume with those three check hashes, as
+  FreeBSD's newfs does, and sets fs_sblockactualloc in every superblock and
+  copy (ufs1 too).  FreeBSD 15.0's fsck_ffs takes these volumes, from the first
+  superblock and from a copy, its kernel writes them, and fsck.filsys then
+  finds its hashes right (tools/judge/freebsd-hash.sh).
 - FreeBSD's check hashes are kept up.  A UFS2 volume with fs_metackhash 1 to 7
   (FreeBSD 14 and later make them by default) is written, and its superblock,
   cylinder group and inode hashes (crc32c, started from all ones and not

@@ -1,5 +1,22 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* check.c, filsys_ops.h: an optional verify op, for a format's own checksums.
+	* ffsfs.c (ffs_verify_hashes, ffs_dinode_rehash, ffs_may_mend), alloc_ffs.c
+	(ffs_verify_cg_hashes): fsck.filsys verifies and repairs FreeBSD's check
+	hashes.  (ffs_ckkept): none are kept without FS_METACKHASH.
+	* ffs_mkfs.c: a FreeBSD UFS2 volume has check hashes and their flags; FreeBSD
+	superblocks and copies say where they are; a copy is written whole, to
+	fs_sbsize.
+	* test_matrix.c (test_ufs2_check_hashes): new.
+	* tools/judge/freebsd-hash.sh: new, FreeBSD's fsck_ffs and kernel on these
+	volumes.  Makefile.am: ship it.
+	* tools/judge/gen-images.sh: an illumos case.
+	* tools/judge/KNOWN-DIFFERENCES: DragonFly's complaint about netbsd and
+	freebsd ufs1 volumes.
+	* NEWS, filsys.5, fsck.filsys.1, mkfs.filsys.1: say so.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* test.sh: run in the build directory and take rp06-0.disk from there or from $srcdir, so that make
 	check passes in an out-of-tree build.
 

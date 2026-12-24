@@ -433,6 +433,9 @@ struct filsys_ops {
     uint32_t (*block_units)(filsys_edition_t *fs, const filsys_inode_t *ip,
                             filsys_bno_t lbn);
     void     (*claim_meta)(filsys_edition_t *fs, filsys_chkctx_t *cx);
+    /* Optional: the format's own checksums, checked before anything is
+     * written and, where the check may repair, put right. */
+    void     (*verify)(filsys_edition_t *fs, filsys_check_t *rep, int mode);
 
     /* fill the edition-specific statvfs totals (blocks / free / files / free) */
     void (*statfs)(filsys_edition_t *fs, filsys_statfs_t *st);

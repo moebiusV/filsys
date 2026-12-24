@@ -41,7 +41,6 @@ enum {
     SB_FLAGS_OBSD = 1308,       /* OpenBSD's fs_flags */
     SB_FLAGS_BSD = 1312,        /* FreeBSD's and NetBSD's fs_flags */
     SB_CKHASH = 1304, SB_SBSIZE = 104, DI2_CKHASH = 244,
-    CK_SUPERBLOCK = 1, CK_CYLGRP = 2, CK_INODE = 4, CK_OTHERS = 0x18,
     SB_METACKHASH = 1308,       /* FreeBSD's fs_metackhash, where OpenBSD has its flags */
     SB_SBLOCKACTUALLOC = 992,   /* FreeBSD's byte offset of this superblock */
     SB_PROVIDERSIZE = 872,      /* FreeBSD's size of the provider (NetBSD: journal places) */
@@ -58,7 +57,6 @@ enum {
     FLAGS_NBSD_MORE = 0x800,                    /* NFSv4 ACLs */
     FLAGS_NEEDSFSCK = 0x04,     /* fsck may open it; writing clears it */
     FLAGS_SUJ = 0x08, FLAGS_GJOURNAL = 0x40,    /* FreeBSD's journals */
-    FLAGS_METACKHASH = 0x200,   /* FreeBSD keeps check hashes (fs_metackhash says which) */
     FLAGS_UNCLEAN = 0x01,
     FLAGS_WAPBL = 0x100, FLAGS_QUOTA2 = 0x200, /* NetBSD's log and quotas */
     SB_NSPF = 124, SB_NPSECT = 132, SB_INTERLEAVE = 136, SB_TRACKSKEW = 140,
@@ -114,7 +112,11 @@ uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n) {
 /* Which of FreeBSD's check hashes does this volume keep (CK_*)?  Only
  * FreeBSD's UFS2 has them: OpenBSD keeps its flags in the same place. */
 static uint32_t ffs_ckkept(const ffs_state *f, const byte_order_ops_t *bo) {
-    return f->ufs2 && f->flavor == FILSYS_FLAVOR_FREEBSD && f->sb ? bo->get32(f->sb + SB_METACKHASH) : 0;
+    /* without FreeBSD's flag its kernel holds the hashes to be stale */
+    if (!f->ufs2 || f->flavor != FILSYS_FLAVOR_FREEBSD || !f->sb ||
+        !(bo->get32(f->sb + SB_FLAGS_BSD) & FLAGS_METACKHASH))
+        return 0;
+    return bo->get32(f->sb + SB_METACKHASH);
 }
 
 uint32_t ffs_ckhash_kept(const filsys_edition_t *fs) {
@@ -623,6 +625,53 @@ static int ffs_dinode_put(filsys_edition_t *fs, uint32_t ino, const uint8_t *di)
         fs->desc.bo->put32(p + DI2_CKHASH, ffs_crc32c(~(uint32_t)0, p, fs->ffs.dinosize));
     }
     return ffs_put(fs, sec, sizeof sec, at);
+}
+
+int ffs_dinode_rehash(const filsys_edition_t *fs, uint8_t *di) {
+    const byte_order_ops_t *bo = fs->desc.bo;
+    if (!(ffs_ckkept(&fs->ffs, bo) & CK_INODE) || !bo->get16(di))
+        return 0;
+    uint32_t was = bo->get32(di + DI2_CKHASH);
+    bo->put32(di + DI2_CKHASH, 0);
+    uint32_t want = ffs_crc32c(~(uint32_t)0, di, fs->ffs.dinosize);
+    bo->put32(di + DI2_CKHASH, want);
+    return was != want;
+}
+
+int ffs_may_mend(const filsys_edition_t *fs, int mode, const char *what, uint32_t n) {
+    return !fs->readonly && (mode & (FILSYS_CK_YES | FILSYS_CK_PREEN | FILSYS_CK_ASK)) &&
+           filsys_query(mode, what, n);
+}
+
+/* FreeBSD's check hashes: the superblock's here, then the groups' and the
+ * inodes'.  A wrong one counts as an error whether or not it is mended. */
+void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode) {
+    ffs_state *f = &fs->ffs;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    uint32_t kept = ffs_ckkept(f, bo);
+    if (!kept)
+        return;
+    if ((kept & CK_SUPERBLOCK) && !fs->desc.sbat) {
+        uint32_t n = bo->get32(f->sb + SB_SBSIZE);
+        uint8_t *all = n >= FFS_SBREAD && n <= FFS_SBMAX
+                           ? filsys_alloc(FILSYS_AL_SCRATCH, n, 0) : NULL;
+        if (!all || ffs_bytes(fs, all, n, f->sbloc)) {
+            printf("superblock: check hash not verified: cannot read it\n");
+            rep->errors++;
+        } else {
+            uint32_t was = bo->get32(all + SB_CKHASH);
+            bo->put32(all + SB_CKHASH, 0);
+            if (was != ffs_crc32c(~(uint32_t)0, all, n)) {
+                printf("superblock: check hash wrong\n");
+                rep->errors++;
+                if (ffs_may_mend(fs, mode, "rewrite superblock %u", 0))
+                    f->dirty = 1;       /* written with its hash */
+            }
+        }
+        if (all)
+            filsys_free(FILSYS_AL_SCRATCH, all, n);
+    }
+    ffs_verify_cg_hashes(fs, rep, mode);
 }
 
 /* A newly allocated inode: all zero but the next generation number. */
@@ -1422,6 +1471,7 @@ const struct filsys_ops ffs_ops = {
     .open        = ffs_open,
     .close       = ffs_close,
     .sync        = ffs_flush,
+    .verify      = ffs_verify_hashes,
     .mark_dirty  = ffs_mark_dirty,
     .mark_clean  = ffs_mark_clean,
     .read_block  = ffs_read_block,

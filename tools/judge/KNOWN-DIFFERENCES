@@ -25,6 +25,11 @@ each, exit status 0, before and after the kernel writes.  The cause is the same 
 expects the last group's cylinder count to be fs_ncyl % fs_cpg (0 here), and these flavours write 1.
   Seen on OpenBSD 8.0 sparc64, macppc and i386.
 
+DragonFly, UFS1, flavours netbsd and freebsd (openbsd and 44bsd are clean): its fsck (fsck -fn) says SUMMARY INFORMATION BAD
+and SALVAGE? once each, exit status 0, before and after the kernel writes.  The same cylinder count of the last group, which
+DragonFly expects to be 0, as OpenBSD does.
+  Seen on DragonFly 6.4.2 amd64.
+
 OpenBSD, UFS2, flavours netbsd and freebsd (openbsd is clean): fsck_ffs prints "BAD SUPER BLOCK: CPG OUT OF RANGE" and
 "NOT LABELED AS A BSD FILE SYSTEM" and checks nothing else, exit status 0.  OpenBSD's fsck_ffs does not take the superblock these
 two systems write; OpenBSD's kernel does mount the volume and take the writes.  So there is no read-only check of these volumes
