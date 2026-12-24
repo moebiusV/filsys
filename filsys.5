@@ -136,6 +136,9 @@ is read where that system keeps it (at byte 1308 in OpenBSD's superblock, at
 1312 in FreeBSD's and NetBSD's), and a volume whose own system's features
 writing would break is mounted read-only: FreeBSD's soft-updates journal,
 gjournal and directory check hashes, NetBSD's WAPBL and quotas.
+4.4BSD has no flags in either place, so a 44bsd volume with anything but the
+unclean bit there is mounted read-only too.
+FreeBSD's check hashes are written only on a volume judged FreeBSD's.
 .BR fsck.filsys (1)
 notes what the system's own fsck holds the volume to, and any disagreement
 of the tells.

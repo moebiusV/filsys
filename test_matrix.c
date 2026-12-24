@@ -6140,6 +6140,10 @@ static void test_ufs_flags_by_system(void) {
         { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 1312, 0x5f000000, 1, "fs_fscktime" },
         { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 1308, 0x10, 0, "a flag it does not have" },
         { FILSYS_UFS1, FILSYS_FLAVOR_OPENBSD, 1312, 0x5f000000, 1, "fs_fscktime" },
+        /* plain 4.4BSD has no flags there: anything but unclean is some other system's */
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1308, 0x1, 1, "the unclean flag at 1308" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1308, 0x8, 0, "an unknown flag at 1308" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1312, 0x8, 0, "an unknown flag at 1312" },
     };
     for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
         const char *img = "test_matrix_flags.img";
@@ -6152,6 +6156,71 @@ static void test_ufs_flags_by_system(void) {
                  t[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", ffs_flavor_name(t[k].flavor),
                  t[k].what, t[k].writable ? "writable" : "refused for writing");
         ok(what, r == t[k].writable);
+        unlink(img);
+    }
+}
+
+/* OpenBSD's UFS2 flags are where FreeBSD says which check hashes it keeps:
+ * whatever flags are set, the volume is OpenBSD's, and writing or repairing
+ * it leaves the places of FreeBSD's hashes (superblock 1304, group 132, inode
+ * 244) alone. */
+static void test_ufs2_openbsd_flags_no_hashes(void) {
+    static const uint32_t flags[] = { 0x01, 0x02, 0x04, 0x05, 0x07, 0x81 };
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS2).bo;
+    for (size_t k = 0; k < sizeof flags / sizeof flags[0]; k++) {
+        const char *img = "test_matrix_obsd.img";
+        const off_t sbat = 65536;
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 70000;
+        opts.flavor = FILSYS_FLAVOR_OPENBSD;
+        uint64_t written = 0;
+        const char *err = NULL;
+        uint8_t w[4], sb[1536], hsb[4] = {0}, hcg[4] = {0}, a[4], b[4];
+        int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS2, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        bo->put32(w, flags[k]);
+        made = made && pwrite(fd, w, 4, sbat + 1308) == 4 &&
+               pread(fd, sb, sizeof sb, sbat) == (ssize_t)sizeof sb;
+        off_t cg = made ? (off_t)bo->get32(sb + 12) * bo->get32(sb + 52) : 0;
+        made = made && pread(fd, hsb, 4, sbat + 1304) == 4 && pread(fd, hcg, 4, cg + 132) == 4;
+
+        char what[160], cmd[160], out[1024] = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s 2>&1", img);
+        FILE *pp = made ? popen(cmd, "r") : NULL;
+        if (pp) {
+            (void)!fread(out, 1, sizeof out - 1, pp);
+            pclose(pp);
+        }
+        snprintf(what, sizeof what, "ufs2 -T openbsd with flags 0x%x is judged OpenBSD", flags[k]);
+        ok(what, made && strstr(out, "tells: OpenBSD") != NULL && !strstr(out, "fs_metackhash"));
+
+        /* written by the engine where the flags allow it, else by fsck */
+        uint32_t ino = 0;
+        filsys_t *fs = NULL;
+        int wrote = 0;
+        if (made && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0) {
+            wrote = filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 && filsys_walk(fs, 2, "d", &ino) == 0;
+            filsys_close(fs);
+        }
+        if (made && (flags[k] & 0x04)) {
+            snprintf(cmd, sizeof cmd, "./fsck.filsys -f -y -v ufs2 %s >/dev/null 2>&1", img);
+            (void)!system(cmd);
+        }
+        int same = made && pread(fd, a, 4, sbat + 1304) == 4 && pread(fd, b, 4, cg + 132) == 4 &&
+                   !memcmp(a, hsb, 4) && !memcmp(b, hcg, 4);
+        if (same && wrote) {
+            uint32_t ipg = bo->get32(sb + 184), fpg = bo->get32(sb + 188), inopb = bo->get32(sb + 120);
+            off_t fsba = (off_t)(ino / ipg) * fpg + bo->get32(sb + 16) +
+                         (off_t)((ino % ipg) / inopb) * bo->get32(sb + 56);
+            off_t at = fsba * bo->get32(sb + 52) + (off_t)(ino % inopb) * 256 + 244;
+            same = pread(fd, a, 4, at) == 4 && !a[0] && !a[1] && !a[2] && !a[3];
+        }
+        snprintf(what, sizeof what, "ufs2 -T openbsd with flags 0x%x: no check hash is written%s",
+                 flags[k], wrote ? "" : " (not opened for writing)");
+        ok(what, same && (wrote || (flags[k] & 0x06)));
+        if (fd >= 0)
+            close(fd);
         unlink(img);
     }
 }
@@ -6719,6 +6788,7 @@ int main(void) {
     test_ufs_43bsd();
     test_ufs_dirdepth();
     test_ufs_flags_by_system();
+    test_ufs2_openbsd_flags_no_hashes();
     test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();

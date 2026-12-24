@@ -1,5 +1,14 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_ckkept): check hashes only on a volume judged FreeBSD's: byte 1308 is OpenBSD's
+	fs_flags.  (ffs_classify): 1308 is a tell of FreeBSD only with a bit OpenBSD does not have, or with
+	FS_METACKHASH in FreeBSD's flags.  (ffs_flags_refuse, ffs_unwritable): on a 44bsd or unjudged volume
+	of the 4.4BSD form, any bit but unclean at 1308 or 1312 refuses writing.
+	* test_matrix.c (test_ufs2_openbsd_flags_no_hashes, test_ufs_flags_by_system): the cases.
+	* tools/judge/TELLS, filsys.5, NEWS: the same.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_add_tell): renamed from tell, which MinGW-w64 (io.h) and illumos (unistd.h) declare: the
 	build had failed on Windows and OpenIndiana since 4.4.1.
 

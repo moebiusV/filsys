@@ -55,8 +55,12 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
   fs_mtime (1208) set           FreeBSD only (fs.h:429 "Last mount or fsck
                                  time"); the others have it as spare.
   fs_sblockactualloc (992)      FreeBSD only (mkfs.c:279 UFS1, :299 UFS2).
-  fs_metackhash 2..0x1f (1308)  FreeBSD only, UFS2 (mkfs.c:510-516).
-                                 OpenBSD's fs_flags there is 0, 1, 0x80, 0x81.
+  fs_metackhash (1308), 1..0x1f FreeBSD only, UFS2 (mkfs.c:510-516), when
+                                 it has 0x08 or 0x10, or FreeBSD's fs_flags
+                                 (1312) has FS_METACKHASH 0x200 and is under
+                                 0x10000000.  Otherwise it may be OpenBSD's
+                                 fs_flags (0x01, 0x02, 0x04, 0x80), whose
+                                 1312 is the time of its fsck.
   fs_old_inodefmt 0 (UFS2)      FreeBSD only: it never sets it for UFS2
                                  (mkfs.c:284 is the UFS1 branch); NetBSD
                                  (mkfs.c:234) and OpenBSD (mkfs.c:283,293)

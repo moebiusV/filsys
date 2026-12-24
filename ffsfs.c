@@ -58,6 +58,8 @@ enum {
     FLAGS_NBSD_MORE = 0x800,                    /* NFSv4 ACLs */
     FLAGS_NEEDSFSCK = 0x04,     /* fsck may open it; writing clears it */
     FLAGS_SUJ = 0x08, FLAGS_GJOURNAL = 0x40,    /* FreeBSD's journals */
+    FLAGS_METACKHASH = 0x200,   /* FreeBSD keeps check hashes (fs_metackhash says which) */
+    FLAGS_UNCLEAN = 0x01,
     FLAGS_WAPBL = 0x100, FLAGS_QUOTA2 = 0x200, /* NetBSD's log and quotas */
     SB_NSPF = 124, SB_NPSECT = 132, SB_INTERLEAVE = 136, SB_TRACKSKEW = 140,
     SB_NSECT = 168, SB_SPC = 172, SB_CPG = 180,
@@ -109,10 +111,10 @@ uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n) {
     return crc;
 }
 
-/* Which of FreeBSD's check hashes does this volume keep (CK_*)?  Only UFS2
- * has them. */
+/* Which of FreeBSD's check hashes does this volume keep (CK_*)?  Only
+ * FreeBSD's UFS2 has them: OpenBSD keeps its flags in the same place. */
 static uint32_t ffs_ckkept(const ffs_state *f, const byte_order_ops_t *bo) {
-    return f->ufs2 && f->sb ? bo->get32(f->sb + SB_METACKHASH) : 0;
+    return f->ufs2 && f->flavor == FILSYS_FLAVOR_FREEBSD && f->sb ? bo->get32(f->sb + SB_METACKHASH) : 0;
 }
 
 uint32_t ffs_ckhash_kept(const filsys_edition_t *fs) {
@@ -275,8 +277,13 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         ffs_add_tell(v, "fs_sblockactualloc", FLM_FB);
     if (ufs2) {
         uint32_t ck = bo->get32(sb + SB_METACKHASH);
-        if (ck > 1 && ck <= 0x1f)
-            ffs_add_tell(v, "fs_metackhash", FLM_FB);   /* OpenBSD's flags are 0, 1, 0x80 or 0x81 */
+        /* OpenBSD's flags are here too (0x01, 0x02, 0x04, 0x80): the value is
+         * FreeBSD's if it has a bit OpenBSD does not, or if FreeBSD's flags
+         * say hashes are kept.  OpenBSD has its fsck's time there, which is
+         * larger than any of those flags */
+        uint32_t fl = bo->get32(sb + SB_FLAGS_BSD);
+        if (ck && ck <= 0x1f && ((ck & CK_OTHERS) || (fl < 0x10000000u && (fl & FLAGS_METACKHASH))))
+            ffs_add_tell(v, "fs_metackhash", FLM_FB);
         uint32_t ifmt = bo->get32(sb + SB_INODEFMT);
         if (ifmt == 0)
             ffs_add_tell(v, "fs_old_inodefmt 0", FLM_FB);   /* the others set 2 */
@@ -1024,7 +1031,7 @@ static const char *ffs_flags_refuse(const ffs_state *f, const byte_order_ops_t *
                    "(fs_metackhash), which writing would break";
         if (fl & (FLAGS_SUJ | FLAGS_GJOURNAL))
             return "it has a journal, which writing would break";
-        harmless |= 0x200;      /* check hashes switched on (kept up here) */
+        harmless |= FLAGS_METACKHASH;   /* kept up here */
         break;
     case FILSYS_FLAVOR_NETBSD:
         harmless |= FLAGS_NBSD_MORE;
@@ -1036,7 +1043,9 @@ static const char *ffs_flags_refuse(const ffs_state *f, const byte_order_ops_t *
     case FILSYS_FLAVOR_OPENBSD:
         harmless = 0x01 | 0x80 | (repair ? FLAGS_NEEDSFSCK : 0);
         break;
-    default:
+    default:    /* 4.4BSD has no flags in either place: another system's */
+        fl = bo->get32(sb + SB_FLAGS_OBSD) | bo->get32(sb + SB_FLAGS_BSD);
+        harmless = FLAGS_UNCLEAN;
         break;
     }
     if (fl & ~harmless)
@@ -1050,7 +1059,11 @@ static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb)
     const char *why = ffs_no_maps(fs, sb);
     if (why)
         return why;
-    if (sb_has_new(&fs->ffs, sb)) {
+    /* a plain 4.4BSD volume has both places spare, later fields or not;
+     * 4.2BSD's has its rotational tables there */
+    int plain = !fs->ffs.oldcg && (fs->ffs.flavor == FILSYS_FLAVOR_44BSD ||
+                                   fs->ffs.flavor == FILSYS_FLAVOR_NONE);
+    if (sb_has_new(&fs->ffs, sb) || plain) {
         const char *flag = ffs_flags_refuse(&fs->ffs, fs->desc.bo, sb, fs->desc.repair);
         if (flag)
             return flag;

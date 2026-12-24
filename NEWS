@@ -1,6 +1,8 @@
 filsys 4.4.2
 ============
 
+- A 44bsd volume with flags where the other systems keep theirs, beyond "unclean", is mounted
+  read-only.
 - findfs names a UFS1 volume with the old inodes 43bsd (fs_inodefmt -1, which newfs -O 0
   makes in OpenBSD up to 7.4, NetBSD and DragonFly, and OpenBSD's fsck calls "too old"),
   and the tell rules FreeBSD out.  Checked on real volumes: OpenBSD 5.4's own
