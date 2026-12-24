@@ -1,5 +1,13 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* src/openbsd/sys/unixfs/unixfs_vnops.c: allocate name and directory
+	entry buffers, which were 256 to 512 bytes of the kernel stack.
+	* src/openbsd/test.sh: test ufs2, against newfs -O 2 too, and unmounting
+	a mount updated to read-write.
+	* src/openbsd/README, sbin/mount_unixfs/mount_unixfs.8: UFS, and nosuid.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_solaris): a Solaris volume is not written.
 	(ffs_probe): name it, and say it is read-only.
 	* findfs.filsys.c (print_cand): offer it with -o ro.

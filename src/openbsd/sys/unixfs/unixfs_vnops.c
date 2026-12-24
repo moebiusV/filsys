@@ -158,8 +158,8 @@ unixfs_reap(struct mount *mp, uint32_t ino)
 		vput(vp);
 }
 
-int
-unixfs_lookup(void *v)
+static int
+unixfs_lookup_with(void *v, char *name)
 {
 	struct vop_lookup_args *ap = v;
 	struct vnode *dvp = ap->a_dvp, *tdp;
@@ -171,7 +171,6 @@ unixfs_lookup(void *v)
 	int lockparent = flags & LOCKPARENT;
 	int last = (flags & ISLASTCN) != 0;
 	int removing = last && (nameiop == DELETE || nameiop == RENAME);
-	char name[NAME_MAX + 1];
 	uint32_t ino;
 	int error, rc;
 
@@ -276,17 +275,26 @@ unixfs_lookup(void *v)
 	return 0;
 }
 
+int
+unixfs_lookup(void *v)
+{
+	char *name = malloc(NAME_MAX + 1, M_TEMP, M_WAITOK);
+	int error = unixfs_lookup_with(v, name);
+
+	free(name, M_TEMP, NAME_MAX + 1);
+	return error;
+}
+
 /* Make `name` in dvp, of the type vap asks for (a symbolic link to `target`),
  * and return its vnode, locked.  The caller keeps dvp. */
 static int
-unixfs_makenode(struct vnode *dvp, struct vnode **vpp,
+unixfs_makenode_with(char *name, struct vnode *dvp, struct vnode **vpp,
     struct componentname *cnp, struct vattr *vap, const char *target)
 {
 	struct unixfs_node *dp = unixfs_np(dvp);
 	struct unixfs_mount *ump = dp->un_ump;
 	uid_t uid = cnp->cn_cred->cr_uid;
 	mode_t mode = vap->va_mode & ALLPERMS;
-	char name[NAME_MAX + 1];
 	uint32_t ino = 0, rdev = 0;
 	gid_t gid;
 	int error, rc;
@@ -349,6 +357,17 @@ out:
 	return error;
 }
 
+static int
+unixfs_makenode(struct vnode *dvp, struct vnode **vpp,
+    struct componentname *cnp, struct vattr *vap, const char *target)
+{
+	char *name = malloc(NAME_MAX + 1, M_TEMP, M_WAITOK);
+	int error = unixfs_makenode_with(name, dvp, vpp, cnp, vap, target);
+
+	free(name, M_TEMP, NAME_MAX + 1);
+	return error;
+}
+
 int
 unixfs_create(void *v)
 {
@@ -400,15 +419,14 @@ unixfs_symlink(void *v)
 	return error;
 }
 
-int
-unixfs_link(void *v)
+static int
+unixfs_link_with(void *v, char *name)
 {
 	struct vop_link_args *ap = v;
 	struct vnode *dvp = ap->a_dvp, *vp = ap->a_vp;
 	struct componentname *cnp = ap->a_cnp;
 	struct unixfs_node *dp = unixfs_np(dvp), *np = unixfs_np(vp);
 	struct unixfs_mount *ump = dp->un_ump;
-	char name[NAME_MAX + 1];
 	int error, rc;
 
 	if (dvp == vp || vp->v_type == VDIR) {
@@ -434,16 +452,25 @@ unixfs_link(void *v)
 	return error;
 }
 
-/* VOP_REMOVE releases dvp and vp itself. */
 int
-unixfs_remove(void *v)
+unixfs_link(void *v)
+{
+	char *name = malloc(NAME_MAX + 1, M_TEMP, M_WAITOK);
+	int error = unixfs_link_with(v, name);
+
+	free(name, M_TEMP, NAME_MAX + 1);
+	return error;
+}
+
+/* VOP_REMOVE releases dvp and vp itself. */
+static int
+unixfs_remove_with(void *v, char *name)
 {
 	struct vop_remove_args *ap = v;
 	struct vnode *dvp = ap->a_dvp, *vp = ap->a_vp;
 	struct componentname *cnp = ap->a_cnp;
 	struct unixfs_node *dp = unixfs_np(dvp), *np = unixfs_np(vp);
 	struct unixfs_mount *ump = dp->un_ump;
-	char name[NAME_MAX + 1];
 	uint32_t ino = 0;
 	int error, rc, orphan = 0;
 
@@ -472,14 +499,23 @@ out:
 }
 
 int
-unixfs_rmdir(void *v)
+unixfs_remove(void *v)
+{
+	char *name = malloc(NAME_MAX + 1, M_TEMP, M_WAITOK);
+	int error = unixfs_remove_with(v, name);
+
+	free(name, M_TEMP, NAME_MAX + 1);
+	return error;
+}
+
+static int
+unixfs_rmdir_with(void *v, char *name)
 {
 	struct vop_rmdir_args *ap = v;
 	struct vnode *dvp = ap->a_dvp, *vp = ap->a_vp;
 	struct componentname *cnp = ap->a_cnp;
 	struct unixfs_node *dp = unixfs_np(dvp);
 	struct unixfs_mount *ump = dp->un_ump;
-	char name[NAME_MAX + 1];
 	uint32_t ino = 0;
 	int error, rc;
 
@@ -508,14 +544,24 @@ out:
 }
 
 int
-unixfs_rename(void *v)
+unixfs_rmdir(void *v)
 {
+	char *name = malloc(NAME_MAX + 1, M_TEMP, M_WAITOK);
+	int error = unixfs_rmdir_with(v, name);
+
+	free(name, M_TEMP, NAME_MAX + 1);
+	return error;
+}
+
+static int
+unixfs_rename_with(void *v, char *from)
+{
+	char *to = from + NAME_MAX + 1;
 	struct vop_rename_args *ap = v;
 	struct vnode *fdvp = ap->a_fdvp, *fvp = ap->a_fvp;
 	struct vnode *tdvp = ap->a_tdvp, *tvp = ap->a_tvp;
 	struct componentname *fcnp = ap->a_fcnp, *tcnp = ap->a_tcnp;
 	struct unixfs_mount *ump = unixfs_np(fdvp)->un_ump;
-	char from[NAME_MAX + 1], to[NAME_MAX + 1];
 	uint32_t old = 0, held = 0;
 	int error, rc, orphan = 0;
 
@@ -565,6 +611,16 @@ release:
 	vrele(fvp);
 	if (orphan && old != held)
 		unixfs_reap(ump->um_mountp, old);
+	return error;
+}
+
+int
+unixfs_rename(void *v)
+{
+	char *names = malloc(2 * (NAME_MAX + 1), M_TEMP, M_WAITOK);
+	int error = unixfs_rename_with(v, names);
+
+	free(names, M_TEMP, 2 * (NAME_MAX + 1));
 	return error;
 }
 
@@ -928,7 +984,7 @@ unixfs_readdir(void *v)
 	struct uio *uio = ap->a_uio;
 	struct unixfs_node *np = unixfs_np(vp);
 	struct unixfs_mount *ump = np->un_ump;
-	struct dirent d;
+	struct dirent *d;
 	filsys_iter_t it;
 	uint8_t *buf;
 	size_t bsz, used = 0;
@@ -945,6 +1001,7 @@ unixfs_readdir(void *v)
 	off = (uint64_t)uio->uio_offset;
 	bsz = ulmin(uio->uio_resid, UNIXFS_DIR_CHUNK);
 	buf = malloc(bsz ? bsz : 1, M_TEMP, M_WAITOK);
+	d = malloc(sizeof(*d), M_TEMP, M_WAITOK);
 
 	rw_enter_write(&ump->um_lock);
 	if (np->un_dead) {
@@ -963,17 +1020,17 @@ unixfs_readdir(void *v)
 				off = next;
 				continue;
 			}
-			memset(&d, 0, sizeof(d));
-			d.d_fileno = ino;
-			d.d_type = DT_UNKNOWN;
-			d.d_namlen = namlen;
-			memcpy(d.d_name, name, namlen);
-			d.d_reclen = DIRENT_SIZE(&d);
-			d.d_off = next;
-			if (used + d.d_reclen > bsz)
+			memset(d, 0, sizeof(*d));
+			d->d_fileno = ino;
+			d->d_type = DT_UNKNOWN;
+			d->d_namlen = namlen;
+			memcpy(d->d_name, name, namlen);
+			d->d_reclen = DIRENT_SIZE(d);
+			d->d_off = next;
+			if (used + d->d_reclen > bsz)
 				break;
-			memcpy(buf + used, &d, d.d_reclen);
-			used += d.d_reclen;
+			memcpy(buf + used, d, d->d_reclen);
+			used += d->d_reclen;
 			off = next;
 		}
 		if (rc == 0)
@@ -992,6 +1049,7 @@ unixfs_readdir(void *v)
 		error = uiomove(buf, used, uio);
 	if (error == 0)
 		uio->uio_offset = off;
+	free(d, M_TEMP, sizeof(*d));
 	free(buf, M_TEMP, bsz ? bsz : 1);
 	*ap->a_eofflag = eof;
 	return error;

@@ -87,14 +87,20 @@ For V8 to V10 the block size, free list form and byte order are found on the
 disk in either case.
 Berkeley's
 .Cm ufs1
-volumes are read, and those with the 4.4BSD form of cylinder group can be
-written; writing through this driver has not been tested yet.
+and
+.Cm ufs2
+volumes are read and written, except those whose system's features a write
+would break, such as a journal, snapshots or Solaris's state word: these
+mount read-only, and the console says why.
 The PDP-7 and First Edition formats are not mounted by the driver yet.
 .El
 .Pp
 Files are shown with the owners and modes recorded on the disk.
 Device special files, FIFOs and sockets on the disk are listed, and device
 files and FIFOs can be made, but none can be opened.
+Set-user-ID and set-group-ID bits on the disk are honoured: mount a disk
+from elsewhere with
+.Fl o Cm nosuid .
 File flags and advisory locks are not supported.
 .Sh EXAMPLES
 Mount the Seventh Edition disk image
