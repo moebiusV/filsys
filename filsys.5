@@ -122,6 +122,11 @@ the old inode format, the old cylinder-table fields of a UFS2 volume
 (OpenBSD sets them, the others leave them empty),
 NetBSD's own UFS2 magic and journal, FreeBSD's check hashes, and for UFS1
 with one-cylinder groups the cylinder count of the last group.
+Two tells are in the root, and count only where they are there: a
+.I .snap
+directory of group operator (FreeBSD's
+.BR newfs (8)),
+and a UFS1 root without any times (NetBSD's, until something writes the root).
 Each tell names the systems that write it, and the verdict is the systems
 all of them allow: FreeBSD, NetBSD, OpenBSD, or 44bsd, the 4.4BSD form that none of the
 three has changed (as DragonFly leaves it, and as a volume is that no BSD has

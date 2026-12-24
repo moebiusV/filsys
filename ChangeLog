@@ -1,5 +1,13 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_root_dir_at, ffs_rootmarks): two tells in the root, counted only where present:
+	FreeBSD's .snap of group operator, and a UFS1 root without times, NetBSD's.
+	* filsys_common.h: root_marks.
+	* test_matrix.c (test_ufs_root_tells): new.
+	* tools/judge/TELLS, filsys.5, NEWS: say so.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* tools/check-ufs.sh (unmount): retry a busy unmount and fail if it stays busy; one "busy" on a loaded
 	machine left make check waiting for ever on the server.
 

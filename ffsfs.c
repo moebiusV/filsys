@@ -223,7 +223,18 @@ typedef struct {
 typedef struct {
     int last_ncyl;
     int clusters;
+    int root;                   /* ROOT_* */
 } ffs_cgmarks;
+
+/* What newfs leaves in the root.  Both are read only where they are there:
+ * a kernel that writes the root sets its times, and .snap can be removed. */
+enum {
+    ROOT_SNAP = 1,              /* FreeBSD's .snap, of group operator */
+    ROOT_NOTIMES = 2,           /* a UFS1 root without times: NetBSD's */
+    ROOT_PEEK = 1024,           /* group 0's first inodes: 2 and 3 are in them */
+    ROOT_DIRPEEK = 512,
+    GID_OPERATOR = 5
+};
 
 static void ffs_add_tell(ffs_verdict *v, const char *name, unsigned allow) {
     if (v->n < FFS_NTELL) {
@@ -330,6 +341,10 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         ffs_add_tell(v, "fs_contigsumsize", FLM_44 | FLM_FB | FLM_NB);
     if (cg->clusters > 0)
         ffs_add_tell(v, "cluster blocks in group 0", FLM_44 | FLM_FB | FLM_NB);
+    if (cg->root & ROOT_SNAP)
+        ffs_add_tell(v, "a .snap directory of group operator in the root", FLM_FB);
+    if (cg->root & ROOT_NOTIMES)
+        ffs_add_tell(v, "no times on the root directory", FLM_NB);
     if (ufs2 && (bo->get32(sb + SB_PROVIDERSIZE) || bo->get32(sb + SB_PROVIDERSIZE + 4)))
         ffs_add_tell(v, "fs_providersize", FLM_FB | FLM_NB);
     /* the verdict: the one system left; else the most tells; of those left
@@ -408,6 +423,51 @@ static void ffs_cgmarks_of(const ffs_state *f, const byte_order_ops_t *bo,
                            const uint8_t *h0, const uint8_t *hl, ffs_cgmarks *m) {
     m->last_ncyl = hl && !f->ufs2 && !f->oldcg ? (int)bo->get16(hl + CG_OLD_NCYL) : -1;
     m->clusters = h0 && !f->oldcg ? (int)bo->get32(h0 + CG_NCLUSTERBLKS) : -1;
+    m->root = 0;
+}
+
+/* The fragment of the root directory's first block, from the first inodes
+ * `ino` (ROOT_PEEK bytes), or 0 if inode 2 is not a directory within `size`. */
+static uint64_t ffs_root_dir_at(const ffs_state *f, const byte_order_ops_t *bo,
+                                const uint8_t *ino, uint64_t size) {
+    const uint8_t *di = ino + FFS_ROOTINO * f->dinosize;
+    if (f->oldcg || (bo->get16(di + DI_MODE) & 0170000) != 0040000)
+        return 0;
+    uint64_t at = f->ufs2 ? get64(bo, di + di2.db) : bo->get32(di + di1.db);
+    return at < size ? at : 0;
+}
+
+/* The ROOT_* marks of the first inodes `ino` and the root's first directory
+ * block `dir` (ROOT_DIRPEEK bytes, NULL if unread). */
+static int ffs_rootmarks(const ffs_state *f, const byte_order_ops_t *bo,
+                         const uint8_t *ino, const uint8_t *dir) {
+    const uint8_t *root = ino + FFS_ROOTINO * f->dinosize;
+    int marks = 0;
+    if (f->oldcg || (bo->get16(root + DI_MODE) & 0170000) != 0040000)
+        return 0;
+    if (!f->ufs2) {   /* atime, mtime and ctime, with their nanoseconds */
+        int i = di1.atime;
+        while (i < di1.ctimens + 4 && !root[i])
+            i++;
+        if (i == di1.ctimens + 4)
+            marks |= ROOT_NOTIMES;
+    }
+    for (uint32_t at = 0; dir && at + 8 <= ROOT_DIRPEEK; ) {
+        const uint8_t *e = dir + at;
+        uint32_t n = bo->get32(e), len = bo->get16(e + 4);
+        if (len < 8 || len > ROOT_DIRPEEK - at)
+            break;
+        /* the name follows 8 bytes of header, its end a NUL */
+        if (len >= 14 && !memcmp(e + 8, ".snap", 6) && n > FFS_ROOTINO &&
+            n < ROOT_PEEK / f->dinosize) {
+            const uint8_t *di = ino + n * f->dinosize;
+            if ((bo->get16(di + DI_MODE) & 0170000) == 0040000 &&
+                bo->get32(di + (f->ufs2 ? di2.gid : di1.gid)) == GID_OPERATOR)
+                marks |= ROOT_SNAP;
+        }
+        at += len;
+    }
+    return marks;
 }
 
 /* How a volume's superblock `sb` is judged, with the text of the tells in
@@ -423,7 +483,7 @@ static int ffs_judge(const ffs_state *f, const byte_order_ops_t *bo, const uint8
 
 /* The tells of an open volume, as text. */
 int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n) {
-    ffs_cgmarks m = { fs->ffs.last_ncyl, fs->ffs.cg0_clusters };
+    ffs_cgmarks m = { fs->ffs.last_ncyl, fs->ffs.cg0_clusters, fs->ffs.root_marks };
     if (!fs->ffs.sb)
         return -1;
     ffs_judge(&fs->ffs, fs->desc.bo, fs->ffs.sb, &m, buf, n);
@@ -1183,6 +1243,13 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
                       ((uint64_t)(f->ncg - 1) * f->fpg + f->cblkno) * f->fsize) == 0;
         ffs_cgmarks m;
         ffs_cgmarks_of(f, fs->desc.bo, ok0 ? h0 : NULL, okl ? hl : NULL, &m);
+        uint8_t ino[ROOT_PEEK], dir[ROOT_DIRPEEK];
+        if (ffs_bytes(fs, ino, ROOT_PEEK, (uint64_t)f->iblkno * f->fsize) == 0) {
+            uint64_t dat = ffs_root_dir_at(f, fs->desc.bo, ino, size);
+            int okd = dat && ffs_bytes(fs, dir, ROOT_DIRPEEK, dat * f->fsize) == 0;
+            m.root = ffs_rootmarks(f, fs->desc.bo, ino, okd ? dir : NULL);
+        }
+        f->root_marks = m.root;
         f->last_ncyl = m.last_ncyl;
         f->cg0_clusters = m.clusters;
         f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, sb, &m, NULL, 0);
@@ -1248,7 +1315,7 @@ int ffs_check_marks(filsys_edition_t *fs) {
     const byte_order_ops_t *bo = fs->desc.bo;
     ffs_verdict v;
     char text[352];
-    ffs_cgmarks m = { f->last_ncyl, f->cg0_clusters };
+    ffs_cgmarks m = { f->last_ncyl, f->cg0_clusters, f->root_marks };
     if (!f->sb || f->oldcg)
         return 0;
     ffs_classify(f->sb, bo, f->ufs2, f->oldcg, &m, &v);
@@ -1397,6 +1464,16 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                           io->read(fmt, hl, CG_PEEK, (off_t)atl) == 0;
                 ffs_cgmarks m;
                 ffs_cgmarks_of(&f, bo, ok0 ? h0 : NULL, okl ? hl : NULL, &m);
+                uint8_t ino[ROOT_PEEK], dir[ROOT_DIRPEEK];
+                uint64_t ati = base + (uint64_t)f.iblkno * f.fsize;
+                if (ati + ROOT_PEEK <= nbytes &&
+                    io->read(fmt, ino, ROOT_PEEK, (off_t)ati) == 0) {
+                    uint64_t at = ffs_root_dir_at(&f, bo, ino, size);
+                    uint64_t atd = base + at * f.fsize;
+                    int okd = at && atd + ROOT_DIRPEEK <= nbytes &&
+                              io->read(fmt, dir, ROOT_DIRPEEK, (off_t)atd) == 0;
+                    m.root = ffs_rootmarks(&f, bo, ino, okd ? dir : NULL);
+                }
                 res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
                                                    sizeof res->marks));
                 found = 1;

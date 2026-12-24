@@ -6403,6 +6403,76 @@ static void test_ufs2_check_hashes(void) {
     unlink(img);
 }
 
+/* What newfs leaves in the root, told only where it is there.  On a UFS1 volume
+ * the other tells of the NetBSD and OpenBSD flavours leave several systems, so
+ * the verdict moves with these; on UFS2 the tell is looked for by name. */
+static int findfs_says(const char *img, const char *what) {
+    char out[4096];
+    const char *const argv[] = { "./findfs.filsys", "-V", img, NULL };
+    return run_argv(argv, out, sizeof out) == 0 && strstr(out, what) != NULL;
+}
+
+static void test_ufs_root_tells(void) {
+    const char *img = "test_matrix_root.img";
+    for (int v = 1; v <= 2; v++) {
+        const int id = v == 1 ? FILSYS_UFS1 : FILSYS_UFS2;
+        const byte_order_ops_t *bo = filsys_getformat(id).bo;
+        for (int gid = 0; gid <= 5; gid += 5) {
+            int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+            filsys_mkfs_opts_t opts = {0};
+            opts.blocks = 70000;
+            opts.flavor = FILSYS_FLAVOR_NETBSD;
+            uint64_t written = 0;
+            const char *err = NULL;
+            filsys_t *fs = NULL;
+            int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                       filsys_mkfs(id, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+            if (made && filsys_open(&fs, id, img, 0, 0, 0, 0, NULL) == 0) {
+                made = filsys_mkdir(fs, "/.snap", 0775, 0, gid) == 0;
+                filsys_close(fs);
+            }
+            char what[96];
+            snprintf(what, sizeof what, "ufs%d: a .snap directory of group %d %s FreeBSD's",
+                     v, gid, gid ? "is" : "is not");
+            ok(what, made &&
+               findfs_says(img, "a .snap directory of group operator") == (gid == 5) &&
+               (v == 2 || findfs_says(img, "4.4BSD form, FreeBSD") == (gid == 5)));
+            if (fd >= 0)
+                close(fd);
+        }
+        /* the root's times: all gone tells on UFS1 only, and one left does not */
+        for (int left = 0; left <= 1; left++) {
+            int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+            filsys_mkfs_opts_t opts = {0};
+            opts.blocks = 70000;
+            opts.flavor = FILSYS_FLAVOR_OPENBSD;
+            uint64_t written = 0;
+            const char *err = NULL;
+            uint8_t sb[1536], zero[48] = {0};
+            int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                       filsys_mkfs(id, &filsys_io_file, fd, 0, &opts, &written, &err) == 0 &&
+                       pread(fd, sb, sizeof sb, v == 1 ? 8192 : 65536) == (ssize_t)sizeof sb;
+            if (made) {
+                off_t root = (off_t)bo->get32(sb + 16) * bo->get32(sb + 52) +
+                             2 * (v == 1 ? 128 : 256);
+                size_t n = v == 1 ? (left ? 16 : 24) : (left ? 16 : 24);
+                made = pwrite(fd, zero, n, root + (v == 1 ? 16 : 32)) == (ssize_t)n;
+                if (made && v == 2)     /* the nanoseconds and birth time too */
+                    made = pwrite(fd, zero, 12, root + 64) == 12;
+            }
+            char what[96];
+            snprintf(what, sizeof what, "ufs%d: a root with %s %s NetBSD's", v,
+                     left ? "one time left" : "no times", v == 1 && !left ? "is" : "is not");
+            ok(what, made &&
+               findfs_says(img, "no times on the root directory") == (v == 1 && !left) &&
+               (v == 2 || findfs_says(img, "4.4BSD form, NetBSD") == (!left)));
+            if (fd >= 0)
+                close(fd);
+        }
+    }
+    unlink(img);
+}
+
 /* Every tell of every system, as the table in tools/judge/TELLS lists them:
  * a volume made for a system, and then given one mark of another, is named
  * for the system the most tells agree on, and the tells' disagreement shows. */
@@ -6969,6 +7039,7 @@ int main(void) {
     test_ufs2_openbsd_flags_no_hashes();
     test_ufs_openbsd_cgsize();
     test_ufs2_check_hashes();
+    test_ufs_root_tells();
     test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();

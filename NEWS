@@ -51,7 +51,10 @@ filsys 4.4.2
   the volume, so mount.filsys, fsck.filsys and every write follow it.
   New tells: FreeBSD's place of the superblock and check hashes, the old
   cylinder-table fields of a UFS2 volume (OpenBSD's), the cluster maps of the
-  groups (never OpenBSD's), FreeBSD's provider size, NetBSD's -O 0 fill.
+  groups (never OpenBSD's), FreeBSD's provider size, NetBSD's -O 0 fill,
+  and two in the root: the .snap directory of group operator that FreeBSD's
+  newfs makes, and the missing times of a root straight from NetBSD's UFS1
+  newfs.
 - Fixed: fs_flags was read at byte 1308 on every BSD.  That is OpenBSD's;
   FreeBSD and NetBSD keep it at 1312, and at 1308 FreeBSD has the mask of its
   check hashes.  A FreeBSD volume with the soft-updates journal, gjournal or

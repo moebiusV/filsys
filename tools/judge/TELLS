@@ -61,6 +61,16 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
                                  0x10000000.  Otherwise it may be OpenBSD's
                                  fs_flags (0x01, 0x02, 0x04, 0x80), whose
                                  1312 is the time of its fsck.
+  .snap in the root, gid 5      FreeBSD only: its newfs makes it, of group
+                                 operator, unless given -n (mkfs.c
+                                 fsinit).  A .snap of another group is
+                                 anyone's.  Absent proves nothing.
+  UFS1 root with no times       NetBSD only: its newfs sets the root's times
+                                 for UFS2 alone (mkfs.c fsinit).  They are
+                                 set as soon as a kernel writes the root, so
+                                 having them proves nothing.  A FreeBSD
+                                 makefs run with a time of 0 would leave the
+                                 same, and the other tells then disagree.
   fs_old_inodefmt 0 (UFS2)      FreeBSD only: it never sets it for UFS2
                                  (mkfs.c:284 is the UFS1 branch); NetBSD
                                  (mkfs.c:234) and OpenBSD (mkfs.c:283,293)

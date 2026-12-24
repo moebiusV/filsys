@@ -153,6 +153,7 @@ typedef struct {
     uint8_t  flavor;
     int32_t  last_ncyl;         /* cylinders the last group's header counts */
     int32_t  cg0_clusters;      /* cluster blocks group 0's header counts */
+    int32_t  root_marks;        /* what the root inode and directory tell */
 } ffs_state;
 
 typedef struct filsys_desc {
