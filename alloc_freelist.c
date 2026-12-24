@@ -588,6 +588,8 @@ void v6_count_free(filsys_edition_t *fs, filsys_bno_t *nblk, uint32_t *nino) {
             if (v7fs_read_block(fs, bno, blk))
                 break;
             n = get16(blk + 0);
+            if (n > fs->desc.nicfree)
+                break;                       /* a damaged chain block */
             for (int i = 0; i < fs->desc.nicfree; i++)
                 cur[i] = get16(blk + 2 + 2 * i);
         }

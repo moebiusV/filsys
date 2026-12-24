@@ -6789,6 +6789,34 @@ static void test_ufs_full_tail(void) {
  * byteorder=le) the VAX's 4-byte offsets hold. */
 static void test_explicit_edition_geom(void);
 
+/* A V6 free-list block whose count is more than it has room for: the free
+ * blocks are counted as the volume is opened, and the count must stop there.
+ * The walk past the array shows only under the sanitizers. */
+static void test_v6_bad_chain_count(void) {
+    const char *img = "t_v6chain.img";
+    uint8_t sb[4], bad[2] = {0xff, 0xff};
+    filsys_t *fs = NULL;
+    filsys_statfs_t st;
+
+    int made = mkfs_image(FILSYS_V6, img, 4000, NULL) == 0;
+    int fd = made ? open(img, O_RDWR) : -1;
+    /* s_nfree and s_free[0], the block holding the rest of the list */
+    made = fd >= 0 && pread(fd, sb, 4, 512 + 4) == 4;
+    uint32_t nfree = made ? sb[0] | sb[1] << 8 : 0;
+    uint32_t chain = made ? sb[2] | sb[3] << 8 : 0;
+    made = made && chain != 0 && pwrite(fd, bad, 2, (off_t)chain * 512) == 2;
+    if (fd >= 0)
+        close(fd);
+    ok("v6 damaged chain: volume made", made);
+    ok("v6 damaged chain: opens read-only",
+       made && filsys_open(&fs, FILSYS_V6, img, 1, 0, 0, 0, NULL) == 0);
+    ok("v6 damaged chain: counts only the list's head",
+       fs && filsys_statfs(fs, &st) == 0 && st.bfree == nfree);
+    if (fs)
+        filsys_close(fs);
+    unlink(img);
+}
+
 static void test_v9_layout(void) {
     static char be[] = "be", le[] = "le";
     const char *img = "test_matrix_v9layout.img";
@@ -7040,6 +7068,7 @@ int main(void) {
     test_ufs_openbsd_cgsize();
     test_ufs2_check_hashes();
     test_ufs_root_tells();
+    test_v6_bad_chain_count();
     test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();

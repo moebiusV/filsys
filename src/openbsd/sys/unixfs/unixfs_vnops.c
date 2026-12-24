@@ -552,17 +552,15 @@ unixfs_rename(void *v)
 	if (tvp != NULL)
 		cache_purge(tvp);
 release:
-	/* The caller handed over: tdvp and tvp locked, all four referenced. */
+	/* The caller handed over: tdvp and tvp locked, all four referenced.
+	 * One vnode for both (a damaged disk's entry naming its own directory)
+	 * is locked once, as in dorenameat. */
 	if (tvp == tdvp)
 		vrele(tdvp);
 	else
 		vput(tdvp);
-	if (tvp != NULL) {
-		if (tvp == tdvp)
-			vrele(tvp);
-		else
-			vput(tvp);
-	}
+	if (tvp != NULL)
+		vput(tvp);
 	vrele(fdvp);
 	vrele(fvp);
 	if (orphan && old != held)
@@ -949,8 +947,13 @@ unixfs_readdir(void *v)
 	buf = malloc(bsz ? bsz : 1, M_TEMP, M_WAITOK);
 
 	rw_enter_write(&ump->um_lock);
-	rc = filsys_dir_seek(ump->um_fs, np->un_ino, off, &it);
-	if (rc == 0) {
+	if (np->un_dead) {
+		/* A removed directory is empty; its number may be another
+		 * directory's by now. */
+		rc = 0;
+		eof = 1;
+	} else if ((rc = filsys_dir_seek(ump->um_fs, np->un_ino, off,
+	    &it)) == 0) {
 		while ((rc = filsys_dir_next(&it, &ino, &name, &namlen,
 		    &next)) > 0) {
 			/* A name no path could reach is not listed. */

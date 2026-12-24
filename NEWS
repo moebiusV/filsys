@@ -15,6 +15,12 @@ filsys 4.4.2
   superblock's words from 1320 to 1359 (where the old form keeps fs_state and the quad masks)
   are the same before and after.  OpenBSD 5.4's own fsck_ffs refuses these volumes, so the kernel
   is the only judge on that side.
+- A V6 volume with a damaged free-list block no longer makes filsys, or either
+  kernel driver, read past the end of an array when the volume is opened.
+- OpenBSD driver: a removed directory that a process is still in lists
+  nothing (it could list the directory that took its inode number), and a
+  refused rename onto a damaged disk's self-referring entry no longer leaves
+  that directory locked.
 - filsys writes UFS2 (mount.filsys and the library; the kernel drivers have
   not been tried on it): files, directories, symbolic links, renames,
   truncation, and the lazily made inodes of a group.  A volume with a

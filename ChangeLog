@@ -1,5 +1,15 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* alloc_freelist.c (v6_count_free): a chain block's count of more than
+	nicfree ends the walk; it indexed past the array.
+	* test_matrix.c (test_v6_bad_chain_count): new.
+	* src/openbsd/sys/unixfs/unixfs_vnops.c (unixfs_readdir): a removed
+	directory is empty.  (unixfs_rename): one vnode as target directory and
+	target is unlocked once.
+	* src/openbsd/test.sh: tests for both.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c, alloc_ffs.c, ffs.h, filsys_ops.h, check.c: the verify op is handed the checker's question
 	(filsys_ask_t): the engine called filsys_query, which the Linux driver does not have, and did not link.
 	* ffsfs.c (ffs_open, ffs_probe): the root's inodes and directory block are allocated; on the stack

@@ -52,6 +52,44 @@ fsck_clean() {
 dd if=/dev/urandom of="$work/big" bs=1k count=700 2>/dev/null
 bigsum=$(sha256 -q "$work/big")
 
+# A damaged disk: a directory with an entry naming itself (V7: a 16-bit
+# little-endian inode number before the name).  A rename onto it is refused and
+# must leave the directory unlocked.
+self_entry() {
+    mnt_rw
+    mkdir "$mnt/loop" "$mnt/mover"
+    : >"$mnt/loop/selfentry"
+    ino=$(stat -f %i "$mnt/loop")
+    umount "$mnt"
+    vnconfig -u "$vnd"
+    check "damage: an entry names its directory" perl -e '
+        open(F, "+<", $ARGV[0]) or die "$!\n"; binmode F;
+        read(F, $d, -s F); $at = index($d, "selfentry\0");
+        die "no entry\n" if $at < 2;
+        seek(F, $at - 2, 0); print F pack("v", $ARGV[1]); close(F) or die' \
+        "$img" "$ino"
+    vnd=$(vnconfig "$img")
+    mnt_rw
+    same "the entry is the directory" "$ino" "$(stat -f %i "$mnt/loop/selfentry")"
+    refuse "rename onto it" perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' \
+        "$mnt/mover" "$mnt/loop/selfentry"
+    # A lock left held stops this for ever, and the unmount with it.  The
+    # sleepers take the place of the process that renamed: the next one in it
+    # would be taken for the lock's owner and let through.
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 10 >/dev/null 2>&1 & done
+    ls "$mnt/loop" >/dev/null 2>&1 &
+    lister=$!
+    sleep 5
+    if kill -0 $lister 2>/dev/null; then
+        bad "the directory is left locked; reboot this machine"
+        trap - EXIT
+        echo "FAIL: $fails check(s)"
+        exit 1
+    fi
+    ok "the directory is not left locked"
+    umount "$mnt"
+}
+
 for ed in $editions; do
     echo "== $ed =="
     rm -f "$img"
@@ -96,6 +134,15 @@ for ed in $editions; do
     echo x >"$mnt/g/x"
     same "a new directory after one removed" x "$(cat "$mnt/g/x")"
     rm "$mnt/g/x"
+    # a directory held open and then removed: its number goes to the next
+    # one made, whose names it must not show
+    got=$(perl -e '$m = shift; mkdir "$m/gone" or die "$!\n";
+        opendir(D, "$m/gone") or die "$!\n"; rmdir "$m/gone" or die "$!\n";
+        mkdir "$m/other" or die "$!\n";
+        open(F, ">", "$m/other/theirs") or die "$!\n"; close(F);
+        print join(" ", grep { !/^\.\.?$/ } readdir(D))' "$mnt" 2>&1)
+    same "a removed directory lists nothing" "" "$got"
+    rm -r "$mnt/other"
 
     check "chmod" chmod 640 "$mnt/f"
     same "mode" 640 "$(stat -f %Lp "$mnt/f")"
@@ -181,6 +228,7 @@ for ed in $editions; do
     mnt_rw
     same "all blocks came back" "$free0" "$(df -k "$mnt" | awk 'NR==2 {print $4}')"
     umount "$mnt"
+    [ $ed = v7 ] && self_entry
 
     vnconfig -u "$vnd"
     vnd=
