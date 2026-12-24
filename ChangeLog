@@ -1,5 +1,13 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* packaging/openbsd/Makefile: 4.4.2; a COMMENT short enough for ports,
+	SITES, HOMEPAGE and WANTLIB.
+	* packaging/openbsd/pkg/DESCR: the file systems, UFS among them, and
+	disklabel.filsys -k.
+	* packaging/openbsd/pkg/PLIST: from update-plist; filsys_sys.h is new.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* alloc_freelist.c (v6_count_free): a chain block's count of more than
 	nicfree ends the walk; it indexed past the array.
 	* test_matrix.c (test_v6_bad_chain_count): new.

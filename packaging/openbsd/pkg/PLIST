@@ -6,8 +6,8 @@
 include/filsys/
 include/filsys/filsys.h
 include/filsys/filsys_engine.h
+include/filsys/filsys_sys.h
 @static-lib lib/libfilsys.a
-lib/pkgconfig/
 lib/pkgconfig/filsys.pc
 @man man/man1/disklabel.filsys.1
 @man man/man1/extract.filsys.1

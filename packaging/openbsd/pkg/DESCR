@@ -1,7 +1,10 @@
-A FUSE driver and set of disk utilities for Research Unix (PDP-7 through
-V10, plus 32V, Coherent, Xenix, 2.9/2.11BSD, System III, and System V)
-filesystem images on a modern host.  Ships mount.filsys
-(the FUSE mount), findfs.filsys (superblock/partition location),
-mkfs.filsys (create a filesystem), fsck.filsys (check one), and
-disklabel.filsys (print or write a disk label), and extract.filsys (copy
-a filesystem out into a directory).
+filsys reads and writes the file systems of early UNIX, from the PDP-7
+through V10, 32V, 2.9BSD, 2.11BSD, System III, System V, Coherent and
+Xenix, and Berkeley UFS1 and UFS2, on disk images or whole disks.
+
+It has a FUSE mount (mount.filsys), and tools to find a file system on a
+disk (findfs.filsys), make one (mkfs.filsys), check and repair one
+(fsck.filsys), copy one out (extract.filsys), and print or write the disk
+labels of the machines these systems ran on (disklabel.filsys).  Run as
+root, disklabel.filsys -k gives the slices of such a label to the kernel
+as partitions of its own disklabel, without writing anything on the disk.
