@@ -5,6 +5,7 @@ bin/fsck.filsys
 bin/mkfs.filsys
 include/filsys/filsys.h
 include/filsys/filsys_engine.h
+include/filsys/filsys_sys.h
 lib/libfilsys.a
 libdata/pkgconfig/filsys.pc
 sbin/mount.filsys

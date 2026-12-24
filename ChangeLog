@@ -1,5 +1,16 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* .github/workflows/release.yml: new; a tag builds every package from the
+	release tarball and drafts a release with them.
+	* tools/release/: new; versions.sh, deb.sh, rpm.sh, apk.sh, freebsd.sh,
+	netbsd.sh and openbsd.sh, which the workflow runs.
+	* packaging/debian/libfilsys-dev.install, packaging/freebsd/pkg-plist,
+	packaging/ghostbsd/pkg-plist, packaging/netbsd/PLIST: filsys_sys.h.
+	* packaging/debian/filsys.docs: no README.distributions, which the
+	tarball does not have.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* packaging/openbsd/Makefile: 4.4.2; a COMMENT short enough for ports,
 	SITES, HOMEPAGE and WANTLIB.
 	* packaging/openbsd/pkg/DESCR: the file systems, UFS among them, and

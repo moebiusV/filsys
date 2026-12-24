@@ -1,0 +1,184 @@
+name: release
+
+# Build every package of a release from its tarball.  Pushing a tag vX.Y.Z
+# builds them and attaches them to a DRAFT release, which is published by hand.
+# Run by hand (workflow_dispatch) it builds everything and releases nothing:
+# the way to find a broken recipe before tagging.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tarball:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the versions agree
+        run: |
+          v=$(sed -n 's/^AC_INIT(\[filsys\], \[\([^]]*\)\].*/\1/p' configure.ac)
+          test -n "$v"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "::error::tag $GITHUB_REF_NAME, but configure.ac says $v"; exit 1; }
+            sh tools/release/versions.sh "$v"
+          else
+            sh tools/release/versions.sh "$v" || echo "::warning::some recipes name another version"
+          fi
+      - name: Make the tarball
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libfuse3-dev pkg-config
+          ./configure
+          make dist
+          mkdir out && cp filsys-*.tar.gz out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarball
+          path: out/*
+          if-no-files-found: error
+
+  linux:
+    needs: tarball
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: deb, image: 'debian:stable' }
+          - { kind: rpm, image: 'fedora:latest' }
+          - { kind: apk, image: 'alpine:latest' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: in
+      - name: Build the ${{ matrix.kind }}
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src ${{ matrix.image }} \
+            sh -c 'sh tools/release/${{ matrix.kind }}.sh in/filsys-*.tar.gz out'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.kind }}
+          path: out/*
+          if-no-files-found: error
+
+  freebsd:
+    needs: tarball
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: in
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          run: sh tools/release/freebsd.sh in/filsys-*.tar.gz out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freebsd
+          path: out/*
+          if-no-files-found: error
+
+  netbsd:
+    needs: tarball
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: in
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          run: sh tools/release/netbsd.sh in/filsys-*.tar.gz out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netbsd
+          path: out/*
+          if-no-files-found: error
+
+  openbsd:
+    needs: tarball
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: in
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          run: sh tools/release/openbsd.sh in/filsys-*.tar.gz out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbsd
+          path: out/*
+          if-no-files-found: error
+
+  windows:
+    needs: tarball
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tarball
+          path: in
+      - name: Install WinFsp, with its headers
+        shell: pwsh
+        run: |
+          $msi = "$env:RUNNER_TEMP\winfsp.msi"
+          Invoke-WebRequest -OutFile $msi https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi
+          $want = '36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19'
+          if ((Get-FileHash $msi).Hash -ne $want) { throw 'WinFsp installer: checksum mismatch' }
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn ADDLOCAL=ALL" -Wait -PassThru
+          if ($p.ExitCode) { throw "msiexec exited $($p.ExitCode)" }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make zip mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
+      - name: Build and zip
+        shell: msys2 {0}
+        run: |
+          tar -xzf in/filsys-*.tar.gz
+          cd filsys-*/
+          v=${PWD##*/filsys-}
+          ./configure || { cat config.log; exit 1; }
+          make
+          make check
+          mkdir -p ../out zip
+          cp *.filsys.exe README.md COPYING zip/
+          (cd zip && zip -r "../../out/filsys-$v-windows-x64.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    needs: [tarball, linux, freebsd, netbsd, openbsd, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd assets
+          sha256sum * >../SHA256SUMS && mv ../SHA256SUMS .
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --title "filsys ${GITHUB_REF_NAME#v}" \
+            --notes "See NEWS. The packages are unsigned." *

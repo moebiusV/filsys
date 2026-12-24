@@ -1,4 +1,5 @@
 usr/include/filsys/filsys.h
 usr/include/filsys/filsys_engine.h
+usr/include/filsys/filsys_sys.h
 usr/lib/*/libfilsys.a
 usr/lib/*/pkgconfig/filsys.pc
