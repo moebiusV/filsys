@@ -5,10 +5,14 @@
 # Operates on a copy of the image so the pristine rp06-0.disk is untouched.
 set -eu
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
-cd "$HERE"
+# The programs are in the current directory, the build's; the disk image is
+# there or with the sources (make check gives $srcdir in an out-of-tree build).
+srcdir=${srcdir:-$(dirname "$0")}
+srcdir=$(cd "$srcdir" && pwd)
+HERE=$(pwd)
 
 IMG=rp06-0.disk
+[ -f "$IMG" ] || IMG=$srcdir/rp06-0.disk
 COPY=testcopy.disk
 MNT=mnt
 

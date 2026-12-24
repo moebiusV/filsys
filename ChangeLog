@@ -1,5 +1,10 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* test.sh: run in the build directory and take rp06-0.disk from there or from $srcdir, so that make
+	check passes in an out-of-tree build.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* ffs_mkfs.c (cg_bytes): an OpenBSD UFS2 volume's groups hold the old tables by cylinder, 6 bytes that
 	were left out: at 4096-byte blocks on a large volume fsck_ffs said INCONSISTENT CGSIZE, and the group
 	header ran past its block.
