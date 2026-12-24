@@ -172,7 +172,9 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 
 	/* No s_root, so put_super is not called: undone here. */
 fail_close:
+	nofs = unixfs_lock(u);
 	filsys_close(u->fs);
+	unixfs_unlock(u, nofs);
 fail:
 	mutex_destroy(&u->lock);
 	kfree(u);

@@ -4,7 +4,7 @@ unixfs for Linux
 A Linux kernel driver for the file systems filsys reads, without FUSE.  It is
 phase 1 (docs/openbsd-native-fs/): read-only, the editions whose engine mounts
 on a transport (V6, V7, 32V, System III, SVR2, SVR4, 2.9BSD, 2.11BSD, V8, V9,
-V10, Coherent, Xenix).  Built and tested on Linux 6.12 (Debian 13, amd64).
+V10, Coherent, Xenix, UFS1, UFS2).  Built and tested on Linux 6.12 (Debian 13, amd64).
 
     tools/linux-drop.sh /some/build/dir        # needs the kernel's headers
     insmod /some/build/dir/unixfs.ko

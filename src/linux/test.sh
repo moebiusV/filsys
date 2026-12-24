@@ -44,7 +44,7 @@ rmmod unixfs 2>/dev/null
 modprobe loop 2>/dev/null
 insmod "$ko" || exit 1
 
-for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix ufs1; do
+for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix ufs1 ufs2; do
     echo "== $ed"
     rm -f "$work/img"
     truncate -s 20M "$work/img"

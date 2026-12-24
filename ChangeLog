@@ -1,5 +1,12 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* src/linux/unixfs_super.c (unixfs_fill_super): hold the lock while
+	closing after a failed mount.
+	* src/linux/test.sh: test ufs2.
+	* src/linux/README, ROADMAP.md: UFS; autodetection is done.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* src/openbsd/sys/unixfs/unixfs_vnops.c: allocate name and directory
 	entry buffers, which were 256 to 512 bytes of the kernel stack.
 	* src/openbsd/test.sh: test ufs2, against newfs -O 2 too, and unmounting
