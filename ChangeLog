@@ -1,5 +1,12 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* ffs_mkfs.c (cg_bytes): an OpenBSD UFS2 volume's groups hold the old tables by cylinder, 6 bytes that
+	were left out: at 4096-byte blocks on a large volume fsck_ffs said INCONSISTENT CGSIZE, and the group
+	header ran past its block.
+	* test_matrix.c (test_ufs_openbsd_cgsize): the group size is fsck_ffs's.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* tools/judge/43bsd-guest.sh: read back every file and link target (tar stops at names of 100
 	characters, and its errors were thrown away, so reread-ok never appeared); exit 1 unless every image
 	shows every mark.  Rerun on OpenBSD 5.4: all four volumes pass.

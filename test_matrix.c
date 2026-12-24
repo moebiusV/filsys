@@ -6257,6 +6257,51 @@ static void test_ufs2_openbsd_flags_no_hashes(void) {
     }
 }
 
+/* OpenBSD's fsck_ffs works the size of a cylinder group out from the
+ * superblock (CGSIZE, sys/ufs/ffs/fs.h) and refuses any other: its struct cg is
+ * 168 bytes, then a word, the old tables by cylinder (fs_cpg, fs_nrpos) and
+ * the two maps.  At a small fragment size a few bytes left out show. */
+static void test_ufs_openbsd_cgsize(void) {
+    static const uint32_t bsizes[] = { 4096, 8192, 32768, 65536 };
+    static const int volumes[] = { 70000, 400000 };
+    for (int ed = 0; ed < 2; ed++) {
+        const int edition = ed ? FILSYS_UFS2 : FILSYS_UFS1;
+        const off_t sbat = ed ? 65536 : 8192;
+        const byte_order_ops_t *bo = filsys_getformat(edition).bo;
+        for (size_t b = 0; b < sizeof bsizes / sizeof bsizes[0]; b++)
+            for (size_t v = 0; v < sizeof volumes / sizeof volumes[0]; v++) {
+                const char *img = "test_matrix_cgsize.img";
+                int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+                filsys_mkfs_opts_t opts = {0};
+                opts.blocks = (uint64_t)volumes[v];
+                opts.bsize = bsizes[b];
+                opts.flavor = FILSYS_FLAVOR_OPENBSD;
+                uint64_t written = 0;
+                const char *err = NULL;
+                uint8_t sb[1536];
+                int made = fd >= 0 && ftruncate(fd, (off_t)volumes[v] * 512) == 0 &&
+                           filsys_mkfs(edition, &filsys_io_file, fd, 0, &opts, &written, &err) == 0 &&
+                           pread(fd, sb, sizeof sb, sbat) == (ssize_t)sizeof sb;
+                uint32_t want = 0, have = 0;
+                if (made) {
+                    uint32_t fsize = bo->get32(sb + 52), cpg = bo->get32(sb + 180);
+                    want = 168 + 4 + cpg * 4 + cpg * bo->get32(sb + 1360) * 2 +
+                           (bo->get32(sb + 184) + 7) / 8 + (bo->get32(sb + 188) + 7) / 8;
+                    want = (want + fsize - 1) / fsize * fsize;
+                    have = bo->get32(sb + 160);
+                }
+                char what[160];
+                snprintf(what, sizeof what,
+                         "%s -T openbsd -B %u, %d sectors: group size %u is fsck_ffs's %u",
+                         ed ? "ufs2" : "ufs1", bsizes[b], volumes[v], have, want);
+                ok(what, made && have == want && have <= bsizes[b]);
+                if (fd >= 0)
+                    close(fd);
+                unlink(img);
+            }
+    }
+}
+
 /* Every tell of every system, as the table in tools/judge/TELLS lists them:
  * a volume made for a system, and then given one mark of another, is named
  * for the system the most tells agree on, and the tells' disagreement shows. */
@@ -6821,6 +6866,7 @@ int main(void) {
     test_ufs_dirdepth();
     test_ufs_flags_by_system();
     test_ufs2_openbsd_flags_no_hashes();
+    test_ufs_openbsd_cgsize();
     test_ufs_full_tail();
     test_open_io_detects();
     test_div_32();

@@ -62,7 +62,10 @@ static uint32_t ipg_for(const geometry *g, uint32_t fpg) {
 }
 
 static uint32_t cg_bytes(const geometry *g, uint32_t fpg) {
-    return (g->ufs2 ? CGHDR2 : CGHDR) + units(ipg_for(g, fpg), 8) + units(fpg, 8);
+    /* OpenBSD's UFS2 keeps the old tables by cylinder too (fs_cpg 1,
+     * fs_nrpos 1), and its fsck counts their 6 bytes, as UFS1's */
+    int old_tables = !g->ufs2 || g->flavor == FILSYS_FLAVOR_OPENBSD;
+    return (old_tables ? CGHDR : CGHDR2) + units(ipg_for(g, fpg), 8) + units(fpg, 8);
 }
 
 /* The groups of a volume of `total` fragments, or -1 if it is too small. */
