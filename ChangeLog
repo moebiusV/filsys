@@ -1,5 +1,11 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* tools/judge/43bsd-guest.sh: read back every file and link target (tar stops at names of 100
+	characters, and its errors were thrown away, so reread-ok never appeared); exit 1 unless every image
+	shows every mark.  Rerun on OpenBSD 5.4: all four volumes pass.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_ckkept): check hashes only on a volume judged FreeBSD's: byte 1308 is OpenBSD's
 	fs_flags.  (ffs_classify): 1308 is a tell of FreeBSD only with a bit OpenBSD does not have, or with
 	FS_METACKHASH in FreeBSD's flags.  (ffs_flags_refuse, ffs_unwritable): on a 44bsd or unjudged volume
