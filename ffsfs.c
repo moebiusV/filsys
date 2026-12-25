@@ -227,6 +227,7 @@ typedef struct {
     int last_ncyl;
     int clusters;
     int root;                   /* ROOT_* */
+    int gens, gens_high;        /* non-zero generation numbers; those >= 2^31 */
 } ffs_cgmarks;
 
 /* What newfs leaves in the root.  Both are read only where they are there:
@@ -237,7 +238,9 @@ enum {
     ROOT_PEEK = 1024,           /* group 0's first inodes: 2 and 3 are in them */
     ROOT_DIRPEEK = 512,
     ROOT_BUF = ROOT_PEEK + ROOT_DIRPEEK,    /* too much for a kernel's stack */
-    GID_OPERATOR = 5
+    GID_OPERATOR = 5,
+    /* the inodes sampled for their generation numbers, used or not */
+    GEN_PEEK = 16384, GEN_GROUPS = 8, GEN_ENOUGH = 64
 };
 
 static void ffs_add_tell(ffs_verdict *v, const char *name, unsigned allow) {
@@ -357,6 +360,13 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
     if (!ufs2 && !contig && bo->get32(sb + SB_MAXCONTIG) == 1 &&
         bo->get32(sb + SB_BSIZE) < 65536u && (v->allow & (FLM_44 | FLM_OB)))
         ffs_add_tell(v, "no clusters (fs_maxcontig 1)", FLM_44 | FLM_OB);
+    /* Generation numbers: FreeBSD and OpenBSD draw all 32 bits, NetBSD (and
+     * 4.4BSD and DragonFly) never the top one.  Many without it choose only
+     * among what is allowed: filsys itself counts them up from 1. */
+    if (cg->gens_high)
+        ffs_add_tell(v, "inode generation numbers of 32 bits", FLM_OB | FLM_FB);
+    else if (cg->gens >= GEN_ENOUGH && (v->allow & (FLM_44 | FLM_NB)))
+        ffs_add_tell(v, "inode generation numbers of 31 bits", FLM_44 | FLM_NB);
     /* the verdict: the one system left; else the most tells; of those left
      * the plain 4.4BSD form if nothing rules it out, then OpenBSD, NetBSD,
      * FreeBSD */
@@ -434,6 +444,31 @@ static void ffs_cgmarks_of(const ffs_state *f, const byte_order_ops_t *bo,
     m->last_ncyl = hl && !f->ufs2 && !f->oldcg ? (int)bo->get16(hl + CG_OLD_NCYL) : -1;
     m->clusters = h0 && !f->oldcg ? (int)bo->get32(h0 + CG_NCLUSTERBLKS) : -1;
     m->root = 0;
+    m->gens = m->gens_high = 0;
+}
+
+/* Where group `cg`'s inode table starts, in bytes from the volume's start. */
+static uint64_t ffs_itable_at(const ffs_state *f, uint32_t cg) {
+    return ((uint64_t)cg * f->fpg + (uint64_t)f->cgoffset * (cg & ~f->cgmask) +
+            f->iblkno) * f->fsize;
+}
+
+/* How many of the inodes read into `tab` (`n` bytes) to count. */
+static size_t ffs_gen_span(const ffs_state *f) {
+    size_t n = (size_t)f->ipg * f->dinosize;
+    return n < GEN_PEEK ? n : GEN_PEEK;
+}
+
+static void ffs_genmarks(const ffs_state *f, const byte_order_ops_t *bo,
+                         const uint8_t *tab, size_t n, ffs_cgmarks *m) {
+    int at = f->ufs2 ? di2.gen : di1.gen;
+    for (size_t i = 0; i + f->dinosize <= n; i += f->dinosize) {
+        uint32_t gen = bo->get32(tab + i + at);
+        m->gens += gen != 0;
+        /* set in both byte orders: NetBSD's newfs -B leaves some numbers in
+         * its own order, where their top bit is clear */
+        m->gens_high += (gen & 0x80000080u) == 0x80000080u;
+    }
 }
 
 /* The fragment of the root directory's first block, from the first inodes
@@ -493,7 +528,8 @@ static int ffs_judge(const ffs_state *f, const byte_order_ops_t *bo, const uint8
 
 /* The tells of an open volume, as text. */
 int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n) {
-    ffs_cgmarks m = { fs->ffs.last_ncyl, fs->ffs.cg0_clusters, fs->ffs.root_marks };
+    ffs_cgmarks m = { fs->ffs.last_ncyl, fs->ffs.cg0_clusters, fs->ffs.root_marks,
+                      fs->ffs.gens, fs->ffs.gens_high };
     if (!fs->ffs.sb)
         return -1;
     ffs_judge(&fs->ffs, fs->desc.bo, fs->ffs.sb, &m, buf, n);
@@ -1274,6 +1310,14 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
         }
         if (ino)
             filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
+        uint8_t *tab = f->oldcg ? NULL : filsys_alloc(FILSYS_AL_SCRATCH, GEN_PEEK, 0);
+        for (uint32_t c = 0; tab && c < f->ncg && c < GEN_GROUPS; c++)
+            if (ffs_bytes(fs, tab, ffs_gen_span(f), ffs_itable_at(f, c)) == 0)
+                ffs_genmarks(f, fs->desc.bo, tab, ffs_gen_span(f), &m);
+        if (tab)
+            filsys_free(FILSYS_AL_SCRATCH, tab, GEN_PEEK);
+        f->gens = m.gens;
+        f->gens_high = m.gens_high;
         f->root_marks = m.root;
         f->last_ncyl = m.last_ncyl;
         f->cg0_clusters = m.clusters;
@@ -1340,7 +1384,8 @@ int ffs_check_marks(filsys_edition_t *fs) {
     const byte_order_ops_t *bo = fs->desc.bo;
     ffs_verdict v;
     char text[352];
-    ffs_cgmarks m = { f->last_ncyl, f->cg0_clusters, f->root_marks };
+    ffs_cgmarks m = { f->last_ncyl, f->cg0_clusters, f->root_marks,
+                      f->gens, f->gens_high };
     if (!f->sb || f->oldcg)
         return 0;
     ffs_classify(f->sb, bo, f->ufs2, f->oldcg, &m, &v);
@@ -1502,6 +1547,15 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                 }
                 if (ino)
                     filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
+                uint8_t *tab = f.oldcg ? NULL : filsys_alloc(FILSYS_AL_SCRATCH, GEN_PEEK, 0);
+                for (uint32_t c = 0; tab && c < f.ncg && c < GEN_GROUPS; c++) {
+                    uint64_t atg = base + ffs_itable_at(&f, c);
+                    if (atg + ffs_gen_span(&f) <= nbytes &&
+                        io->read(fmt, tab, ffs_gen_span(&f), (off_t)atg) == 0)
+                        ffs_genmarks(&f, bo, tab, ffs_gen_span(&f), &m);
+                }
+                if (tab)
+                    filsys_free(FILSYS_AL_SCRATCH, tab, GEN_PEEK);
                 res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
                                                    sizeof res->marks));
                 if (ffs_solaris(sb, bo, f.ufs2)) {

@@ -155,6 +155,7 @@ typedef struct {
     int32_t  last_ncyl;         /* cylinders the last group's header counts */
     int32_t  cg0_clusters;      /* cluster blocks group 0's header counts */
     int32_t  root_marks;        /* what the root inode and directory tell */
+    int32_t  gens, gens_high;   /* inode generation numbers seen; with the top bit */
 } ffs_state;
 
 typedef struct filsys_desc {

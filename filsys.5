@@ -129,6 +129,12 @@ OpenBSD's where the other tells leave that open:
 its
 .BR newfs (8)
 fixes that length.
+Last, the generation numbers of the inodes in the first groups, in use or not: FreeBSD and
+OpenBSD draw all 32 bits, NetBSD, 4.4BSD and DragonFly never set the top one.
+A number with the top bit set in both byte orders (NetBSD's
+.B newfs \-B
+leaves some in its own) rules those three out.
+Many numbers and none so chooses only among what the other tells allow.
 Two tells are in the root, and count only where they are there: a
 .I .snap
 directory of group operator (FreeBSD's

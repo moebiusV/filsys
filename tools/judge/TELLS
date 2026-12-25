@@ -109,6 +109,15 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
    under 64K)                    make it MAXPHYS/bsize (mkfs.c:246, :301).
                                  Their newfs -a 1 does the same, so it only
                                  chooses among what the other tells allow.
+  di_gen, bit 31 and bit 7      FreeBSD or OpenBSD: they draw 32 bits;
+   both set (groups 0 to 7,      NetBSD masks to 31 (newfs: arc4random() &
+   used inodes or not)           INT32_MAX), 4.4BSD and DragonFly likewise
+                                 stay below.  Both byte orders: NetBSD's
+                                 newfs -B leaves some numbers unswapped.
+  64 or more non-zero di_gen,   4.4BSD or NetBSD; only chooses among what the
+   none as above                 others allow: filsys counts its own up from
+                                 1, and OpenBSD 2008-2019 and FreeBSD 5-9
+                                 kernels make 31-bit numbers.
   fs_providersize (872) (UFS1)  FreeBSD or NetBSD (the journal places).
   last group's cg_ncyl 1 with   plain 4.4BSD, NetBSD or FreeBSD (it counts the
    fs_cpg 1 (UFS1)               whole group); OpenBSD leaves 0 (OpenBSD

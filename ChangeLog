@@ -1,5 +1,10 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_genmarks, ffs_classify), filsys_common.h: tells from
+	the inodes' generation numbers.
+	* test_matrix.c (test_ufs_generations): test them.
+	* tools/judge/age-images.sh: new: volumes used hard, for the tells.
+	* tools/judge/run-guest.sh: take "age".
 	* ffsfs.c (ffs_classify): a UFS1 volume without clusters is
 	OpenBSD's where the other tells allow it.
 	* test_matrix.c (test_ufs_tells): test it.

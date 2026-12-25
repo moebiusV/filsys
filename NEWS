@@ -3,6 +3,9 @@ filsys 4.4.2
 
 - The Linux driver, unixfs, mounts read-write.
 - findfs names an OpenBSD UFS1 volume without doubt: it alone has no block clusters.
+- findfs tells a NetBSD volume from a FreeBSD one by the inodes' generation numbers.
+- Checked on used volumes: tools/judge/age-images.sh fills and empties volumes six times over;
+  those of OpenBSD 5.4 and 8.0, NetBSD 11 and FreeBSD 14.5 and 15 are all named.
 - A Solaris (and illumos) UFS volume is mounted read-only, and findfs says so.  It was taken
   for a BSD one and written, which leaves its fs_state wrong: Solaris then refuses to mount it.
 - A 44bsd volume with flags where the other systems keep theirs, beyond "unclean", is mounted

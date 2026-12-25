@@ -6594,6 +6594,49 @@ static void test_ufs_tells(void) {
     }
 }
 
+/* Inode generation numbers: FreeBSD's and OpenBSD's newfs use all 32 bits,
+ * NetBSD's never the top one. */
+static void test_ufs_generations(void) {
+    const char *img = "test_matrix_gens.img", *cmd = "./findfs.filsys -V test_matrix_gens.img 2>&1";
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = 8000;
+    opts.flavor = FILSYS_FLAVOR_NETBSD;
+    uint64_t written = 0;
+    const char *err = NULL;
+    int made = fd >= 0 && ftruncate(fd, (off_t)8000 * 512) == 0 &&
+               filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+    uint8_t w[4], g[4];
+    off_t tab = 0;
+    if (made && pread(fd, w, 4, 8192 + 16) == 4 && pread(fd, g, 4, 8192 + 52) == 4)
+        tab = (off_t)bo->get32(w) * bo->get32(g);
+    for (int i = 3; made && i < 120; i++) {      /* spare inodes, as newfs leaves them */
+        bo->put32(g, (uint32_t)i * 1234567u);
+        made = tab && pwrite(fd, g, 4, tab + i * 128 + 108) == 4;
+    }
+    for (int high = 0; high < 3; high++) {
+        char out[1024] = "";
+        if (high) {
+            /* first one whose top bit is set in one byte order only */
+            bo->put32(g, high == 1 ? 0x9e000012u : 0x9e3779b9u);
+            made = made && pwrite(fd, g, 4, tab + 5 * 128 + 108) == 4;
+        }
+        FILE *pp = made ? popen(cmd, "r") : NULL;
+        if (pp) {
+            (void)!fread(out, 1, sizeof out - 1, pp);
+            pclose(pp);
+        }
+        ok(high == 2 ? "ufs1: a generation number of 32 bits is not NetBSD's"
+           : high ? "ufs1: a number swapped by newfs -B is still NetBSD's"
+                  : "ufs1: many low generation numbers say NetBSD without doubt",
+           made && strstr(out, high == 2 ? "tells: FreeBSD" : "tells: NetBSD:") != NULL);
+    }
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 /* FreeBSD keeps each directory's depth below the root in its inode, one more
  * than its parent's, and its fsck asks to start tracking depths when a
  * directory below the root has 0; the other systems have no such field. */
@@ -7122,6 +7165,7 @@ int main(void) {
     test_ufs_cgsize();
     test_ufs_last_ncyl();
     test_ufs_tells();
+    test_ufs_generations();
     test_ufs_43bsd();
     test_ufs_dirdepth();
     test_ufs_flags_by_system();
