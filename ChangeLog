@@ -1,5 +1,10 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_classify): a UFS1 volume without clusters is
+	OpenBSD's where the other tells allow it.
+	* test_matrix.c (test_ufs_tells): test it.
+	* filsys.5, tools/judge/TELLS, NEWS: say so.
+
 	* src/linux: mount read-write, and remount between read-only and
 	read-write: block writes, write, setattr, the directory operations,
 	fsync, and freeing of unlinked files at eviction.

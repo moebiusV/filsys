@@ -124,6 +124,11 @@ the old inode format, the old cylinder-table fields of a UFS2 volume
 (OpenBSD sets them, the others leave them empty),
 NetBSD's own UFS2 magic and journal, FreeBSD's check hashes, and for UFS1
 with one-cylinder groups the cylinder count of the last group.
+A UFS1 volume without cluster maps whose cluster length is 1, in blocks under 64 KB, is
+OpenBSD's where the other tells leave that open:
+its
+.BR newfs (8)
+fixes that length.
 Two tells are in the root, and count only where they are there: a
 .I .snap
 directory of group operator (FreeBSD's

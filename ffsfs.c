@@ -39,7 +39,7 @@ enum {
     SB_CGSIZE = 160, SB_FMOD = 208, SB_CLEAN = 209, SB_OLDFLAGS = 211,
     SB_JOURNAL_VERSION = 864, SB_JOURNAL_LOCATION = 865, SB_JOURNALLOCS = 872,
     SB_CSTOTAL64 = 1008, SB_TIME64 = 1072, SB_SNAPINUM = 1116,
-    SB_NSNAP = 20, SB_CONTIGSUMSIZE = 1316,
+    SB_NSNAP = 20, SB_CONTIGSUMSIZE = 1316, SB_MAXCONTIG = 88,
     SB_POSTBLFORMAT = 1356,
     SB_FLAGS_OBSD = 1308,       /* OpenBSD's fs_flags */
     SB_FLAGS_BSD = 1312,        /* FreeBSD's and NetBSD's fs_flags */
@@ -351,6 +351,12 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         ffs_add_tell(v, "no times on the root directory", FLM_NB);
     if (ufs2 && (bo->get32(sb + SB_PROVIDERSIZE) || bo->get32(sb + SB_PROVIDERSIZE + 4)))
         ffs_add_tell(v, "fs_providersize", FLM_FB | FLM_NB);
+    /* OpenBSD's newfs fixes fs_maxcontig at 1 and so makes no clusters; the
+     * others make them for any block under 64K.  As their newfs -a 1 would
+     * do the same, this only chooses among what the other tells allow. */
+    if (!ufs2 && !contig && bo->get32(sb + SB_MAXCONTIG) == 1 &&
+        bo->get32(sb + SB_BSIZE) < 65536u && (v->allow & (FLM_44 | FLM_OB)))
+        ffs_add_tell(v, "no clusters (fs_maxcontig 1)", FLM_44 | FLM_OB);
     /* the verdict: the one system left; else the most tells; of those left
      * the plain 4.4BSD form if nothing rules it out, then OpenBSD, NetBSD,
      * FreeBSD */

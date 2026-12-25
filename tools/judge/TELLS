@@ -104,6 +104,11 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
   fs_contigsumsize (1316) and   plain 4.4BSD (Lite2's clusters), NetBSD or
    cluster blocks in group 0     FreeBSD; never OpenBSD (no clusters).
    (cg 112)                      FreeBSD mkfs.c:253, NetBSD mkfs.c:308.
+  fs_maxcontig 1 (88) and no    plain 4.4BSD or OpenBSD, which fixes it at
+   contigsumsize (UFS1, blocks   1 (OpenBSD mkfs.c:264); FreeBSD and NetBSD
+   under 64K)                    make it MAXPHYS/bsize (mkfs.c:246, :301).
+                                 Their newfs -a 1 does the same, so it only
+                                 chooses among what the other tells allow.
   fs_providersize (872) (UFS1)  FreeBSD or NetBSD (the journal places).
   last group's cg_ncyl 1 with   plain 4.4BSD, NetBSD or FreeBSD (it counts the
    fs_cpg 1 (UFS1)               whole group); OpenBSD leaves 0 (OpenBSD

@@ -6570,6 +6570,24 @@ static void test_ufs_tells(void) {
                      name);
             ok(what, made && strstr(out, "fs_mtime") != NULL);
         }
+        /* mounted by OpenBSD: the marks its kernel adds are FreeBSD's and
+         * NetBSD's too, and only its volume has no clusters */
+        if (made && v[k].flavor == FILSYS_FLAVOR_OPENBSD && v[k].ed == FILSYS_UFS1) {
+            uint8_t w[4], flags = 0x80;
+            bo->put32(w, 0);
+            made = pwrite(fd, w, 4, v[k].sbat + 1208) == 4;
+            made = made && pread(fd, w, 4, v[k].sbat + 48) == 4 &&
+                   pwrite(fd, w, 4, v[k].sbat + 860) == 4 &&
+                   pwrite(fd, &flags, 1, v[k].sbat + 211) == 1;
+            out[0] = 0;
+            pp = popen(cmd, "r");
+            if (pp) {
+                (void)!fread(out, 1, sizeof out - 1, pp);
+                pclose(pp);
+            }
+            ok("ufs1 mounted by OpenBSD: no clusters says so without doubt",
+               made && strstr(out, "tells: OpenBSD:") != NULL);
+        }
         if (fd >= 0)
             close(fd);
         unlink(img);
