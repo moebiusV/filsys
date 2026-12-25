@@ -25,8 +25,8 @@ version (mount, `mkfs`, `fsck`, `findfs`), then the kernel drivers.
 Native drivers.  The major number marks the move beyond FUSE (VERSIONING.md);
 the design is in `docs/openbsd-native-fs/`.
 
-- **OpenBSD** (`src/openbsd/`, reads and writes) and **Linux** (`src/linux/`,
-  read-only so far: writing and `mmap` execution are to be completed).
+- **OpenBSD** (`src/openbsd/`) and **Linux** (`src/linux/`) read and write;
+  on Linux `mmap` and execution are to be completed.
 - **FreeBSD, NetBSD, Haiku** (native and FUSE), **macOS 27 and later**
   (FSKit), **Plan 9** (a server) and **QNX** (a resource manager); details
   pending.

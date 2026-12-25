@@ -13,10 +13,19 @@
 .Sh DESCRIPTION
 The
 .Nm
-module mounts, read-only, a disk of one of the early UNIX file systems.
-A mount without
-.Cm ro
-is made read-only, and it cannot be remounted read-write.
+module mounts a disk of one of the early UNIX file systems, to read and,
+without
+.Cm ro ,
+to write;
+.Cm remount
+changes between the two.
+A file system that filsys does not write, such as a Solaris one or one with a
+journal, refuses a read-write mount, and
+.Xr mount 8
+then mounts it read-only.
+Each block is written to the disk before the next, so that a crash leaves what
+.Xr fsck.filsys 1
+can repair; writing is slow for it.
 .Sh OPTIONS
 .Bl -tag -width Ds
 .It Cm edition Ns = Ns Ar edition
@@ -24,9 +33,10 @@ The format of the disk:
 .Cm v6 , v7 , vax32 , sysiii , sysvr2 , sysvr4 , bsd29 , bsd211 , v8 , v9 , v10 , coherent
 or
 .Cm xenix ,
-and
 .Cm ufs1
-(Berkeley UFS1).
+and
+.Cm ufs2
+(Berkeley UFS).
 Without it, or with
 .Cm unix ,
 the driver looks at the disk.

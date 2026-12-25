@@ -83,11 +83,27 @@ static void unixfs_put_super(struct super_block *sb)
 	struct unixfs_sb *u = unixfs_sb(sb);
 	unsigned int nofs = unixfs_lock(u);
 
-	filsys_close(u->fs);
+	if (filsys_close(u->fs))
+		pr_err("unixfs: final write failed, run fsck\n");
 	unixfs_unlock(u, nofs);
 	mutex_destroy(&u->lock);
+	kfree(u->arch);
 	kfree(u);
 	sb->s_fs_info = NULL;
+}
+
+static int unixfs_sync_fs(struct super_block *sb, int wait)
+{
+	struct unixfs_sb *u = unixfs_sb(sb);
+	unsigned int nofs;
+	int rc = 0;
+
+	if (!wait || !u->writable)
+		return 0;
+	nofs = unixfs_lock(u);
+	rc = filsys_sync(u->fs);
+	unixfs_unlock(u, nofs);
+	return rc;
 }
 
 /* The edition mounted, which need not have been given: mount(8) lists it. */
@@ -109,8 +125,27 @@ static int unixfs_show_options(struct seq_file *m, struct dentry *root)
 static const struct super_operations unixfs_sops = {
 	.statfs		= unixfs_statfs,
 	.put_super	= unixfs_put_super,
+	.evict_inode	= unixfs_evict_inode,
+	.sync_fs	= unixfs_sync_fs,
 	.show_options	= unixfs_show_options,
 };
+
+/* The engine's handle on the disk, read-write if u->writable.  The engine lock
+ * is held. */
+static int unixfs_engine_open(struct super_block *sb, int edition,
+			      filsys_t **fs, const char **why)
+{
+	struct unixfs_sb *u = unixfs_sb(sb);
+	int rc;
+
+	rc = filsys_open_io(fs, edition, &unixfs_io, sb,
+			    bdev_nr_bytes(sb->s_bdev), !u->writable, 0, 0,
+			    u->arch, 0, why);
+	/* A kernel mount shows the owners on the disk. */
+	if (rc == 0)
+		filsys_set_disk_owners(*fs, 1);
+	return rc;
+}
 
 static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 {
@@ -123,29 +158,34 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 
 	if (!sb_min_blocksize(sb, 512))
 		return -EINVAL;
-	sb->s_flags |= SB_RDONLY | SB_NOATIME;
+	sb->s_flags |= SB_NOATIME;
 	sb->s_iflags |= SB_I_NODEV;
 	sb->s_magic = UNIXFS_SUPER_MAGIC;
 	sb->s_op = &unixfs_sops;
 	sb->s_maxbytes = MAX_LFS_FILESIZE;
 	sb->s_time_min = 0;
 	sb->s_time_max = U32_MAX;
+	sb->s_time_gran = NSEC_PER_SEC;
 
 	u = kzalloc(sizeof(*u), GFP_KERNEL);
 	if (!u)
 		return -ENOMEM;
 	mutex_init(&u->lock);
+	init_rwsem(&u->remount);
 	sb->s_fs_info = u;
+	u->writable = !sb_rdonly(sb);
+	if (o->arch) {
+		u->arch = kstrdup(o->arch, GFP_KERNEL);
+		if (!u->arch) {
+			rc = -ENOMEM;
+			goto fail;
+		}
+	}
 
 	nofs = unixfs_lock(u);
-	rc = filsys_open_io(&u->fs, o->edition, &unixfs_io, sb,
-			    bdev_nr_bytes(sb->s_bdev), 1, 0, 0, o->arch, 0,
-			    &why);
-	if (rc == 0) {
-		/* A kernel mount shows the owners on the disk. */
-		filsys_set_disk_owners(u->fs, 1);
+	rc = unixfs_engine_open(sb, o->edition, &u->fs, &why);
+	if (rc == 0)
 		u->rootino = filsys_rootino(u->fs);
-	}
 	unixfs_unlock(u, nofs);
 	if (rc) {
 		if (why)
@@ -177,6 +217,7 @@ fail_close:
 	unixfs_unlock(u, nofs);
 fail:
 	mutex_destroy(&u->lock);
+	kfree(u->arch);
 	kfree(u);
 	sb->s_fs_info = NULL;
 	return rc;
@@ -187,11 +228,45 @@ static int unixfs_get_tree(struct fs_context *fc)
 	return get_tree_bdev(fc, unixfs_fill_super);
 }
 
+/* mount -o remount: change between read-only and read-write.  The engine opens
+ * a disk one way or the other, so a second handle is opened and the first
+ * closed; a failure leaves the mount as it was.  The VFS has refused a change
+ * to read-only while files are open for writing. */
 static int unixfs_reconfigure(struct fs_context *fc)
 {
-	if (!(fc->sb_flags & SB_RDONLY))
-		return -EROFS;
-	return 0;
+	struct super_block *sb = fc->root->d_sb;
+	struct unixfs_sb *u = unixfs_sb(sb);
+	bool writable = !(fc->sb_flags & SB_RDONLY);
+	const char *why = NULL;
+	filsys_t *old, *new;
+	unsigned int nofs;
+	int rc;
+
+	if (!(fc->sb_flags_mask & SB_RDONLY) || writable == u->writable)
+		return 0;
+	sync_filesystem(sb);
+	down_write(&u->remount);
+	nofs = unixfs_lock(u);
+	old = u->fs;
+	rc = u->writable ? filsys_sync(old) : 0;
+	if (rc == 0) {
+		u->writable = writable;
+		rc = unixfs_engine_open(sb, filsys_edition(old), &new, &why);
+		if (rc) {
+			u->writable = !writable;
+		} else {
+			/* Closing a writable handle writes: let it. */
+			u->writable = true;
+			rc = filsys_close(old);
+			u->writable = writable;
+			u->fs = new;
+		}
+	}
+	unixfs_unlock(u, nofs);
+	up_write(&u->remount);
+	if (rc && why)
+		errorf(fc, "unixfs: %s", why);
+	return rc;
 }
 
 static void unixfs_free_fc(struct fs_context *fc)
@@ -245,5 +320,5 @@ static void __exit unixfs_exit(void)
 
 module_init(unixfs_init);
 module_exit(unixfs_exit);
-MODULE_DESCRIPTION("Research and early UNIX file systems (read-only)");
+MODULE_DESCRIPTION("Research and early UNIX file systems");
 MODULE_LICENSE("Dual BSD/GPL");

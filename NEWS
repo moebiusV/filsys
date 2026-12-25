@@ -1,6 +1,7 @@
 filsys 4.4.2
 ============
 
+- The Linux driver, unixfs, mounts read-write.
 - A Solaris (and illumos) UFS volume is mounted read-only, and findfs says so.  It was taken
   for a BSD one and written, which leaves its fs_state wrong: Solaris then refuses to mount it.
 - A 44bsd volume with flags where the other systems keep theirs, beyond "unclean", is mounted

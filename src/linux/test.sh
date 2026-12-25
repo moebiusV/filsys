@@ -4,7 +4,9 @@
 # TOOLS is a filsys build directory (mkfs.filsys, mount.filsys), MODULE the
 # unixfs.ko.  Run as root on a test machine: it loads the module and mounts.
 # For each edition an image is made and filled through FUSE, listed through
-# FUSE, then mounted by the kernel: the two listings must be the same.
+# FUSE, then mounted by the kernel: the two listings must be the same.  It is
+# then mounted read-write and changed in every way; fsck.filsys must find
+# nothing, and FUSE must list what the kernel left.
 # SPDX-License-Identifier: ISC
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
 [ $# = 2 ] || { echo "usage: test.sh TOOLS MODULE" >&2; exit 2; }
@@ -13,6 +15,7 @@ ko=$2
 work=$(mktemp -d /tmp/unixfs-test.XXXXXX) || exit 1
 m=$work/mnt
 mkdir "$m"
+chmod 755 "$work"       # another user writes through the mount
 trap 'umount "$m" 2>/dev/null; rm -rf "$work"' EXIT INT TERM
 fails=0 passes=0
 ok() { passes=$((passes + 1)); }
@@ -37,6 +40,85 @@ listing() {             # everything a user can see, but not atime
         sed 's/\.0000000000//g' | LC_ALL=C sort -k9
      find . \( -type b -o -type c \) -exec stat -c '%t:%T %n' {} + | sort
      find . -type f -exec sha256sum {} + | LC_ALL=C sort -k2)
+}
+
+clean() {               # edition, label: fsck finds nothing
+    if "$tools/fsck.filsys" -v "$1" -n "$work/img" >"$work/fsck.log" 2>&1; then
+        ok
+    else
+        bad "fsck $2:"; tail -5 "$work/fsck.log"
+    fi
+}
+free_blocks() { sync -f "$m"; stat -f -c '%f %d' "$m"; }
+
+# every way of changing a mounted disk; names fit 14 characters
+changes() {
+    w=$m/w
+    check "mkdir" mkdir "$w" "$w/d" "$w/d/e"
+    check "create and write" sh -c "echo one >$w/a && echo two >>$w/a"
+    check "what was written" sh -c "[ \"\$(cat $w/a)\" = \"\$(printf 'one\ntwo')\" ]"
+    head -c 700000 /dev/urandom >"$work/big"
+    check "a big file" cp "$work/big" "$w/big"
+    check "big file read back" cmp "$work/big" "$w/big"
+    check "overwrite inside it" dd if=/dev/zero of="$w/big" bs=1000 count=3 seek=50 conv=notrunc
+    check "a hole" dd if="$work/big" of="$w/holes" bs=1000 count=1 seek=200
+    check "shorten" truncate -s 1000 "$w/big"
+    check "lengthen" truncate -s 5000 "$w/big"
+    check "the cut part reads as zero" sh -c "[ \$(tail -c 4000 $w/big | tr -d '\000' | wc -c) = 0 ]"
+    check "open with truncation" sh -c ": >$w/holes && [ ! -s $w/holes ]"
+    check "hard link" ln "$w/a" "$w/d/l"
+    check "two links" sh -c "[ \$(stat -c %h $w/a) = 2 ]"
+    # not every edition has symbolic links or pipes
+    if ln -s ../a "$w/d/s" 2>/dev/null; then check "through the link" cmp "$w/a" "$w/d/s"; fi
+    check "device" mknod "$w/cdev" c 4 2
+    if mkfifo "$w/pipe" 2>/dev/null; then check "a pipe" test -p "$w/pipe"; fi
+    refused "a device number too large" mknod "$w/toobig" c 4 300
+    check "mode" chmod 604 "$w/a"
+    check "owner" chown 7:3 "$w/a"
+    check "times" touch -d @1000000 "$w/a"
+    check "they read back" sh -c "[ \"\$(stat -c '%a %u %g %Y' $w/a)\" = '604 7 3 1000000' ]"
+    check "set-id cleared by another's write" sh -c "echo x >$w/suid && chmod 4777 $w/suid && setpriv --reuid=7 --regid=3 --clear-groups sh -c 'echo y >>$w/suid' && [ ! -u $w/suid ]"
+    check "a directory with its parent's set-group-ID" sh -c "mkdir $w/g && chmod 2775 $w/g && mkdir $w/g/s && [ -g $w/g/s ]"
+    check "rename" mv "$w/big" "$w/d/e/moved"
+    check "move a directory" mv "$w/d/e" "$w/e"
+    check "its parent counts" sh -c "[ \$(stat -c %h $w/d) = 2 ]"
+    echo new >"$w/n"; echo old >"$w/o"
+    check "rename over a file" mv "$w/n" "$w/o"
+    check "which is replaced" sh -c "[ \"\$(cat $w/o)\" = new ] && [ ! -e $w/n ]"
+    mkdir "$w/x" "$w/y"
+    check "rename over an empty directory" mv -T "$w/x" "$w/y"
+    refused "rename over a full one" mv -T "$w/y" "$w/e"
+    refused "a directory into itself" mv "$w/d" "$w/d/in"
+    refused "rmdir of a full one" rmdir "$w/e"
+    check "remove" rm "$w/d/l" "$w/o"
+    check "rmdir" rmdir "$w/y"
+
+    before=$(free_blocks)
+    exec 3<>"$w/open"
+    head -c 100000 "$work/big" >&3
+    check "remove an open file" rm "$w/open"
+    check "still written" sh -c "echo more >&3"
+    check "still read" sh -c "[ \$(wc -c <&3) = 0 ] && [ \$(stat -L -c %s /proc/self/fd/3) = 100005 ]"
+    exec 3>&-
+    check "freed when closed" sh -c "[ \"$before\" = \"\$(sync -f $m; stat -f -c '%f %d' $m)\" ]"
+
+    mkdir "$w/gone"
+    exec 4<"$w/gone"
+    check "remove an open directory" rmdir "$w/gone"
+    echo mine >"$w/next"; chmod 600 "$w/next"    # may take its number
+    refused "change the removed one" chmod 777 /proc/self/fd/4
+    check "not the file that followed" sh -c "[ \$(stat -c %a $w/next) = 600 ]"
+    exec 4<&-
+
+    check "many names" sh -c "mkdir $w/many && for i in \$(seq 200); do : >$w/many/f\$i || exit 1; done"
+    check "and some gone" sh -c "rm $w/many/f1*"
+    before=$(free_blocks)
+    dd if=/dev/zero of="$w/fill" bs=64k 2>/dev/null
+    refused "full disk" dd if=/dev/zero of="$w/fill2" bs=64k count=1
+    check "room again" rm -f "$w/fill" "$w/fill2"
+    check "all blocks back" sh -c "[ \"$before\" = \"\$(sync -f $m; stat -f -c '%f %d' $m)\" ]"
+    check "sync" sync -f "$m"
+    check "fsync of a file" dd if=/dev/zero of="$w/synced" bs=100 count=1 conv=fsync
 }
 
 dmesg -C
@@ -83,7 +165,6 @@ for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix
     check "a name that is not there" test ! -e "$m/nothing"
     refused "write a new file" touch "$m/new"
     refused "remove a file" rm "$m/file"
-    refused "remount read-write" mount -o remount,rw "$m"
     check "read at an offset" sh -c "[ \"\$(dd if=$m/file bs=1 skip=7 count=5 2>/dev/null)\" = world ]"
     sync; echo 3 >/proc/sys/vm/drop_caches
     check "parallel reads" sh -c "for i in 1 2 3 4; do (ls -lR $m >/dev/null && cat $m/dir/big >/dev/null) & p=\"\$p \$!\"; done; for q in \$p; do wait \$q || exit 1; done"
@@ -98,6 +179,46 @@ for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix
     else
         bad "autodetect: $(cat "$work/err"; dmesg | tail -2)"
     fi
+
+    if ! mount -t unixfs -o loop,edition=$ed "$work/img" "$m" 2>"$work/err"; then
+        bad "mount read-write: $(cat "$work/err"; dmesg | tail -2)"; continue
+    fi
+    check "mounted read-write" grep -q "$m unixfs rw" /proc/mounts
+    changes
+    listing >"$work/kernel.list" 2>&1
+    check "umount after changes" umount "$m"
+    clean $ed "after the changes"
+    fuse_mount $ed -r -o owners=disk || { bad "fuse after changes: $(tail -3 "$work/fuse.log")"; continue; }
+    listing >"$work/fuse.list"
+    fuse_umount
+    # directory sizes and times are each system's own to report
+    if diff "$work/fuse.list" "$work/kernel.list" >"$work/diff"; then ok
+    else bad "after changes, listing differs:"; head -10 "$work/diff"; fi
+
+    # read-only, then read-write, and unmounted while still so
+    # a loop device of its own: mount's "-o loop,ro" makes a read-only one
+    dev=$(losetup -f --show "$work/img") || { bad "losetup"; continue; }
+    check "mount read-only" mount -t unixfs -o ro,edition=$ed "$dev" "$m"
+    refused "read-only refuses" touch "$m/w/no"
+    check "remount read-write" mount -o remount,rw "$m"
+    check "then writes" sh -c "echo last >$m/w/last"
+    check "remount read-only" mount -o remount,ro "$m"
+    refused "which refuses again" touch "$m/w/no"
+    check "remount read-write again" mount -o remount,rw "$m"
+    check "write again" sh -c "echo really >>$m/w/last"
+    # listings while the engine's handle is being changed under them
+    ( i=0; while [ $i -lt 40 ]; do ls -lR "$m" >/dev/null || exit 1; i=$((i + 1)); done ) &
+    lister=$!
+    i=0
+    while [ $i -lt 10 ]; do
+        mount -o remount,ro "$m" && mount -o remount,rw "$m" || break
+        i=$((i + 1))
+    done
+    check "remounts under listings" test $i = 10
+    check "listings during remounts" wait $lister
+    check "umount while read-write" umount "$m"
+    losetup -d "$dev"
+    clean $ed "after the remounts"
 done
 
 echo "== refusals"
@@ -127,6 +248,14 @@ while [ $i -lt 300 ]; do
         timeout 10 find "$m" -type f -size -1M -exec cat {} + >/dev/null 2>&1
         stat -f "$m" >/dev/null 2>&1
         umount "$m" || { bad "umount of a damaged image"; break; }
+    fi
+    cp "$work/img" "$work/hurt"
+    if mount -t unixfs -o loop,edition=v7 "$work/hurt" "$m" 2>/dev/null; then
+        timeout 10 sh -c "mkdir $m/t; echo x >$m/t/f; mv $m/t $m/u; rm -r $m/u
+            find $m -mindepth 1 -maxdepth 2 -exec mv {} $m/z \\;
+            find $m -type f -size -1M -exec truncate -s 0 {} +
+            rm -rf $m/*" >/dev/null 2>&1
+        umount "$m" || { bad "umount of a changed damaged image"; break; }
     fi
     i=$((i + 1))
 done

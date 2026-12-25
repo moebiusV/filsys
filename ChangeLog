@@ -1,3 +1,10 @@
+2026-12-25  David Walther  <david@clearbrookdistillery.com>
+
+	* src/linux: mount read-write, and remount between read-only and
+	read-write: block writes, write, setattr, the directory operations,
+	fsync, and freeing of unlinked files at eviction.
+	* src/linux/test.sh: test them.
+
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
 	* src/openbsd/sys/unixfs/unixfs.h, unixfs_vfsops.c, registration.diff,

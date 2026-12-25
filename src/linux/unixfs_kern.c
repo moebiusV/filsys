@@ -4,7 +4,7 @@
  * filsys_dev.c and filsys_alloc_user.c fill them, here this file does:
  *
  *   the transport (filsys_io_t): byte reads of the disk through the buffer
- *	cache, a device block at a time (writes are refused: phase 1);
+ *	cache, a device block at a time;
  *   filsys_alloc/filsys_free: kvmalloc;
  *   filsys_now: the wall clock;
  *   printf (and puts): the engine's messages, to the kernel log;
@@ -50,10 +50,41 @@ static int unixfs_io_read(struct filsys_edition *fs, void *buf, size_t n,
 	return 0;
 }
 
+/* The engine orders its writes so that a crash leaves what fsck can repair;
+ * each block is on the disk before the next is begun. */
 static int unixfs_io_write(struct filsys_edition *fs, const void *buf, size_t n,
 			   off_t off)
 {
-	return -EROFS;
+	struct super_block *sb = fs->io_state;
+	uint64_t size = bdev_nr_bytes(sb->s_bdev);
+	const uint8_t *p = buf;
+
+	if (!unixfs_sb(sb)->writable)
+		return -EROFS;
+	if (off < 0 || (uint64_t)off > size || n > size - (uint64_t)off)
+		return -EIO;
+	while (n > 0) {
+		size_t in = off & (sb->s_blocksize - 1);
+		size_t take = min_t(size_t, n, sb->s_blocksize - in);
+		struct buffer_head *bh;
+		int rc;
+
+		bh = sb_bread(sb, off >> sb->s_blocksize_bits);
+		if (!bh)
+			return -EIO;
+		lock_buffer(bh);
+		memcpy(bh->b_data + in, p, take);
+		unlock_buffer(bh);
+		mark_buffer_dirty(bh);
+		rc = sync_dirty_buffer(bh);
+		brelse(bh);
+		if (rc)
+			return rc;
+		p += take;
+		off += take;
+		n -= take;
+	}
+	return 0;
 }
 
 const filsys_io_t unixfs_io = {
