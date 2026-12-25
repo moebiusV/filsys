@@ -237,9 +237,13 @@ and
 whose newfs to imitate,
 .BR 44bsd ,
 .BR openbsd ,
-.B netbsd
-or
-.BR freebsd .
+.BR netbsd ,
+.B freebsd
+(FreeBSD 5 and later) or
+.B freebsd4
+(FreeBSD 4 and DragonFly, which make the same volume;
+.B ufs1
+only).
 A
 .B ufs2
 volume of the
@@ -271,7 +275,7 @@ the flavour is that of the BSD
 was built on (FreeBSD, NetBSD or OpenBSD; DragonFly's
 .B ufs1
 is
-.BR 44bsd ),
+.BR freebsd4 ),
 and
 .B openbsd
 anywhere else.

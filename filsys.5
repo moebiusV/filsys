@@ -135,15 +135,24 @@ A number with the top bit set in both byte orders (NetBSD's
 .B newfs \-B
 leaves some in its own) rules those three out.
 Many numbers and none so chooses only among what the other tells allow.
+.PP
+FreeBSD 4 and DragonFly make the same superblock, and no mark has been found that parts
+them: they are one flavour,
+.BR freebsd4 .
+It is 4.4BSD's layout with a volume identifier, which 4.4BSD's
+.BR newfs (8)
+does not write;
+.BR mkfs.filsys (1)
+writes one of its own on its other volumes, which is recognised and does not count.
+Writing such a volume keeps none of FreeBSD 5's fields (the directory depth, the check hashes).
 Two tells are in the root, and count only where they are there: a
 .I .snap
 directory of group operator (FreeBSD's
 .BR newfs (8)),
 and a UFS1 root without any times (NetBSD's, until something writes the root).
 Each tell names the systems that write it, and the verdict is the systems
-all of them allow: FreeBSD, NetBSD, OpenBSD, or 44bsd, the 4.4BSD form that none of the
-three has changed (as DragonFly leaves it, and as a volume is that no BSD has
-mounted yet).  Every volume the three systems' own newfs programs make carries at
+all of them allow: FreeBSD, NetBSD, OpenBSD, freebsd4, or 44bsd, the 4.4BSD form that
+none of these has changed.  Every volume the three systems' own newfs programs make carries at
 least one tell, so a volume with none is 44bsd.
 .BR findfs.filsys (1)
 .B \-V

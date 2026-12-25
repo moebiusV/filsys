@@ -1,5 +1,9 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_ops.h: FILSYS_FLAVOR_FREEBSD4.
+	* ffsfs.c, ffs_mkfs.c, mkfs.filsys.c: FreeBSD 4 and DragonFly, told
+	from 4.4BSD by an fs_id that mkfs.filsys did not make.
+	* test_matrix.c, filsys.5, mkfs.filsys.1, tools/judge/TELLS, NEWS.
 	* ffsfs.c (ffs_genmarks, ffs_classify), filsys_common.h: tells from
 	the inodes' generation numbers.
 	* test_matrix.c (test_ufs_generations): test them.

@@ -4,6 +4,8 @@ filsys 4.4.2
 - The Linux driver, unixfs, mounts read-write.
 - findfs names an OpenBSD UFS1 volume without doubt: it alone has no block clusters.
 - findfs tells a NetBSD volume from a FreeBSD one by the inodes' generation numbers.
+- A new UFS1 flavour, freebsd4: FreeBSD 4 and DragonFly, whose volumes are the same.
+  DragonFly's were called 44bsd.  mkfs.filsys -T freebsd4 makes one.
 - Checked on used volumes: tools/judge/age-images.sh fills and empties volumes six times over;
   those of OpenBSD 5.4 and 8.0, NetBSD 11 and FreeBSD 14.5 and 15 are all named.
 - A Solaris (and illumos) UFS volume is mounted read-only, and findfs says so.  It was taken

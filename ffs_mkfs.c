@@ -184,7 +184,12 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
      * and the old inode format is FreeBSD's 0 or the others' 4.4BSD 2.  OpenBSD
      * also keeps one cylinder to a group (fs_cpg 1) and the old table
      * format 1 where the others leave them 0, and its fsck wants that. */
-    if (!g->ufs2 && g->flavor != FILSYS_FLAVOR_44BSD) {
+    if (g->flavor == FILSYS_FLAVOR_FREEBSD4) {
+        /* what tells its volumes from 4.4BSD's: an identifier, the time and a
+         * number that, as random() gives, has its top bit clear */
+        bo->put32(sb + 144, now);
+        bo->put32(sb + 148, (now * 1103515245u & 0x7fffffffu) | 1u);
+    } else if (!g->ufs2 && g->flavor != FILSYS_FLAVOR_44BSD) {
         sb[211] |= 0x80;
         bo->put32(sb + 860, g->bsize);
         if (g->flavor == FILSYS_FLAVOR_FREEBSD)
@@ -244,8 +249,8 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     int ufs2 = fs->desc.magic == FFS_UFS2_MAGIC;
     if (flavor == FILSYS_FLAVOR_NONE)
         flavor = FILSYS_FLAVOR_OPENBSD;
-    if (ufs2 && flavor == FILSYS_FLAVOR_44BSD) {
-        *why = "UFS2 is not 4.4BSD's: -T is openbsd, netbsd or freebsd for it";
+    if (ufs2 && (flavor == FILSYS_FLAVOR_44BSD || flavor == FILSYS_FLAVOR_FREEBSD4)) {
+        *why = "UFS2 is not 4.4BSD's or FreeBSD 4's: -T is openbsd, netbsd or freebsd for it";
         return -EINVAL;
     }
     geometry g = { .bsize = bsize ? bsize : ufs2 ? 32768 : 16384, .ufs2 = ufs2,
@@ -325,7 +330,8 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
      * without the updated-flags bit) is the count modulo the groups' own, 0;
      * FreeBSD's, and NetBSD's with the bit, is 1.  Each one's fsck reports the
      * other's as "summary information bad". */
-    if (!rc && !ufs2 && (flavor == FILSYS_FLAVOR_FREEBSD || flavor == FILSYS_FLAVOR_NETBSD)) {
+    if (!rc && !ufs2 && (flavor == FILSYS_FLAVOR_FREEBSD || flavor == FILSYS_FLAVOR_NETBSD ||
+                         flavor == FILSYS_FLAVOR_FREEBSD4)) {
         uint64_t at = ((uint64_t)(g.ncg - 1) * g.fpg + g.cblkno) * g.fsize;
         uint8_t *hdr = blk;
         rc = fs->io->read(fs, hdr, g.bsize, (off_t)(fs->base + at)) ? -EIO : 0;
@@ -367,6 +373,7 @@ const char *ffs_flavor_name(int flavor) {
     case FILSYS_FLAVOR_OPENBSD: return "OpenBSD";
     case FILSYS_FLAVOR_NETBSD:  return "NetBSD";
     case FILSYS_FLAVOR_FREEBSD: return "FreeBSD";
+    case FILSYS_FLAVOR_FREEBSD4: return "FreeBSD 4";
     default:                    return "";
     }
 }

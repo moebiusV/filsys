@@ -268,7 +268,8 @@ typedef enum {
     FILSYS_FLAVOR_44BSD,        /* the plain 4.4BSD form: UFS1 only */
     FILSYS_FLAVOR_OPENBSD,
     FILSYS_FLAVOR_NETBSD,
-    FILSYS_FLAVOR_FREEBSD
+    FILSYS_FLAVOR_FREEBSD,      /* FreeBSD 5 and later */
+    FILSYS_FLAVOR_FREEBSD4      /* FreeBSD 4 and DragonFly, the same on disk: UFS1 only */
 } filsys_flavor_t;
 
 typedef struct {

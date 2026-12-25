@@ -118,6 +118,16 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
    none as above                 others allow: filsys counts its own up from
                                  1, and OpenBSD 2008-2019 and FreeBSD 5-9
                                  kernels make 31-bit numbers.
+  fs_id (144, 148) set (UFS1)   not 4.4BSD (Lite2's newfs writes none):
+                                 FreeBSD 4 and DragonFly (time, random()),
+                                 OpenBSD, NetBSD, FreeBSD.  Not counted when
+                                 fs_id[1] is fs_id[0] * 2654435761, as
+                                 mkfs.filsys makes it, in every release.
+  FreeBSD 4, DragonFly          one flavour (freebsd4): their newfs write the
+                                 same fields (compared with FreeBSD 4.11's);
+                                 kernel differences leave nothing to see but
+                                 cg_irotor, which does not part them on real
+                                 volumes.
   fs_providersize (872) (UFS1)  FreeBSD or NetBSD (the journal places).
   last group's cg_ncyl 1 with   plain 4.4BSD, NetBSD or FreeBSD (it counts the
    fs_cpg 1 (UFS1)               whole group); OpenBSD leaves 0 (OpenBSD
