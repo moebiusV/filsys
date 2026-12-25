@@ -1,5 +1,11 @@
 2026-12-24  David Walther  <david@clearbrookdistillery.com>
 
+	* src/openbsd/sys/unixfs/unixfs.h, unixfs_vfsops.c, registration.diff,
+	sbin/mount_unixfs: a byte order option, -a or -o arch=.
+	* src/openbsd/test.sh: test it.
+
+2026-12-24  David Walther  <david@clearbrookdistillery.com>
+
 	* src/linux/unixfs_super.c (unixfs_fill_super): hold the lock while
 	closing after a failed mount.
 	* src/linux/test.sh: test ufs2.

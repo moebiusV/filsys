@@ -1,6 +1,6 @@
 /* mount_unixfs - mount an early UNIX file system with the unixfs driver.
  *
- *     mount_unixfs [-o options] [-v edition] special node
+ *     mount_unixfs [-a arch] [-o options] [-v edition] special node
  *
  * The edition is named as mount.filsys names it: by -v, or by the option
  * version= (so that mount(8) and fstab(5) can give it).  The kernel resolves
@@ -28,6 +28,7 @@
 static const struct mntopt opts[] = {
 	MOPT_STDOPTS,
 	MOPT_UPDATE,
+	{ "arch", 0, MFLAG_STRVAL },
 	{ "version", 0, MFLAG_STRVAL },
 	{ NULL, 0, 0 },
 };
@@ -37,7 +38,8 @@ usage(void)
 {
 	extern char *__progname;
 
-	fprintf(stderr, "usage: %s [-o options] [-v edition] special node\n",
+	fprintf(stderr, "usage: %s [-a arch] [-o options] [-v edition] "
+	    "special node\n",
 	    __progname);
 	exit(1);
 }
@@ -48,11 +50,14 @@ main(int argc, char **argv)
 	struct unixfs_args args;
 	union mntval val;
 	char node[PATH_MAX];
-	char *edition = NULL, *optp, *list;
-	int ch, flags = 0;
+	char *edition = NULL, *arch = NULL, *optp, *list;
+	int ch, isarch, flags = 0;
 
-	while ((ch = getopt(argc, argv, "o:v:")) != -1)
+	while ((ch = getopt(argc, argv, "a:o:v:")) != -1)
 		switch (ch) {
+		case 'a':
+			arch = optarg;
+			break;
 		case 'o':
 			if ((list = strdup(optarg)) == NULL)
 				err(1, NULL);
@@ -60,9 +65,14 @@ main(int argc, char **argv)
 			while (optp != NULL) {
 				/* getmntopt leaves val alone at the end. */
 				memset(&val, 0, sizeof(val));
+				/* before getmntopt cuts the word */
+				isarch = strncmp(optp, "arch=", 5) == 0;
 				getmntopt(&optp, &val, opts, &flags);
-				/* Only version= carries a string. */
-				if (val.strval != NULL &&
+				/* Only arch= and version= carry a string. */
+				if (val.strval != NULL && isarch) {
+					if ((arch = strdup(val.strval)) == NULL)
+						err(1, NULL);
+				} else if (val.strval != NULL &&
 				    (edition = strdup(val.strval)) == NULL)
 					err(1, NULL);
 			}
@@ -86,6 +96,7 @@ main(int argc, char **argv)
 		err(1, "realpath %s", argv[1]);
 	args.fspec = argv[0];
 	args.edition = edition;
+	args.arch = arch;
 	if (mount(MOUNT_UNIXFS, node, flags, &args) == -1) {
 		if (errno == EINVAL && edition != NULL)
 			errx(1, "%s on %s: not a %s file system, or an edition "

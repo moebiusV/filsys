@@ -8,6 +8,7 @@
 .Nd mount an early UNIX file system
 .Sh SYNOPSIS
 .Nm mount_unixfs
+.Op Fl a Ar arch
 .Op Fl o Ar options
 .Op Fl v Ar edition
 .Ar special node
@@ -47,6 +48,14 @@ when using the syntax
 .Pp
 The options are as follows:
 .Bl -tag -width Ds
+.It Fl a Ar arch
+The byte order of the machine that wrote the disk, named as
+.Xr mount.filsys 1
+names it
+.Pq for example Cm pdp11 , x86 , 68k , sparc ;
+also
+.Fl o Cm arch Ns = Ns Ar arch .
+Without it the edition's own is taken.
 .It Fl o Ar options
 Options are specified with a
 .Fl o

@@ -40,7 +40,8 @@ int	unixfs_vptofh(struct vnode *, struct fid *);
 int	unixfs_init(struct vfsconf *);
 int	unixfs_checkexp(struct mount *, struct mbuf *, int *, struct ucred **);
 
-static int unixfs_mountfs(struct vnode *, struct mount *, int, struct proc *);
+static int unixfs_mountfs(struct vnode *, struct mount *, int, const char *,
+    struct proc *);
 static int unixfs_engine_open(struct unixfs_mount *, int, filsys_t **);
 static int unixfs_remount(struct mount *, int, struct proc *);
 
@@ -80,6 +81,7 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 	struct vnode *devvp;
 	char fspec[MNAMELEN];
 	char edname[16];
+	char arch[16] = "";
 	int edition, error;
 
 	if (mp->mnt_flag & MNT_ROOTFS)
@@ -104,6 +106,12 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 	if (edition < 0)
 		return EINVAL;
 
+	if (args->arch != NULL) {
+		error = copyinstr(args->arch, arch, sizeof(arch), NULL);
+		if (error)
+			return error;
+	}
+
 	error = copyinstr(args->fspec, fspec, sizeof(fspec), NULL);
 	if (error)
 		return error;
@@ -119,7 +127,7 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 		vrele(devvp);
 		return ENXIO;
 	}
-	if ((error = unixfs_mountfs(devvp, mp, edition, p)) != 0) {
+	if ((error = unixfs_mountfs(devvp, mp, edition, arch, p)) != 0) {
 		vrele(devvp);
 		return error;
 	}
@@ -141,7 +149,8 @@ unixfs_engine_open(struct unixfs_mount *ump, int edition, filsys_t **fsp)
 	int rc;
 
 	rc = filsys_open_io(fsp, edition, &unixfs_io, ump, ump->um_size,
-	    !ump->um_writable, 0, 0, NULL, 0, &why);
+	    !ump->um_writable, 0, 0, ump->um_arch[0] ? ump->um_arch : NULL, 0,
+	    &why);
 	if (rc != 0) {
 		if (why != NULL)
 			printf("unixfs: %s\n", why);
@@ -154,7 +163,7 @@ unixfs_engine_open(struct unixfs_mount *ump, int edition, filsys_t **fsp)
 
 static int
 unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
-    struct proc *p)
+    const char *arch, struct proc *p)
 {
 	struct unixfs_mount *ump;
 	int error, mode;
@@ -179,6 +188,7 @@ unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
 	ump->um_devvp = devvp;
 	ump->um_dev = devvp->v_rdev;
 	ump->um_writable = (mode & FWRITE) != 0;
+	strlcpy(ump->um_arch, arch, sizeof(ump->um_arch));
 	rw_init(&ump->um_lock, "unixfs");
 	mtx_init(&ump->um_hashmtx, IPL_NONE);
 

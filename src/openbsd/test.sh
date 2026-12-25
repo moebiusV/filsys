@@ -244,6 +244,30 @@ for ed in $editions; do
     vnd=
 done
 
+# a byte order other than the edition's own, which only -a tells the driver
+case " $editions " in
+*" v7 "*)
+    echo "== v7, 68000 byte order =="
+    rm -f "$img"
+    dd if=/dev/zero of="$img" bs=1m count=20 2>/dev/null
+    vnd=$(vnconfig "$img")
+    check "newfs_unixfs -a 68k" newfs_unixfs -v v7 -a 68k "/dev/r${vnd}c" 8000
+    refuse "not without -a" mount_unixfs -v v7 "/dev/${vnd}c" "$mnt"
+    check "mount -a" mount_unixfs -a 68k -v v7 "/dev/${vnd}c" "$mnt"
+    check "it is mounted" sh -c "mount | grep -q ' on $mnt '"
+    check "write" sh -c "echo big >$mnt/f"
+    check "update keeps the order" mount -u -r "$mnt"
+    same "read back" big "$(cat "$mnt/f")"
+    umount "$mnt"
+    check "mount -o arch=" mount_unixfs -o rdonly,arch=68k -v v7 "/dev/${vnd}c" "$mnt"
+    check "it is mounted too" sh -c "mount | grep -q ' on $mnt '"
+    same "read back again" big "$(cat "$mnt/f")"
+    umount "$mnt"
+    vnconfig -u "$vnd"
+    vnd=
+    ;;
+esac
+
 # a volume OpenBSD's own newfs made: written by unixfs, judged by fsck_ffs,
 # and read back by the native file system
 for o in 1 2; do
