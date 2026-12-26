@@ -98,7 +98,7 @@ static int run_argv(const char *const argv[], char *out, size_t n) {
         dup2(fd[1], 2);
         close(fd[0]);
         close(fd[1]);
-        execv(argv[0], (char *const *)argv);
+        execvp(argv[0], (char *const *)argv);
         _exit(127);
     }
     close(fd[1]);
@@ -119,6 +119,123 @@ static int run_argv(const char *const argv[], char *out, size_t n) {
     return WEXITSTATUS(st);
 }
 
+/* What tools say.  `cmd` is programs and their arguments, split at blanks and
+ * run with no shell between; several are joined by "; " or " && ", and
+ * "echo rc=$?" among them notes the status of the one before.  ">/dev/null"
+ * drops a program's output; "2>&1" is what happens anyway.  Anything else of a
+ * shell's is refused.  stdout and stderr go to a buffer the next call
+ * overwrites.  *status, if wanted, is the last exit status, or -1. */
+static const char *tool_run(const char *cmd, int *status) {
+    enum { OUT = 262144, LINE = 4096, ARGS = 40 };
+    static char out[OUT], line[LINE];
+    static const char *argv[ARGS + 1];
+    int rc = -1, skip = 0;
+    size_t len = 0;
+    out[0] = '\0';
+    int n = snprintf(line, sizeof line, "%s", cmd);
+    int bad = n <= 0 || (size_t)n >= sizeof line;
+    for (char *c = bad ? NULL : line, *next = NULL; c && !bad; c = next) {
+        char *semi = strstr(c, "; "), *amp = strstr(c, " && ");
+        int and_then = amp && (!semi || amp < semi);
+        char *cut = and_then ? amp : semi;
+        next = NULL;
+        if (cut) {
+            *cut = '\0';
+            next = cut + (and_then ? 4 : 2);
+        }
+        int skipped = skip;
+        if (!strcmp(c, "echo rc=$?")) {
+            int w = skipped ? 0 : snprintf(out + len, sizeof out - len, "rc=%d\n", rc);
+            if (w > 0 && (size_t)w < sizeof out - len)
+                len += (size_t)w;
+        } else {
+            int argc = 0, quiet = 0;
+            char *save = NULL;
+            for (char *w = strtok_r(c, " ", &save); w; w = strtok_r(NULL, " ", &save)) {
+                if (!strcmp(w, "2>&1"))
+                    continue;
+                if (!strcmp(w, ">/dev/null"))
+                    quiet = 1;
+                else if (argc == ARGS || strpbrk(w, "|&;<>$'\"*`"))
+                    bad = 1;
+                else
+                    argv[argc++] = w;
+            }
+            argv[argc] = NULL;
+            bad |= !argc;
+            if (!bad && !skipped && len + 1 < sizeof out) {
+                rc = run_argv(argv, out + len, sizeof out - len);
+                if (quiet)
+                    out[len] = '\0';
+                len += strlen(out + len);
+            }
+        }
+        skip = and_then && (skipped || rc != 0);
+    }
+    if (bad) {
+        printf("FAIL: not programs and their arguments: %s\n", cmd);
+        exit(1);
+    }
+    if (status)
+        *status = rc;
+    return out;
+}
+
+static const char *tool_says(const char *cmd) {
+    return tool_run(cmd, NULL);
+}
+
+/* Append the whole of `from` to `to`, made if it is not there. */
+static int append_file(const char *from, const char *to) {
+    enum { CHUNK = 65536 };
+    int in = open(from, O_RDONLY), out = open(to, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    uint8_t *b = malloc(CHUNK);
+    ssize_t r = -1;
+    if (in >= 0 && out >= 0 && b)
+        while ((r = read(in, b, CHUNK)) > 0)
+            if (write(out, b, (size_t)r) != r) {
+                r = -1;
+                break;
+            }
+    free(b);
+    if (in >= 0)
+        close(in);
+    if (out >= 0)
+        close(out);
+    return r ? -1 : 0;
+}
+
+/* Give the file n bytes, making it if need be. */
+static int set_size(const char *path, off_t n) {
+    int fd = open(path, O_WRONLY | O_CREAT, 0666);
+    int rc = fd >= 0 ? ftruncate(fd, n) : -1;
+    if (fd >= 0)
+        close(fd);
+    return rc;
+}
+
+/* Leave only the last line of s. */
+static void last_line(char *s) {
+    size_t n = strlen(s), a = n && s[n - 1] == '\n' ? n - 1 : n;
+    while (a && s[a - 1] != '\n')
+        a--;
+    memmove(s, s + a, n - a + 1);
+}
+
+/* Copy n bytes of one file to another, the rest of the target kept. */
+static int copy_at(const char *from, off_t at, const char *to, off_t where, size_t n) {
+    int in = open(from, O_RDONLY), out = open(to, O_WRONLY | O_CREAT, 0666);
+    uint8_t *b = malloc(n);
+    int rc = in >= 0 && out >= 0 && b && pread(in, b, n, at) == (ssize_t)n &&
+             pwrite(out, b, n, where) == (ssize_t)n ? 0 : -1;
+    free(b);
+    if (in >= 0)
+        close(in);
+    if (out >= 0)
+        close(out);
+    return rc;
+}
+
 /* The decimal number after `key` in `s`, and where it ends. */
 static int count_after(const char *s, const char *key, unsigned long *v,
                        const char **end) {
@@ -136,26 +253,18 @@ static int count_after(const char *s, const char *key, unsigned long *v,
 /* Run fsck -f and return whether it reports a clean filesystem (no errors, no
  * missing, no duplicate blocks). */
 static int fsck_is_clean(const char *name, const char *img) {
-    char cmd[512], out[4096] = "";
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -f -v %s %s 2>&1", name, img);
-    FILE *p = popen(cmd, "r");
-    if (p) {
-        (void)!fread(out, 1, sizeof out - 1, p);
-        pclose(p);
-    }
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -f -v %s %s", name, img);
+    const char *out = tool_says(cmd);
     return strstr(out, "errors=0") && strstr(out, "missing=0") && strstr(out, "dup=0");
 }
 
 /* Run fsck -f and return whether it reports no duplicate blocks (the aliasing
  * invariant -- leaks are acceptable, but a block in two places is not). */
 static int fsck_dup_zero(const char *name, const char *img) {
-    char cmd[512], out[4096] = "";
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -f -v %s %s 2>&1", name, img);
-    FILE *p = popen(cmd, "r");
-    if (p) {
-        (void)!fread(out, 1, sizeof out - 1, p);
-        pclose(p);
-    }
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -f -v %s %s", name, img);
+    const char *out = tool_says(cmd);
     return strstr(out, "dup=0") != NULL;
 }
 
@@ -183,12 +292,10 @@ static filsys_fail_class_t classify_image(int edition, const char *img) {
  * is the signal -- preen/salvage exit non-zero when they *find* (and fix). */
 static int fsck_recover_clean(const char *name, const char *img) {
     char cmd[512];
-    int rc;
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -p -f -v %s %s >/dev/null 2>&1", name, img);
-    rc = system(cmd);
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -s -v %s %s >/dev/null 2>&1", name, img);
-    rc = system(cmd);
-    (void)rc;
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -p -f -v %s %s", name, img);
+    tool_says(cmd);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -s -v %s %s", name, img);
+    tool_says(cmd);
     return fsck_is_clean(name, img);
 }
 
@@ -198,13 +305,9 @@ static int fsck_recover_clean(const char *name, const char *img) {
  * summary line. */
 static int fsck_free_counts(const char *name, const char *img,
                             uint64_t *fblocks, uint64_t *finodes) {
-    char cmd[512], out[8192] = "";
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -f -v %s %s 2>&1", name, img);
-    FILE *p = popen(cmd, "r");
-    if (!p)
-        return -1;
-    (void)!fread(out, 1, sizeof out - 1, p);
-    pclose(p);
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -f -v %s %s", name, img);
+    const char *out = tool_says(cmd);
 
     unsigned long fbv, used, total;
     const char *end;
@@ -1954,7 +2057,7 @@ static void durability_test(void) {
         filsys_desc_t desc = filsys_getformat(f.edition);
         uint32_t bsize = desc.bsize;
 
-        char img[64], sb[64], cmd[512], what[128];
+        char img[64], sb[64], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_dur.img", f.name);
         snprintf(sb,  sizeof sb,  "test_matrix_%s_dur.sb",  f.name);
         unlink(img); unlink(sb);
@@ -1975,17 +2078,13 @@ static void durability_test(void) {
         }
 
         /* snapshot the superblock AFTER the write, BEFORE the shrink */
-        snprintf(cmd, sizeof cmd, "dd if=%s of=%s bs=1 skip=%u count=%u 2>/dev/null",
-                 img, sb, bsize, bsize);
-        if (system(cmd) != 0) { ok("dur snapshot", 0); free(buf); filsys_close(fs); unlink(img); unlink(sb); continue; }
+        if (copy_at(img, (off_t)bsize, sb, 0, bsize) != 0) { ok("dur snapshot", 0); free(buf); filsys_close(fs); unlink(img); unlink(sb); continue; }
 
         filsys_truncate(fs, "/big", (off_t)half);   /* itrunc: inode write before bfree */
         filsys_close(fs);
 
         /* the shrink's free-list flush never landed: splice the snapshot back */
-        snprintf(cmd, sizeof cmd, "dd if=%s of=%s bs=1 seek=%u conv=notrunc 2>/dev/null",
-                 sb, img, bsize);
-        if (system(cmd) != 0) { ok("dur splice", 0); free(buf); unlink(img); unlink(sb); continue; }
+        if (copy_at(sb, 0, img, (off_t)bsize, bsize) != 0) { ok("dur splice", 0); free(buf); unlink(img); unlink(sb); continue; }
 
         int dup_ok  = fsck_dup_zero(f.name, img);     /* no aliasing */
         int salv_ok = fsck_recover_clean(f.name, img); /* salvage -> clean */
@@ -2052,18 +2151,16 @@ static void findfs_self_detect(void) {
             continue;
         }
         const char *want = findfs_name(f.edition);
-        char img[64], cmd[512], line[256], what[128];
+        char img[64], cmd[512], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_find.img", f.name);
         unlink(img);
         if (mkfs_image(f.edition, img, f.blocks, NULL) != 0) { ok("findfs mkfs", 0); unlink(img); continue; }
 
-        snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", img);
-        FILE *p = popen(cmd, "r");
-        line[0] = '\0';
-        if (p) {
-            (void)!fgets(line, sizeof line, p);
-            pclose(p);
-        }
+        snprintf(cmd, sizeof cmd, "./findfs.filsys %s", img);
+        const char *says = tool_says(cmd);
+        static char line[256];
+        int len = (int)strcspn(says, "\n");
+        snprintf(line, sizeof line, "%.*s", len, says);
 
         int at_zero = strstr(line, "block 0") || strstr(line, "byte 0");
         int validated = (strstr(line, "chain ok") || strstr(line, "bitmap free list")) &&
@@ -2225,14 +2322,11 @@ static void bitmap_roundtrip(void) {
         snprintf(what, sizeof what, "%s %s truncate", forms[i].name, fm); ok(what, trunc_ok);
         filsys_close(fs);
 
-        char fcmd[512], out[4096] = "";
-        snprintf(fcmd, sizeof fcmd, "./fsck.filsys -f -v %s -g %s %s 2>&1",
+        char fcmd[512];
+        const char *out = "";
+        snprintf(fcmd, sizeof fcmd, "./fsck.filsys -f -v %s -g %s %s",
                  forms[i].name, gspec, img);
-        FILE *p = popen(fcmd, "r");
-        if (p) {
-            (void)!fread(out, 1, sizeof out - 1, p);
-            pclose(p);
-        }
+        out = tool_says(fcmd);
         snprintf(what, sizeof what, "%s %s fsck clean", forms[i].name, fm);
         ok(what, strstr(out, "errors=0") && strstr(out, "missing=0") &&
                  strstr(out, "dup=0"));
@@ -2401,10 +2495,12 @@ static int dir_has(filsys_t *fs, const char *path, const char *name) {
  * entry joins the record before it.  The image stays autodetected. */
 static void bsd211_dir_chunk_test(void) {
     const char *img = "test_matrix_bsddir.img";
-    char cmd[256], out[4096] = "", nm[32];
+    char cmd[256], nm[32];
     unlink(img);
-    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v bsd211 %s 2000 >/dev/null 2>&1", img);
-    if (system(cmd) != 0)
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v bsd211 %s 2000", img);
+    int status;
+    tool_run(cmd, &status);
+    if (status != 0)
         ok("bsd211: mkfs for the directory test", 0);
     filsys_t *fs = NULL;
     const char *err = NULL;
@@ -2437,11 +2533,7 @@ static void bsd211_dir_chunk_test(void) {
     ok("bsd211: new entries fill the freed slack (the root does not grow)",
        full > 512 && st.size == full);
     snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
-    FILE *p = popen(cmd, "r");
-    if (p) {
-        (void)!fread(out, 1, sizeof out - 1, p);
-        pclose(p);
-    }
+    const char *out = tool_says(cmd);
     ok("bsd211: autodetected and clean after it all",
        strstr(out, "errors=0") && !strstr(out, "cannot determine"));
     unlink(img);
@@ -2579,13 +2671,9 @@ static void dir_hole_test(void) {
         filsys_fl_free(&e);
     }
     ok("dir hole: image prepared", ready);
-    char cmd[256], out[4096];
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", img);
-    FILE *p = popen(cmd, "r");
-    size_t got = p ? fread(out, 1, sizeof out - 1, p) : 0;
-    out[got] = 0;
-    if (p)
-        pclose(p);
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s", img);
+    const char *out = tool_says(cmd);
     ok("dir hole: fsck reports the unreadable directory",
        strstr(out, "unreadable past byte") != NULL);
     unlink(img);
@@ -3465,12 +3553,7 @@ static int root_has(filsys_t *fs, const char *name) {
 }
 
 static int tool_out(const char *cmd, char *out, size_t n) {
-    FILE *p = popen(cmd, "r");
-    if (!p)
-        return -1;
-    size_t got = fread(out, 1, n - 1, p);
-    out[got] = 0;
-    pclose(p);
+    snprintf(out, n, "%s", tool_says(cmd));
     return 0;
 }
 
@@ -4062,8 +4145,9 @@ static void boot_code_tests(void) {
         FILE *f = fopen(bf, "r+b");
         if (f) { fseek(f, 510, SEEK_SET); putc(0x55, f); putc(0xAA, f); fclose(f); }
     }
-    snprintf(cmd, sizeof cmd, "dd if=/dev/null bs=1048576 seek=1 of=%s 2>/dev/null; ./disklabel.filsys -t mbr -s 1:63:1000 -b %s %s "
-             ">/dev/null 2>&1; echo rc=$?", img, bf, img);
+    ok("mbr: the image is a megabyte", set_size(img, 1048576) == 0);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t mbr -s 1:63:1000 -b %s %s "
+             ">/dev/null 2>&1; echo rc=$?", bf, img);
     tool_out(cmd, out, sizeof out);
     uint8_t d[512];
     int fdi = open(img, O_RDONLY);
@@ -4090,8 +4174,9 @@ static void boot_code_tests(void) {
      * real RP06 root disk of prebsd showed: d_npartitions is the last
      * partition used plus one, d_secperunit the geometry's sectors though
      * the image is shorter, and the image keeps its length. */
-    snprintf(cmd, sizeof cmd, "dd if=/dev/null bs=%d seek=1 of=%s 2>/dev/null; ./disklabel.filsys -t bsd211 -g 100/4/10 "
-             "-s 0:0:3000:5 -s 1:3000:900:1 %s >/dev/null 2>&1; echo rc=$?", 3950 * 512, img, img);
+    ok("bsd211: the image is shorter than its geometry", set_size(img, 3950 * 512) == 0);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t bsd211 -g 100/4/10 "
+             "-s 0:0:3000:5 -s 1:3000:900:1 %s >/dev/null 2>&1; echo rc=$?", img);
     tool_out(cmd, out, sizeof out);
     fdi = open(img, O_RDWR);
     uint8_t l[512];
@@ -4187,8 +4272,9 @@ static void unixpc_floppy_tests(void) {
         int last = d->start[2] ? 3 : d->start[1] ? 2 : 1;
         int full = d->floppy || !strcmp(d->desc, "miniscribe3212");
         unlink(img);
-        snprintf(cmd, sizeof cmd, "./disklabel.filsys -d %s %s 2>&1 | tail -1", d->desc, img);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys -d %s %s 2>&1", d->desc, img);
         tool_out(cmd, out, sizeof out);
+        last_line(out);
         uint8_t vhb[1024], bbt[1024];
         int fdi = open(img, O_RDONLY);
         int rd = fdi >= 0 && pread(fdi, vhb, sizeof vhb, 0) == (ssize_t)sizeof vhb &&
@@ -4910,20 +4996,28 @@ static void real_image_detect_tests(void) {
     const char *a = "test_matrix_adj.img", *b2 = "test_matrix_adj2.img";
     unlink(a); unlink(b2);
     snprintf(cmd, sizeof cmd,
-             "./mkfs.filsys -v v7 %s 1000 >/dev/null 2>&1 && ./mkfs.filsys -v v7 %s 1000 >/dev/null 2>&1 && "
-             "cat %s >> %s && ./findfs.filsys %s 2>&1", a, b2, b2, a, a);
+             "./mkfs.filsys -v v7 %s 1000 >/dev/null 2>&1 && ./mkfs.filsys -v v7 %s 1000 >/dev/null 2>&1",
+             a, b2);
+    tool_out(cmd, out, sizeof out);
+    int joined = append_file(b2, a) == 0;
+    snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", a);
     tool_out(cmd, out, sizeof out);
     ok("findfs finds a filesystem that starts where the one before it ends",
-       strstr(out, "at block 0 ") && strstr(out, "at block 1000 "));
+       joined && strstr(out, "at block 0 ") && strstr(out, "at block 1000 "));
     unlink(a); unlink(b2);
 
     /* It kept 256 candidates and dropped the rest without a word. */
     unlink(a); unlink(b2);
-    snprintf(cmd, sizeof cmd,
-             "./mkfs.filsys -v v7 %s 100 >/dev/null 2>&1 && i=0; while [ $i -lt 300 ]; do cat %s; i=$((i+1)); done >%s; "
-             "./findfs.filsys %s 2>&1 | grep -c '^found a '", a, a, b2, b2);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 100 >/dev/null 2>&1", a);
     tool_out(cmd, out, sizeof out);
-    ok("findfs reports more than 256 filesystems", strtol(out, NULL, 10) == 300);
+    int appended = 0;
+    while (appended < 300 && append_file(a, b2) == 0)
+        appended++;
+    snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", b2);
+    int count = 0;
+    for (const char *p = tool_says(cmd); p; p = strchr(p, '\n'), p = p ? p + 1 : NULL)
+        count += !strncmp(p, "found a ", 8);
+    ok("findfs reports more than 256 filesystems", appended == 300 && count == 300);
     unlink(a); unlink(b2);
 
     /* simh grows a disk file only as far as the guest wrote: a filesystem may
@@ -4932,13 +5026,16 @@ static void real_image_detect_tests(void) {
     const char *s = "test_matrix_short.img";
     unlink(s);
     snprintf(cmd, sizeof cmd,
-             "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1 && dd if=/dev/null bs=%d seek=1 of=%s 2>/dev/null && ./fsck.filsys -n %s 2>&1",
-             s, 1999 * 512, s, s);
+             "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1", s);
     tool_out(cmd, out, sizeof out);
-    ok("a file one block short of its filesystem opens", strstr(out, "used blocks=") != NULL);
-    snprintf(cmd, sizeof cmd, "dd if=/dev/null bs=%d seek=1 of=%s 2>/dev/null && ./fsck.filsys -n -v v7 %s 2>&1", 1000 * 512, s, s);
+    int cut = set_size(s, 1999 * 512) == 0;
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", s);
     tool_out(cmd, out, sizeof out);
-    ok("a file half the size of its filesystem is refused", strstr(out, "used blocks=") == NULL);
+    ok("a file one block short of its filesystem opens", cut && strstr(out, "used blocks=") != NULL);
+    cut = set_size(s, 1000 * 512) == 0;
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s 2>&1", s);
+    tool_out(cmd, out, sizeof out);
+    ok("a file half the size of its filesystem is refused", cut && strstr(out, "used blocks=") == NULL);
     unlink(s);
 }
 
@@ -5397,8 +5494,9 @@ static int files_same(const char *a, const char *b) {
  * for byte. */
 static int label_reprint_same(const char *img) {
     char cmd[1024], out[4096];
-    snprintf(cmd, sizeof cmd, "cp %s %s.orig && ./disklabel.filsys %s | tail -1", img, img, img);
+    snprintf(cmd, sizeof cmd, "cp %s %s.orig && ./disklabel.filsys %s", img, img, img);
     tool_out(cmd, out, sizeof out);
+    last_line(out);
     char *p = strstr(out, "disklabel.filsys -");
     if (!p)
         return 0;
@@ -6855,13 +6953,11 @@ static void test_ufs_tells(void) {
         int made = fd >= 0 && ftruncate(fd, (off_t)v[k].blocks * 512) == 0 &&
                    filsys_mkfs(v[k].ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
         const byte_order_ops_t *bo = filsys_getformat(v[k].ed).bo;
-        char what[128], cmd[160], out[1024] = "";
-        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s 2>&1", img);
-        FILE *pp = made ? popen(cmd, "r") : NULL;
-        if (pp) {
-            (void)!fread(out, 1, sizeof out - 1, pp);
-            pclose(pp);
-        }
+        char what[128], cmd[160];
+        const char *out = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s", img);
+        if (made)
+            out = tool_says(cmd);
         /* NetBSD's UFS1 newfs leaves nothing FreeBSD's could not have: the parent */
         const char *name = ffs_flavor_name(
             v[k].ed == FILSYS_UFS1 && v[k].flavor == FILSYS_FLAVOR_NETBSD ?
@@ -6880,12 +6976,7 @@ static void test_ufs_tells(void) {
             bo->put32(a2, 64);
             made = pwrite(fd, a1, 4, v[k].sbat + 1196) == 4 &&
                    pwrite(fd, a2, 4, v[k].sbat + 1200) == 4;
-            out[0] = 0;
-            pp = popen(cmd, "r");
-            if (pp) {
-                (void)!fread(out, 1, sizeof out - 1, pp);
-                pclose(pp);
-            }
+            out = tool_says(cmd);
             ok("ufs1 -T FreeBSD 2.2 with directory averages is FreeBSD 4.5",
                made && strstr(out, "made by: FreeBSD 4.5") != NULL);
             bo->put32(a1, 0);
@@ -6899,12 +6990,7 @@ static void test_ufs_tells(void) {
             uint8_t w[4];
             bo->put32(w, 1700000000u);
             made = pwrite(fd, w, 4, v[k].sbat + 1208) == 4;
-            out[0] = 0;
-            pp = popen(cmd, "r");
-            if (pp) {
-                (void)!fread(out, 1, sizeof out - 1, pp);
-                pclose(pp);
-            }
+            out = tool_says(cmd);
             snprintf(what, sizeof what, "ufs1 -T %s with FreeBSD's mount time: tells disagree",
                      name);
             ok(what, made && strstr(out, "fs_mtime") != NULL);
@@ -6918,12 +7004,7 @@ static void test_ufs_tells(void) {
             made = made && pread(fd, w, 4, v[k].sbat + 48) == 4 &&
                    pwrite(fd, w, 4, v[k].sbat + 860) == 4 &&
                    pwrite(fd, &flags, 1, v[k].sbat + 211) == 1;
-            out[0] = 0;
-            pp = popen(cmd, "r");
-            if (pp) {
-                (void)!fread(out, 1, sizeof out - 1, pp);
-                pclose(pp);
-            }
+            out = tool_says(cmd);
             ok("ufs1 mounted by OpenBSD: no clusters says so without doubt",
                made && strstr(out, "made by: OpenBSD:") != NULL);
         }
@@ -7052,17 +7133,14 @@ static void test_ufs_generations(void) {
         made = tab && pwrite(fd, g, 4, tab + i * 128 + 108) == 4;
     }
     for (int high = 0; high < 3; high++) {
-        char out[1024] = "";
+        const char *out = "";
         if (high) {
             /* first one whose top bit is set in one byte order only */
             bo->put32(g, high == 1 ? 0x9e000012u : 0x9e3779b9u);
             made = made && pwrite(fd, g, 4, tab + 5 * 128 + 108) == 4;
         }
-        FILE *pp = made ? popen(cmd, "r") : NULL;
-        if (pp) {
-            (void)!fread(out, 1, sizeof out - 1, pp);
-            pclose(pp);
-        }
+        if (made)
+            out = tool_says(cmd);
         ok(high == 2 ? "ufs1: a generation number of 32 bits is not NetBSD's"
            : high ? "ufs1: a number swapped by newfs -B is still NetBSD's"
                   : "ufs1: many low generation numbers say NetBSD without doubt",
@@ -7154,25 +7232,19 @@ static void test_ufs_43bsd(void) {
         const char *err = NULL;
         int made = fd >= 0 && ftruncate(fd, 8000L * 512) == 0 &&
                    filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
-        char cmd[96], out[1536] = "", what[128];
-        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s 2>&1", img);
-        FILE *pp = made ? popen(cmd, "r") : NULL;
-        if (pp) {
-            (void)!fread(out, 1, sizeof out - 1, pp);
-            pclose(pp);
-        }
+        char cmd[96], what[128];
+        const char *out = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s", img);
+        if (made)
+            out = tool_says(cmd);
         snprintf(what, sizeof what, "ufs1 -T %s: 4.4BSD inodes, no 43bsd", ffs_flavor_name(fl[k]));
         ok(what, made && strstr(out, "43bsd") == NULL);
         uint8_t w[8];
         bo->put32(w, 0);                  /* fs_maxsymlinklen 0 */
         bo->put32(w + 4, 0xffffffffu);    /* fs_inodefmt -1 */
         made = made && pwrite(fd, w, 8, 8192 + 1320) == 8;
-        out[0] = 0;
-        pp = made ? popen(cmd, "r") : NULL;
-        if (pp) {
-            (void)!fread(out, 1, sizeof out - 1, pp);
-            pclose(pp);
-        }
+        if (made)
+            out = tool_says(cmd);
         snprintf(what, sizeof what, "ufs1 -T %s with the old inodes: tell and form 43bsd",
                  ffs_flavor_name(fl[k]));
         ok(what, made && strstr(out, "fs_inodefmt -1 (43bsd)") != NULL &&
@@ -7239,13 +7311,10 @@ static void test_ufs_last_ncyl(void) {
         }
         if (fd >= 0)
             close(fd);
-        char cmd[256], out[512] = "";
+        char cmd[256];
+        const char *out = "";
         snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", img);
-        FILE *pp = popen(cmd, "r");
-        if (pp) {
-            (void)!fread(out, 1, sizeof out - 1, pp);
-            pclose(pp);
-        }
+        out = tool_says(cmd);
         snprintf(what, sizeof what, "ufs1 -T %s: findfs names it %s", fl[k].name, fl[k].name);
         ok(what, strstr(out, shown[k]) != NULL);
         unlink(img);
@@ -7259,12 +7328,7 @@ static void test_ufs_last_ncyl(void) {
                                    &written, &err) == 0;
         if (fd >= 0)
             close(fd);
-        out[0] = 0;
-        pp = popen(cmd, "r");
-        if (pp) {
-            (void)!fread(out, 1, sizeof out - 1, pp);
-            pclose(pp);
-        }
+        out = tool_says(cmd);
         snprintf(what, sizeof what, "ufs2 -T %s: findfs names it %s", fl[k].name, fl[k].name);
         ok(what, made && strstr(out, shown2[k]) != NULL);
         unlink(img);

@@ -1,5 +1,9 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* test_matrix.c (tool_run, tool_says): no test goes through a shell:
+	popen and system are gone, programs run by argument vector, and cp's
+	neighbours dd, cat, tail and grep are done in C.
+
 	* ffsfs.c, filsys_common.h: a NeXT volume: di_blocks counts device blocks
 	(fs_fsbtodb), directory chunks of 1024, and the fast symbolic link.  The
 	NeXTSTEP 3.3 CD now checks clean.
