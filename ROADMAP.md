@@ -49,9 +49,10 @@ Decided 2026-12-20:
 
 BSD is in scope, from the earliest release to the modern systems, with
 `mount`, `mkfs`, `fsck` and `findfs` support.  2.9BSD, 2.11BSD and the VAX
-releases from 3BSD to 4.1BSD (`bsd41`) are done.  UFS1 (`ufs1`) is read
-(`mount`, `extract`, `findfs`) and, in the 4.4BSD form of cylinder group,
-written, checked and made (`fsck`, `mkfs`).
+releases from 3BSD to 4.1BSD (`bsd41`) are done.  UFS1 (`ufs1`) and UFS2
+(`ufs2`) are read, written and checked, and made (`mkfs`) in the 4.4BSD form
+of cylinder group; NeXT's UFS1 is read and written, and Solaris's is read
+only.
 Still to do (details tbd):
 
 - **The Fast File System** (FFS, also called UFS): 4.1cBSD, 4.2BSD, 4.3BSD
@@ -74,13 +75,14 @@ The order of work:
 4. `mkfs` and `fsck`.  Done for the 4.4BSD form, and `fsck` for the 4.2BSD
    form, which `mkfs` does not make yet.  Still to do (details tbd):
    resolving duplicates met under indirect blocks, on any edition.
-5. UFS2 and the modern systems' features.  An image with a journal that
+5. UFS2 and the modern systems' features.  Done for UFS2.  An image with a journal that
    cannot be replayed, or a feature filsys does not know, is not written to;
    check hashes (FreeBSD's crc32c on the superblock, groups and inodes) are
    maintained or the volume stays read-only.
 6. Solaris UFS (OpenIndiana and the other illumos systems, SunOS before them):
    the 4.2BSD form of cylinder group, written, checked and made, with the same
-   rule for its logging and shadow inodes; details tbd.
+   rule for its logging and shadow inodes; details tbd.  Read, and checked
+   with its log counted, so far.
 
 Every step is tested against the native tools of each modern system in the
 prebsd mirror where UFS applies (FreeBSD and its derivatives, NetBSD,

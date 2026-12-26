@@ -47,8 +47,8 @@ filsys 4.4.2
   nothing (it could list the directory that took its inode number), and a
   refused rename onto a damaged disk's self-referring entry no longer leaves
   that directory locked.
-- filsys writes UFS2 (mount.filsys and the library; the kernel drivers have
-  not been tried on it): files, directories, symbolic links, renames,
+- filsys writes UFS2 (mount.filsys, the library and the two kernel
+  drivers): files, directories, symbolic links, renames,
   truncation, and the lazily made inodes of a group.  A volume with a
   journal, check hashes of directories or indirect blocks, or snapshots, or
   one not unmounted cleanly, is mounted read-only, as for ufs1.  FreeBSD 15's and NetBSD 11's fsck_ffs

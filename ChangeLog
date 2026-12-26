@@ -1,5 +1,10 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ROADMAP.md, NEWS: what is done with UFS2, NeXT and Solaris, and
+	that the kernel drivers write UFS2.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* src/linux/unixfs_inode.c: a page cache: read, splice, mmap and
 	exec go through it (read_folio), shared mappings are written back
 	(page_mkwrite, writepages), and write(2), truncation and fsync keep
