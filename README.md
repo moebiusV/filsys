@@ -70,9 +70,12 @@ A UFS volume is written only when filsys can keep every rule its features
 need: one with a journal, or with check hashes over indirect blocks or
 directories, is mounted read-only.  `-T` chooses which system's ways
 `mkfs.filsys` follows; `findfs.filsys -V` says who probably made a volume.
-The NeXT forms are checked against a NeXTSTEP 3.3 CD and against NeXT's label
-code from the Darwin 0.3 sources; a volume filsys has written has not yet been
-given to a NeXT system.
+The NeXT forms are checked against a NeXTSTEP 3.3 CD, against NeXT's label
+code from the Darwin 0.3 sources, and by NetBSD 11.0, which reads a volume of
+that CD's that filsys has written to: every file, checksum and link as written.
+(NetBSD needs the volume to carry an Apple UFS label, and refuses the CD's own
+superblock, written or not, for the -1 NeXT leaves in `fs_flags`.)  No NeXT
+system has been given one yet.
 
 ## Platform support
 

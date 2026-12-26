@@ -1,5 +1,11 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_inline_write): a NeXT volume's new short link goes into
+	the inode, under IC_FASTLINK: NetBSD and Darwin take a short link there
+	by its length alone, and read a block one as rubbish.
+	* test_matrix.c, README.md: its test; NetBSD 11.0 reads a volume so
+	written.
+
 	* test_matrix.c (tool_run, tool_says): no test goes through a shell:
 	popen and system are gone, programs run by argument vector, and cp's
 	neighbours dd, cat, tail and grep are done in C.

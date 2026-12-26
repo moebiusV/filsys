@@ -1095,13 +1095,23 @@ static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inod
 
 static int ffs_inline_write(filsys_edition_t *fs, filsys_inode_t *ip,
                             const char *target, size_t len, int *done) {
-    if (len >= fs->ffs.maxsymlinklen)
+    /* A NeXT volume (the old form, 1024-byte directory chunks) keeps every
+     * short link in the inode: NetBSD and Darwin take one there by its length
+     * alone, NeXTSTEP by its flag. */
+    int next = !fs->ffs.newfmt && !fs->ffs.ufs2 && fs->ffs.dirblk == 1024 &&
+               len < NEXT_LINKLEN;
+    if (len >= fs->ffs.maxsymlinklen && !next)
         return 0;
     uint8_t di[FFS_DINODE];
     int rc = ffs_dinode(fs, ip->ino, di);
     if (!rc) {
         memset(di + dif(fs)->db, 0, FILSYS_NADDR * (fs->ffs.ufs2 ? 8 : 4));
         memcpy(di + dif(fs)->db, target, len);
+        if (next) {   /* the size too, so the store below knows the link */
+            put64(fs->desc.bo, di + dif(fs)->size, len);
+            fs->desc.bo->put32(di + DI1_FLAGS,
+                               fs->desc.bo->get32(di + DI1_FLAGS) | NEXT_FASTLINK);
+        }
         rc = ffs_dinode_put(fs, ip->ino, di);
     }
     if (!rc) {

@@ -6111,7 +6111,16 @@ static void next_fastlink_test(void) {
                                     1, &err) == 0 &&
            filsys_create(fs, "/f", 0100644, 0, 0, &ino) == 0 &&
            filsys_write(fs, "/f", page, sizeof page, 0) == (ssize_t)sizeof page &&
-           filsys_mkdir(fs, "/d", 0755, 0, 0) == 0;
+           filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 &&
+           filsys_symlink(fs, target, "/l") == 0;
+    char again[64];
+    ok("next units: a new short link is read back",
+       made && filsys_readlink(fs, "/l", again, sizeof again) == (ssize_t)len &&
+       !memcmp(again, target, len));
+    uint32_t lino = 0;
+    filsys_inode_t lip;
+    if (made && filsys_lookup(fs, "/l", &lino, &lip))
+        lino = 0;
     filsys_stat_t st;
     ok("next units: a file of one 2048-byte block is 2048 bytes to stat",
        made && filsys_stat_ino(fs, ino, &st) == 0 && st.bytes == 2048);
@@ -6120,6 +6129,11 @@ static void next_fastlink_test(void) {
     ok("next units: and one block in its inode, as NeXT counts",
        made && ino < 128 && pread(fd, w, 4, itab + (off_t)ino * 128 + 104) == 4 &&
        bo->get32(w) == 1);
+    static uint8_t raw[128];
+    ok("next units: and lies in its inode under NeXT's flag, with no block",
+       made && lino && lino < 128 && pread(fd, raw, sizeof raw, itab + (off_t)lino * 128) == 128 &&
+       bo->get32(raw + 100) == 1 && bo->get32(raw + 104) == 0 &&
+       !memcmp(raw + 40, target, len));
     ok("next units: the check is clean", made && fsck_is_clean("ufs1", img));
     free(head);
     if (fd >= 0)
