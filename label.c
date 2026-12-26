@@ -443,6 +443,281 @@ static int bsd211_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
     return bsd211_bad144(fs, t, bo_get16le(l + 46), why);
 }
 
+/* ---- NeXT's disk label ------------------------------------------------ */
+
+/* NeXTSTEP, OpenStep and early Darwin (bsd/dev/disk_label.h, driverkit's
+ * label_subr.c, IOKit's IONeXTPartitionScheme.cpp).  Big-endian on every
+ * machine.  Four copies, each the label's 7240 bytes rounded up to the drive's
+ * block, each naming its own block.  A partition starts at (dl_front + p_base)
+ * sectors of dl_secsize bytes, counted from the start of the whole disk.  On a
+ * PC disk the copies are in the MBR partition of type 0xA7, and boot code
+ * may lie over the first.
+ *
+ * An optical disk (the drive type "removable_rw_optical") is laid out by
+ * NeXT's od driver, read from the m68k kernel of NeXTSTEP 3.3: two copies of
+ * the label, at 1024-byte blocks 0 and 246880; after each, at + 4, the dlV3
+ * bad-block table (3072 entries) and, at + 16, the sector bitmap. */
+enum {
+    NX_SIZE = 7240, NX_V3_SIZE = 560, NX_COPIES = 4, NX_NPART = 8, NX_MBR = 0xA7,
+    NX_V1 = 0x4e655854 /* "NeXT" */, NX_V2 = 0x646c5632 /* "dlV2" */,
+    NX_V3 = 0x646c5633 /* "dlV3" */,
+    NX_BLKNO = 4, NX_DSIZE = 8, NX_TAG = 12, NX_DT = 0x2c,
+    NX_NAME = NX_DT, NX_TYPE = NX_DT + 0x18, NX_SECSIZE = NX_DT + 0x30,
+    NX_HEADS = NX_DT + 0x34, NX_SECTS = NX_DT + 0x38, NX_CYLS = NX_DT + 0x3c,
+    NX_RPM = NX_DT + 0x40, NX_FRONT = NX_DT + 0x44, NX_NGROUPS = NX_DT + 0x48,
+    NX_AGSIZE = NX_DT + 0x4a, NX_AGALTS = NX_DT + 0x4c, NX_AGOFF = NX_DT + 0x4e,
+    NX_BOOT0 = NX_DT + 0x50, NX_BAD = 0x22e, NX_NBAD = 1670, NX_NBOOT = 2,
+    NX_OD_BLOCK = 1024, NX_OD_COPY1 = 246880, NX_OD_BBT = 4, NX_OD_NBAD = 3072,
+    NX_OD_BITMAP = 16,
+    NX_ROOT = NX_DT + 0x90, NX_SWAP = NX_DT + 0x91, NX_PART = NX_DT + 0x92,
+    NX_PARTLEN = 46, NX_CK_V3 = 0x22e, NX_CK = 0x1c46,
+};
+
+/* Where the checksum of this version lies, and how much it sums. */
+static int nx_version(const uint8_t *l, size_t *at, size_t *len) {
+    uint32_t v = bo_get32be(l);
+    if (v == NX_V3) {
+        *at = NX_CK_V3;
+        *len = NX_V3_SIZE;
+    } else if (v == NX_V1 || v == NX_V2) {
+        *at = NX_CK;
+        *len = NX_SIZE;
+    } else {
+        return -ENOENT;
+    }
+    return 0;
+}
+
+/* The driver's checksum_16: the sum of the big-endian words, carries folded
+ * in once.  The block number and the checksum count as zero. */
+static uint16_t nx_cksum(const uint8_t *l, size_t len, size_t at) {
+    uint32_t sum = 0;
+    for (size_t i = 0; i + 1 < len; i += 2)
+        if (i != NX_BLKNO && i != NX_BLKNO + 2 && i != at)
+            sum += bo_get16be(l + i);
+    sum = (sum >> 16) + (sum & 0xffff);
+    if (sum > 65535)
+        sum -= 65535;
+    return (uint16_t)sum;
+}
+
+/* Whether a good copy lies at byte `at`, naming block `blkno`. */
+static int nx_copy_at(filsys_edition_t *fs, uint8_t *l, uint64_t at, uint64_t blkno) {
+    size_t ck, len;
+    if (rd(fs, l, NX_SIZE, at) || nx_version(l, &ck, &len))
+        return -ENOENT;
+    if (bo_get32be(l + NX_BLKNO) != blkno || nx_cksum(l, len, ck) != bo_get16be(l + ck))
+        return -EINVAL;
+    return 0;
+}
+
+/* Whether copy i lies good at its place for drive blocks of p bytes. */
+static int nx_copy(filsys_edition_t *fs, uint8_t *l, uint64_t base, uint32_t p, int i) {
+    uint32_t blocks = (NX_SIZE + p - 1) / p;
+    return nx_copy_at(fs, l, base + (uint64_t)i * blocks * p, base / p + (uint32_t)i * blocks);
+}
+
+static int nx_optical(const uint8_t *l) {
+    return !memcmp(l + NX_TYPE, "removable_rw_optical", sizeof "removable_rw_optical");
+}
+
+/* The 1024-byte blocks a copy of an optical label takes with what follows it:
+ * the label, the bad-block table and the bitmap, of two bits a sector (a half
+ * track, for version 1). */
+static uint64_t nx_od_extent(const uint8_t *l) {
+    uint64_t nsect = bo_get32be(l + NX_SECTS);
+    uint64_t sects = (uint64_t)bo_get32be(l + NX_CYLS) * bo_get32be(l + NX_HEADS) * nsect;
+    uint64_t bytes = bo_get32be(l) != NX_V1 ? sects >> 2 : nsect ? (sects / nsect) >> 1 : 0;
+    return NX_OD_BITMAP + (bytes + NX_OD_BLOCK - 1) / NX_OD_BLOCK;
+}
+
+/* Whether a bad-block table of n entries names any. */
+static int nx_any_bad(const uint8_t *tab, uint32_t n) {
+    for (uint32_t i = 0; i < n && bo_get32be(tab + 4 * i) != 0xffffffffu; i++)
+        if (bo_get32be(tab + 4 * i))
+            return 1;
+    return 0;
+}
+
+/* The dlV3 table behind the optical copy at block `blkno`, into *tab (the
+ * caller frees its 4 * NX_OD_NBAD bytes). */
+static int nx_od_table(filsys_edition_t *fs, uint32_t blkno, uint8_t **tab, const char **why) {
+    *tab = filsys_alloc(FILSYS_AL_MOUNT, 4 * NX_OD_NBAD, 1);
+    if (!*tab)
+        return lfail(why, "out of memory", -ENOMEM);
+    if (rd(fs, *tab, 4 * NX_OD_NBAD, ((uint64_t)blkno + NX_OD_BBT) * NX_OD_BLOCK)) {
+        filsys_free(FILSYS_AL_MOUNT, *tab, 4 * NX_OD_NBAD);
+        *tab = NULL;
+        return lfail(why, "NeXT label: cannot read the bad-block table", -EINVAL);
+    }
+    return 0;
+}
+
+/* The byte a PC disk's NeXT partition starts at (the MBR entry of type
+ * 0xA7), or 0.  `s` is a sector's room. */
+static uint64_t nx_mbr_base(const uint8_t *s, int entry) {
+    const uint8_t *e = s + 446 + 16 * entry;
+    if (s[510] != 0x55 || s[511] != 0xAA || e[4] != NX_MBR)
+        return 0;
+    return (uint64_t)bo_get32le(e + 8) * SECT;
+}
+
+/* The first good copy, into l (NX_SIZE bytes).  *base is the byte the copies
+ * are counted from, *phys the drive's block.  -EINVAL: only damaged ones. */
+static int nx_find(filsys_edition_t *fs, uint8_t *l, uint64_t *base, uint32_t *phys) {
+    uint64_t bases[5] = { 0 };
+    int nbase = 1, damaged = 0;
+    uint8_t *s = filsys_alloc(FILSYS_AL_MOUNT, SECT, 1);
+    if (!s)
+        return -ENOMEM;
+    if (!rd(fs, s, SECT, 0))
+        for (int i = 0; i < 4; i++)
+            if (nx_mbr_base(s, i))
+                bases[nbase++] = nx_mbr_base(s, i);
+    filsys_free(FILSYS_AL_MOUNT, s, SECT);
+    for (int b = 0; b < nbase; b++)
+        for (int i = 0; i < NX_COPIES; i++)
+            for (uint32_t p = 512; p <= 2048; p *= 2) {
+                int rc = nx_copy(fs, l, bases[b], p, i);
+                if (rc) {
+                    damaged |= rc == -EINVAL;
+                    continue;
+                }
+                /* The first copy is in one place for every drive block: the
+                 * second tells which. */
+                for (uint32_t q = 512; i == 0 && q <= 2048; q *= 2)
+                    if (!nx_copy(fs, l, bases[b], q, 1)) {
+                        p = q;
+                        break;
+                    }
+                if (i == 0 && nx_copy(fs, l, bases[b], p, 0))
+                    return -EINVAL;
+                *base = bases[b];
+                *phys = nx_optical(l) ? NX_OD_BLOCK : p;
+                return 0;
+            }
+    if (!nx_copy_at(fs, l, (uint64_t)NX_OD_COPY1 * NX_OD_BLOCK, NX_OD_COPY1) && nx_optical(l)) {
+        *base = 0;
+        *phys = NX_OD_BLOCK;
+        return 0;
+    }
+    return damaged ? -EINVAL : -ENOENT;
+}
+
+static int nx_sector_ok(uint32_t secsize) {
+    return secsize >= 512 && secsize <= 8192 && !(secsize & (secsize - 1));
+}
+
+/* A bad-block table of n entries: a "NeXT" or "dlV2" label keeps 1670 in
+ * itself, the od driver 3072 behind a "dlV3" one.  Ended by -1: entry i names a bad sector (absolute, of the label's sector
+ * size) and is replaced by the i-th alternate, as NeXT's disk(8) counts them
+ * (disk.c, bad()): the alternates of each group first, then those past the
+ * last group.  0: the alternate is unused.  A "NeXT" (version 1) label
+ * replaces half tracks, the later ones whole sectors. */
+static int next_bad(const uint8_t *l, const uint8_t *tab, uint32_t n_entries,
+                    filsys_label_t *t, uint32_t unit, const char **why) {
+    uint32_t spt = bo_get32be(l + NX_SECTS), spbe = 1;
+    if (bo_get32be(l) == NX_V1 && !(spbe = spt >> 1))
+        return lfail(why, "NeXT label: bad blocks on a disk of no half tracks", -EINVAL);
+    uint32_t front = bo_get16be(l + NX_FRONT), ngroups = bo_get16be(l + NX_NGROUPS);
+    uint32_t agsize = bo_get16be(l + NX_AGSIZE), agoff = bo_get16be(l + NX_AGOFF);
+    uint32_t apag = bo_get16be(l + NX_AGALTS) / spbe;
+    for (uint32_t i = 0; i < n_entries; i++) {
+        uint32_t bad = bo_get32be(tab + 4 * i);
+        if (bad == 0xffffffffu)
+            break;
+        if (!bad)
+            continue;
+        uint64_t alt;
+        if (apag && i / apag < ngroups)
+            alt = front + (uint64_t)(i / apag) * agsize + agoff + (uint64_t)(i % apag) * spbe;
+        else
+            alt = front + (uint64_t)(i - apag * ngroups) * spbe + (uint64_t)ngroups * agsize;
+        if (spbe > 1) {      /* the half track the sector lies in */
+            uint32_t in = bad % spt;
+            bad -= in - (in >= spbe ? spbe : 0);
+        }
+        uint64_t b = (uint64_t)bad * unit, a = alt * unit, n = (uint64_t)spbe * unit;
+        if (b + n > UINT32_MAX || a + n > UINT32_MAX)
+            return lfail(why, "NeXT label: a bad block lies past the disk", -EINVAL);
+        int last = t->nremap - 1;
+        if (last >= 0 && t->remap[last].bad + t->remap[last].len == b &&
+            t->remap[last].alt + t->remap[last].len == a)
+            t->remap[last].len += (uint32_t)n;
+        else if (remap_add(t, (uint32_t)b, (uint32_t)n, (uint32_t)a))
+            return lfail(why, "NeXT label: too many bad blocks", -EINVAL);
+    }
+    return 0;
+}
+
+static int next_parse(const uint8_t *l, uint64_t base, uint32_t phys, filsys_label_t *t,
+                      const char **why) {
+    uint32_t secsize = bo_get32be(l + NX_SECSIZE);
+    if (!nx_sector_ok(secsize))
+        return lfail(why, "NeXT label: bad sector size", -EINVAL);
+    uint32_t unit = secsize / SECT, front = bo_get16be(l + NX_FRONT);
+    memset(t, 0, sizeof *t);
+    for (int i = 0; i < NX_NPART; i++) {
+        const uint8_t *p = l + NX_PART + i * NX_PARTLEN;
+        uint32_t start = bo_get32be(p), size = bo_get32be(p + 4);
+        if ((int32_t)start < 0 || (int32_t)size <= 0)
+            continue;
+        t->mask |= 1 << i;
+        t->start[i] = (uint64_t)(front + start) * unit;
+        t->size[i] = (uint64_t)size * unit;
+    }
+    t->cyls = bo_get32be(l + NX_CYLS);
+    t->heads = bo_get32be(l + NX_HEADS);
+    t->sects = bo_get32be(l + NX_SECTS);
+    t->big = 1;
+    t->at = base;
+    if (nx_optical(l)) {
+        uint64_t n = nx_od_extent(l) * (NX_OD_BLOCK / SECT);
+        protect(t, 0, n);
+        protect(t, (uint64_t)NX_OD_COPY1 * (NX_OD_BLOCK / SECT), n);
+    } else {
+        protect(t, base / SECT,
+                (uint64_t)NX_COPIES * ((NX_SIZE + phys - 1) / phys) * (phys / SECT));
+    }
+    uint32_t boot = bo_get32be(l + NX_BOOT0);
+    if ((int32_t)boot >= 0)
+        t->bootat = boot * unit;     /* the label records no length */
+    if (bo_get32be(l) != NX_V3) {
+        t->remap_mask = ~0;
+        int rc = next_bad(l, l + NX_BAD, NX_NBAD, t, unit, why);
+        if (rc)
+            return rc;
+    }
+    return 0;
+}
+
+static int next_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    uint8_t *l = filsys_alloc(FILSYS_AL_MOUNT, NX_SIZE, 1);
+    if (!l)
+        return lfail(why, "out of memory", -ENOMEM);
+    uint64_t base = 0;
+    uint32_t phys = 0;
+    int rc = nx_find(fs, l, &base, &phys);
+    if (rc == -EINVAL)
+        lfail(why, "NeXT label: no copy has its place and checksum right", rc);
+    else if (!rc)
+        rc = next_parse(l, base, phys, t, why);
+    if (!rc && bo_get32be(l) == NX_V3 && nx_optical(l)) {
+        uint8_t *tab = NULL;
+        t->remap_mask = ~0;
+        rc = nx_od_table(fs, bo_get32be(l + NX_BLKNO), &tab, why);
+        if (!rc) {
+            rc = next_bad(l, tab, NX_OD_NBAD, t, bo_get32be(l + NX_SECSIZE) / SECT, why);
+            filsys_free(FILSYS_AL_MOUNT, tab, 4 * NX_OD_NBAD);
+        }
+    }
+    uint64_t disk = 0;
+    if (!rc && t->nremap && !(rc = filsys_dev_size(fs->fd, &disk) ? -EIO : 0))
+        rc = remap_finish(t, disk / SECT, why);
+    filsys_free(FILSYS_AL_MOUNT, l, NX_SIZE);
+    return rc;
+}
+
 /* ---- helpers for the labels below ------------------------------------- */
 
 static uint16_t g16(const uint8_t *p, int big) { return big ? bo_get16be(p) : bo_get16le(p); }
@@ -893,6 +1168,7 @@ static const struct label_kind {
     { "3b2",       b32_table,       NULL, NULL },        /* AT&T 3B2 VTOC */
     { "smi",       smi_table,       NULL, NULL },        /* Sun SPARC */
     { "bsd211",    bsd211_table,    NULL, NULL },        /* 2.11BSD disklabel */
+    { "next",      next_table,      NULL, NULL },        /* NeXT, OpenStep, Darwin 0.x */
     { "vtoc",      vtoc_table,      NULL, NULL },        /* SVR4 i386 VTOC */
     { "solaris",   solaris_table,   NULL, NULL },        /* Solaris x86 VTOC */
     { "freebsd",   freebsd_table,   NULL, NULL },        /* in MBR 0xA5 */
@@ -965,7 +1241,7 @@ static int named_kind(const char *name) {
     return -2;
 }
 
-static const char *const bad_kind = "unknown disk label kind (unixpc, 3b2, smi, bsd211, "
+static const char *const bad_kind = "unknown disk label kind (unixpc, 3b2, smi, bsd211, next, "
     "vtoc, solaris, freebsd, dragonfly, openbsd, netbsd, bsd, mbr or none)";
 
 int filsys_label_kind_known(const char *name) {
@@ -2164,6 +2440,221 @@ static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char 
     return wr(fd, l + 512, DL64_PART + 64 * np - 512, base * SECT + 512);
 }
 
+/* The front porch and the boot blocks of a NeXT label.  disk(8) puts two
+ * copies of the boot code at 32 and 96 kilobytes into a 160 kilobyte porch,
+ * and lets neither lie over the label's copies, past the porch or over the
+ * other (disk.c, boot()).  The places count from the start of the disk. */
+enum { NX_PORCH_K = 160, NX_BOOT_K0 = 32, NX_BOOT_K1 = 96 };
+
+/* Check the label's boot places for `len` sectors of boot code (0: none):
+ * `first` is the first sector past the label's copies, `end` the porch's end. */
+static int nx_boot_check(const uint8_t *l, uint32_t unit, uint64_t first, uint64_t end,
+                         uint64_t len, const char **why) {
+    uint64_t at[NX_NBOOT];
+    int n = 0;
+    for (int i = 0; i < NX_NBOOT; i++) {
+        uint32_t b = bo_get32be(l + NX_BOOT0 + 4 * i);
+        if ((int32_t)b >= 0)
+            at[n++] = (uint64_t)b * unit;
+    }
+    if (len && !n)
+        return lfail(why, "this NeXT label names no place for boot code", -EINVAL);
+    /* Without boot code only the porch matters: no slice takes in a place. */
+    for (int i = 0; i < n; i++) {
+        if (len && at[i] < first)
+            return lfail(why, "a NeXT boot block would lie over the label", -EINVAL);
+        if (at[i] >= end || len > end - at[i])
+            return lfail(why, len ? "the boot code runs past the NeXT label's front porch"
+                         : "a slice would take in the NeXT label's boot block", -EINVAL);
+        if (len && i && at[i] != at[i - 1] && (at[i] < at[i - 1] || at[i] - at[i - 1] < len))
+            return lfail(why, "the two copies of the boot code would overlap", -EINVAL);
+    }
+    return 0;
+}
+
+/* The boot code, zero-filled to whole sectors, to each place the label names. */
+static int nx_boot_write(int fd, const filsys_label_t *t, const uint8_t *l, uint32_t unit,
+                         const char **why) {
+    size_t n = ((size_t)t->bootlen + unit * SECT - 1) / (unit * SECT) * (unit * SECT);
+    uint8_t *b = filsys_alloc(FILSYS_AL_MOUNT, n, 1);
+    if (!b)
+        return lfail(why, "out of memory", -ENOMEM);
+    memcpy(b, t->boot, t->bootlen);
+    int rc = 0;
+    for (int i = 0; i < NX_NBOOT && !rc; i++) {
+        uint32_t at = bo_get32be(l + NX_BOOT0 + 4 * i);
+        if ((int32_t)at >= 0 && wr(fd, b, n, (uint64_t)at * unit * SECT))
+            rc = lfail(why, "cannot write the boot code", -EIO);
+    }
+    filsys_free(FILSYS_AL_MOUNT, b, n);
+    return rc;
+}
+
+/* Where a disk without a NeXT label would have it. */
+static int nx_new_base(int fd, uint64_t *base) {
+    uint8_t *s = filsys_alloc(FILSYS_AL_MOUNT, SECT, 1);
+    if (!s)
+        return -ENOMEM;
+    read0(fd, s);
+    *base = 0;
+    for (int i = 0; i < 4 && !*base; i++)
+        *base = nx_mbr_base(s, i);
+    filsys_free(FILSYS_AL_MOUNT, s, SECT);
+    return 0;
+}
+
+/* NeXT's label, as dlV3 (an older one keeps its version): over a NeXT label
+ * the drive's names, boot places, bad blocks and each partition's file system
+ * fields are kept.  Else 1024-byte sectors, NeXT's own, or 512 in an MBR
+ * partition as NeXT's disk(8) uses there, and partitions as disktab's. */
+static int write_next(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    int rc = resolve(t, disk, NX_NPART, why);
+    if (rc || (rc = check32(t, NX_NPART, why)))
+        return rc;
+    uint8_t *l = filsys_alloc(FILSYS_AL_MOUNT, NX_SIZE, 1);
+    if (!l)
+        return lfail(why, "out of memory", -ENOMEM);
+    filsys_edition_t *ed = filsys_alloc(FILSYS_AL_MOUNT, sizeof *ed, 1);
+    if (!ed) {
+        rc = lfail(why, "out of memory", -ENOMEM);
+        goto out;
+    }
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
+    uint64_t base = 0;
+    uint32_t phys = SECT;
+    int have = nx_find(ed, l, &base, &phys) == 0 && nx_sector_ok(bo_get32be(l + NX_SECSIZE));
+    /* Whether the old label has bad blocks, wherever it keeps them. */
+    int optical = have && nx_optical(l), bad = 0;
+    if (have && bo_get32be(l) != NX_V3) {
+        bad = nx_any_bad(l + NX_BAD, NX_NBAD);
+    } else if (optical) {
+        uint8_t *tab = NULL;
+        if (!(rc = nx_od_table(ed, bo_get32be(l + NX_BLKNO), &tab, why))) {
+            bad = nx_any_bad(tab, NX_OD_NBAD);
+            filsys_free(FILSYS_AL_MOUNT, tab, 4 * NX_OD_NBAD);
+        }
+    }
+    filsys_free(FILSYS_AL_MOUNT, ed, sizeof *ed);
+    if (rc)
+        goto out;
+    if (!have) {
+        memset(l, 0, NX_SIZE);
+        phys = SECT;
+        if (nx_new_base(fd, &base)) {
+            rc = lfail(why, "out of memory", -ENOMEM);
+            goto out;
+        }
+    }
+    uint32_t secsize = have ? bo_get32be(l + NX_SECSIZE) : base ? 512 : 1024;
+    uint32_t unit = secsize / SECT;
+    uint32_t blocks = (NX_SIZE + phys - 1) / phys;
+    uint64_t past = base / SECT + (uint64_t)NX_COPIES * blocks * (phys / SECT);
+    /* The optical disk's second copy, which no slice may take in. */
+    uint64_t od1 = 0, odn = 0, low = disk;
+    if (optical) {
+        odn = nx_od_extent(l) * (NX_OD_BLOCK / SECT);
+        od1 = (uint64_t)NX_OD_COPY1 * (NX_OD_BLOCK / SECT);
+        past = odn;
+    }
+    for (int i = 0; i < NX_NPART; i++) {
+        if (!(t->mask & (1 << i)))
+            continue;
+        if (t->start[i] % unit || t->size[i] % unit) {
+            rc = lfail(why, "a NeXT slice is whole sectors of the label's size", -EINVAL);
+            goto out;
+        }
+        if (t->start[i] < low)
+            low = t->start[i];
+        if (optical && t->start[i] < od1 + odn && od1 < t->start[i] + t->size[i]) {
+            rc = lfail(why, "a NeXT slice would take in the label's second copy", -EINVAL);
+            goto out;
+        }
+    }
+    if (low < past) {
+        rc = lfail(why, "a NeXT slice starts past the label's four copies", -EINVAL);
+        goto out;
+    }
+    uint32_t front = bo_get16be(l + NX_FRONT), porch = NX_PORCH_K * 1024 / secsize;
+    uint64_t room = (low - base / SECT) / unit;
+    if (!have || base / SECT + (uint64_t)front * unit > low) {
+        /* A bad block's alternate is counted from the front porch. */
+        if (bad) {
+            rc = lfail(why, "the label has bad blocks: its front porch cannot move", -EINVAL);
+            goto out;
+        }
+        front = room < porch ? (uint32_t)room : porch;
+    }
+    uint64_t end = base / SECT + (uint64_t)front * unit;
+    if (!have) {
+        bo_put32be(l, NX_V3);
+        memcpy(l + NX_NAME, "filsys disk", 11);
+        memcpy(l + NX_TYPE, "fixed_rw_scsi", 13);
+        bo_put32be(l + NX_RPM, 3600);
+        for (int i = 0; i < NX_NBOOT; i++) {
+            uint64_t at = base / SECT / unit + (i ? NX_BOOT_K1 : NX_BOOT_K0) * 1024u / secsize;
+            int fits = at * unit >= past && at * unit < end;
+            bo_put32be(l + NX_BOOT0 + 4 * i, fits ? (uint32_t)at : 0xffffffffu);
+        }
+        l[NX_ROOT] = 'a';
+        l[NX_SWAP] = 'b';
+    }
+    uint64_t bootsects = t->boot ? ((uint64_t)t->bootlen + secsize - 1) / secsize * unit : 0;
+    if ((rc = nx_boot_check(l, unit, past, end, bootsects, why)))
+        goto out;
+    bo_put32be(l + NX_DSIZE, (uint32_t)(disk / unit));
+    bo_put32be(l + NX_SECSIZE, secsize);
+    if (t->cyls && t->heads && t->sects) {
+        bo_put32be(l + NX_CYLS, t->cyls);
+        bo_put32be(l + NX_HEADS, t->heads);
+        bo_put32be(l + NX_SECTS, t->sects);
+    }
+    bo_put16be(l + NX_FRONT, (uint16_t)front);
+    for (int i = 0; i < NX_NPART; i++) {
+        uint8_t *p = l + NX_PART + i * NX_PARTLEN;
+        int was = have && (int32_t)bo_get32be(p) >= 0 && (int32_t)bo_get32be(p + 4) > 0;
+        if (!(t->mask & (1 << i))) {
+            memset(p, 0, NX_PARTLEN);
+            bo_put32be(p, 0xffffffffu);
+            bo_put32be(p + 4, 0xffffffffu);
+            continue;
+        }
+        if (!was) {
+            memset(p, 0, NX_PARTLEN);
+            bo_put16be(p + 8, 8192);                 /* p_bsize */
+            bo_put16be(p + 10, 1024);                /* p_fsize */
+            p[12] = 't';                             /* p_opt: time */
+            bo_put16be(p + 14, 16);                  /* p_cpg */
+            bo_put16be(p + 16, 4096);                /* p_density */
+            p[18] = 10;                              /* p_minfree */
+            p[19] = 1;                               /* p_newfs */
+            memcpy(p + 37, "4.4BSD", 6);             /* p_type */
+        }
+        bo_put32be(p, (uint32_t)(t->start[i] / unit - front));
+        bo_put32be(p + 4, (uint32_t)(t->size[i] / unit));
+    }
+    size_t at, len;
+    if ((rc = nx_version(l, &at, &len)))
+        goto out;
+    bo_put16be(l + at, 0);
+    bo_put16be(l + at, nx_cksum(l, len, at));
+    /* The copies: four in a row, or the optical disk's two, of which a dlV3
+     * one stops short of the table behind it. */
+    int copies = !optical ? NX_COPIES : disk >= od1 + odn ? 2 : 1;
+    size_t bytes = optical && bo_get32be(l) == NX_V3 ? NX_OD_BLOCK : NX_SIZE;
+    for (int i = 0; i < copies && !rc; i++) {
+        uint64_t blkno = optical ? (i ? NX_OD_COPY1 : 0) : base / phys + (uint32_t)i * blocks;
+        bo_put32be(l + NX_BLKNO, (uint32_t)blkno);
+        if (wr(fd, l, bytes, blkno * phys))
+            rc = lfail(why, "cannot write the label", -EIO);
+    }
+    if (!rc && t->boot)
+        rc = nx_boot_write(fd, t, l, unit, why);
+out:
+    filsys_free(FILSYS_AL_MOUNT, l, NX_SIZE);
+    return rc;
+}
+
 int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
                        const char **why) {
     uint64_t disk = 0;
@@ -2175,7 +2666,7 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
         return lfail(why, "an MBR has entries 1 to 4", -EINVAL);
     if (t.active && (!strcmp(kind, "unixpc") || !strcmp(kind, "smi") ||
                      !strcmp(kind, "bsd211") || !strcmp(kind, "bsd") ||
-                     !strcmp(kind, "3b2")))
+                     !strcmp(kind, "3b2") || !strcmp(kind, "next")))
         return lfail(why, "this label has no active partition", -EINVAL);
     if (!strcmp(kind, "unixpc"))
         return write_unixpc(fd, &t, disk, why);
@@ -2189,6 +2680,8 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
         return write_3b2(fd, &t, disk, why);
     if (!strcmp(kind, "smi"))
         return write_smi(fd, &t, disk, why);
+    if (!strcmp(kind, "next"))
+        return write_next(fd, &t, disk, why);
     if (!strcmp(kind, "solaris"))
         return write_solaris(fd, &t, disk, why);
     if (!strcmp(kind, "freebsd") || !strcmp(kind, "netbsd") || !strcmp(kind, "openbsd"))
@@ -2197,7 +2690,7 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
         return write_bsd(fd, &t, disk, why);
     if (!strcmp(kind, "dragonfly"))
         return write_dragonfly(fd, &t, disk, why);
-    return lfail(why, "unknown label kind (unixpc, 3b2, smi, bsd211, vtoc, solaris, freebsd, "
+    return lfail(why, "unknown label kind (unixpc, 3b2, smi, bsd211, next, vtoc, solaris, freebsd, "
                  "dragonfly, openbsd, netbsd, bsd, mbr)", -EINVAL);
 }
 

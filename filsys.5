@@ -96,7 +96,13 @@ wrote and writes it again, and filsys then finds nothing wrong).  Both forms of 
 tables of free blocks by cylinder and rotational position (superblock
 rotational table format \-1), which
 .BR mkfs.filsys (1)
-does not make.  A
+does not make.
+A NeXT volume (NeXTSTEP, OpenStep, Darwin 0.x) is of the 4.2BSD form and is
+read and written: it counts an inode's blocks in the drive's sectors, has
+directory chunks of 1024 bytes and keeps a short symbolic link in the inode,
+under a flag.
+.BR mkfs.filsys (1)
+does not make one.  A
 volume that was not unmounted cleanly, or that has a journal, check hashes of directories,
 snapshots or another feature that writing would break, is mounted only
 read-only.  The fragments at a file's end grow without a free block while the

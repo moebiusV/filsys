@@ -4,7 +4,8 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 
 Mount a **Research Unix** filesystem image — the PDP-7 through Tenth Edition,
 plus 32V, Coherent, early Xenix, 2.9/2.11BSD, and System III/V, the AT&T 3B2
-and the UNIX PC (3B1, 7300) among its machines — as a FUSE
+and the UNIX PC (3B1, 7300) among its machines — or a **BSD** or **NeXT**
+one ([which](#the-bsds-and-next)), as a FUSE
 filesystem on Linux, macOS, Windows, the BSDs, or illumos, so files can be copied
 on and off the disk for use with a simulator (SIMH `pdp11`/`vax780`).  Linux's
 own `sysv`/`v7` kernel driver was removed in 6.15 (2025) and never handled the
@@ -47,6 +48,31 @@ mount.filsys -v v10 v10.dsk mnt          # Tenth Edition (1 KB free list, or 4 K
 ```
 
 Home: <https://github.com/moebiusV/filsys>
+
+## The BSDs and NeXT
+
+| system | filesystem (`-v`) | what works | disk label |
+|--------|-------------------|------------|------------|
+| 3BSD, 4.0BSD, 4.1BSD (VAX) | `bsd41` | read, write, `mkfs`, `fsck` | none: partitions are in the kernel |
+| 2.9BSD (PDP-11) | `bsd29` | read, write, `mkfs`, `fsck` | none |
+| 2.11BSD (PDP-11) | `bsd211` | read, write, `mkfs`, `fsck` | 2.11BSD disklabel |
+| 4.2BSD, 4.3BSD, SunOS | `ufs1`, 4.2BSD form | read, write, `fsck`; no `mkfs` | Sun SMI label (SunOS) |
+| 4.4BSD | `ufs1`, `-T 44bsd` | read, write, `mkfs`, `fsck` | 4.4BSD disklabel |
+| FreeBSD 2.2 to 4.4 | `ufs1`, `-T freebsd22` | read, write, `mkfs`, `fsck` | FreeBSD disklabel |
+| FreeBSD 4.5 to 4.11 | `ufs1`, `-T freebsd45` | read, write, `mkfs`, `fsck` | FreeBSD disklabel |
+| FreeBSD 5 and later | `ufs1`, `ufs2`, `-T freebsd` | `ufs1` as above; `ufs2` read, write, `mkfs`, `fsck` without repair | FreeBSD disklabel |
+| OpenBSD | `ufs1`, `ufs2`, `-T openbsd` | as FreeBSD 5 | OpenBSD disklabel |
+| NetBSD | `ufs1`, `ufs2`, `-T netbsd` | as FreeBSD 5 | NetBSD disklabel |
+| DragonFly BSD | `ufs1`, `-T freebsd45` | read, write, `mkfs`, `fsck`; HAMMER is not read | disklabel64 |
+| NeXTSTEP, OpenStep, Darwin 0.x | `ufs1`, NeXT's 4.2BSD form | read, write, `fsck`; no `mkfs` | NeXT label (`next`), with boot blocks and bad-block tables |
+
+A UFS volume is written only when filsys can keep every rule its features
+need: one with a journal, or with check hashes over indirect blocks or
+directories, is mounted read-only.  `-T` chooses which system's ways
+`mkfs.filsys` follows; `findfs.filsys -V` says who probably made a volume.
+The NeXT forms are checked against a NeXTSTEP 3.3 CD and against NeXT's label
+code from the Darwin 0.3 sources; a volume filsys has written has not yet been
+given to a NeXT system.
 
 ## Platform support
 
@@ -281,11 +307,11 @@ These kinds are known: the AT&T UNIX PC / 3B1 volume home block, the AT&T 3B2
 VTOC, the Sun SMI label, the 2.11BSD disklabel, the SVR4 i386 VTOC, the Solaris x86 VTOC, the
 FreeBSD, OpenBSD and NetBSD disklabels in their MBR partitions, DragonFly's
 disklabel64, the 4.4BSD disklabel on a disk with no MBR (in either byte order,
-wherever its port puts it), and the PC MBR.  `disklabel.filsys` prints a label
+wherever its port puts it), NeXT's label (on its own disks, optical ones
+included, and in a PC's MBR partition), and the PC MBR.  `disklabel.filsys` prints a label
 or writes one, and `mkfs.filsys -S N` makes a filesystem in a slice.  It is a
-label tool in its own right: a FreeBSD, OpenBSD, NetBSD, DragonFly or Sun
-disk holds UFS or HAMMER, which filsys does not read, but its label is read
-and written all the same.  The labels of real install images (OpenBSD 7.7
+label tool in its own right: a slice may hold a filesystem filsys does not
+read, such as HAMMER, and the label is read and written all the same.  The labels of real install images (OpenBSD 7.7
 amd64, i386 and sparc64; NetBSD 11.1 amd64 and sparc; FreeBSD 14.5 i386;
 DragonFly 6.4.2) are found with no options, their slice `a` holds a UFS
 superblock where the label says, and the command `disklabel.filsys` prints

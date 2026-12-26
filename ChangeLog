@@ -1,5 +1,23 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c, filsys_common.h: a NeXT volume: di_blocks counts device blocks
+	(fs_fsbtodb), directory chunks of 1024, and the fast symbolic link.  The
+	NeXTSTEP 3.3 CD now checks clean.
+	* label.c: NeXT's optical disk: two copies of the label and the dlV3
+	bad-block table behind them, as NeXT's od driver keeps them.
+	* README.md, filsys.5, NEWS, docs/fs-variants.md, _config.yml: say which
+	BSDs and NeXT forms are handled.
+	* label.c (next_table, write_next), disklabel.filsys.c, filsys_ops.h:
+	NeXT's disk label: "NeXT", "dlV2" and "dlV3", four copies, on a PC
+	disk in the MBR partition of type 0xA7; its boot blocks and the
+	bad-block table of versions 1 and 2, as disk(8) of NeXT counts them.
+	* test_matrix.c (label_next_test), disklabel.filsys.1: and their test
+	and description.
+	* tools/judge/next-label.sh, next-label.c: judge it against NeXT's own
+	driver code, from a clone of the Darwin 0.3 sources.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* dir_ffs.c, filsys_common.h, ffsfs.c: the directory block size is the
 	volume's, not a constant; 512 for all so far.
 

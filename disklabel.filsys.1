@@ -232,6 +232,44 @@ to
 .IR h ;
 the type is the fstype (default 5, the 2.11BSD filesystem).
 .TP
+.B next
+The label of NeXTSTEP, OpenStep and Darwin 0.x, big-endian on every machine:
+four copies from the start of the disk, or of its MBR partition of type 0xA7.
+Slices 0 to 7 are partitions
+.I a
+to
+.IR h ;
+they have no type (0).
+.B dlV3
+is written, with NeXT's 1024-byte sectors (512-byte ones inside an MBR
+partition, as NeXT's
+.IR disk (8)
+uses there), past the four copies of the label.  Over a NeXT label its
+version, sector size, names, boot places, bad-block table and each partition's
+file system fields are kept.
+.IP
+.B \-b
+writes the boot code to each place the label names: in a new label, 32 and
+96 kilobytes into a front porch of 160 kilobytes.  It is refused when it
+would lie over the label, run past the porch or overlap the other copy, and
+when the label names no place.  The label records no length, so only the
+place of the first copy is reported.
+.IP
+The bad-block table of a
+.B NeXT
+or
+.B dlV2
+label (version 1 and 2) is read, and its sectors replaced by their alternates;
+a version 1 entry replaces half a track.  Such a table's alternates are
+counted from the front porch, which a rewrite therefore does not move.
+.IP
+An optical disk (the drive type removable_rw_optical) is read as NeXT's od
+driver lays it out: two copies of the label, at 1024-byte blocks 0 and 246880,
+each followed by the
+.B dlV3
+bad-block table and the sector bitmap.  A rewrite writes the two copies and
+leaves the table and the bitmap as they are; a new optical label is not made.
+.TP
 .B mbr
 The PC master boot record (fdisk table), when no label of the kinds above is
 in it.  Slices 1 to 4 are its four entries; the type is the system id

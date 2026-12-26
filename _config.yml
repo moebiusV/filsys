@@ -1,6 +1,6 @@
 # GitHub Pages (Jekyll) settings: the front page is README.md
 title: filsys
-description: "FUSE driver for Unix disk images, 1969-1989.  Full read/write. from Version 0 to Version 10"
+description: "FUSE driver for Unix disk images: Research Unix from the PDP-7 to the Tenth Edition, System III and V, the BSDs and NeXT."
 theme: jekyll-theme-cayman
 show_downloads: false
 markdown: kramdown

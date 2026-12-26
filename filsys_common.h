@@ -138,6 +138,7 @@ typedef struct {
     uint32_t dinosize;          /* bytes in an on-disk inode */
     uint8_t  newfmt;            /* 4.4BSD inodes and directory entries */
     uint16_t dirblk;            /* DIRBLKSIZ: no entry crosses one */
+    uint8_t devshift;           /* di_blocks counts units of 512 << this */
     /* writing: */
     uint32_t cblkno, dblkno, cgsize, cssize, contigsumsize;
     /* 4.2BSD's cylinder groups, and the disk geometry their tables of free

@@ -32,7 +32,7 @@ enum {
 enum {
     SB_SBLKNO = 8, SB_DBLKNO = 20, SB_IBLKNO = 16, SB_CGOFFSET = 24, SB_CGMASK = 28,
     SB_TIME = 32, SB_SIZE = 36, SB_DSIZE = 40, SB_NCG = 44, SB_BSIZE = 48,
-    SB_FSIZE = 52, SB_FRAG = 56, SB_MINFREE = 60, SB_INOPB = 120,
+    SB_FSIZE = 52, SB_FRAG = 56, SB_FSBTODB = 100, SB_MINFREE = 60, SB_INOPB = 120,
     SB_IPG = 184, SB_FPG = 188, SB_NBFREE = 196, SB_NIFREE = 200,
     SB_NFFREE = 204, SB_MAXSYMLINKLEN = 1320, SB_INODEFMT = 1324,
     SB_CBLKNO = 12, SB_NDIR = 192, SB_CSADDR = 152, SB_CSSIZE = 156,
@@ -249,7 +249,7 @@ enum {
     ROOT_NOTIMES = 2,           /* a UFS1 root without times: NetBSD's */
     ROOT_PEEK = 1024,           /* group 0's first inodes: 2 and 3 are in them */
     ROOT_DIRPEEK = 512,
-    ROOT_BUF = ROOT_PEEK + ROOT_DIRPEEK,    /* too much for a kernel's stack */
+    ROOT_BUF = ROOT_PEEK + 1024,           /* too much for a kernel's stack */
     GID_OPERATOR = 5,
     /* the inodes sampled for their generation numbers, used or not */
     GEN_PEEK = 16384, GEN_GROUPS = 8, GEN_ENOUGH = 64
@@ -716,6 +716,19 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
     }
     f->newfmt = u2 || get32(sb + SB_INODEFMT) == 2;
     f->dirblk = 512;
+    /* The old form counts di_blocks in device blocks, of fsize >> fs_fsbtodb
+     * bytes: 512 on a VAX or a Sun, the drive's sector on a NeXT volume (2048
+     * on its CDs), whose DIRBLKSIZ is then no less than 1024.  The 4.4BSD form
+     * counts 512 bytes whatever the drive's sector. */
+    f->devshift = 0;
+    if (!f->newfmt) {
+        uint32_t shift = get32(sb + SB_FSBTODB);
+        uint32_t devblk = shift < 17 ? f->fsize >> shift : 0;
+        while (devblk > (uint32_t)FFS_SECTOR << f->devshift)
+            f->devshift++;
+        if (f->devshift)
+            f->dirblk = 1024;
+    }
     if (f->newfmt)
         f->maxsymlinklen = get32(sb + SB_MAXSYMLINKLEN);
 
@@ -889,10 +902,22 @@ int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino) {
     return ffs_dinode_put(fs, ino, di);
 }
 
+/* NeXTSTEP keeps a short link in the inode of the old form too, and says so
+ * with a flag (IC_FASTLINK; the bit is 4.4BSD's UF_NODUMP in the new form):
+ * read from NeXTSTEP 3.3's CD, where 281 of 290 links are so.  It has no
+ * blocks, so a link of the flag alone cannot be taken for one. */
+enum { DI1_FLAGS = 100, NEXT_FASTLINK = 1, NEXT_LINKLEN = 60 };
+
 /* Is this a symlink whose target is in the inode, where the addresses go? */
 static int ffs_short_link(const filsys_edition_t *fs, const uint8_t *di) {
-    return (fs->desc.bo->get16(di + DI_MODE) & fs->desc.ifmt) == fs->desc.iflnk &&
-           get64(fs->desc.bo, di + dif(fs)->size) < fs->ffs.maxsymlinklen;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    if ((bo->get16(di + DI_MODE) & fs->desc.ifmt) != fs->desc.iflnk)
+        return 0;
+    uint64_t size = get64(bo, di + dif(fs)->size);
+    if (size < fs->ffs.maxsymlinklen)
+        return 1;
+    return !fs->ffs.newfmt && !fs->ffs.ufs2 && size && size <= NEXT_LINKLEN &&
+           (bo->get32(di + DI1_FLAGS) & NEXT_FASTLINK) && !bo->get32(di + di1.blocks);
 }
 
 static uint64_t ffs_max_file(const filsys_desc_t *d) {
@@ -984,7 +1009,7 @@ int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out) {
     int k = ffs_ext_runs(fs, ip->ino, xb, xn);
     for (int i = 0; i < k; i++)
         frags += xn[i];
-    *out = frags * (fs->ffs.fsize / FFS_SECTOR);
+    *out = frags * (fs->ffs.fsize / FFS_SECTOR);   /* in 512-byte sectors */
     return 0;
 }
 
@@ -1000,6 +1025,7 @@ static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inod
         return rc;
     const struct diform *d = dif(fs);
     int u2 = fs->ffs.ufs2, w = u2 ? 8 : 4;
+    int fast = ffs_short_link(fs, di);   /* before the fields change */
     int wasdir = (bo->get16(di + DI_MODE) & fs->desc.ifmt) == fs->desc.ifdir;
     int isdir = (ip->mode & fs->desc.ifmt) == fs->desc.ifdir;
     filsys_bno_t xb[NXADDR];
@@ -1032,13 +1058,13 @@ static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inod
         put_time(fs, di, d->mtime, d->mtimens, ip->mtime);
         put_time(fs, di, d->ctime, d->ctimens, ip->ctime);
         if (u2) {
-            put64(bo, di + d->blocks, sectors);
+            put64(bo, di + d->blocks, sectors >> fs->ffs.devshift);
             if (!bo->get32(di + DI2_BLKSIZE))
                 bo->put32(di + DI2_BLKSIZE, fs->desc.bsize);
             if (!get64(bo, di + DI2_BTIME))
                 put64(bo, di + DI2_BTIME, ip->ctime);   /* created now */
         } else {
-            bo->put32(di + d->blocks, (uint32_t)sectors);
+            bo->put32(di + d->blocks, (uint32_t)(sectors >> fs->ffs.devshift));
         }
         uint32_t t = ip->mode & fs->desc.ifmt;
         if (t == fs->desc.ifchr || t == fs->desc.ifblk) {
@@ -1048,8 +1074,8 @@ static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inod
                 bo->put32(di + d->db, (uint32_t)ip->addr[0]);
         } else {
             /* a short symlink has no addresses: its bytes stay where they are */
-            int inl = t == fs->desc.iflnk && ip->size < fs->ffs.maxsymlinklen &&
-                      !sectors;
+            int inl = t == fs->desc.iflnk && !sectors &&
+                      (fast || ip->size < fs->ffs.maxsymlinklen);
             if (!inl)
                 for (int i = 0; i < fs->desc.niaddr; i++) {
                     if (u2)
@@ -1088,11 +1114,12 @@ static int ffs_inline_write(filsys_edition_t *fs, filsys_inode_t *ip,
 
 static int ffs_inline_read(filsys_edition_t *fs, const filsys_inode_t *ip,
                            uint8_t *buf, size_t size, off_t off, ssize_t *done) {
-    if ((ip->mode & fs->desc.ifmt) != fs->desc.iflnk ||
-        ip->size >= fs->ffs.maxsymlinklen)
+    if ((ip->mode & fs->desc.ifmt) != fs->desc.iflnk)
         return 0;
     uint8_t di[FFS_DINODE];
     int rc = ffs_dinode(fs, ip->ino, di);
+    if (!rc && !ffs_short_link(fs, di))
+        return 0;
     if (rc) {
         *done = rc;
     } else if (off < 0) {
@@ -1122,7 +1149,7 @@ static uint8_t ffs_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode
                                                      : FILSYS_IN_UNKNOWN;
 }
 
-/* di_blocks counts 512-byte sectors (the descriptor's stat_unit). */
+/* What di_blocks says, in 512-byte sectors (the descriptor's stat_unit). */
 static int ffs_allocated(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out) {
     uint8_t di[FFS_DINODE];
     int rc = ffs_dinode(fs, ip->ino, di);
@@ -1130,6 +1157,7 @@ static int ffs_allocated(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_
         return rc;
     *out = fs->ffs.ufs2 ? get64(fs->desc.bo, di + di2.blocks)
                         : fs->desc.bo->get32(di + di1.blocks);
+    *out <<= fs->ffs.devshift;
     return 0;
 }
 
@@ -1508,6 +1536,21 @@ static int walk_open(void *ctx, uint8_t *buf, size_t n, uint64_t off) {
     return ffs_bytes(ctx, buf, n, off);
 }
 
+/* NeXT's DIRBLKSIZ is 1024, the other 4.2BSD volumes' 512, and the superblock
+ * does not say which: the root does, an entry of whose first 1024 bytes runs
+ * over byte 512, the entries then ending on byte 1024 exactly. */
+static int ffs_next_dirs(const byte_order_ops_t *bo, const uint8_t *dir) {
+    uint32_t at = 0, over = 0;
+    while (at < 1024) {
+        uint32_t len = bo->get16(dir + at + 4);
+        if (len < 8 || len % 4 || at + len > 1024)
+            return 0;
+        over |= at < 512 && at + len > 512;
+        at += len;
+    }
+    return over;
+}
+
 /* Take on the superblock `sb`: the sizes, and what writing and checking keep.
  * The byte order is the descriptor's. */
 int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
@@ -1537,6 +1580,14 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
             uint64_t dat = ffs_root_dir_at(f, fs->desc.bo, ino, size);
             int okd = dat && ffs_bytes(fs, dir, ROOT_DIRPEEK, dat * f->fsize) == 0;
             m.root = ffs_rootmarks(f, fs->desc.bo, ino, okd ? dir : NULL);
+            /* NeXT's groups are 4.2BSD's, whose root is not peeked at above */
+            const uint8_t *root = ino + FFS_ROOTINO * f->dinosize;
+            uint64_t at1 = fs->desc.bo->get32(root + di1.db);
+            if (!f->newfmt && !f->ufs2 && f->fsize >= 1024 && at1 && at1 < size &&
+                (fs->desc.bo->get16(root + DI_MODE) & 0170000) == 0040000 &&
+                ffs_bytes(fs, dir, 1024, at1 * f->fsize) == 0 &&
+                ffs_next_dirs(fs->desc.bo, dir))
+                f->dirblk = 1024;
         }
         if (ino)
             filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
@@ -1601,12 +1652,12 @@ int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip) {
     put_time(fs, di, d->ctime, d->ctimens, ip->ctime);
     if (fs->ffs.ufs2) {
         put64(bo, di + d->db, ip->addr[0]);
-        put64(bo, di + d->blocks, fs->ffs.fsize / FFS_SECTOR);
+        put64(bo, di + d->blocks, (fs->ffs.fsize / FFS_SECTOR) >> fs->ffs.devshift);
         bo->put32(di + DI2_BLKSIZE, fs->desc.bsize);
         put64(bo, di + DI2_BTIME, ip->ctime);
     } else {
         bo->put32(di + d->db, (uint32_t)ip->addr[0]);
-        bo->put32(di + d->blocks, fs->ffs.fsize / FFS_SECTOR);
+        bo->put32(di + d->blocks, (fs->ffs.fsize / FFS_SECTOR) >> fs->ffs.devshift);
     }
     return ffs_dinode_put(fs, ip->ino, di);
 }

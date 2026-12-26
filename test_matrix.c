@@ -5801,6 +5801,307 @@ static void sector_io_tests(void) {
     unlink("test_matrix_sio_c.img");
 }
 
+/* A "dlV2" label with one bad sector (1000) over the dlV3 one on fd, the
+ * four copies 15 blocks of 512 bytes apart.  Offsets: disk_label.h. */
+static int next_make_v2(int fd) {
+    enum { NX = 7240, CK = 0x1c46, BAD = 0x22e };
+    uint8_t *l = malloc(NX);
+    int rc = l && pread(fd, l, NX, 0) == NX ? 0 : -1;
+    if (!rc) {
+        memcpy(l, "dlV2", 4);
+        bo_put32be(l + 0x64, 32);       /* sectors a track */
+        bo_put16be(l + 0x74, 4);        /* alternate groups */
+        bo_put16be(l + 0x76, 256);      /* sectors a group */
+        bo_put16be(l + 0x78, 16);       /* alternates a group */
+        bo_put16be(l + 0x7a, 64);       /* their offset */
+        memset(l + BAD, 0, CK - BAD);
+        bo_put32be(l + BAD, 1000);
+        bo_put32be(l + BAD + 4, 0xffffffffu);
+        bo_put32be(l + 4, 0);
+        bo_put16be(l + CK, 0);
+        uint32_t sum = 0;
+        for (size_t i = 0; i + 1 < NX; i += 2)
+            sum += bo_get16be(l + i);
+        sum = (sum >> 16) + (sum & 0xffff);
+        if (sum > 65535)
+            sum -= 65535;
+        bo_put16be(l + CK, (uint16_t)sum);
+        for (int i = 0; i < 4 && !rc; i++) {
+            bo_put32be(l + 4, (uint32_t)i * 15);
+            rc = pwrite(fd, l, NX, (off_t)i * 15 * 512) == NX ? 0 : -1;
+        }
+    }
+    free(l);
+    return rc;
+}
+
+/* The boot code at sector `at` of fd is `boot`. */
+static int next_boot_at(int fd, uint32_t at, const uint8_t *boot, size_t n) {
+    uint8_t *got = malloc(n);
+    int same = got && pread(fd, got, n, (off_t)at * 512) == (ssize_t)n && !memcmp(got, boot, n);
+    free(got);
+    return same;
+}
+
+/* An optical disk's label, as NeXT's od driver keeps it: copies at blocks 0
+ * and 246880 of 1024 bytes, the dlV3 bad-block table behind each.  Block 1000
+ * is bad. */
+static void label_next_optical_test(void) {
+    enum { COPY1 = 246880, BLOCKS = 246960 };
+    const char *img = "test_matrix_nextod.img";
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    uint8_t *l = calloc(1, 560), *tab = calloc(1, 12288), *got = malloc(12288);
+    filsys_label_t *rd = calloc(1, sizeof *rd), *spec = calloc(1, sizeof *spec);
+    int made = fd >= 0 && l && tab && got && rd && spec &&
+               ftruncate(fd, (off_t)BLOCKS * 1024) == 0;
+    if (made) {
+        memcpy(l, "dlV3", 4);
+        memcpy(l + 0x44, "removable_rw_optical", 20);
+        bo_put32be(l + 0x5c, 1024);
+        bo_put32be(l + 0x60, 15);                  /* heads */
+        bo_put32be(l + 0x64, 16);                  /* sectors a track */
+        bo_put32be(l + 0x68, 1029);                /* cylinders */
+        bo_put16be(l + 0x70, 256);                 /* front porch */
+        bo_put16be(l + 0x74, 154);
+        bo_put16be(l + 0x76, 1600);
+        bo_put16be(l + 0x78, 16);
+        bo_put16be(l + 0x7a, 784);
+        memset(l + 0xbe, 0xff, 8 * 46);            /* no partitions */
+        bo_put32be(l + 0xbe, 0);
+        bo_put32be(l + 0xbe + 4, 243936);
+        bo_put32be(l + 0x7c, 80);                  /* boot places, as disktab's */
+        bo_put32be(l + 0x80, 168);
+        bo_put32be(tab, 1000);
+        bo_put32be(tab + 4, 0xffffffffu);
+        for (int i = 0; i < 2 && made; i++) {
+            off_t at = (off_t)(i ? COPY1 : 0) * 1024;
+            bo_put32be(l + 4, i ? COPY1 : 0);
+            bo_put16be(l + 558, 0);
+            uint32_t sum = 0;
+            for (int k = 0; k < 560; k += 2)
+                sum += k == 4 || k == 6 ? 0 : bo_get16be(l + k);
+            sum = (sum >> 16) + (sum & 0xffff);
+            if (sum > 65535)
+                sum -= 65535;
+            bo_put16be(l + 558, (uint16_t)sum);
+            made = pwrite(fd, l, 560, at) == 560 &&
+                   pwrite(fd, tab, 12288, at + 4096) == 12288;
+        }
+    }
+    const char *why = NULL;
+    ok("next optical: the bad sector of the table behind the label is replaced",
+       made && filsys_label_read(fd, NULL, rd, &why) == 0 && rd->start[0] == 512 &&
+       rd->nremap == 1 && rd->remap[0].bad == 2000 && rd->remap[0].len == 2 &&
+       rd->remap[0].alt == (256 + 784) * 2);
+    ok("next optical: the second copy serves when the first is gone",
+       made && pwrite(fd, "x", 1, 0) == 1 &&
+       filsys_label_read(fd, NULL, rd, &why) == 0 && rd->nremap == 1);
+    if (made) {
+        spec->mask = 1;
+        spec->start[0] = 512;
+        spec->size[0] = 400000;
+    }
+    ok("next optical: a rewrite puts two copies back and keeps the table",
+       made && filsys_label_write(fd, "next", spec, &why) == 0 &&
+       pread(fd, got, 4, 0) == 4 && !memcmp(got, "dlV3", 4) &&
+       pread(fd, got, 12288, 4096) == 12288 && !memcmp(got, tab, 12288) &&
+       pread(fd, got, 12288, (off_t)COPY1 * 1024 + 4096) == 12288 && !memcmp(got, tab, 12288) &&
+       filsys_label_read(fd, NULL, rd, &why) == 0 && rd->size[0] == 400000 && rd->nremap == 1);
+    if (made)
+        spec->size[0] = 494000;
+    ok("next optical: a slice over the second copy is refused",
+       made && filsys_label_write(fd, "next", spec, &why) != 0);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+    free(l);
+    free(tab);
+    free(got);
+    free(rd);
+    free(spec);
+}
+
+/* NeXTSTEP's fast link: a volume of the old inode form with a link's target in
+ * the inode and IC_FASTLINK set.  Made from a big-endian 4.4BSD volume's short
+ * link; the old form has no d_type byte, so the root's are cleared. */
+static void next_fastlink_test(void) {
+    const char *img = "test_matrix_nextlink.img", *target = "private/dev-of-next";
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    unlink(img);
+    const char *mk[] = { "./mkfs.filsys", "-v", "ufs1", "-a", "sparc", img, "8000", NULL };
+    char *said = malloc(1024);
+    int made = said && run_argv(mk, said, 1024) == 0 &&
+               filsys_open_arch(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                                1, &err) == 0 &&
+               filsys_symlink(fs, target, "/dev") == 0;
+    if (fs)
+        filsys_close(fs);
+    /* The target lies at byte 40 of its inode; the flags are at 100. */
+    size_t n = 8000 * 512, len = strlen(target), at = 0;
+    uint8_t *b = malloc(n);
+    int fd = open(img, O_RDWR);
+    made = made && b && fd >= 0 && pread(fd, b, n, 0) == (ssize_t)n;
+    for (size_t i = 40; made && !at && i + len < n; i += 4)
+        if (!memcmp(b + i, target, len))
+            at = i - 40;
+    const byte_order_ops_t *bo = &bo_be;
+    uint8_t w[8];
+    /* The root's first chunk: "." is inode 2, 12 bytes, a directory. */
+    static const uint8_t dot[] = { 0, 0, 0, 2, 0, 12, 4, 1, '.' };
+    size_t dir = 0;
+    for (size_t i = 0; made && !dir && i + 512 <= n; i += 512)
+        if (!memcmp(b + i, dot, sizeof dot))
+            dir = i;
+    made = made && dir;
+    for (size_t e = 0; made && e + 8 < 512; e += bo_get16be(b + dir + e + 4)) {
+        made = pwrite(fd, "", 1, (off_t)(dir + e + 6)) == 1 && bo_get16be(b + dir + e + 4);
+    }
+    free(b);
+    bo->put32(w, 1);
+    made = made && at && pwrite(fd, w, 4, (off_t)at + 100) == 4;
+    bo->put32(w, 0);                  /* fs_maxsymlinklen 0 */
+    bo->put32(w + 4, 0xffffffffu);    /* fs_inodefmt -1 */
+    made = made && pwrite(fd, w, 8, 8192 + 1320) == 8;
+    if (fd >= 0)
+        close(fd);
+    char got[64] = "";
+    fs = NULL;
+    made = made && filsys_open_arch(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                                    1, &err) == 0;
+    ok("next fast link: its target is read from the inode",
+       made && filsys_readlink(fs, "/dev", got, sizeof got) == (ssize_t)len && !memcmp(got, target, len));
+    ok("next fast link: a chmod keeps the target",
+       made && filsys_chmod(fs, "/dev", 0700) == 0 &&
+       filsys_readlink(fs, "/dev", got, sizeof got) == (ssize_t)len && !memcmp(got, target, len));
+    ok("next fast link: the check is clean with it", made && fsck_is_clean("ufs1", img));
+    ok("next fast link: removing it frees no block of another's",
+       made && filsys_unlink(fs, "/dev", 0) == 0);
+    if (fs)
+        filsys_close(fs);
+    ok("next fast link: the check is clean without it", made && fsck_is_clean("ufs1", img));
+
+    /* NeXT's units: fs_fsbtodb 0, so di_blocks counts 2048-byte blocks, and
+     * directory chunks of 1024.  The root is restated to suit: its count, its
+     * size and its last entry, which now ends the 1024. */
+    uint8_t *head = malloc(2048);
+    fd = open(img, O_RDWR);
+    made = made && head && fd >= 0 && pread(fd, head, 2048, 8192) == 2048 &&
+           bo->get32(head + 52) == 2048 && bo->get32(head + 100) == 2;
+    off_t itab = made ? (off_t)bo->get32(head + 16) * 2048 : 0;
+    made = made && pread(fd, w, 4, itab + 2 * 128 + 104) == 4;
+    bo->put32(w + 4, 0);
+    made = made && pwrite(fd, w + 4, 4, 8192 + 100) == 4;
+    bo->put32(w, bo->get32(w) / 4);
+    made = made && pwrite(fd, w, 4, itab + 2 * 128 + 104) == 4;
+    bo->put32(w, 0);
+    bo->put32(w + 4, 1024);
+    made = made && pwrite(fd, w, 8, itab + 2 * 128 + 8) == 8;
+    for (off_t e = (off_t)dir; made; ) {
+        made = pread(fd, w, 6, e) == 6 && bo->get16(w + 4) >= 8;
+        if (!made || e + bo->get16(w + 4) >= (off_t)dir + 512) {
+            bo->put16(w + 4, (uint16_t)(bo->get16(w + 4) + 512));
+            made = made && pwrite(fd, w + 4, 2, e + 4) == 2;
+            break;
+        }
+        e += bo->get16(w + 4);
+    }
+    static const char page[2048] = "NeXT";
+    uint32_t ino = 0;
+    fs = NULL;
+    made = made && filsys_open_arch(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                                    1, &err) == 0 &&
+           filsys_create(fs, "/f", 0100644, 0, 0, &ino) == 0 &&
+           filsys_write(fs, "/f", page, sizeof page, 0) == (ssize_t)sizeof page &&
+           filsys_mkdir(fs, "/d", 0755, 0, 0) == 0;
+    filsys_stat_t st;
+    ok("next units: a file of one 2048-byte block is 2048 bytes to stat",
+       made && filsys_stat_ino(fs, ino, &st) == 0 && st.bytes == 2048);
+    if (fs)
+        filsys_close(fs);
+    ok("next units: and one block in its inode, as NeXT counts",
+       made && ino < 128 && pread(fd, w, 4, itab + (off_t)ino * 128 + 104) == 4 &&
+       bo->get32(w) == 1);
+    ok("next units: the check is clean", made && fsck_is_clean("ufs1", img));
+    free(head);
+    if (fd >= 0)
+        close(fd);
+    free(said);
+    unlink(img);
+}
+
+/* NeXT's label: four copies at the drive's 512-byte blocks, big-endian; a
+ * damaged first copy is passed over; nothing may lie under the copies; boot
+ * code goes to the label's two places; a dlV2 label's bad sectors are
+ * replaced and kept.  tools/judge/next-label.sh tries it against NeXT's own
+ * driver code. */
+static void label_next_test(void) {
+    const char *img = "test_matrix_nextlabel.img";
+    enum { BOOT = 3000 };
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    uint8_t *boot = malloc(BOOT), b[4] = {0}, n[4] = {0};
+    filsys_label_t *spec = calloc(1, sizeof *spec), *rd = calloc(1, sizeof *rd);
+    if (fd < 0 || !boot || !spec || !rd || ftruncate(fd, 8192 * 512)) {
+        ok("next label test set up", 0);
+        goto out;
+    }
+    for (int i = 0; i < BOOT; i++)
+        boot[i] = (uint8_t)(i * 7 + 1);
+    spec->mask = 3;
+    spec->start[0] = 320;   spec->size[0] = 4000;
+    spec->start[1] = 4320;
+    spec->boot = boot;      spec->bootlen = BOOT;
+    const char *why = NULL;
+    int rc = filsys_label_write(fd, "next", spec, &why);
+    ok("next label written by the library", rc == 0);
+    ok("next: dlV3 at byte 0, the second copy at block 15 and naming it",
+       rc == 0 && pread(fd, b, 4, 0) == 4 && !memcmp(b, "dlV3", 4) &&
+       pread(fd, n, 4, 15 * 512 + 4) == 4 && bo_get32be(n) == 15);
+    ok("next label reads back: a 320+4000, b to the end",
+       rc == 0 && filsys_label_read(fd, NULL, rd, &why) == 0 && !strcmp(rd->kind, "next") &&
+       rd->mask == 3 && rd->start[0] == 320 && rd->size[0] == 4000 && rd->start[1] == 4320 &&
+       rd->size[1] == 8192 - 4320);
+    ok("next: boot code at 32 and 96 kilobytes, the first place reported",
+       rc == 0 && rd->bootat == 64 && next_boot_at(fd, 64, boot, BOOT) &&
+       next_boot_at(fd, 192, boot, BOOT));
+    ok("next: a damaged first copy is passed over",
+       rc == 0 && pwrite(fd, "x", 1, 100) == 1 &&
+       filsys_label_read(fd, NULL, rd, &why) == 0 && !strcmp(rd->kind, "next") && rd->mask == 3);
+
+    spec->boot = NULL;
+    spec->bootlen = 0;
+    rc = filsys_label_write(fd, "next", spec, &why) || next_make_v2(fd);
+    ok("next: a dlV2 label's bad sector is replaced by the first alternate",
+       !rc && filsys_label_read(fd, NULL, rd, &why) == 0 && rd->nremap == 1 &&
+       rd->remap[0].bad == 2000 && rd->remap[0].len == 2 && rd->remap[0].alt == 448);
+    ok("next: a rewrite keeps the dlV2 version and its bad sector",
+       !rc && filsys_label_write(fd, "next", spec, &why) == 0 &&
+       pread(fd, b, 4, 0) == 4 && !memcmp(b, "dlV2", 4) &&
+       filsys_label_read(fd, NULL, rd, &why) == 0 && rd->nremap == 1);
+    spec->start[0] = 200;
+    ok("next: the front porch of a label with bad sectors does not move",
+       !rc && filsys_label_write(fd, "next", spec, &why) != 0);
+
+    memset(spec, 0, sizeof *spec);
+    spec->mask = 1;
+    spec->start[0] = 2;  spec->size[0] = 100;
+    ok("next: a slice under the label's copies is refused",
+       filsys_label_write(fd, "next", spec, &why) != 0);
+    spec->start[0] = 64;
+    spec->boot = boot;
+    spec->bootlen = BOOT;
+    ok("next: boot code with no porch to hold it is refused",
+       ftruncate(fd, 0) == 0 && ftruncate(fd, 8192 * 512) == 0 &&
+       filsys_label_write(fd, "next", spec, &why) != 0);
+out:
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+    free(boot);
+    free(spec);
+    free(rd);
+}
+
 static void label_kinds_tests(void) {
     label_family_tests();
     label_3b2_defect_tests();
@@ -5815,6 +6116,9 @@ static void label_kinds_tests(void) {
     label_e2e("bsd211", "test_matrix_l_bsd.img", 4 << 20,
               "-t bsd211 -s 0:0:4000 -s 1:4000:", "-v bsd211", FILSYS_BSD211, 0);
     label_protect_test();
+    label_next_test();
+    label_next_optical_test();
+    next_fastlink_test();
     label_flat_fallback_test();
     icheck_order_tests();
     real_image_detect_tests();
