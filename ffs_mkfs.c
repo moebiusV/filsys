@@ -1,8 +1,10 @@
 /* Copyright (C) 2026 David Walther */
 /* SPDX-License-Identifier: ISC */
 /* ffs_mkfs.c - make a UFS1 volume in the 4.4BSD form or a UFS2 volume, with
- * the layouts BSD's newfs -O1 and -O2 give: one cylinder to a group, no
- * rotational tables to speak of, and the cluster maps each one's newfs makes.
+ * the block size, reserve, groups and cluster maps each system's newfs chooses.
+ * FreeBSD's, NetBSD's and OpenBSD's groups and inodes are theirs exactly; for
+ * 4.4BSD and FreeBSD 2.2 to 4.11 the cylinder geometry is not imitated: one
+ * cylinder to a group and no rotational tables.
  *
  * The superblock, empty inode tables and the root directory are written here;
  * the group headers, their maps and the summaries are then built by the
@@ -26,13 +28,9 @@ enum {
     DINODE = 128,
     DINODE2 = 256,
     IPG_MAX = 32767,        /* the group header counts them in 16 bits */
-    /* what FreeBSD's CGSIZE counts besides the two maps, which must fit a
-     * block or it refuses the superblock: the header, one spare word, and for
-     * UFS1 the one-cylinder tables */
-    CGHDR = 178,
-    CGHDR2 = 172,
     DIRBLK = 512,
     MINFREE = 5,
+    MINFREE_FBSD = 8,       /* FreeBSD's and DragonFly's */
     SYMLINKLEN = 60,
     SYMLINKLEN2 = 120,
 };
@@ -88,6 +86,199 @@ static uint32_t cg_bytes(const geometry *g, uint32_t fpg) {
            clusters;
 }
 
+static uint32_t minfree_of(int flavor) {
+    return flavor == FILSYS_FLAVOR_FREEBSD || flavor == FILSYS_FLAVOR_FREEBSD22 ||
+           flavor == FILSYS_FLAVOR_FREEBSD45 ? MINFREE_FBSD : MINFREE;
+}
+
+/* The block size each newfs takes when it is given none. */
+static uint32_t default_bsize(int flavor, uint64_t sectors) {
+    switch (flavor) {
+    case FILSYS_FLAVOR_44BSD:
+    case FILSYS_FLAVOR_FREEBSD22: return 8192;
+    case FILSYS_FLAVOR_FREEBSD:   return 32768;
+    case FILSYS_FLAVOR_NETBSD:    /* by size; under 20 MB its 4096/512 */
+        return sectors < 20u * 2048 ? 4096 : sectors < 1000u * 2048 ? 8192 :
+               sectors < 128u * 1024 * 2048 ? 16384 : 32768;
+    default:                      return 16384;
+    }
+}
+
+/* The cylinder groups, as the newfs of each system chooses them. */
+enum { MINCYLGRPS = 4 };
+
+/* CGSIZE, as the systems' fs.h have it.  OpenBSD's UFS2 keeps the one-cylinder
+ * tables as UFS1 does. */
+static uint64_t cgsize_of(const ffs_shape *s, int rule, uint32_t ipg, uint32_t fpg) {
+    int old = !s->ufs2 || rule == FFS_BY_OPENBSD;
+    uint32_t hdr = rule == FFS_BY_NETBSD ? old ? CGHDR_NB : CGHDR2_NB : old ? CGHDR : CGHDR2;
+    uint32_t clusters = s->contig ? 4 * s->contig + units(fpg / s->frag, 8) : 0;
+    return (uint64_t)hdr + units(ipg, 8) + units(fpg, 8) + clusters;
+}
+
+static uint32_t cg_ipg(const ffs_shape *s, uint32_t fpg, uint32_t fpi) {
+    return frag_up(units(fpg, fpi), s->bsize / s->dinode);
+}
+
+/* FreeBSD's and OpenBSD's: the smallest group that holds its inodes, then as
+ * many blocks as its header block can map while there are four groups. */
+static int growing_layout(const ffs_shape *s, uint32_t total, int rule, ffs_groups *g) {
+    uint32_t inopb = s->bsize / s->dinode, inopf = inopb / s->frag;
+    uint32_t fpi = rule == FFS_BY_FREEBSD ? 2 : 4;
+    /* FreeBSD's header stays 8 bytes short of a block (CGSIZEFUDGE) */
+    uint32_t room = rule == FFS_BY_OPENBSD ? s->bsize : s->bsize - 8;
+    uint32_t minfpg, fpg, ipg;
+    for (;; fpi--) {
+        minfpg = fpi * inopb;
+        /* on a tiny volume the newfs leave fpg as short as the volume; a
+         * group is kept in whole blocks here, its map being built by them */
+        if (minfpg > total)
+            minfpg = frag_up(total, s->frag);
+        fpg = frag_up(s->iblkno + 1, s->frag);
+        if (fpg < minfpg)
+            fpg = minfpg;
+        ipg = cg_ipg(s, fpg, fpi);
+        fpg = frag_up(s->iblkno + ipg / inopf, s->frag);
+        if (fpg < minfpg)
+            fpg = minfpg;
+        ipg = cg_ipg(s, fpg, fpi);
+        if (cgsize_of(s, rule, ipg, fpg) < room)
+            break;
+        if (fpi == 1)
+            return -1;
+    }
+    if (rule == FFS_BY_OPENBSD) {
+        for (;;) {
+            fpg += s->frag;
+            ipg = cg_ipg(s, fpg, fpi);
+            if (total / fpg < MINCYLGRPS || cgsize_of(s, rule, ipg, fpg) > room ||
+                (!s->ufs2 && ipg > 0x7fff))
+                break;
+        }
+        fpg -= s->frag;
+        ipg = cg_ipg(s, fpg, fpi);
+    } else {
+        for (; fpg < 0x7fffffffu; fpg += s->frag) {
+            ipg = cg_ipg(s, fpg, fpi);
+            if (s->ufs2 || ipg <= 0x7fff) {
+                if (total / fpg < MINCYLGRPS)
+                    break;
+                if (cgsize_of(s, rule, ipg, fpg) < room)
+                    continue;
+                if (cgsize_of(s, rule, ipg, fpg) == room)
+                    break;
+            }
+            fpg -= s->frag;
+            ipg = cg_ipg(s, fpg, fpi);
+            break;
+        }
+    }
+    /* shorter groups until the last one is long enough to be used */
+    while (total % fpg && total % fpg < frag_up(s->iblkno + ipg / inopf, s->frag)) {
+        if (fpg <= s->frag)
+            return -1;
+        fpg -= s->frag;
+        ipg = cg_ipg(s, fpg, fpi);
+    }
+    g->fpg = fpg;
+    g->ipg = ipg;
+    g->ncg = units(total, fpg);
+    g->size = total;
+    return 0;
+}
+
+/* NetBSD's: the inodes of the whole volume first, at one for every four
+ * fragments, then the fewest groups whose headers fit. */
+static int netbsd_layout(const ffs_shape *s, uint32_t total, ffs_groups *g) {
+    uint32_t inopb = s->bsize / s->dinode, inopf = inopb / s->frag;
+    if (total < s->iblkno + 3 * s->frag)
+        return -1;
+    uint32_t blocks = (total - s->iblkno) / (s->frag + 4 * inopb);
+    uint32_t most = (total - s->iblkno) / s->frag - 2;
+    if (!blocks)
+        blocks = 1;
+    if (blocks > most)
+        blocks = most;
+    if (blocks > 0x7ffffff8u / inopb)
+        blocks = 0x7ffffff8u / inopb;
+    uint64_t zero = cgsize_of(s, FFS_BY_NETBSD, 0, 0);
+    uint64_t all = cgsize_of(s, FFS_BY_NETBSD, blocks * inopb, total);
+    uint32_t ncg = units(all - zero, (uint32_t)(s->bsize - zero));
+    if (ncg < MINCYLGRPS) {
+        uint32_t u = total / 2 / (s->iblkno + blocks * s->frag);
+        if (u > ncg)
+            ncg = u;
+        if (ncg > MINCYLGRPS)
+            ncg = MINCYLGRPS;
+        if (ncg > blocks)
+            ncg = blocks;
+    }
+    if (!ncg)
+        ncg = 1;
+    uint32_t fpg = frag_up(frag_up(units(total, ncg), s->frag), 8);
+    uint32_t ipg = ((blocks - 1) / ncg + 1) * inopb;
+    uint64_t size = cgsize_of(s, FFS_BY_NETBSD, ipg, fpg);
+    if (size > s->bsize) {
+        uint64_t less = (size - s->bsize) * 8;
+        if (less >= fpg)
+            return -1;
+        fpg -= (uint32_t)less;
+        ncg = units(total, fpg);
+        ipg = ((blocks - 1) / ncg + 1) * inopb;
+    }
+    /* a last group too short for its own metadata is left off */
+    uint32_t last = total - fpg * (ncg - 1);
+    if (ncg > 1 && last < s->iblkno + ipg / inopf) {
+        ncg--;
+        total -= last;
+    }
+    g->fpg = fpg;
+    g->ipg = ipg;
+    g->ncg = ncg;
+    g->size = total;
+    return 0;
+}
+
+/* The shape may come from a damaged superblock: nothing here may divide by
+ * zero or run without end. */
+int ffs_group_layout(const ffs_shape *s, uint32_t total, int rule, ffs_groups *out) {
+    if (s->bsize < 4096 || s->bsize > 65536 || (s->bsize & (s->bsize - 1)) ||
+        (s->frag != 1 && s->frag != 2 && s->frag != 4 && s->frag != 8) ||
+        s->fsize != s->bsize / s->frag || (s->dinode != 128 && s->dinode != 256) ||
+        s->contig > 16 || !total || total > 0x7fffffffu || !s->iblkno ||
+        s->iblkno >= total)
+        return -1;
+    return rule == FFS_BY_NETBSD ? netbsd_layout(s, total, out)
+                                 : growing_layout(s, total, rule, out);
+}
+
+/* The groups as the system's own newfs makes them (ffs_group_layout), and
+ * what follows from them. */
+static int plan_newfs(geometry *g, uint32_t total) {
+    ffs_shape s = { g->bsize, g->fsize, g->frag, g->iblkno, g->contig, g->dinode, g->ufs2 };
+    ffs_groups r;
+    int rule = g->flavor == FILSYS_FLAVOR_OPENBSD ? FFS_BY_OPENBSD :
+               g->flavor == FILSYS_FLAVOR_NETBSD ? FFS_BY_NETBSD : FFS_BY_FREEBSD;
+    if (ffs_group_layout(&s, total, rule, &r))
+        return -1;
+    g->fpg = r.fpg;
+    g->ipg = r.ipg;
+    g->ncg = r.ncg;
+    g->size = r.size;
+    g->dblkno = g->iblkno + g->ipg / (g->bsize / g->dinode / g->frag);
+    g->cssize = frag_up(g->ncg * 16, g->fsize);
+    uint32_t old = !g->ufs2 || g->flavor == FILSYS_FLAVOR_OPENBSD;
+    uint32_t hdr = g->flavor == FILSYS_FLAVOR_NETBSD ? old ? CGHDR_NB : CGHDR2_NB
+                   : old ? CGHDR : CGHDR2;
+    uint32_t clusters = g->contig ? 4 * g->contig + units(g->fpg / g->frag, 8) : 0;
+    g->cgsize = frag_up(hdr + units(g->ipg, 8) + units(g->fpg, 8) + clusters, g->fsize);
+    if (g->cgsize > g->bsize ||
+        (uint64_t)r.size < (uint64_t)g->dblkno + g->cssize / g->fsize + 2 * g->frag ||
+        g->dblkno + g->cssize / g->fsize + g->frag > g->fpg)
+        return -1;
+    return 0;
+}
+
 /* The groups of a volume of `total` fragments, or -1 if it is too small. */
 static int plan(geometry *g, uint64_t total) {
     g->sblkno = frag_up(units(g->boot + SBAREA, g->fsize), g->frag);
@@ -95,6 +286,9 @@ static int plan(geometry *g, uint64_t total) {
     g->iblkno = g->cblkno + g->frag;
     if (total > 0x7fffffffu)
         return -1;
+    if (g->flavor == FILSYS_FLAVOR_OPENBSD || g->flavor == FILSYS_FLAVOR_NETBSD ||
+        g->flavor == FILSYS_FLAVOR_FREEBSD)
+        return plan_newfs(g, (uint32_t)total);
 
     /* as many fragments as a header of one block can map, but four groups
      * (their superblock copies) where the volume is big enough for them */
@@ -150,7 +344,7 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         { 8, g->sblkno }, { 12, g->cblkno }, { 16, g->iblkno }, { 20, g->dblkno },
         { 28, 0xffffffffu },                    /* cgmask: no rotation */
         { 32, now }, { 36, g->size }, { 40, dsize }, { 44, g->ncg },
-        { 48, g->bsize }, { 52, g->fsize }, { 56, g->frag }, { 60, MINFREE },
+        { 48, g->bsize }, { 52, g->fsize }, { 56, g->frag }, { 60, minfree_of(g->flavor) },
         { 68, 60 },                             /* rps */
         { 72, ~(g->bsize - 1) }, { 76, ~(g->fsize - 1) },
         { 80, shift_of(g->bsize) }, { 84, shift_of(g->fsize) },
@@ -173,7 +367,7 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
     const struct { uint16_t at; uint32_t v; } word2[] = {
         { 8, g->sblkno }, { 12, g->cblkno }, { 16, g->iblkno }, { 20, g->dblkno },
         { 44, g->ncg }, { 48, g->bsize }, { 52, g->fsize }, { 56, g->frag },
-        { 60, MINFREE },
+        { 60, minfree_of(g->flavor) },
         { 72, ~(g->bsize - 1) }, { 76, ~(g->fsize - 1) },
         { 80, shift_of(g->bsize) }, { 84, shift_of(g->fsize) },
         { 92, nindir }, { 96, shift_of(g->frag) },
@@ -223,6 +417,8 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
     }
     if (g->ufs2) {
         if (g->flavor == FILSYS_FLAVOR_OPENBSD) {
+            bo->put32(sb + 124, g->fsize / SECTOR);     /* fs_nspf */
+            bo->put32(sb + 136, 1);                     /* fs_interleave */
             bo->put32(sb + 860, 0);
             bo->put32(sb + 180, 1);   /* fs_cpg: its fsck refuses 0 */
             bo->put32(sb + 1356, 1);  /* the old rotational tables' format: */
@@ -237,17 +433,27 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         /* as its newfs: where this superblock is, and for UFS2 check hashes
          * of the superblock, the groups and the inodes, with their flag */
         put64(bo, sb + 992, g->boot);
+        /* blocks a file takes from a group before moving on: by 8-byte
+         * addresses, UFS1's too; the device's size; the room kept in each
+         * group for directories and indirect blocks, half the reserve */
+        bo->put32(sb + 92, g->bsize / 8);
+        put64(bo, sb + 872, g->size);
+        put64(bo, sb + 880, (uint64_t)(g->fpg * MINFREE_FBSD / 200 / g->frag * g->frag));
         if (g->ufs2) {
             sb[211] |= 0x80;
             bo->put32(sb + 1308, CK_SUPERBLOCK | CK_CYLGRP | CK_INODE);
-            bo->put32(sb + 1312, FLAGS_METACKHASH);
+            bo->put32(sb + 1312, FLAGS_METACKHASH | FLAGS_DOSOFTDEP);
         }
     }
-    put64(bo, sb + 1000, g->boot);
-    put64(bo, sb + 1072, now);
-    put64(bo, sb + 1080, g->size);
-    put64(bo, sb + 1088, dsize);
-    put64(bo, sb + 1096, g->dblkno);
+    /* the 64-bit copies, which 4.4BSD and FreeBSD 2.2 to 4.11 do not have */
+    if (g->flavor != FILSYS_FLAVOR_44BSD && g->flavor != FILSYS_FLAVOR_FREEBSD22 &&
+        g->flavor != FILSYS_FLAVOR_FREEBSD45) {
+        put64(bo, sb + 1000, g->boot);
+        put64(bo, sb + 1072, now);
+        put64(bo, sb + 1080, g->size);
+        put64(bo, sb + 1088, dsize);
+        put64(bo, sb + 1096, g->dblkno);
+    }
     put64(bo, sb + 1328, maxfile);
     put64(bo, sb + 1336, g->bsize - 1);
     put64(bo, sb + 1344, g->fsize - 1);
@@ -280,7 +486,7 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
         *why = "UFS2 is not 4.4BSD's or FreeBSD 2.2 to 4.11's: -T is openbsd, netbsd or freebsd for it";
         return -EINVAL;
     }
-    geometry g = { .bsize = bsize ? bsize : ufs2 ? 32768 : 16384, .ufs2 = ufs2,
+    geometry g = { .bsize = bsize ? bsize : default_bsize(flavor, sectors), .ufs2 = ufs2,
                    .boot = ufs2 ? BOOT2 : BOOT,
                    .dinode = ufs2 ? DINODE2 : DINODE, .flavor = flavor };
     g.maxcontig = maxcontig_of(flavor, g.bsize ? g.bsize : 1);

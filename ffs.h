@@ -15,6 +15,28 @@ enum {
     FFS_ROOTINO    = 2,
 };
 
+/* What CGSIZE counts beside the maps: FreeBSD's and OpenBSD's header (with the
+ * one-cylinder tables, or without them) and NetBSD's. */
+enum { CGHDR = 178, CGHDR2 = 172, CGHDR_NB = 186, CGHDR2_NB = 180 };
+
+/* ffs_mkfs.c: how each system's newfs divides a volume into cylinder groups. */
+enum {
+    FFS_BY_OPENBSD,             /* 4.2 on */
+    FFS_BY_FREEBSD,             /* 9.1 on: an inode for two fragments */
+    FFS_BY_FREEBSD5,            /* 5.0 to 9.0: for four */
+    FFS_BY_NETBSD,              /* 2.0 on */
+    FFS_NRULES
+};
+typedef struct {
+    uint32_t bsize, fsize, frag, iblkno, contig, dinode;
+    int ufs2;
+} ffs_shape;
+typedef struct {
+    uint32_t fpg, ipg, ncg, size;   /* size: less a last group left off */
+} ffs_groups;
+/* For a volume of `total` fragments; -1 if the shape is absurd or it does not fit. */
+int ffs_group_layout(const ffs_shape *s, uint32_t total, int rule, ffs_groups *out);
+
 /* ffsfs.c: whose volume it is (a filsys_flavor_t), the tells that say so as
  * text, and fsck's notes on them; the number of tells that disagree. */
 int ffs_flavor_of(const filsys_edition_t *fs);
@@ -25,6 +47,7 @@ uint32_t ffs_ckhash_kept(const filsys_edition_t *fs);
 /* FreeBSD's fs_metackhash bits, and the flag that says they are in force */
 enum {
     CK_SUPERBLOCK = 1, CK_CYLGRP = 2, CK_INODE = 4, CK_OTHERS = 0x18,
+    FLAGS_DOSOFTDEP = 0x02,     /* soft updates: FreeBSD 5 and later */
     FLAGS_METACKHASH = 0x200
 };
 /* 1 if the inode `di` is in use and its check hash is wrong: it is put right

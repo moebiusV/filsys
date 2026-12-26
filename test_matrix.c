@@ -72,6 +72,9 @@ static int mkfs_image(int edition, const char *img, int blocks,
     filsys_mkfs_opts_t opts = {0};
     opts.blocks = blocks;
     opts.geom = geom;
+    /* UFS: the block size the matrix counts in, whatever newfs would take */
+    if (edition == FILSYS_UFS1 || edition == FILSYS_UFS2)
+        opts.bsize = edition == FILSYS_UFS1 ? 16384 : 32768;
     uint64_t written = 0;
     const char *err = NULL;
     int rc = filsys_mkfs(edition, &filsys_io_file, fd, 0, &opts, &written, &err);
@@ -6638,6 +6641,7 @@ static void test_ufs_clusters(void) {
         filsys_mkfs_opts_t opts = {0};
         opts.blocks = 40000;
         opts.flavor = v[k].flavor;
+        opts.bsize = 16384;
         uint64_t written = 0;
         const char *err = NULL;
         int made = fd >= 0 && ftruncate(fd, (off_t)40000 * 512) == 0 &&
@@ -6662,6 +6666,28 @@ static void test_ufs_clusters(void) {
         if (fd >= 0)
             close(fd);
         unlink(img);
+    }
+}
+
+/* The groups mkfs gives a volume are its system's newfs's.  The figures are from volumes the systems' own newfs made (64 MB, 8K blocks:
+ * NetBSD 11's 3968 inodes a group where OpenBSD's form has 4096). */
+static void test_ufs_group_layout(void) {
+    static const struct { int ufs2, rule; uint32_t bsize, total, iblkno, contig, fpg, ipg, ncg; } v[] = {
+        { 0, FFS_BY_NETBSD, 8192, 65536, 24, 8, 16384, 3968, 4 },
+        { 1, FFS_BY_NETBSD, 8192, 65536, 88, 8, 16384, 3872, 4 },
+    };
+    for (size_t k = 0; k < sizeof v / sizeof v[0]; k++) {
+        ffs_shape sh = { v[k].bsize, v[k].bsize / 8, 8, v[k].iblkno, v[k].contig,
+                         v[k].ufs2 ? 256u : 128u, v[k].ufs2 };
+        ffs_groups g;
+        char what[96];
+        snprintf(what, sizeof what, "ufs%d: NetBSD's groups for %u fragments",
+                 v[k].ufs2 + 1, (unsigned)v[k].total);
+        ok(what, ffs_group_layout(&sh, v[k].total, v[k].rule, &g) == 0 &&
+                 g.fpg == v[k].fpg && g.ipg == v[k].ipg && g.ncg == v[k].ncg);
+        sh.fsize = 0;
+        ok("a shape that is absurd is refused",
+           ffs_group_layout(&sh, v[k].total, v[k].rule, &g) != 0);
     }
 }
 
@@ -7237,6 +7263,7 @@ int main(void) {
     test_ufs_last_ncyl();
     test_ufs_tells();
     test_ufs_clusters();
+    test_ufs_group_layout();
     test_ufs_generations();
     test_ufs_43bsd();
     test_ufs_dirdepth();

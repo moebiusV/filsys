@@ -1,5 +1,16 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* ffs_mkfs.c: take each system's newfs's block size, minfree and
+	maxbpg; FreeBSD's and NetBSD's cylinder groups and inodes, and
+	OpenBSD's exact loop (ffs_group_layout).  FreeBSD: fs_providersize,
+	fs_metaspace, soft updates on UFS2.  OpenBSD UFS2: fs_nspf,
+	fs_interleave.  4.4BSD and FreeBSD 2.2 to 4.11: no 64-bit copies.
+	* ffs.h: ffs_group_layout; FLAGS_DOSOFTDEP.
+	* test_matrix.c: test_ufs_group_layout; name the UFS block sizes.
+	* mkfs.filsys.1, NEWS.
+
+2026-12-25  David Walther  <david@clearbrookdistillery.com>
+
 	* ffs_mkfs.c (maxcontig_of): make block clusters as each system's
 	newfs does; OpenBSD's makes none.  Leave fs_avgfilesize and
 	fs_avgfpdir zero for 44bsd, which has no such fields.

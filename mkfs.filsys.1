@@ -58,11 +58,43 @@ Its
 .I blocks
 are 512-byte sectors, whatever the filesystem's block size.
 .B \-B
-gives that block size, a power of two from 4096 to 65536 (default 16384); the
+gives that block size, a power of two from 4096 to 65536; the
 fragment is an eighth of it.
+Without it the block size is the one the
+.B \-T
+system\(aqs
+.BR newfs (8)
+takes: 8192 for
+.B 44bsd
+and
+.BR freebsd22 ,
+16384 for
+.B freebsd45
+and
+.BR openbsd ,
+32768 for
+.BR freebsd ,
+and for
+.B netbsd
+4096 under 20 MB, 8192 under 1000 MB, 16384 under 128 GB and 32768 above.
 .B \-a
-gives the byte order (little-endian unless it says otherwise), and there is one
-inode for every four fragments.
+gives the byte order (little-endian unless it says otherwise).
+The reserve (8% for the FreeBSD flavours, 5% for the others), the blocks a
+file takes from one group and the cluster length are that
+.BR newfs \(aqs
+too.
+For
+.BR freebsd ,
+.B netbsd
+and
+.B openbsd
+so are the cylinder groups and their inodes: one inode for every two
+fragments for
+.BR freebsd ,
+four for the other two.
+The older forms keep one cylinder to a group and one inode for every four
+fragments, not the cylinder geometry of their
+.BR newfs .
 .B \-b
 .BR \-l ,
 .B \-c
@@ -358,7 +390,8 @@ and PDP-11 middle-endian
 is made the same way, as
 .BR "newfs \-O2" (8)
 makes it: UFS2, with 64-bit block addresses, its superblock at 65536 bytes and
-256-byte inodes; the block size defaults to 32768.
+256-byte inodes; the block size defaults as for
+.BR ufs1 .
 .TP
 .BI \-B " bsize"
 Logical block size for a System V filesystem: 512, 1024, or 2048 bytes
