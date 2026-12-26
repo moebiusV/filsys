@@ -270,15 +270,25 @@ static void emit(const char *image, int verbose) {
 }
 
 /* Run one edition's probe at `base` (the filesystem start byte). */
+static int probe_one_with(const filsys_format_t *f, int fd, uint64_t base, int bsize,
+                     uint64_t sz, filsys_probe_t *res, filsys_edition_t *st) {
+    memset(st, 0, sizeof *st);
+    st->desc = filsys_getformat(f->edition);
+    if (!st->desc.ops)
+        return 0;
+    st->fd = fd;
+    st->io = &scan_io;
+    return st->desc.ops->probe(st, &scan_io, base, bsize, sz, res);
+}
+
 static int probe_one(const filsys_format_t *f, int fd, uint64_t base, int bsize,
                      uint64_t sz, filsys_probe_t *res) {
-    filsys_edition_t st = {0};
-    st.desc = filsys_getformat(f->edition);
-    if (!st.desc.ops)
-        return 0;
-    st.fd = fd;
-    st.io = &scan_io;
-    return st.desc.ops->probe(&st, &scan_io, base, bsize, sz, res);
+    struct { filsys_edition_t st; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = probe_one_with(f, fd, base, bsize, sz, res, &b->st);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* A "strong" edition identifies itself by a superblock magic word or the V8
@@ -310,17 +320,16 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
 /* A labelled disk: report what each slice the label names holds, and the line
  * that mounts it.  Returns -1 when the image has no label (scan it instead),
  * else the exit status. */
-static int findfs_label(const char *image, const char *label, int only, int filter,
-                        int verbose) {
+static int findfs_label_with(const char *image, const char *label, int only, int filter,
+                        int verbose, filsys_edition_t *ed, filsys_label_t *lab, filsys_detect_t *det) {
     int fd = open(image, O_RDONLY);
     if (fd < 0) { perror(image); return 1; }
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
-    ed.label = label;
+    memset(ed, 0, sizeof *ed);
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
+    ed->label = label;
     const char *kind = NULL, *why = NULL;
-    int mask = filsys_label_slices(&ed, &kind, &why);
+    int mask = filsys_label_slices(ed, &kind, &why);
     if (mask == -ENOENT && only == FILSYS_SLICE_NONE &&
         (!label || !strcmp(label, "none"))) {
         close(fd);
@@ -333,29 +342,27 @@ static int findfs_label(const char *image, const char *label, int only, int filt
         close(fd);
         return 1;
     }
-    filsys_label_t lab;
     const char *lwhy = NULL;
-    int floppy = filsys_label_read(fd, label, &lab, &lwhy) == 0 && lab.floppy;
+    int floppy = filsys_label_read(fd, label, lab, &lwhy) == 0 && lab->floppy;
     printf("%s disk label%s\n", kind, floppy ? " (floppy)" : "");
     int found = 0;
     for (int s = 0; s < FILSYS_NSLICE; s++) {
         if (!(mask & (1 << s)) || (only != FILSYS_SLICE_NONE && s != only))
             continue;
-        filsys_detect_t det;
         why = NULL;
-        if (filsys_detect_slice(&det, fd, 0, 0, s, label, filter, &why) != 0) {
+        if (filsys_detect_slice(det, fd, 0, 0, s, label, filter, &why) != 0) {
             if (verbose)
                 printf("slice %d  REJECTED: %s\n", s, why ? why : "no filesystem");
             continue;
         }
-        const char *name = filsys_getformat(det.edition).name;
+        const char *name = filsys_getformat(det->edition).name;
         printf("found a %s filesystem in slice %d", name, s);
-        if (det.byteorder)
-            printf(" (%s)", det.byteorder);
-        if (det.note && det.note[0])
-            printf(" [%s]", det.note);
-        if (verbose && det.marks[0])
-            printf("\n  probably made by: %s", det.marks);
+        if (det->byteorder)
+            printf(" (%s)", det->byteorder);
+        if (det->note && det->note[0])
+            printf(" [%s]", det->note);
+        if (verbose && det->marks[0])
+            printf("\n  probably made by: %s", det->marks);
         printf("\n  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
                label ? ",label=" : "", label ? label : "", image);
         found++;
@@ -364,13 +371,23 @@ static int findfs_label(const char *image, const char *label, int only, int filt
     return found ? 0 : 1;
 }
 
+static int findfs_label(const char *image, const char *label, int only, int filter,
+                        int verbose) {
+    struct { filsys_edition_t ed; filsys_label_t lab; filsys_detect_t det; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = findfs_label_with(image, label, only, filter, verbose, &b->ed, &b->lab, &b->det);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 static int usage(void) {
     fprintf(stderr, "usage: findfs.filsys [-v <edition>] [-s N] [-i] [-V] [-S slice] [-L label] <image>\n"
                     "  editions: %s\n", filsys_editions_usage());
     return 2;
 }
 
-int main(int argc, char **argv) {
+static int run(int argc, char **argv, filsys_edition_t *st) {
     int stride = 1, backtrace = 0, edition_filter = -1, verbose = 0;
     const char *image = NULL;
     int only = FILSYS_SLICE_NONE;
@@ -540,13 +557,13 @@ int main(int argc, char **argv) {
      * the byte-aligned block scan above.  p7_probe tries all three codecs at both
      * surfaces itself. */
     {
-        filsys_edition_t st = {0};
-        st.desc = filsys_getformat(FILSYS_PDP7);
-        st.fd = fd;
-        st.io = &scan_io;
+        memset(st, 0, sizeof *st);
+        st->desc = filsys_getformat(FILSYS_PDP7);
+        st->fd = fd;
+        st->io = &scan_io;
         filsys_probe_t res;
         memset(&res, 0, sizeof res);
-        if (st.desc.ops->probe(&st, &scan_io, 0, 0, sz, &res) == 1 &&
+        if (st->desc.ops->probe(st, &scan_io, 0, 0, sz, &res) == 1 &&
             matches(edition_filter, res.class)) {
             printf("fs @ byte %llu  PDP-7 (%s)  chain ok (%u segs), root inode ok\n",
                    (unsigned long long)res.base, res.packing ? res.packing : "rb09", res.segs);
@@ -558,4 +575,15 @@ int main(int argc, char **argv) {
 
     close(fd);
     return found ? 0 : 1;
+}
+
+int main(int argc, char **argv) {
+    struct { filsys_edition_t st; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        perror(argv[0]);
+        return 1;
+    }
+    int rc = run(argc, argv, &b->st);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }

@@ -217,8 +217,7 @@ static int host_flavor(int edition) {
 #endif
 }
 
-int main(int argc, char **argv)
-{
+static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edition_t *ed, filsys_label_t *lab, filsys_mkfs_opts_t *sopts, filsys_mkfs_opts_t *opts) {
     /* newfs_unixfs, when built into OpenBSD. */
     const char *slash = strrchr(argv[0], '/');
     prog = slash ? slash + 1 : argv[0];
@@ -350,49 +349,46 @@ int main(int argc, char **argv)
         fd = open(path, O_RDWR);
         if (fd < 0)
             die("%s: %s\n", path, strerror(errno));
-        filsys_edition_t ed;
-        memset(&ed, 0, sizeof ed);
-        ed.fd = fd;
-        ed.io = &filsys_io_file;
-        ed.label = label;
+        memset(ed, 0, sizeof *ed);
+        ed->fd = fd;
+        ed->io = &filsys_io_file;
+        ed->label = label;
         const char *why = NULL;
-        if (filsys_label_bind(&ed, slice, &why))
+        if (filsys_label_bind(ed, slice, &why))
             die("%s: slice %d: %s\n", path, slice, why ? why : "cannot open");
         if (blocks == 0)
-            blocks = (uint32_t)(ed.imgsize / bsize);
+            blocks = (uint32_t)(ed->imgsize / bsize);
         /* On a UNIX PC disk the 3B1's mkfs -a takes the free list's spacing
          * from the label (its mkfsdflt): a gap of 1, 2 on a floppy, and the
          * cylinder's data sectors, (sectors per track, even) times heads. */
-        filsys_label_t lab;
         const char *lwhy = NULL;
-        if (filsys_label_read(fd, label, &lab, &lwhy) == 0 && !strcmp(lab.kind, "unixpc")) {
+        if (filsys_label_read(fd, label, lab, &lwhy) == 0 && !strcmp(lab->kind, "unixpc")) {
             if (m == 0)
-                m = lab.floppy ? 2 : 1;
+                m = lab->floppy ? 2 : 1;
             if (n == 0)
-                n = (uint16_t)((lab.sects & ~1u) * lab.heads);
+                n = (uint16_t)((lab->sects & ~1u) * lab->heads);
         }
-        filsys_mkfs_opts_t sopts = {0};
-        sopts.blocks = blocks;
-        sopts.bsize = user_bsize;
-        sopts.packing = packing;
-        sopts.arch = arch;
-        sopts.flavor = flavor;
-        sopts.geom = (geom_spec ? &geom : NULL);
-        sopts.m = m;
-        sopts.n = n;
-        sopts.via = &ed;
-        sopts.bad = bad.block;
-        sopts.nbad = (uint32_t)bad.n;
-        sopts.scan = scan;
-        uint8_t sboot[V7_MAXBSIZE];
+        memset(sopts, 0, sizeof *sopts);
+        sopts->blocks = blocks;
+        sopts->bsize = user_bsize;
+        sopts->packing = packing;
+        sopts->arch = arch;
+        sopts->flavor = flavor;
+        sopts->geom = (geom_spec ? &geom : NULL);
+        sopts->m = m;
+        sopts->n = n;
+        sopts->via = ed;
+        sopts->bad = bad.block;
+        sopts->nbad = (uint32_t)bad.n;
+        sopts->scan = scan;
         if (bootfile) {
             read_boot(bootfile, sboot);
-            sopts.boot = sboot;
+            sopts->boot = sboot;
         }
         uint64_t swritten = 0;
         const char *err = NULL;
-        int rc = filsys_mkfs(edition, &filsys_io_file, fd, 0, &sopts, &swritten, &err);
-        filsys_io_release(&ed);
+        int rc = filsys_mkfs(edition, &filsys_io_file, fd, 0, sopts, &swritten, &err);
+        filsys_io_release(ed);
         close(fd);
         if (rc) {
             fprintf(stderr, "%s: %s: %s", prog, path, err ? err : "failed");
@@ -423,27 +419,26 @@ int main(int argc, char **argv)
             die("%s: ftruncate: %s\n", path, strerror(errno));
     }
 
-    uint8_t boot[V7_MAXBSIZE];
     if (bootfile)
         read_boot(bootfile, boot);
 
-    filsys_mkfs_opts_t opts = {0};
-    opts.blocks = blocks;
-    opts.bsize = user_bsize;
-    opts.packing = packing;
-    opts.arch = arch;
-    opts.flavor = flavor;
-    opts.geom = (geom_spec ? &geom : NULL);
-    opts.m = m;
-    opts.n = n;
-    opts.boot = (bootfile ? boot : NULL);
-    opts.bad = bad.block;
-    opts.nbad = (uint32_t)bad.n;
-    opts.scan = scan;
+    memset(opts, 0, sizeof *opts);
+    opts->blocks = blocks;
+    opts->bsize = user_bsize;
+    opts->packing = packing;
+    opts->arch = arch;
+    opts->flavor = flavor;
+    opts->geom = (geom_spec ? &geom : NULL);
+    opts->m = m;
+    opts->n = n;
+    opts->boot = (bootfile ? boot : NULL);
+    opts->bad = bad.block;
+    opts->nbad = (uint32_t)bad.n;
+    opts->scan = scan;
 
     uint64_t written = 0;
     const char *err = NULL;
-    if (filsys_mkfs(edition, &filsys_io_file, fd, base, &opts, &written, &err)) {
+    if (filsys_mkfs(edition, &filsys_io_file, fd, base, opts, &written, &err)) {
         fprintf(stderr, "%s: %s: %s", prog, path, err ? err : "failed");
         close(fd);
         return 1;
@@ -459,4 +454,15 @@ int main(int argc, char **argv)
     badblocks_list_free(&bad);
     printf("%s: filesystem written\n", path);
     return 0;
+}
+
+int main(int argc, char **argv) {
+    struct { uint8_t sboot[V7_MAXBSIZE]; uint8_t boot[V7_MAXBSIZE]; filsys_edition_t ed; filsys_label_t lab; filsys_mkfs_opts_t sopts; filsys_mkfs_opts_t opts; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        perror(argv[0]);
+        return 1;
+    }
+    int rc = run(argc, argv, b->sboot, b->boot, &b->ed, &b->lab, &b->sopts, &b->opts);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }

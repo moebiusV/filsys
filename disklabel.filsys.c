@@ -166,74 +166,82 @@ static int parse_slice(const char *arg, filsys_label_t *t) {
     return 0;
 }
 
-static int print_label(const char *path, const char *label) {
+static int print_label_with(const char *path, const char *label, filsys_label_t *t) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(stderr, "%s: %s: %s\n", prog, path, strerror(errno));
         return 1;
     }
-    filsys_label_t t;
     const char *why = NULL;
-    int rc = filsys_label_read(fd, label, &t, &why);
+    int rc = filsys_label_read(fd, label, t, &why);
     close(fd);
     if (rc) {
         fprintf(stderr, "%s: %s: %s\n", prog, path, why ? why : "no disk label");
         return 1;
     }
-    printf("%s: %s disk label%s", path, t.kind, t.floppy ? " (floppy)" : "");
-    if (t.cyls || t.heads || t.sects)
-        printf(", geometry %u/%u/%u", t.cyls, t.heads, t.sects);
+    printf("%s: %s disk label%s", path, t->kind, t->floppy ? " (floppy)" : "");
+    if (t->cyls || t->heads || t->sects)
+        printf(", geometry %u/%u/%u", t->cyls, t->heads, t->sects);
     printf("\n");
     /* Where it lies, when that is not fixed by its kind. */
-    if (t.base)
+    if (t->base)
         printf("in the MBR partition from sector %llu, %llu sectors\n",
-               (unsigned long long)t.base, (unsigned long long)t.basesize);
-    if (!strcmp(t.kind, "bsd"))
-        printf("at sector %llu byte %llu, %s-endian\n", (unsigned long long)(t.at / 512),
-               (unsigned long long)(t.at % 512), t.big ? "big" : "little");
-    if (!strcmp(t.kind, "3b2"))
-        printf("logical sector 0 is sector %llu\n", (unsigned long long)(t.at / 512));
-    if (t.bootlen)
-        printf("loader: %u blocks from logical block %u\n", t.bootlen / 1024, t.bootat);
-    if (!strcmp(t.kind, "next") && t.bootat)
-        printf("boot code at sector %u\n", t.bootat);
+               (unsigned long long)t->base, (unsigned long long)t->basesize);
+    if (!strcmp(t->kind, "bsd"))
+        printf("at sector %llu byte %llu, %s-endian\n", (unsigned long long)(t->at / 512),
+               (unsigned long long)(t->at % 512), t->big ? "big" : "little");
+    if (!strcmp(t->kind, "3b2"))
+        printf("logical sector 0 is sector %llu\n", (unsigned long long)(t->at / 512));
+    if (t->bootlen)
+        printf("loader: %u blocks from logical block %u\n", t->bootlen / 1024, t->bootat);
+    if (!strcmp(t->kind, "next") && t->bootat)
+        printf("boot code at sector %u\n", t->bootat);
     char act[16] = "none";
-    if (t.active > 0)
-        snprintf(act, sizeof act, "%d", t.active);
-    if (t.active)
-        printf("active: %s%s\n", t.active > 0 ? "MBR entry " : "", act);
+    if (t->active > 0)
+        snprintf(act, sizeof act, "%d", t->active);
+    if (t->active)
+        printf("active: %s%s\n", t->active > 0 ? "MBR entry " : "", act);
     printf("slice       start        size  type\n");
     for (int i = 0; i < FILSYS_NSLICE; i++)
-        if (t.mask & (1 << i))
-            printf("%5d %11llu %11llu  %u\n", i, (unsigned long long)t.start[i],
-                   (unsigned long long)t.size[i], t.type[i]);
-    for (int i = 0; i < t.nremap; i++)
-        printf("bad sector%s %llu%s replaced by %llu%s\n", t.remap[i].len > 1 ? "s" : "",
-               (unsigned long long)t.remap[i].bad,
-               t.remap[i].len > 1 ? "..." : "", (unsigned long long)t.remap[i].alt,
-               t.remap[i].len > 1 ? "..." : "");
+        if (t->mask & (1 << i))
+            printf("%5d %11llu %11llu  %u\n", i, (unsigned long long)t->start[i],
+                   (unsigned long long)t->size[i], t->type[i]);
+    for (int i = 0; i < t->nremap; i++)
+        printf("bad sector%s %llu%s replaced by %llu%s\n", t->remap[i].len > 1 ? "s" : "",
+               (unsigned long long)t->remap[i].bad,
+               t->remap[i].len > 1 ? "..." : "", (unsigned long long)t->remap[i].alt,
+               t->remap[i].len > 1 ? "..." : "");
     /* The command that writes it again.  The UNIX PC's slice 0 is the
      * whole disk, implied; its slices have no type. */
-    int unixpc = !strcmp(t.kind, "unixpc");
-    if (filsys_label_iv_name(&t)) {
-        printf("  %s -d %s %s\n", prog, filsys_label_iv_name(&t), path);
+    int unixpc = !strcmp(t->kind, "unixpc");
+    if (filsys_label_iv_name(t)) {
+        printf("  %s -d %s %s\n", prog, filsys_label_iv_name(t), path);
         return 0;
     }
-    printf("  %s -t %s", prog, t.kind);
-    if (t.active)
+    printf("  %s -t %s", prog, t->kind);
+    if (t->active)
         printf(" -a %s", act);
-    if (t.cyls && t.heads && t.sects)
-        printf(" -g %u/%u/%u", t.cyls, t.heads, t.sects);
+    if (t->cyls && t->heads && t->sects)
+        printf(" -g %u/%u/%u", t->cyls, t->heads, t->sects);
     for (int i = 0; i < FILSYS_NSLICE; i++) {
-        if (!(t.mask & (1 << i)) || (unixpc && i == 0))
+        if (!(t->mask & (1 << i)) || (unixpc && i == 0))
             continue;
-        printf(" -s %d:%llu:%llu", i, (unsigned long long)t.start[i],
-               (unsigned long long)t.size[i]);
+        printf(" -s %d:%llu:%llu", i, (unsigned long long)t->start[i],
+               (unsigned long long)t->size[i]);
         if (!unixpc)
-            printf(":%u", t.type[i]);
+            printf(":%u", t->type[i]);
     }
     printf(" %s\n", path);
     return 0;
+}
+
+static int print_label(const char *path, const char *label) {
+    struct { filsys_label_t t; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = print_label_with(path, label, &b->t);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* -a alone: the active flags of the MBR on path, nothing else. */
@@ -267,8 +275,8 @@ static const char *edition_name(int edition) {
 
 /* -k: the slices of the label on path (or of *spec, nslices > 0) into the
  * OpenBSD disklabel the kernel keeps for it. */
-static int set_incore(const char *path, const char *label, const filsys_label_t *spec,
-                      int nslices) {
+static int set_incore_with(const char *path, const char *label, const filsys_label_t *spec,
+                      int nslices, filsys_label_t *t) {
     int fd = open(path, O_RDWR);
     if (fd < 0) {
         fprintf(stderr, "%s: %s: %s\n", prog, path, strerror(errno));
@@ -276,7 +284,6 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
     }
     uint64_t size = 0;
     const char *why = NULL;
-    filsys_label_t t;
     if (filsys_dev_size(fd, &size) < 0 || size < 512) {
         fprintf(stderr, "%s: %s: cannot tell its size\n", prog, path);
         close(fd);
@@ -284,33 +291,33 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
     }
     if (nslices) {
         /* An empty size runs the slice to the next one or the disk's end. */
-        t = *spec;
-        t.kind = "-s";
+        *t = *spec;
+        t->kind = "-s";
         for (int s = 0; s < FILSYS_NSLICE; s++) {
-            if ((t.mask & (1 << s)) &&
-                (t.start[s] >= size / 512 || t.size[s] > size / 512 - t.start[s])) {
+            if ((t->mask & (1 << s)) &&
+                (t->start[s] >= size / 512 || t->size[s] > size / 512 - t->start[s])) {
                 fprintf(stderr, "%s: %s: slice %d does not fit on the disk\n", prog,
                         path, s);
                 close(fd);
                 return 1;
             }
-            if (!(t.mask & (1 << s)) || t.size[s])
+            if (!(t->mask & (1 << s)) || t->size[s])
                 continue;
             uint64_t end = size / 512;
             for (int o = 0; o < FILSYS_NSLICE; o++)
-                if ((t.mask & (1 << o)) && t.start[o] > t.start[s] && t.start[o] < end)
-                    end = t.start[o];
-            t.size[s] = end > t.start[s] ? end - t.start[s] : 0;
+                if ((t->mask & (1 << o)) && t->start[o] > t->start[s] && t->start[o] < end)
+                    end = t->start[o];
+            t->size[s] = end > t->start[s] ? end - t->start[s] : 0;
         }
     } else {
-        int rc = filsys_label_read(fd, label, &t, &why);
+        int rc = filsys_label_read(fd, label, t, &why);
         if (rc) {
             fprintf(stderr, "%s: %s: %s%s\n", prog, path, why ? why : "no disk label",
                     rc == -ENOENT ? " (-s gives the slices of a disk without one)" : "");
             close(fd);
             return 1;
         }
-        if (!strcmp(t.kind, "openbsd")) {
+        if (!strcmp(t->kind, "openbsd")) {
             fprintf(stderr, "%s: %s: its label is OpenBSD's own, which the "
                     "kernel reads itself\n", prog, path);
             close(fd);
@@ -320,22 +327,22 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
     int ed[FILSYS_NSLICE];
     for (int s = 0; s < FILSYS_NSLICE; s++) {
         ed[s] = -1;
-        if (!(t.mask & (1 << s)))
+        if (!(t->mask & (1 << s)))
             continue;
         filsys_detect_t d;
         const char *w = NULL;
         int rc = nslices
-            ? filsys_detect(&d, fd, t.start[s] * 512, size, FILSYS_UNIX, &w)
-            : filsys_detect_slice(&d, fd, 0, size, s, t.kind, FILSYS_UNIX, &w);
+            ? filsys_detect(&d, fd, t->start[s] * 512, size, FILSYS_UNIX, &w)
+            : filsys_detect_slice(&d, fd, 0, size, s, t->kind, FILSYS_UNIX, &w);
         if (rc == 0)
             ed[s] = d.edition;
-        if (t.nremap && (t.remap_mask & (1 << s)))
+        if (t->nremap && (t->remap_mask & (1 << s)))
             fprintf(stderr, "%s: warning: slice %d has bad sectors its "
                     "driver replaced, which the OpenBSD partition reads unreplaced; "
                     "mount.filsys -o slice=%d reads them replaced\n", prog, s, s);
     }
     char letter[FILSYS_NSLICE];
-    int rc = filsys_label_incore(fd, &t, ed, letter, &why);
+    int rc = filsys_label_incore(fd, t, ed, letter, &why);
     close(fd);
     if (rc) {
         fprintf(stderr, "%s: %s: %s\n", prog, path, why);
@@ -345,26 +352,35 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
         printf("%s: the slices given, in the kernel's OpenBSD disklabel (in memory only)\n", path);
     else
         printf("%s: the %s label's slices, in the kernel's OpenBSD disklabel (in memory only)\n",
-               path, t.kind);
+               path, t->kind);
     printf("slice  partition       start        size  file system\n");
     for (int s = 0; s < FILSYS_NSLICE; s++) {
-        if (!(t.mask & (1 << s)))
+        if (!(t->mask & (1 << s)))
             continue;
         const char *n = edition_name(ed[s]);
         printf("%5d  %-9c %11llu %11llu  %s\n", s, letter[s],
-               (unsigned long long)t.start[s], (unsigned long long)t.size[s],
+               (unsigned long long)t->start[s], (unsigned long long)t->size[s],
                n ? n : "none found");
     }
     return 0;
 }
 
-int main(int argc, char **argv) {
+static int set_incore(const char *path, const char *label, const filsys_label_t *spec,
+                      int nslices) {
+    struct { filsys_label_t t; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = set_incore_with(path, label, spec, nslices, &b->t);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int run(int argc, char **argv, filsys_label_t *spec) {
     const char *slash = strrchr(argv[0], '/');
     prog = slash ? slash + 1 : argv[0];
 
     const char *kind = NULL, *label = NULL;
-    filsys_label_t spec;
-    memset(&spec, 0, sizeof spec);
+    memset(spec, 0, sizeof *spec);
     const char *slices[FILSYS_NSLICE * 2];
     int nslices = 0;
     int c;
@@ -399,7 +415,7 @@ int main(int argc, char **argv) {
             label = optarg;
             break;
         case 'g':
-            if (parse_geometry(optarg, &spec)) {
+            if (parse_geometry(optarg, spec)) {
                 bad("geometry (want cyls/heads/sectors)", optarg);
                 return 1;
             }
@@ -434,24 +450,24 @@ int main(int argc, char **argv) {
             return 1;
         }
         for (int i = 0; i < nslices; i++)
-            if (parse_slice(slices[i], &spec))
+            if (parse_slice(slices[i], spec))
                 return 1;
-        return set_incore(path, label, &spec, nslices);
+        return set_incore(path, label, spec, nslices);
     }
     if (desc) {
         const char *why = NULL;
-        if ((kind && strcmp(kind, "unixpc")) || nslices || spec.cyls || active) {
+        if ((kind && strcmp(kind, "unixpc")) || nslices || spec->cyls || active) {
             fprintf(stderr, "%s: -d gives the whole label: no -a, -g, -s or other -t\n", prog);
             return 1;
         }
-        if (filsys_label_iv(desc, &spec, &why)) {
+        if (filsys_label_iv(desc, spec, &why)) {
             fprintf(stderr, "%s: %s: %s\n", prog, desc, why);
             return 1;
         }
         kind = "unixpc";
     }
     if (!kind) {
-        if (nslices || spec.cyls || bootfile) {
+        if (nslices || spec->cyls || bootfile) {
             fprintf(stderr, "%s: -s, -g and -b need -t or -d to write a label\n", prog);
             return 1;
         }
@@ -462,9 +478,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     for (int i = 0; i < nslices; i++)
-        if (parse_slice(slices[i], &spec))
+        if (parse_slice(slices[i], spec))
             return 1;
-    spec.active = active;
+    spec->active = active;
     /* The boot code: any file, up to the largest a label holds (a UNIX PC
      * loader area of 65535 blocks). */
     static uint8_t boot[65535u * 1024];
@@ -482,8 +498,8 @@ int main(int argc, char **argv) {
                     err ? "read error" : n ? "too big for any label" : "empty");
             return 1;
         }
-        spec.boot = boot;
-        spec.bootlen = (uint32_t)n;
+        spec->boot = boot;
+        spec->bootlen = (uint32_t)n;
     }
 
     /* A run that fails leaves no file it made, and no image it grew. */
@@ -507,7 +523,7 @@ int main(int argc, char **argv) {
      * its disk.  Another kind leaves the image as long as it is (a simh disk
      * may be shorter than its geometry). */
     struct stat st;
-    uint64_t want = (uint64_t)spec.cyls * spec.heads * spec.sects * 512;
+    uint64_t want = (uint64_t)spec->cyls * spec->heads * spec->sects * 512;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size < want &&
         (st.st_size == 0 || !strcmp(kind, "unixpc"))) {
         if (ftruncate(fd, (off_t)want) < 0) {
@@ -520,7 +536,7 @@ int main(int argc, char **argv) {
         grown_from = st.st_size;
     }
     const char *why = NULL;
-    int rc = filsys_label_write(fd, kind, &spec, &why);
+    int rc = filsys_label_write(fd, kind, spec, &why);
     if (rc && !created && grown_from >= 0 && ftruncate(fd, grown_from) < 0)
         fprintf(stderr, "%s: %s: left grown: %s\n", prog, path, strerror(errno));
     if (close(fd) < 0 && !rc) {
@@ -534,4 +550,15 @@ int main(int argc, char **argv) {
         return 1;
     }
     return print_label(path, kind);   /* what was written, whatever else is found */
+}
+
+int main(int argc, char **argv) {
+    struct { filsys_label_t spec; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        perror(argv[0]);
+        return 1;
+    }
+    int rc = run(argc, argv, &b->spec);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }

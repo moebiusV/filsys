@@ -1,5 +1,11 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_mkfs.c, check.c, mkfs.filsys.c, disklabel.filsys.c,
+	findfs.filsys.c, extract.filsys.c, fuseops_ll.c: block buffers and
+	large structures allocated, as in label.c.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* label.c: sector buffers, label and filesystem structures off the
 	stack: each such function is NAME_with(), its storage allocated by
 	NAME().  The largest frame was 21 kilobytes, and is now 288 bytes.

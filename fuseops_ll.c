@@ -255,12 +255,13 @@ static void ll_setattr(fuse_req_t req, fuse_ino_t node, struct stat *attr,
 static void ll_readlink(fuse_req_t req, fuse_ino_t ino)
 {
     fuse_ctx_t c = ctx_of(req);
-    char buf[PATH_MAX + 1];
-    int rc = fuse_op_readlink_ino(&c, ino_of(&c, ino), buf, sizeof buf);
+    char *buf = malloc(PATH_MAX + 1);
+    int rc = buf ? fuse_op_readlink_ino(&c, ino_of(&c, ino), buf, PATH_MAX + 1) : -ENOMEM;
     if (rc)
         fuse_reply_err(req, -rc);
     else
         fuse_reply_readlink(req, buf);
+    free(buf);
 }
 
 static void ll_access(fuse_req_t req, fuse_ino_t ino, int mask)

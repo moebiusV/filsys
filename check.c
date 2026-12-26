@@ -730,11 +730,13 @@ static uint32_t dir_mode(const filsys_edition_t *fs) {
     return 0777 | fs->desc.ifdir;
 }
 
+static void ncheck_dir(filsys_edition_t *fs, uint32_t dirino, const char *prefix,
+                       uint32_t target, int *found, int depth);
+
 /* Recursively walk the directory tree from `dirino`, printing the pathname(s)
  * of `target` and descending into subdirectories. */
-static void ncheck_dir(filsys_edition_t *fs, uint32_t dirino, const char *prefix,
-                       uint32_t target, int *found, int depth)
-{
+static void ncheck_dir_with(filsys_edition_t *fs, uint32_t dirino, const char *prefix,
+                       uint32_t target, int *found, int depth, char *path) {
     if (depth > 64)
         return;                       /* guard against a directory cycle */
     filsys_inode_t ip;
@@ -753,11 +755,10 @@ static void ncheck_dir(filsys_edition_t *fs, uint32_t dirino, const char *prefix
         if (name[0] == '.' &&
             (namlen == 1 || (namlen == 2 && name[1] == '.')))
             continue;                 /* skip "." and ".." */
-        char path[1024];
         if (prefix[1] == 0)           /* prefix is "/" */
-            snprintf(path, sizeof(path), "/%.*s", (int)namlen, name);
+            snprintf(path, (1024), "/%.*s", (int)namlen, name);
         else
-            snprintf(path, sizeof(path), "%s/%.*s", prefix, (int)namlen, name);
+            snprintf(path, (1024), "%s/%.*s", prefix, (int)namlen, name);
         if (eino == target) {
             printf("%u\t%s\n", target, path);
             *found = 1;
@@ -767,6 +768,15 @@ static void ncheck_dir(filsys_edition_t *fs, uint32_t dirino, const char *prefix
             ncheck_dir(fs, eino, path, target, found, depth + 1);
     }
     filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + it->bufsz);
+}
+
+static void ncheck_dir(filsys_edition_t *fs, uint32_t dirino, const char *prefix,
+                       uint32_t target, int *found, int depth) {
+    struct { char path[1024]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return;
+    ncheck_dir_with(fs, dirino, prefix, target, found, depth, b->path);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
 }
 
 int filsys_ncheck(filsys_edition_t *fs, uint32_t ino)
@@ -1117,9 +1127,8 @@ int filsys_resolve_dups(filsys_edition_t *fs)
  * superblock or i-list cannot be given up, and one that belongs to a file
  * is not taken from it: both are reported, the file by inode, and the run
  * fails, so that the owner can copy the file elsewhere and remove it. */
-int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t nbad,
-                         int scan, int dry, filsys_check_t *rep)
-{
+static int filsys_add_badblocks_with(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t nbad,
+                         int scan, int dry, filsys_check_t *rep, uint8_t *ib, filsys_inode_t *bip, filsys_chkctx_t *cx, filsys_check_t *scratch) {
     const struct filsys_ops *o = fs->desc.ops;
     memset(rep, 0, sizeof *rep);
     uint32_t badino = fs->desc.badino;
@@ -1165,26 +1174,23 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
         filsys_free(FILSYS_AL_SCRATCH, buf, bsize);
     }
 
-    filsys_chkctx_t cx;
-    memset(&cx, 0, sizeof cx);
-    cx.nblk = nblk;
-    cx.bmap = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 7) / 8, 1);
-    cx.owner = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 1) * sizeof(uint32_t), 1);
+    memset(cx, 0, sizeof *cx);
+    cx->nblk = nblk;
+    cx->bmap = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 7) / 8, 1);
+    cx->owner = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 1) * sizeof(uint32_t), 1);
     uint8_t *state = filsys_alloc(FILSYS_AL_SCRATCH, maxino + 1, 1);
     int rc = 0;
     filsys_bno_t *list = NULL;
     size_t list_cap = 0;
-    if (!cx.bmap || !cx.owner || !state) {
+    if (!cx->bmap || !cx->owner || !state) {
         rc = -ENOMEM;
         goto out;
     }
-    filsys_check_t scratch;
-    memset(&scratch, 0, sizeof scratch);
-    own_pass(fs, maxino, state, &cx, &scratch, NULL);
+    memset(scratch, 0, sizeof *scratch);
+    own_pass(fs, maxino, state, cx, scratch, NULL);
 
     /* the bad-block file's present list */
-    filsys_inode_t bip;
-    if (o->inode->read_inode(fs, badino, &bip)) {
+    if (o->inode->read_inode(fs, badino, bip)) {
         rc = -EIO;
         goto out;
     }
@@ -1195,11 +1201,10 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
         rc = -ENOMEM;
         goto out;
     }
-    filsys_bno_t have = 0, ind = bip.addr[nd];
-    uint8_t ib[V7_MAXBSIZE];
-    memset(ib, 0, sizeof ib);
-    for (uint32_t i = 0; i < nd && bip.addr[i]; i++)
-        list[have++] = bip.addr[i];
+    filsys_bno_t have = 0, ind = bip->addr[nd];
+    memset(ib, 0, (V7_MAXBSIZE));
+    for (uint32_t i = 0; i < nd && bip->addr[i]; i++)
+        list[have++] = bip->addr[i];
     if (ind) {
         if (ind < dstart || ind >= dend || o->read_block(fs, ind, ib)) {
             printf("the bad-block file's indirect block %llu is unusable\n", ind);
@@ -1212,8 +1217,8 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
                 list[have++] = b;
         }
     }
-    if (bip.mode == 0)
-        bip.mode = fs->desc.ifreg;
+    if (bip->mode == 0)
+        bip->mode = fs->desc.ifreg;
 
     uint32_t added = 0;
     for (uint32_t i = 0; i < n; i++) {
@@ -1229,8 +1234,8 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
             rep->errors++;
             continue;
         }
-        uint32_t own = cx.owner[b - dstart];
-        int used = (cx.bmap[(b - dstart) >> 3] >> ((b - dstart) & 7)) & 1;
+        uint32_t own = cx->owner[b - dstart];
+        int used = (cx->bmap[(b - dstart) >> 3] >> ((b - dstart) & 7)) & 1;
         if (used && own == badino)
             continue;   /* already listed */
         if (used) {
@@ -1245,8 +1250,8 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
             continue;
         }
         list[have++] = b;
-        cx.bmap[(b - dstart) >> 3] |= (uint8_t)(1u << ((b - dstart) & 7));
-        cx.owner[b - dstart] = badino;
+        cx->bmap[(b - dstart) >> 3] |= (uint8_t)(1u << ((b - dstart) & 7));
+        cx->owner[b - dstart] = badino;
         printf("bad block %llu %s the bad-block file\n", b, dry ? "would go into" : "goes into");
         added++;
     }
@@ -1257,9 +1262,9 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
     /* the indirect block, when the list outgrows the direct slots */
     if (have > nd && !ind) {
         for (filsys_bno_t off = nblk; off-- > 0; )
-            if (!((cx.bmap[off >> 3] >> (off & 7)) & 1)) {
+            if (!((cx->bmap[off >> 3] >> (off & 7)) & 1)) {
                 ind = dstart + off;
-                cx.bmap[off >> 3] |= (uint8_t)(1u << (off & 7));
+                cx->bmap[off >> 3] |= (uint8_t)(1u << (off & 7));
                 break;
             }
         if (!ind) {
@@ -1268,9 +1273,9 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
             goto out;
         }
     }
-    memset(bip.addr, 0, sizeof bip.addr);
+    memset(bip->addr, 0, sizeof bip->addr);
     for (uint32_t i = 0; i < have && i < nd; i++)
-        bip.addr[i] = list[i];
+        bip->addr[i] = list[i];
     if (have > nd) {
         memset(ib, 0, bsize);
         for (uint32_t i = nd; i < have; i++)
@@ -1279,27 +1284,37 @@ int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t
             rc = -EIO;
             goto out;
         }
-        bip.addr[nd] = ind;
+        bip->addr[nd] = ind;
     }
-    bip.size = (uint64_t)have * bsize;
-    if (o->inode->write_inode(fs, badino, &bip)) {
+    bip->size = (uint64_t)have * bsize;
+    if (o->inode->write_inode(fs, badino, bip)) {
         rc = -EIO;
         goto out;
     }
     /* the free list, rebuilt from the used map, no longer holds them */
-    o->makefree(fs, &cx);
+    o->makefree(fs, cx);
     fs->fmod = 1;
 out:
     if (list)
         filsys_free(FILSYS_AL_SCRATCH, list, list_cap * sizeof *list);
     if (state)
         filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
-    if (cx.owner)
-        filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
-    if (cx.bmap)
-        filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
+    if (cx->owner)
+        filsys_free(FILSYS_AL_SCRATCH, cx->owner, (nblk + 1) * sizeof(uint32_t));
+    if (cx->bmap)
+        filsys_free(FILSYS_AL_SCRATCH, cx->bmap, (nblk + 7) / 8);
     filsys_free(FILSYS_AL_SCRATCH, cand, (size_t)cap * sizeof *cand);
     if (rc == 0 && rep->errors)
         rc = -1;
+    return rc;
+}
+
+int filsys_add_badblocks(filsys_edition_t *fs, const filsys_bno_t *bad, uint32_t nbad,
+                         int scan, int dry, filsys_check_t *rep) {
+    struct { uint8_t ib[V7_MAXBSIZE]; filsys_inode_t bip; filsys_chkctx_t cx; filsys_check_t scratch; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = filsys_add_badblocks_with(fs, bad, nbad, scan, dry, rep, b->ib, &b->bip, &b->cx, &b->scratch);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
     return rc;
 }

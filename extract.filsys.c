@@ -149,7 +149,7 @@ static void copy_data(struct extract *x, int fd, uint32_t ino, uint64_t size) {
 static void walk(struct extract *x, uint32_t ino, int fd, int depth);
 
 /* The entry `name` (inode `ino`) of the directory open at fd. */
-static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int depth) {
+static void entry_with(struct extract *x, uint32_t ino, int fd, const char *name, int depth, char *target) {
     filsys_inode_t ip;
     filsys_stat_t st;
     if (filsys_read_inode(x->fs, ino, &ip) || filsys_stat_inode(x->fs, &ip, &st)) {
@@ -218,8 +218,7 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
             fail(x, strerror(errno));
         x->files++;
     } else if (S_ISLNK(st.mode)) {
-        char target[PATH_ROOM];
-        ssize_t n = filsys_readlink_ino(x->fs, ino, target, sizeof target - 1);
+        ssize_t n = filsys_readlink_ino(x->fs, ino, target, (PATH_ROOM) - 1);
         if (n <= 0) {
             fail(x, "cannot read the link");
             return;
@@ -254,6 +253,14 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
         return;
     }
     s->path = strdup(x->path);
+}
+
+static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int depth) {
+    struct { char target[PATH_ROOM]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return;
+    entry_with(x, ino, fd, name, depth, b->target);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
 }
 
 static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
