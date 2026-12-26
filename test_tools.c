@@ -1,0 +1,893 @@
+/* test_tools.c - test_matrix: the programs: findfs, extract, disklabel and mkfs arguments.
+ *
+ * SPDX-License-Identifier: ISC */
+#include "test_matrix.h"
+
+/* What findfs names each edition in its first-line report.  A few editions share
+ * their on-disk superblock with another, so findfs reports the family rather than
+ * the specific edition: System III's is 32V-shaped (no s_magic, 4-byte aligned),
+ * and SVR4 adds only s_state to the SVR2 superblock.  (2.9BSD and 2.11BSD share
+ * a superblock too, but findfs tells them apart by reading the root directory's
+ * entry format -- see bsd211_root_dir.) */
+static const char *findfs_name(int edition) {
+    switch (edition) {
+    case FILSYS_PDP7:     return "PDP-7";
+    case FILSYS_V1:       return "v1";
+    case FILSYS_V6:       return "v6";
+    case FILSYS_V7:       return "v7";
+    case FILSYS_32V:      return "32V";
+    case FILSYS_COHERENT: return "Coherent";
+    case FILSYS_XENIX:    return "Xenix";
+    case FILSYS_BSD41:    return "3BSD";
+    case FILSYS_BSD29:    return "2.9BSD";
+    case FILSYS_BSD211:   return "2.11BSD";
+    case FILSYS_SYSIII:   return "32V";
+    case FILSYS_SVR2:     return "sysvr2";
+    case FILSYS_SVR4:     return "sysvr4";
+    case FILSYS_V8:       return "v8";
+    case FILSYS_V9:       return "v9";
+    case FILSYS_V10:      return "v10";
+    case FILSYS_UFS1:     return "UFS1";
+    case FILSYS_UFS2:     return "UFS2";
+    default:              return NULL;
+    }
+}
+
+/* findfs self-detection: for each edition, mkfs an image and require findfs's
+ * *first* line to be that edition's validated hit at offset 0 -- not a rejected
+ * near-miss (a 1K-block fs's own bytes also parse as a 512-byte near-miss at
+ * byte 512, which must not print first). */
+void findfs_self_detect(void) {
+    for (size_t i = 0; ; i++) {
+        struct fmt f;
+        int frc = fmt_at(i, &f);
+        if (!frc)
+            break;
+        if (frc < 0)
+            continue;
+        if (f.noprobe) {
+            skip_for(f.name, "findfs self-detect", "findfs does not probe for it yet");
+            continue;
+        }
+        const char *want = findfs_name(f.edition);
+        char img[64], cmd[512], what[128];
+        snprintf(img, sizeof img, "test_matrix_%s_find.img", f.name);
+        unlink(img);
+        if (mkfs_image(f.edition, img, f.blocks, NULL) != 0) { ok("findfs mkfs", 0); unlink(img); continue; }
+
+        snprintf(cmd, sizeof cmd, "./findfs.filsys %s", img);
+        const char *says = tool_says(cmd);
+        static char line[256];
+        int len = (int)strcspn(says, "\n");
+        snprintf(line, sizeof line, "%.*s", len, says);
+
+        int at_zero = strstr(line, "block 0") || strstr(line, "byte 0");
+        int validated = (strstr(line, "chain ok") || strstr(line, "bitmap free list")) &&
+                        !strstr(line, "REJECTED");
+        int named = want && strstr(line, want);
+        snprintf(what, sizeof what, "%s findfs self-detect", f.name);
+        ok(what, at_zero && validated && named);
+        unlink(img);
+    }
+}
+
+/* The edition filsys_detect names for img at offset 0, or -1. */
+static int detected_edition(const char *img) {
+    int fd = open(img, O_RDONLY);
+    uint64_t size = 0;
+    filsys_detect_t det;
+    const char *why = NULL;
+    int ed = -1;
+    if (fd >= 0 && filsys_dev_size(fd, &size) == 0 &&
+        filsys_detect(&det, fd, 0, size, -1, &why) == 0)
+        ed = det.edition;
+    if (fd >= 0)
+        close(fd);
+    return ed;
+}
+
+/* Set word k of the PDP-7 root inode on a fresh PDP-7 image. */
+static int p7_set_root_word(const char *img, int k, uint32_t v) {
+    filsys_desc_t desc = filsys_getformat(FILSYS_PDP7);
+    uint32_t bb = desc.word->block_bytes;
+    uint8_t blk[P7_MAXBLOCKBYTES];
+    off_t at = (off_t)p7_itod(P7_ROOTINO) * bb;
+    int fd = open(img, O_RDWR);
+    int rc = fd >= 0 && pread(fd, blk, bb, at) == (ssize_t)bb ? 0 : -1;
+    if (rc == 0) {
+        desc.word->put(blk, p7_itoo(P7_ROOTINO) + (uint32_t)k, v);
+        rc = pwrite(fd, blk, bb, at) == (ssize_t)bb ? 0 : -1;
+    }
+    if (fd >= 0)
+        close(fd);
+    return rc;
+}
+
+/* A V7 disk was named PDP-7 after ordinary use: the PDP-7 probe also tries
+ * a second RB09 surface, and its root test was two flag bits, which a
+ * quarter of random data passes.  A filesystem on surface 1 is at its own
+ * offset, not at 0, and a root inode must be a directory's in full. */
+void pdp7_misdetect_tests(void) {
+    filsys_desc_t desc = filsys_getformat(FILSYS_PDP7);
+    uint64_t surf = (uint64_t)P7_NBLOCKS * desc.word->block_bytes;
+    const char *v7 = "test_matrix_p7s1.img", *p7 = "test_matrix_p7root.img";
+    unlink(v7);
+    unlink(p7);
+
+    /* A V7 filesystem, and past its end a PDP-7 surface where the
+     * probe's surface 1 lies. */
+    int built = mkfs_image(FILSYS_V7, v7, 4000, NULL) == 0 &&
+                mkfs_image(FILSYS_PDP7, p7, 0, NULL) == 0;
+    ok("pdp7 misdetect: images made", built);
+    if (built) {
+        uint8_t *buf = malloc((size_t)surf);
+        int in = open(p7, O_RDONLY), out = open(v7, O_RDWR);
+        int copied = buf && in >= 0 && out >= 0 &&
+                     pread(in, buf, (size_t)surf, 0) == (ssize_t)surf &&
+                     pwrite(out, buf, (size_t)surf, (off_t)surf) == (ssize_t)surf;
+        if (in >= 0) close(in);
+        if (out >= 0) close(out);
+        free(buf);
+        ok("pdp7 misdetect: a PDP-7 surface 1 does not name the disk at 0",
+           copied && detected_edition(v7) == FILSYS_V7);
+        char cmd[256], out_s[4096];
+        snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", v7);
+        tool_out(cmd, out_s, sizeof out_s);
+        snprintf(cmd, sizeof cmd, "@ byte %llu  PDP-7", (unsigned long long)surf);
+        ok("pdp7 misdetect: findfs still finds it at its own offset",
+           strstr(out_s, cmd) != NULL);
+    }
+
+    /* The root inode keeps IUSED|IDIR but is not a directory's. */
+    struct { const char *what; int word; uint32_t v; } bad[] = {
+        { "a root with no link", 9, 0 },
+        { "a root of 3 words", 10, 3 },
+        { "a root with no block", 1, 0 },
+        { "a root block in the i-list", 1, 5 },
+        { "a special root", 0, P7_IUSED | P7_IDIR | P7_ISPEC },
+    };
+    ok("pdp7 misdetect: a fresh PDP-7 is detected",
+       built && detected_edition(p7) == FILSYS_PDP7);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        char what[128];
+        snprintf(what, sizeof what, "pdp7 misdetect: %s is not PDP-7", bad[i].what);
+        unlink(p7);
+        ok(what, mkfs_image(FILSYS_PDP7, p7, 0, NULL) == 0 &&
+                 p7_set_root_word(p7, bad[i].word, bad[i].v) == 0 &&
+                 detected_edition(p7) != FILSYS_PDP7);
+    }
+    unlink(v7);
+    unlink(p7);
+}
+
+/* V8-family bitmap free-space forms: drive the in-superblock and
+ * out-of-superblock bitmaps through write/read/truncate/fsck, the same cycle
+ * run() drives for the free-list forms.  This pins the bitmap allocator's
+ * balloc/bfree and the bigmap's tail-metadata exclusion (data_end). */
+void bitmap_roundtrip(void) {
+    static const struct {
+        const char *name;
+        int edition;
+        uint32_t blocksize;
+        int freemap;
+    } forms[] = {
+        { "v8",  FILSYS_V8,  4096, FILSYS_FREEMAP_BITMAP },
+        { "v9",  FILSYS_V9,  8192, FILSYS_FREEMAP_BITMAP },
+        { "v10", FILSYS_V10, 4096, FILSYS_FREEMAP_BITMAP },
+        { "v10", FILSYS_V10, 4096, FILSYS_FREEMAP_BIGMAP },
+    };
+    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++) {
+        char img[64], gspec[64], what[96];
+        const char *fm = forms[i].freemap == FILSYS_FREEMAP_BITMAP ? "bitmap" : "bigmap";
+        snprintf(gspec, sizeof gspec, "blocksize=%u,freemap=%s", forms[i].blocksize, fm);
+        snprintf(img, sizeof img, "test_matrix_%s_%s.img", forms[i].name, fm);
+        unlink(img);
+        filsys_geom_t geom = { forms[i].blocksize, forms[i].freemap, NULL };
+        if (mkfs_image(forms[i].edition, img, 1000, &geom) != 0) {
+            snprintf(what, sizeof what, "%s %s mkfs", forms[i].name, fm);
+            ok(what, 0);
+            unlink(img);
+            continue;
+        }
+        filsys_t *fs;
+        if (filsys_open_arch(&fs, forms[i].edition, img, 0, 0, 0, 0, NULL,
+                             NULL, 0, &geom, 0, NULL)) {
+            snprintf(what, sizeof what, "%s %s open", forms[i].name, fm);
+            ok(what, 0);
+            unlink(img);
+            continue;
+        }
+
+        uint64_t sz = 8192;   /* several blocks, past the direct-block boundary */
+        uint8_t *buf = malloc(sz), *back = malloc(sz);
+        int wr = 0, rd = 0, trunc_ok = 0;
+        if (buf && back) {
+            for (uint64_t j = 0; j < sz; j++)
+                buf[j] = (uint8_t)(j & 0x7f);
+            filsys_create(fs, "/big", 0644, 0, 0, NULL);
+            wr = filsys_write(fs, "/big", buf, (size_t)sz, 0) == (int)sz;
+            memset(back, 0, sz);
+            rd = wr && filsys_read(fs, "/big", back, (size_t)sz, 0) == (int)sz &&
+                 memcmp(buf, back, sz) == 0;
+            trunc_ok = filsys_truncate(fs, "/big", 0) == 0;
+            filsys_unlink(fs, "/big", 0);
+        }
+        free(buf);
+        free(back);
+        snprintf(what, sizeof what, "%s %s write", forms[i].name, fm); ok(what, wr);
+        snprintf(what, sizeof what, "%s %s read", forms[i].name, fm);  ok(what, rd);
+        snprintf(what, sizeof what, "%s %s truncate", forms[i].name, fm); ok(what, trunc_ok);
+        filsys_close(fs);
+
+        char fcmd[512];
+        const char *out = "";
+        snprintf(fcmd, sizeof fcmd, "./fsck.filsys -f -v %s -g %s %s",
+                 forms[i].name, gspec, img);
+        out = tool_says(fcmd);
+        snprintf(what, sizeof what, "%s %s fsck clean", forms[i].name, fm);
+        ok(what, strstr(out, "errors=0") && strstr(out, "missing=0") &&
+                 strstr(out, "dup=0"));
+        unlink(img);
+    }
+}
+
+/* The statfs-vs-fsck invariant: for every mkfs-able edition, the free-block and
+ * free-inode counts statfs reports must equal what fsck -f computes by walking
+ * the free list and i-list.  This catches a format whose on-disk totals are
+ * unreadable or unmaintained (e.g. 32V/System III's pack4 superblock), where
+ * statfs would silently report zero or a stale count. */
+void statfs_fsck_agreement(void) {
+    for (size_t i = 0; ; i++) {
+        struct fmt f;
+        int frc = fmt_at(i, &f);
+        if (!frc)
+            break;
+        if (frc < 0)
+            continue;
+
+        char img[64], what[128];
+        snprintf(img, sizeof img, "test_matrix_%s_statfs.img", f.name);
+        unlink(img);
+        if (mkfs_image(f.edition, img, f.blocks, NULL) != 0) {
+            snprintf(what, sizeof what, "%s statfs mkfs", f.name);
+            ok(what, 0);
+            unlink(img);
+            continue;
+        }
+
+        filsys_t *fs = NULL;
+        int rc = filsys_open(&fs, f.edition, img, 1, 0, getuid(), getgid(), NULL);
+        if (rc) {
+            snprintf(what, sizeof what, "%s statfs open", f.name);
+            ok(what, 0);
+            unlink(img);
+            continue;
+        }
+        filsys_statfs_t st;
+        rc = filsys_statfs(fs, &st);
+        filsys_close(fs);
+        if (rc) {
+            snprintf(what, sizeof what, "%s statfs call", f.name);
+            ok(what, 0);
+            unlink(img);
+            continue;
+        }
+
+        uint64_t fb = 0, fi = 0;
+        if (fsck_free_counts(f.name, img, &fb, &fi) != 0) {
+            snprintf(what, sizeof what, "%s fsck summary parse", f.name);
+            ok(what, 0);
+            unlink(img);
+            continue;
+        }
+        snprintf(what, sizeof what, "%s statfs free blocks == fsck", f.name);
+        ok(what, (uint64_t)st.bfree == fb);
+        /* V1 and PDP-7 reserve inode numbers outside their allocatable range (V1's
+         * inode map starts at inode 41; PDP-7 reserves the low inodes), so fsck's
+         * all-inodes walk counts those reserved slots as free while statfs reports
+         * only the allocatable ones.  The free-block invariant is the universal
+         * one; the free-inode invariant applies to the editions whose inode space
+         * is a single contiguous allocatable range. */
+        if (f.edition != FILSYS_V1 && f.edition != FILSYS_PDP7 &&
+            f.edition != FILSYS_UFS1 && f.edition != FILSYS_UFS2) {   /* which keep inodes 0 and 1 */
+            snprintf(what, sizeof what, "%s statfs free inodes == fsck", f.name);
+            ok(what, (uint64_t)st.ffree == fi);
+        } else {
+            skip_for(f.name, "statfs free inodes == fsck",
+                     "some inode numbers are reserved and cannot be allocated");
+        }
+        unlink(img);
+    }
+}
+
+/* The ownership table + mutation trace (instrument.c) are compiled only with
+ * FILSYS_INSTRUMENT; without it every hook is a no-op and there is nothing to
+ * assert.  With it, a run of the allocator/directory transitions must leave
+ * zero violations: no block handed out twice, none freed while already free.
+ * This is the "allocator test on its own" that the crash/fault prefixes only
+ * reach indirectly through fsck. */
+void instrument_test(void) {
+#ifdef FILSYS_INSTRUMENT
+    for (size_t i = 0; ; i++) {
+        struct fmt f;
+        int frc = fmt_at(i, &f);
+        if (!frc)
+            break;
+        if (frc < 0 || f.nowrite)
+            continue;
+
+        char img[64], what[128];
+        snprintf(img, sizeof img, "test_matrix_%s_instr.img", f.name);
+        unlink(img);
+        /* The table is a global: disable it across mkfs, whose salvage op
+         * (makefree) bulk-bfrees every free block to rebuild the free list --
+         * those are not the mutations under test. */
+        filsys_instr_reset(0);
+        if (mkfs_image(f.edition, img, f.blocks, NULL) != 0) { ok("instr mkfs", 0); unlink(img); continue; }
+        filsys_t *fs;
+        if (filsys_open(&fs, f.edition, img, 0, 0, 0, 0, NULL)) {
+            ok("instr open", 0); unlink(img); continue;
+        }
+
+        filsys_instr_reset(f.nblk);
+
+        /* Exercise allocator + directory transitions end to end. */
+        uint8_t buf[8192];
+        memset(buf, 'x', sizeof buf);
+        filsys_create(fs, "/f", 0644, 0, 0, NULL);
+        filsys_write(fs, "/f", buf, sizeof buf, 0);   /* multi-block: several balloc */
+        filsys_link(fs, "/f", "/g");
+        filsys_mkdir(fs, "/d", 0755, 0, 0);
+        filsys_rename(fs, "/g", "/d/h", 0, 0);
+        filsys_truncate(fs, "/f", 0);                 /* bfree the blocks back */
+        filsys_unlink(fs, "/d/h", 0);
+        filsys_rmdir(fs, "/d");
+        filsys_unlink(fs, "/f", 0);
+
+        int v = filsys_instr_violations();
+        snprintf(what, sizeof what, "%s instrumentation (violations=%d)", f.name, v);
+        ok(what, v == 0);
+
+        filsys_close(fs);
+        unlink(img);
+        /* Leave the table disabled so a later test's mkfs (makefree -> bfree)
+         * does not fire on a stale ownership table. */
+        filsys_instr_reset(0);
+    }
+#else
+    skip("instrumentation", "built without FILSYS_INSTRUMENT");
+#endif
+}
+
+/* Does directory `path` contain an entry named `name`?  The iterator hands back
+ * every entry, "." and ".." included where they are real on-disk names. */
+static int dir_has(filsys_t *fs, const char *path, const char *name) {
+    uint32_t ino;
+    if (filsys_lookup(fs, path, &ino, NULL) != 0)
+        return 0;
+    filsys_iter_t it;
+    if (filsys_dir_seek(fs, ino, 0, &it) != 0)
+        return 0;
+    size_t want = strlen(name);
+    uint32_t eino; const char *n; uint16_t namlen; uint64_t next;
+    int found = 0;
+    while (filsys_dir_next(&it, &eino, &n, &namlen, &next) == 1) {
+        if (namlen == want && memcmp(n, name, want) == 0) {
+            found = 1;
+            break;
+        }
+    }
+    filsys_dir_release(&it);
+    return found;
+}
+
+/* 2.11BSD directory records must not span a 512-byte DIRBLKSIZ boundary: a new
+ * entry that would cross one pads the previous record to the chunk edge and
+ * starts the entry at the next boundary.  Grow a directory past several chunk
+ * boundaries with maximum-length names and require every name to round-trip
+ * plus fsck to stay clean -- a spanning record stops the iterator, so the names
+ * behind it would be lost and the link counts would read as missing. */
+/* 2.11BSD directories hold whole 512-byte chunks: entries go into the slack
+ * of existing records, the directory grows a chunk at a time, and a removed
+ * entry joins the record before it.  The image stays autodetected. */
+void bsd211_dir_chunk_test(void) {
+    const char *img = "test_matrix_bsddir.img";
+    char cmd[256], nm[32];
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v bsd211 %s 2000", img);
+    int status;
+    tool_run(cmd, &status);
+    if (status != 0)
+        ok("bsd211: mkfs for the directory test", 0);
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    int made = 0, aligned = 1;
+    filsys_stat_t st;
+    uint64_t full = 0;
+    if (filsys_open_arch(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
+                         1, &err) == 0) {
+        uint32_t ino;
+        for (int i = 0; i < 80; i++) {
+            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
+            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
+            if (filsys_stat_ino(fs, 2, &st) || st.size % 512)
+                aligned = 0;
+        }
+        full = st.size;
+        for (int i = 0; i < 80; i += 2) {
+            snprintf(nm, sizeof nm, "/file-with-a-long-name-%02d", i);
+            made += filsys_unlink(fs, nm, 0) == 0;
+        }
+        for (int i = 0; i < 20; i++) {
+            snprintf(nm, sizeof nm, "/again-%02d", i);
+            made += filsys_create(fs, nm, 0644, 0, 0, &ino) == 0;
+        }
+        filsys_stat_ino(fs, 2, &st);
+        filsys_close(fs);
+    }
+    ok("bsd211: 80 creates, 40 removes, 20 creates", made == 140);
+    ok("bsd211: the root grows by whole 512-byte chunks", aligned && st.size % 512 == 0);
+    ok("bsd211: new entries fill the freed slack (the root does not grow)",
+       full > 512 && st.size == full);
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n %s 2>&1", img);
+    const char *out = tool_says(cmd);
+    ok("bsd211: autodetected and clean after it all",
+       strstr(out, "errors=0") && !strstr(out, "cannot determine"));
+    unlink(img);
+}
+
+void bsd211_dir_framing(void) {
+    char img[64] = "test_matrix_bsd211_framing.img";
+    unlink(img);
+    if (mkfs_image(FILSYS_BSD211, img, 4000, NULL) != 0) { ok("bsd211 framing mkfs", 0); return; }
+    filsys_t *fs;
+    if (filsys_open(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL)) { ok("bsd211 framing open", 0); unlink(img); return; }
+
+    filsys_mkdir(fs, "/d", 0755, 0, 0);
+
+    /* 16 maximum-length names: each record is dirsiz(63)=72 bytes, so the 8th
+     * and later entries in a fresh 20-byte directory cross a 512-byte boundary. */
+    enum { N = 16 };
+    char name[BSD211_MAXNAMLEN + 1], path[80];
+    memset(name, 'x', BSD211_MAXNAMLEN);
+    name[BSD211_MAXNAMLEN] = 0;
+    for (int k = 0; k < N; k++) {
+        name[BSD211_MAXNAMLEN - 1] = "0123456789abcdef"[k];
+        snprintf(path, sizeof path, "/d/%s", name);
+        filsys_create(fs, path, 0644, 0, 0, NULL);
+    }
+
+    int all = 1;
+    for (int k = 0; k < N && all; k++) {
+        name[BSD211_MAXNAMLEN - 1] = "0123456789abcdef"[k];
+        if (!dir_has(fs, "/d", name))
+            all = 0;
+    }
+    ok("bsd211 dir framing: names survive chunk boundaries", all);
+
+    filsys_close(fs);
+    ok("bsd211 dir framing: fsck clean", fsck_is_clean("bsd211", img));
+    unlink(img);
+}
+
+/* A directory that spans many blocks and is mutated (unlink/rename) between
+ * reads must keep a consistent listing: surviving names present, removed names
+ * gone, and the longest legal name intact.  This is the area most exposed to
+ * the macFUSE non-zero-first-offset readdir behaviour. */
+void readdir_randomized(void) {
+    enum { N = 2000 };
+    for (size_t i = 0; ; i++) {
+        struct fmt f;
+        int frc = fmt_at(i, &f);
+        if (!frc)
+            break;
+        if (frc < 0 || f.nowrite)
+            continue;
+
+        char img[64], what[128], nm[80];
+        snprintf(img, sizeof img, "test_matrix_%s_readdir.img", f.name);
+        unlink(img);
+        if (mkfs_image(f.edition, img, f.blocks, NULL) != 0) { ok("readdir mkfs", 0); unlink(img); continue; }
+        filsys_t *fs;
+        if (filsys_open(&fs, f.edition, img, 0, 0, 0, 0, NULL)) { ok("readdir open", 0); unlink(img); continue; }
+
+        filsys_mkdir(fs, "/d", 0755, 0, 0);
+        for (int k = 0; k < N; k++) {
+            snprintf(nm, sizeof nm, "/d/f%d", k);
+            filsys_create(fs, nm, 0644, 0, 0, NULL);
+        }
+
+        /* mutate: delete every 3rd, rename every 5th survivor */
+        for (int k = 0; k < N; k++) {
+            if (k % 3 == 0) {
+                snprintf(nm, sizeof nm, "/d/f%d", k);
+                filsys_unlink(fs, nm, 0);
+            } else if (k % 5 == 0) {
+                char from[80], to[80];
+                snprintf(from, sizeof from, "/d/f%d", k);
+                snprintf(to, sizeof to, "/d/r%d", k);
+                filsys_rename(fs, from, to, 0, 0);
+            }
+        }
+
+        snprintf(what, sizeof what, "%s readdir unlink/rename listing", f.name);
+        ok(what,
+           dir_has(fs, "/d", "f1") && !dir_has(fs, "/d", "f0") &&
+           dir_has(fs, "/d", "r5") && !dir_has(fs, "/d", "f5") &&
+           dir_has(fs, "/d", "f2") && !dir_has(fs, "/d", "f3"));
+
+        /* the longest legal name round-trips */
+        uint32_t maxnl = filsys_getformat(f.edition).max_namlen;
+        char lname[256], lpath[264];
+        for (uint32_t c = 0; c < maxnl; c++)
+            lname[c] = (char)('a' + (c % 26));
+        lname[maxnl] = 0;
+        snprintf(lpath, sizeof lpath, "/d/%s", lname);
+        snprintf(what, sizeof what, "%s readdir long name", f.name);
+        ok(what, filsys_create(fs, lpath, 0644, 0, 0, NULL) == 0 && dir_has(fs, "/d", lname));
+
+        filsys_close(fs);
+        unlink(img);
+    }
+}
+
+/* The range primitive: a block number past the end of the image must be
+ * rejected at the block-I/O boundary -- with -EINVAL -- rather than read or
+ * written out of bounds.  A synthetic descriptor with imgsize == 4096 stands in
+ * for a 4 KB image, so the check is exercised without real I/O. */
+/* A directory has no holes: a block past its last written one, inside its
+ * size, does not exist, and reading it is an error (filsys_dir_read), never a
+ * block of zeros.  fsck reports it instead of walking the directory to its
+ * claimed size (a forged size made the checker read gigabytes of nothing). */
+void dir_hole_test(void) {
+    const char *img = "test_matrix_dirhole.img";
+    unlink(img);
+    if (mkfs_image(FILSYS_V7, img, 2000, NULL) != 0) { ok("dir hole: mkfs", 0); return; }
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    filsys_inode_t ip;
+    int ready = filsys_open(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL) == 0 &&
+                filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 &&
+                filsys_lookup(fs, "/d", &ino, &ip) == 0;
+    if (fs)
+        filsys_close(fs);
+    if (ready) {
+        /* Grow the directory's size, not its blocks: open the edition as
+         * fsck does, since filsys_t is opaque here. */
+        filsys_edition_t e = {0};
+        e.desc = filsys_getformat(FILSYS_V7);
+        v7_inode_t raw;
+        ready = filsys_fl_alloc(&e, &e.desc) == 0 &&
+                v7fs_open(&e, img, 0, &e.desc, 0) == 0;
+        if (ready) {
+            ready = v7fs_read_inode(&e, ino, &raw) == 0;
+            raw.size = 64u * e.desc.bsize;   /* 63 blocks that do not exist */
+            ready = ready && v7fs_write_inode(&e, ino, &raw) == 0;
+            v7fs_close(&e);
+        }
+        filsys_fl_free(&e);
+    }
+    ok("dir hole: image prepared", ready);
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v v7 %s", img);
+    const char *out = tool_says(cmd);
+    ok("dir hole: fsck reports the unreadable directory",
+       strstr(out, "unreadable past byte") != NULL);
+    unlink(img);
+}
+
+void range_check_test(void) {
+    filsys_edition_t fs = {0};
+    fs.desc = filsys_getformat(FILSYS_V7);
+    uint8_t buf[512];
+
+    fs.imgsize = 4096;
+    ok("range: accept in-range block", filsys_check_range(&fs, 0, 512) == 0);
+    ok("range: reject past-end range", filsys_check_range(&fs, 4000, 200) == -EINVAL);
+    ok("range: reject out-of-range block read",
+       v7fs_read_block(&fs, 0xFFFFFFu, buf) == -EINVAL);
+
+    fs.imgsize = 0;   /* unknown size (mkfs/detect): unchecked */
+    ok("range: unknown size is unchecked", filsys_check_range(&fs, UINT64_MAX, 512) == 0);
+}
+
+/* On-disk numbers that size an array or an allocation are checked: the count
+ * in a free-list chain block, and a 2.11BSD directory's size. */
+void damaged_count_tests(void) {
+    const char *img = "test_matrix_count.img";
+    filsys_edition_t fs = {0};
+    fs.desc = filsys_getformat(FILSYS_V7);
+    fs.fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    fs.io = &filsys_io_file;
+    fs.isize = 10;
+    fs.fsize = 100;
+    filsys_bno_t *cache = calloc(fs.desc.nicfree, sizeof *cache);
+    uint8_t blk[512];
+    memset(blk, 0xff, sizeof blk);
+    if (fs.fd < 0 || !cache || pwrite(fs.fd, blk, sizeof blk, 50 * 512) != 512) {
+        ok("damaged chain block: setup", 0);
+    } else {
+        fs.fl.free = cache;
+        fs.fl.free[0] = 50;
+        fs.fl.nfree = 1;
+        filsys_bno_t bno = 0;
+        ok("damaged chain block: allocation is -EIO and the list is left as it was",
+           v7fs_balloc(&fs, &bno) == -EIO && fs.fl.nfree == 1 && fs.fl.free[0] == 50);
+    }
+    if (fs.fd >= 0)
+        close(fs.fd);
+    free(cache);
+    unlink(img);
+
+    filsys_edition_t bsd = {0};
+    bsd.desc = filsys_getformat(FILSYS_BSD211);
+    bsd.fsize = 100;
+    v7_inode_t ip = {0};
+    ip.size = 0x7fffffff;
+    uint32_t ino;
+    ok("bsd211: a directory larger than its filesystem is -EIO",
+       bsd211_dir_lookup(&bsd, &ip, "x", &ino) == -EIO);
+}
+
+/* disklabel.filsys refuses what it cannot write, and leaves the disk as it
+ * found it: no new file, no longer image. */
+void disklabel_refusal_tests(void) {
+    const char *img = "test_matrix_refuse.img";
+    static const char *const args[] = {
+        "-t nosuch -g 100/4/17",
+        "-t mbr -g 100/4/17 -s 1:999999:10",
+        "-t mbr -g 100/4/17 -s 1:-1",
+        "-t mbr -g 100/4/17 -s 1:63:18446744073709551615c",
+        "-t mbr -g -1/4/17 -s 1:63",
+        "-t mbr -g 4294967295/65536/65536 -s 1:63",
+        "-t mbr -g 100/4/17 -s 1:63:1000:256",
+        "-t mbr -g 100/4/17 -s 1:63:1000:5",
+        "-t bsd211 -g 70000/4/17 -s 0:0:1000",
+        "-t bsd211 -g 100/300/300 -s 0:0:1000",
+    };
+    char cmd[256], out[1024], what[160];
+    struct stat st;
+    for (size_t k = 0; k < sizeof args / sizeof args[0]; k++) {
+        unlink(img);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys %s %s 2>&1; echo rc=$?", args[k], img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "disklabel %s: refused, no file left", args[k]);
+        ok(what, strstr(out, "rc=1") && stat(img, &st) != 0);
+    }
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    int made = fd >= 0 && ftruncate(fd, 4096) == 0;
+    if (fd >= 0)
+        close(fd);
+    snprintf(cmd, sizeof cmd, "./disklabel.filsys -t unixpc -g 100/4/17 -s 1:3 %s 2>&1; echo rc=$?",
+             img);
+    tool_out(cmd, out, sizeof out);
+    ok("disklabel -t unixpc refused: the image keeps its length",
+       made && strstr(out, "rc=1") && stat(img, &st) == 0 && st.st_size == 4096);
+    unlink(img);
+}
+
+/* mkfs.filsys takes a number whole or not at all. */
+void mkfs_number_tests(void) {
+    const char *img = "test_matrix_num.img";
+    static const char *const args[] = {
+        "%s 5000000000", "%s 10k", "-- %s -1", "-m 65536 %s 2000", "-n x %s 2000",
+        "-o 18446744073709551615 %s 2000", "-B 4294967808 %s 2000",
+    };
+    char tail[128], cmd[256], out[1024], what[160];
+    struct stat st;
+    for (size_t k = 0; k < sizeof args / sizeof args[0]; k++) {
+        unlink(img);
+        snprintf(tail, sizeof tail, args[k], img);
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 2>&1; echo rc=$?", tail);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "mkfs %s: refused, no file made", tail);
+        ok(what, strstr(out, "rc=1") && strstr(out, "bad ") && stat(img, &st) != 0);
+    }
+    unlink(img);
+}
+
+/* The four boot flags of an image's MBR, as a bit mask of the set entries. */
+static int active_mask(const char *img) {
+    uint8_t s[512];
+    int fd = open(img, O_RDONLY), mask = -1;
+    if (fd >= 0 && pread(fd, s, 512, 0) == 512) {
+        mask = 0;
+        for (int i = 0; i < 4; i++)
+            if (s[446 + 16 * i] == 0x80)
+                mask |= 1 << i;
+    }
+    if (fd >= 0)
+        close(fd);
+    return mask;
+}
+
+/* tool_out of a command made from a format. */
+__attribute__((format(printf, 3, 4)))
+void run_fmt(char *out, size_t n, const char *fmt, ...) {
+    char cmd[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(cmd, sizeof cmd, fmt, ap);
+    va_end(ap);
+    tool_out(cmd, out, n);
+}
+
+/* How many bytes of two files of one length differ; -1 when they cannot be
+ * compared.  In C: cmp(1) is not everywhere, and wc(1) pads on some. */
+static long bytes_differing(const char *a, const char *b) {
+    FILE *f = fopen(a, "rb"), *g = fopen(b, "rb");
+    long n = -1;
+    if (f && g) {
+        int x, y;
+        n = 0;
+        do {
+            x = getc(f);
+            y = getc(g);
+            n += x != y;
+        } while (x != EOF && y != EOF);
+        if (x != y)
+            n = -1;
+    }
+    if (f)
+        fclose(f);
+    if (g)
+        fclose(g);
+    return n;
+}
+
+/* disklabel.filsys -a: the MBR's active partition. */
+void active_partition_tests(void) {
+    const char *img = "test_matrix_active.img", *copy = "test_matrix_active.cpy";
+    char out[2048];
+    const char *table = "-g 100/4/17 -s 1:63:1000 -s 2:1063:1000";
+    unlink(img);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr -a 2 %s %s 2>&1; echo rc=$?", table, img);
+    ok("-a 2 with -t mbr", strstr(out, "rc=0") && active_mask(img) == 2 &&
+       strstr(out, "active: MBR entry 2") && strstr(out, "-t mbr -a 2 "));
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr %s %s 2>&1; echo rc=$?", table, img);
+    ok("a relabel without -a keeps the active entry",
+       strstr(out, "rc=0") && active_mask(img) == 2);
+    run_fmt(out, sizeof out, "cp %s %s; ./disklabel.filsys -a 1 %s >/dev/null 2>&1; echo rc=$?",
+        img, copy, img);
+    ok("-a 1 alone changes the two flag bytes and nothing else",
+       strstr(out, "rc=0") && bytes_differing(copy, img) == 2 && active_mask(img) == 1);
+    run_fmt(out, sizeof out, "./disklabel.filsys -a none %s 2>&1; echo rc=$?", img);
+    ok("-a none", strstr(out, "rc=0") && active_mask(img) == 0 && strstr(out, "active: none") &&
+       strstr(out, "-t mbr -a none "));
+    run_fmt(out, sizeof out, "./disklabel.filsys -a 3 %s 2>&1; echo rc=$?", img);
+    ok("-a of an empty entry is refused", strstr(out, "rc=1") && active_mask(img) == 0);
+    run_fmt(out, sizeof out, "./disklabel.filsys -a 5 %s 2>&1; echo rc=$?", img);
+    ok("-a 5 is refused", strstr(out, "rc=1") != NULL);
+    unlink(img);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr -a 3 %s %s 2>&1; echo rc=$?", table, img);
+    ok("-t with -a of no slice is refused, no file left",
+       strstr(out, "rc=1") && access(img, F_OK) != 0);
+    run_fmt(out, sizeof out, "./disklabel.filsys -t smi -a 1 -g 100/4/17 %s 2>&1; echo rc=$?", img);
+    ok("-a on a label with no MBR is refused", strstr(out, "no active partition") &&
+       strstr(out, "rc=1") && access(img, F_OK) != 0);
+    static const char *const nested[] = { "vtoc", "solaris", "freebsd", "openbsd", "netbsd",
+                                          "dragonfly" };
+    for (size_t k = 0; k < sizeof nested / sizeof nested[0]; k++) {
+        char what[96];
+        unlink(img);
+        run_fmt(out, sizeof out, "./disklabel.filsys -t %s -g 100/4/17 %s 2>&1; echo rc=$?", nested[k], img);
+        int made = strstr(out, "rc=0") && active_mask(img) == 1;
+        run_fmt(out, sizeof out, "./disklabel.filsys -t %s -a none -g 100/4/17 %s 2>&1; echo rc=$?", nested[k], img);
+        int off = strstr(out, "rc=0") && active_mask(img) == 0 && strstr(out, "-a none ");
+        run_fmt(out, sizeof out, "./disklabel.filsys -a 1 %s 2>&1; echo rc=$?", img);
+        snprintf(what, sizeof what, "%s: active by default, -a none, -a 1", nested[k]);
+        ok(what, made && off && strstr(out, "rc=0") && active_mask(img) == 1 &&
+           strstr(out, "active: MBR entry 1"));
+    }
+    unlink(img);
+    unlink(copy);
+}
+
+/* Overwrite every run of bytes `from` in the image with `to`, of one length. */
+static int patch_bytes(const char *img, const char *from, const char *to, size_t n) {
+    int fd = open(img, O_RDWR), hits = 0;
+    off_t end = fd < 0 ? 0 : lseek(fd, 0, SEEK_END);
+    uint8_t *d = end > 0 ? malloc((size_t)end) : NULL;
+    if (d && pread(fd, d, (size_t)end, 0) == (ssize_t)end)
+        for (off_t i = 0; i + (off_t)n <= end; i++)
+            if (!memcmp(d + i, from, n))
+                hits += pwrite(fd, to, n, i) == (ssize_t)n;
+    free(d);
+    if (fd >= 0)
+        close(fd);
+    return hits;
+}
+
+/* extract.filsys: the tree comes out as it is on the disk, and an image built
+ * to write outside the destination does not. */
+void extract_tests(void) {
+    const char *img = "test_matrix_extract.img", *dir = "test_matrix_extract.out";
+    char out[2048], p[128];
+    struct stat a, b;
+    run_fmt(out, sizeof out, "rm -rf %s test_matrix_outside", dir);
+    filsys_t *fs = NULL;
+    uint8_t data[3000];
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (uint8_t)(i % 251);
+    if (mkfs_image(FILSYS_BSD211, img, 4000, NULL) != 0 ||
+        filsys_open(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL)) {
+        ok("extract: image", 0);
+        return;
+    }
+    filsys_mkdir(fs, "/d", 0755, 0, 0);
+    filsys_create(fs, "/d/f", 0640, 0, 0, NULL);
+    filsys_write(fs, "/d/f", data, sizeof data, 0);
+    filsys_link(fs, "/d/f", "/d/g");
+    filsys_create(fs, "/sparse", 0, 0, 0, NULL);
+    filsys_write(fs, "/sparse", "end", 3, 100000);
+    filsys_symlink(fs, "d/f", "/s");
+    /* what the hostile names are made of */
+    filsys_create(fs, "/qqqqqqqq", 0644, 0, 0, NULL);
+    ok("extract: the trap link", filsys_symlink(fs, "../test_matrix_outside", "/trapAAAA") == 0);
+    filsys_mkdir(fs, "/trapBBBB", 0755, 0, 0);
+    filsys_create(fs, "/trapBBBB/planted", 0644, 0, 0, NULL);
+    filsys_create(fs, "/cleared", 0644, 0, 0, NULL);
+    uint32_t cleared = 0, child;
+    filsys_iter_t it;
+    const char *name;
+    uint16_t len;
+    uint64_t next;
+    if (!filsys_dir_seek(fs, filsys_rootino(fs), 0, &it)) {
+        while (filsys_dir_next(&it, &child, &name, &len, &next) == 1)
+            if (len == 7 && !memcmp(name, "cleared", 7))
+                cleared = child;
+        filsys_dir_release(&it);
+    }
+    filsys_close(fs);
+
+    run_fmt(out, sizeof out, "./extract.filsys %s %s 2>&1; echo rc=$?", img, dir);
+    ok("extract: a clean image", strstr(out, "rc=0") != NULL);
+    uint8_t back[3000];
+    snprintf(p, sizeof p, "%s/d/f", dir);
+    int fd = open(p, O_RDONLY);
+    ok("extract: a file's bytes", fd >= 0 && read(fd, back, sizeof back) == sizeof back &&
+       !memcmp(back, data, sizeof data));
+    if (fd >= 0)
+        close(fd);
+    int have = stat(p, &a) == 0;
+    snprintf(p, sizeof p, "%s/d/g", dir);
+    ok("extract: a hard link is one file, its mode kept",
+       have && stat(p, &b) == 0 && a.st_ino == b.st_ino && (a.st_mode & 0777) == 0640);
+    snprintf(p, sizeof p, "%s/sparse", dir);
+    ok("extract: a sparse file of mode 0 can be read, at its size",
+       stat(p, &a) == 0 && a.st_size == 100003 && (a.st_mode & 0600) == 0600);
+    snprintf(p, sizeof p, "%s/s", dir);
+    char target[64] = "";
+    ok("extract: a symbolic link", readlink(p, target, sizeof target - 1) == 3 &&
+       !strcmp(target, "d/f"));
+    run_fmt(out, sizeof out, "./extract.filsys %s %s 2>&1; echo rc=$?", img, dir);
+    ok("extract: a destination with files in it is refused",
+       strstr(out, "not empty") && strstr(out, "rc=2"));
+
+    /* A name whose inode has been cleared, as on an AT&T 3B2 floppy:
+     * 64-byte inodes from the third 1K block. */
+    static const uint8_t zeros[64];
+    fd = open(img, O_WRONLY);
+    int zapped = fd >= 0 && cleared &&
+                 pwrite(fd, zeros, 64, 2048 + (off_t)(cleared - 1) * 64) == 64;
+    if (fd >= 0)
+        close(fd);
+    run_fmt(out, sizeof out, "rm -rf %s; ./extract.filsys %s %s 2>&1; echo rc=$?", dir, img, dir);
+    snprintf(p, sizeof p, "%s/cleared", dir);
+    ok("extract: a name with a free inode is reported, not made",
+       zapped && strstr(out, "cleared: names a free inode") && strstr(out, "rc=1") &&
+       access(p, F_OK) != 0);
+
+    /* A name that climbs out, and a directory named like a symbolic link that
+     * points out. */
+    int made = patch_bytes(img, "qqqqqqqq", "../../zz", 8) > 0 &&
+               patch_bytes(img, "trapBBBB", "trapAAAA", 8) > 0;
+    run_fmt(out, sizeof out, "rm -rf %s; mkdir test_matrix_outside; "
+            "./extract.filsys %s %s 2>&1; echo rc=$?; ls -A test_matrix_outside", dir, img, dir);
+    ok("extract: a name with '/' and a name used twice are refused, nothing outside",
+       made && strstr(out, "no file can have") && strstr(out, "trapAAAA: File exists") &&
+       strstr(out, "rc=1") &&
+       !strstr(out, "planted") && access("../zz", F_OK) != 0);
+    run_fmt(out, sizeof out, "rm -rf %s test_matrix_outside", dir);
+    unlink(img);
+}

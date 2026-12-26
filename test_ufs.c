@@ -1,0 +1,1086 @@
+/* test_ufs.c - test_matrix: UFS: systems' flavours, check hashes, Solaris, device numbers.
+ *
+ * SPDX-License-Identifier: ISC */
+#include "test_matrix.h"
+
+/* A UFS volume with no whole block free: a short file still grows into the
+ * fragments beside it, or elsewhere, and its neighbours keep their bytes. */
+/* FreeBSD refuses a volume whose CGSIZE is over its block size: the header,
+ * UFS1's tables, the two maps and one word.  A small block and enough sectors
+ * fill a group to the last fragment. */
+void test_ufs_cgsize(void) {
+    static const struct { int edition, at, hdr; } u[] = {
+        { FILSYS_UFS1, 8192, 168 + 6 + 4 }, { FILSYS_UFS2, 65536, 168 + 4 },
+    };
+    for (size_t i = 0; i < sizeof u / sizeof u[0]; i++) {
+        const char *img = "test_matrix_cgsize.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 400000;
+        opts.bsize = 4096;
+        uint64_t written = 0;
+        const char *err = NULL;
+        uint8_t sb[1536];
+        int made = fd >= 0 && ftruncate(fd, 400000L * 512) == 0 &&
+                   filsys_mkfs(u[i].edition, &filsys_io_file, fd, 0, &opts,
+                               &written, &err) == 0 &&
+                   pread(fd, sb, sizeof sb, u[i].at) == (ssize_t)sizeof sb;
+        ok("ufs cgsize mkfs", made);
+        if (made) {
+            const byte_order_ops_t *bo = filsys_getformat(u[i].edition).bo;
+            uint32_t ipg = bo->get32(sb + 184), fpg = bo->get32(sb + 188);
+            ok(u[i].edition == FILSYS_UFS1 ? "ufs1 group header fits a block"
+                                           : "ufs2 group header fits a block",
+               u[i].hdr + (ipg + 7) / 8 + (fpg + 7) / 8 <= bo->get32(sb + 48));
+        }
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+/* The last group's cylinder count follows the flavour: 0 for the plain 4.4BSD
+ * form and OpenBSD, 1 for NetBSD and FreeBSD; and findfs names the flavour
+ * back from the marks mkfs left, for UFS1 and UFS2 alike. */
+/* Whose volume it is decides how it is written: each system keeps its
+ * fs_flags in its own place, and what its journals and check hashes would
+ * make of a write that does not keep them.  A volume made for each system is
+ * opened for writing with the flags of that system set, one at a time. */
+static int ufs_writable_with(int ed, int flavor, int blocks, off_t sbat, int at,
+                             uint32_t value, const char *img) {
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = (uint64_t)blocks;
+    opts.flavor = flavor;
+    uint64_t written = 0;
+    const char *err = NULL;
+    int made = fd >= 0 && ftruncate(fd, (off_t)blocks * 512) == 0 &&
+               filsys_mkfs(ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+    const byte_order_ops_t *bo = filsys_getformat(ed).bo;
+    uint8_t w[4];
+    bo->put32(w, value);
+    made = made && pwrite(fd, w, 4, sbat + at) == 4;
+    if (fd >= 0)
+        close(fd);
+    if (!made)
+        return -1;
+    filsys_t *fs;
+    int rc = filsys_open(&fs, ed, img, 0, 0, 0, 0, NULL);
+    if (rc == 0)
+        filsys_close(fs);
+    return rc == 0;
+}
+
+void test_ufs_flags_by_system(void) {
+    static const struct {
+        int ed, flavor, at;
+        uint32_t value;
+        int writable;
+        const char *what;
+    } t[] = {
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x2, 1, "soft updates" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x100, 1, "NFSv4 ACLs" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x8, 0, "the soft-updates journal" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1312, 0x40, 0, "gjournal" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1308, 0x7, 1, "check hashes of superblock, groups and inodes (kept up)" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 1308, 0x1f, 0, "check hashes of directories and indirect blocks" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 1312, 0x2, 1, "soft updates" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 1312, 0x8, 0, "the soft-updates journal" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x2, 1, "soft updates" },
+        /* one byte at 211; from 4.5 on 1312 counts inodes being freed */
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 211, 0x2, 1, "soft updates" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 211, 0x8, 0, "an unknown flag" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 1312, 0x8, 1, "inodes pending at 1312" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD22, 211, 0x2, 1, "soft updates" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD22, 211, 0x8, 0, "an unknown flag" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x100, 0, "WAPBL, the log" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x200, 0, "in-filesystem quotas" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD, 1312, 0x100, 0, "WAPBL, the log" },
+        /* OpenBSD's flags are at 1308; what is at 1312 is the time of its fsck */
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 1312, 0x5f000000, 1, "fs_fscktime" },
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 1308, 0x10, 0, "a flag it does not have" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_OPENBSD, 1312, 0x5f000000, 1, "fs_fscktime" },
+        /* plain 4.4BSD has no flags there: anything but unclean is some other system's */
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1308, 0x1, 1, "the unclean flag at 1308" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1308, 0x8, 0, "an unknown flag at 1308" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1312, 0x8, 1, "a count at 1312, not yet flags," },
+    };
+    for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+        const char *img = "test_matrix_flags.img";
+        int blocks = t[k].ed == FILSYS_UFS2 ? 70000 : 8000;
+        off_t sbat = t[k].ed == FILSYS_UFS2 ? 65536 : 8192;
+        int r = ufs_writable_with(t[k].ed, t[k].flavor, blocks, sbat, t[k].at,
+                                  t[k].value, img);
+        char what[128];
+        snprintf(what, sizeof what, "%s %s volume with %s is %s",
+                 t[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", ffs_flavor_name(t[k].flavor),
+                 t[k].what, t[k].writable ? "writable" : "refused for writing");
+        ok(what, r == t[k].writable);
+        unlink(img);
+    }
+}
+
+/* OpenBSD's UFS2 flags are where FreeBSD says which check hashes it keeps:
+ * whatever flags are set, the volume is OpenBSD's, and writing or repairing
+ * it leaves the places of FreeBSD's hashes (superblock 1304, group 132, inode
+ * 244) alone. */
+void test_ufs2_openbsd_flags_no_hashes(void) {
+    static const uint32_t flags[] = { 0x01, 0x02, 0x04, 0x05, 0x07, 0x81 };
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS2).bo;
+    for (size_t k = 0; k < sizeof flags / sizeof flags[0]; k++) {
+        const char *img = "test_matrix_obsd.img";
+        const off_t sbat = 65536;
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 70000;
+        opts.flavor = FILSYS_FLAVOR_OPENBSD;
+        uint64_t written = 0;
+        const char *err = NULL;
+        uint8_t w[4], sb[1536], hsb[4] = {0}, hcg[4] = {0}, a[4], b[4];
+        int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS2, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        bo->put32(w, flags[k]);
+        made = made && pwrite(fd, w, 4, sbat + 1308) == 4 &&
+               pread(fd, sb, sizeof sb, sbat) == (ssize_t)sizeof sb;
+        off_t cg = made ? (off_t)bo->get32(sb + 12) * bo->get32(sb + 52) : 0;
+        made = made && pread(fd, hsb, 4, sbat + 1304) == 4 && pread(fd, hcg, 4, cg + 132) == 4;
+
+        char what[160], out[1024] = "";
+        const char *const find[] = { "./findfs.filsys", "-V", img, NULL };
+        if (made)
+            run_argv(find, out, sizeof out);
+        snprintf(what, sizeof what, "ufs2 -T openbsd with flags 0x%x is judged OpenBSD", flags[k]);
+        ok(what, made && strstr(out, "made by: OpenBSD") != NULL && !strstr(out, "fs_metackhash"));
+
+        /* written by the engine where the flags allow it, else by fsck */
+        uint32_t ino = 0;
+        filsys_t *fs = NULL;
+        int wrote = 0;
+        if (made && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0) {
+            wrote = filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 && filsys_walk(fs, 2, "d", &ino) == 0;
+            filsys_close(fs);
+        }
+        if (made && (flags[k] & 0x04)) {
+            const char *const fsck[] = { "./fsck.filsys", "-f", "-y", "-v", "ufs2", img, NULL };
+            ok("ufs2 -T openbsd: fsck.filsys runs to the end", run_argv(fsck, out, sizeof out) >= 0);
+        }
+        int same = made && pread(fd, a, 4, sbat + 1304) == 4 && pread(fd, b, 4, cg + 132) == 4 &&
+                   !memcmp(a, hsb, 4) && !memcmp(b, hcg, 4);
+        if (same && wrote) {
+            uint32_t ipg = bo->get32(sb + 184), fpg = bo->get32(sb + 188), inopb = bo->get32(sb + 120);
+            off_t fsba = (off_t)(ino / ipg) * fpg + bo->get32(sb + 16) +
+                         (off_t)((ino % ipg) / inopb) * bo->get32(sb + 56);
+            off_t at = fsba * bo->get32(sb + 52) + (off_t)(ino % inopb) * 256 + 244;
+            same = pread(fd, a, 4, at) == 4 && !a[0] && !a[1] && !a[2] && !a[3];
+        }
+        snprintf(what, sizeof what, "ufs2 -T openbsd with flags 0x%x: no check hash is written%s",
+                 flags[k], wrote ? "" : " (not opened for writing)");
+        ok(what, same && (wrote || (flags[k] & 0x06)));
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+/* OpenBSD's fsck_ffs works the size of a cylinder group out from the
+ * superblock (CGSIZE, sys/ufs/ffs/fs.h) and refuses any other: its struct cg is
+ * 168 bytes, then a word, the old tables by cylinder (fs_cpg, fs_nrpos) and
+ * the two maps.  At a small fragment size a few bytes left out show. */
+void test_ufs_openbsd_cgsize(void) {
+    static const uint32_t bsizes[] = { 4096, 8192, 32768, 65536 };
+    static const int volumes[] = { 70000, 400000 };
+    for (int ed = 0; ed < 2; ed++) {
+        const int edition = ed ? FILSYS_UFS2 : FILSYS_UFS1;
+        const off_t sbat = ed ? 65536 : 8192;
+        const byte_order_ops_t *bo = filsys_getformat(edition).bo;
+        for (size_t b = 0; b < sizeof bsizes / sizeof bsizes[0]; b++)
+            for (size_t v = 0; v < sizeof volumes / sizeof volumes[0]; v++) {
+                const char *img = "test_matrix_cgsize.img";
+                int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+                filsys_mkfs_opts_t opts = {0};
+                opts.blocks = (uint64_t)volumes[v];
+                opts.bsize = bsizes[b];
+                opts.flavor = FILSYS_FLAVOR_OPENBSD;
+                uint64_t written = 0;
+                const char *err = NULL;
+                uint8_t sb[1536];
+                int made = fd >= 0 && ftruncate(fd, (off_t)volumes[v] * 512) == 0 &&
+                           filsys_mkfs(edition, &filsys_io_file, fd, 0, &opts, &written, &err) == 0 &&
+                           pread(fd, sb, sizeof sb, sbat) == (ssize_t)sizeof sb;
+                uint32_t want = 0, have = 0;
+                if (made) {
+                    uint32_t fsize = bo->get32(sb + 52), cpg = bo->get32(sb + 180);
+                    want = 168 + 4 + cpg * 4 + cpg * bo->get32(sb + 1360) * 2 +
+                           (bo->get32(sb + 184) + 7) / 8 + (bo->get32(sb + 188) + 7) / 8;
+                    want = (want + fsize - 1) / fsize * fsize;
+                    have = bo->get32(sb + 160);
+                }
+                char what[160];
+                snprintf(what, sizeof what,
+                         "%s -T openbsd -B %u, %d sectors: group size %u is fsck_ffs's %u",
+                         ed ? "ufs2" : "ufs1", bsizes[b], volumes[v], have, want);
+                ok(what, made && have == want && have <= bsizes[b]);
+                if (fd >= 0)
+                    close(fd);
+                unlink(img);
+            }
+    }
+}
+
+/* The check hashes of a FreeBSD UFS2 volume: there as mkfs makes it and after
+ * writing; fsck.filsys finds a wrong one in the superblock, a group or an
+ * inode, and -y rewrites it; without FreeBSD's flag they are stale and are not
+ * looked at. */
+static int hashes_said(const char *img, const char *mode, int *wrong) {
+    char out[4096];
+    const char *const argv[] = { "./fsck.filsys", "-f", mode, "-v", "ufs2", img, NULL };
+    int rc = run_argv(argv, out, sizeof out);
+    *wrong = 0;
+    for (const char *q = out; (q = strstr(q, "check hash wrong")) != NULL; q++)
+        (*wrong)++;
+    return rc < 0 ? 0 : strstr(out, "errors=0") != NULL;
+}
+
+void test_ufs2_check_hashes(void) {
+    const char *img = "test_matrix_hash.img";
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS2).bo;
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = 70000;
+    opts.flavor = FILSYS_FLAVOR_FREEBSD;
+    uint64_t written = 0;
+    const char *err = NULL;
+    uint8_t sb[1536], junk[65536];
+    memset(junk, 0xa5, sizeof junk);    /* a disk that held something else */
+    int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0;
+    for (off_t o = 0; made && o + (off_t)sizeof junk <= (off_t)70000 * 512; o += sizeof junk)
+        made = pwrite(fd, junk, sizeof junk, o) == (ssize_t)sizeof junk;
+    made = made && filsys_mkfs(FILSYS_UFS2, &filsys_io_file, fd, 0, &opts, &written, &err) == 0 &&
+               pread(fd, sb, sizeof sb, 65536) == (ssize_t)sizeof sb;
+    ok("ufs2 -T freebsd: hashes of superblock, groups and inodes, with their flag",
+       made && bo->get32(sb + 1308) == 7 && (bo->get32(sb + 1312) & 0x200) &&
+       bo->get32(sb + 992 + (bo == &bo_be ? 4 : 0)) == 65536);
+    int wrong = -1;
+    int clean = made && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: a new volume's hashes are right", clean && wrong == 0);
+
+    int copies = made;
+    for (uint32_t cg = 0; copies && cg < bo->get32(sb + 44); cg++) {
+        uint8_t c[8192];
+        uint32_t n = bo->get32(sb + 104);
+        off_t at = ((off_t)cg * bo->get32(sb + 188) + bo->get32(sb + 8)) * bo->get32(sb + 52);
+        copies = n <= sizeof c && pread(fd, c, n, at) == (ssize_t)n;
+        if (!copies)
+            break;
+        uint32_t was = bo->get32(c + 1304);
+        bo->put32(c + 1304, 0);
+        copies = was == ffs_crc32c(~(uint32_t)0, c, n) &&
+                 bo->get32(c + 992 + (bo == &bo_be ? 4 : 0)) == (uint32_t)at;
+    }
+    ok("ufs2 -T freebsd: each superblock copy has its place and its hash", copies);
+
+    filsys_t *fs = NULL;
+    int wrote = 0;
+    if (made && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0) {
+        wrote = filsys_mkdir(fs, "/d", 0755, 0, 0) == 0 &&
+                filsys_create(fs, "/d/f", 0644, 0, 0, NULL) == 0 &&
+                filsys_write(fs, "/d/f", sb, sizeof sb, 0) == (int)sizeof sb;
+        filsys_close(fs);
+    }
+    wrong = -1;
+    clean = wrote && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: hashes right after writing", clean && wrong == 0);
+
+    /* one byte of each kind of hash */
+    off_t at[3] = { 65536 + 1304, 0, 0 };
+    if (made) {
+        off_t fsize = bo->get32(sb + 52);
+        at[1] = bo->get32(sb + 12) * fsize + 132;
+        at[2] = bo->get32(sb + 16) * fsize + 2 * 256 + 244;
+    }
+    int broke = made;
+    for (int i = 0; broke && i < 3; i++) {
+        uint8_t c;
+        broke = pread(fd, &c, 1, at[i]) == 1;
+        c ^= 0x55;
+        broke = broke && pwrite(fd, &c, 1, at[i]) == 1;
+    }
+    wrong = -1;
+    clean = broke && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: fsck -n finds the three wrong hashes and changes nothing",
+       broke && !clean && wrong == 3);
+    wrong = -1;
+    if (broke)
+        hashes_said(img, "-y", &wrong);
+    ok("ufs2 -T freebsd: fsck -y is told of the three", wrong == 3);
+    wrong = -1;
+    clean = broke && hashes_said(img, "-n", &wrong);
+    ok("ufs2 -T freebsd: and has rewritten them", clean && wrong == 0);
+
+    /* FreeBSD's flag cleared (an older kernel had it): the hashes are stale */
+    uint8_t zero[4] = {0}, c = 0x5a;
+    int stale = made && pwrite(fd, zero, 4, 65536 + 1312) == 4 && pwrite(fd, &c, 1, at[1]) == 1;
+    wrong = -1;
+    clean = stale && hashes_said(img, "-n", &wrong);
+    ok("ufs2: without the flag, stale hashes are not faults", clean && wrong == 0);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
+/* What newfs leaves in the root, told only where it is there.  On a UFS1 volume
+ * the other tells of the NetBSD and OpenBSD flavours leave several systems, so
+ * the verdict moves with these; on UFS2 the tell is looked for by name. */
+static int findfs_says(const char *img, const char *what) {
+    char out[4096];
+    const char *const argv[] = { "./findfs.filsys", "-V", img, NULL };
+    return run_argv(argv, out, sizeof out) == 0 && strstr(out, what) != NULL;
+}
+
+/* A Solaris log in a volume of byte order `bo`: four blocks taken from a
+ * file, which keeps none of them, the first holding the extents that name the
+ * other three, and fs_logbno naming the first.  fs_logbno lies where 4.4BSD
+ * has fs_inodefmt, so the volume is restated in Solaris's 4.2BSD form: the
+ * root's names lose their types.  Returns 0 if it could not be laid out. */
+static int solaris_log(const char *img, const byte_order_ops_t *bo) {
+    uint8_t *sb = malloc(2048), *b = NULL, ino_raw[128];
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    int fd = open(img, O_RDWR);
+    int made = sb && fd >= 0 && pread(fd, sb, 2048, 8192) == 2048;
+    uint32_t bsize = made ? bo->get32(sb + 48) : 0, fsize = made ? bo->get32(sb + 52) : 0;
+    uint32_t shift = made ? bo->get32(sb + 100) : 0;
+    made = made && bsize && fsize && shift < 8 && (b = calloc(1, bsize)) != NULL &&
+           filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_create(fs, "/log", 0100600, 0, 0, &ino) == 0;
+    for (uint32_t i = 0; made && i < 4; i++)
+        made = filsys_write(fs, "/log", b, bsize, (off_t)i * bsize) == (ssize_t)bsize;
+    if (fs)
+        filsys_close(fs);
+    off_t itab = made ? (off_t)bo->get32(sb + 16) * fsize : 0;
+    uint8_t w[4] = {0};
+    made = made && pread(fd, w, 4, itab + 2 * 128 + 40) == 4;
+    off_t dir = made ? (off_t)bo->get32(w) * fsize : 0;
+    made = made && pread(fd, b, 512, dir) == 512;
+    for (size_t e = 0, len = 0; made && e + 8 < 512; e += len) {
+        uint8_t namlen = b[e + 7];             /* after d_type */
+        b[e + 6] = bo == &bo_le ? namlen : 0;  /* a 16-bit d_namlen */
+        b[e + 7] = bo == &bo_le ? 0 : namlen;
+        len = bo->get16(b + e + 4);
+        made = len >= 8;
+    }
+    uint8_t none[4] = {0};
+    made = made && pwrite(fd, b, 512, dir) == 512 &&
+           pwrite(fd, none, 4, 8192 + 1320) == 4;   /* fs_maxsymlinklen */
+    if (made)
+        memset(b, 0, bsize);
+    off_t at = itab + (off_t)ino * 128;
+    made = made && pread(fd, ino_raw, 128, at) == 128;
+    if (made) {
+        uint32_t db[4];
+        for (int i = 0; i < 4; i++)
+            db[i] = bo->get32(ino_raw + 40 + 4 * i);
+        memset(ino_raw + 8, 0, 8);             /* di_size */
+        memset(ino_raw + 40, 0, 16);           /* di_db */
+        memset(ino_raw + 104, 0, 4);           /* di_blocks */
+        bo->put32(b + 8, 3);                   /* type 0, three extents */
+        bo->put32(b + 12, 3 * bsize);
+        for (uint32_t i = 0; i < 3; i++) {
+            bo->put32(b + 20 + 12 * i, i * (bsize / 512));
+            bo->put32(b + 24 + 12 * i, db[i + 1] << shift);
+            bo->put32(b + 28 + 12 * i, bsize / 512);
+        }
+        uint32_t sum = 0;
+        for (uint32_t i = 0; i < bsize; i += 4)
+            sum += bo->get32(b + i);
+        bo->put32(b + 4, sum);
+        uint8_t l[4];
+        bo->put32(l, db[0] << shift);
+        made = pwrite(fd, ino_raw, 128, at) == 128 &&
+               pwrite(fd, b, bsize, (off_t)db[0] * fsize) == (ssize_t)bsize &&
+               pwrite(fd, l, 4, 8192 + 1324) == 4;
+    }
+    if (fd >= 0)
+        close(fd);
+    free(b);
+    free(sb);
+    return made;
+}
+
+/* What `fsck.filsys -n` says of a Solaris volume, which no other run opens. */
+static int solaris_check_says(const char *img, const char *what) {
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v ufs1 %s", img);
+    return strstr(tool_says(cmd), what) != NULL;
+}
+
+/* A UFS1 volume with Solaris's fs_state beside fs_time, in either byte order:
+ * findfs names it, offers it read-only, and nothing opens it for writing; the
+ * check counts its log's blocks as used. */
+void test_ufs_solaris(void) {
+    const char *img = "test_matrix_solaris.img";
+    for (int be = 0; be <= 1; be++) {
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 70000;
+        opts.arch = be ? "sparc" : "x86";
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        /* fs_time at 32; fs_state at 132, or 1336 in the big-endian layout */
+        uint8_t t[4], s[4];
+        made = made && pread(fd, t, 4, 8192 + 32) == 4;
+        const byte_order_ops_t *bo = be ? &bo_be : &bo_le;
+        if (made) {
+            bo->put32(s, 0x7c269d38u - bo->get32(t));
+            made = pwrite(fd, s, 4, 8192 + (be ? 1336 : 132)) == 4;
+        }
+        if (fd >= 0)
+            close(fd);
+        filsys_t *fs = NULL;
+        int refused = made && filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) != 0;
+        if (made && !refused)
+            filsys_close(fs);
+        fs = NULL;
+        int reads = made && filsys_open(&fs, FILSYS_UFS1, img, 1, 0, 0, 0, NULL) == 0;
+        if (reads)
+            filsys_close(fs);
+        char what[96];
+        snprintf(what, sizeof what, "Solaris volume (%s): not opened for writing", opts.arch);
+        ok(what, refused);
+        snprintf(what, sizeof what, "Solaris volume (%s): read", opts.arch);
+        ok(what, reads);
+        snprintf(what, sizeof what, "Solaris volume (%s): findfs offers it read-only", opts.arch);
+        ok(what, made && findfs_says(img, "(Solaris form, read-only)") &&
+           findfs_says(img, "-o ro,offset=0"));
+
+        /* fs_time moves when a file is written: the state goes with it */
+        uint8_t none[4] = {0};
+        fd = made ? open(img, O_RDWR) : -1;
+        int logged = fd >= 0 && pwrite(fd, none, 4, 8192 + (be ? 1336 : 132)) == 4 &&
+                     solaris_log(img, bo) && pread(fd, t, 4, 8192 + 32) == 4;
+        if (logged) {
+            bo->put32(s, 0x7c269d38u - bo->get32(t));
+            logged = pwrite(fd, s, 4, 8192 + (be ? 1336 : 132)) == 4;
+        }
+        snprintf(what, sizeof what, "Solaris volume (%s): the log is not missing blocks",
+                 opts.arch);
+        ok(what, logged && solaris_check_says(img, "missing=0  dup=0") &&
+           solaris_check_says(img, "errors=0"));
+        /* without fs_logbno, and with a spoiled checksum, they are */
+        uint8_t l[4] = {0}, keep[4];
+        logged = logged && pread(fd, keep, 4, 8192 + 1324) == 4 &&
+                 pwrite(fd, l, 4, 8192 + 1324) == 4;
+        snprintf(what, sizeof what, "Solaris volume (%s): unnamed, they are missing", opts.arch);
+        ok(what, logged && solaris_check_says(img, "missing=32  dup=0"));
+        off_t head = logged ? (off_t)(bo->get32(keep) / 2) * 1024 : 0;
+        logged = logged && pwrite(fd, keep, 4, 8192 + 1324) == 4 &&
+                 pwrite(fd, "x", 1, head + 100) == 1;
+        snprintf(what, sizeof what, "Solaris volume (%s): a damaged extent block is not believed",
+                 opts.arch);
+        ok(what, logged && solaris_check_says(img, "block of extents is not one") &&
+           solaris_check_says(img, "missing=32  dup=0"));
+        if (fd >= 0)
+            close(fd);
+    }
+    unlink(img);
+}
+
+/* A device node `word` in a new UFS volume of newfs `flavor`, read back as
+ * `major` and `minor`.  With `solaris` set the volume is then stamped as
+ * Solaris's, which keeps the word in di_db[1] on a little-endian machine. */
+static int devnum_reads(const char *flavor, const char *arch, int solaris,
+                        uint32_t word, uint32_t major, uint32_t minor) {
+    const char *img = "test_matrix_devnum.img";
+    /* A new NetBSD UFS1 volume is FreeBSD's too, as far as anything in it
+     * tells; a UFS2 one is NetBSD's. */
+    int u2 = !solaris && !strcmp(flavor, "netbsd") && word > 0xffff;
+    int edition = u2 ? FILSYS_UFS2 : FILSYS_UFS1;
+    const char *mk[] = { "./mkfs.filsys", "-v", u2 ? "ufs2" : "ufs1", "-T", flavor,
+                         "-a", arch, img, "8000", NULL };
+    char *said = malloc(1024);
+    uint8_t *sb = malloc(2048), w[8] = {0};
+    const byte_order_ops_t *bo = strcmp(arch, "sparc") ? &bo_le : &bo_be;
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    unlink(img);
+    int made = said && sb && run_argv(mk, said, 1024) == 0 &&
+               filsys_open(&fs, edition, img, 0, 0, 0, 0, NULL) == 0 &&
+               filsys_mknod(fs, "/n", 0020600, word, 0, 0) == 0 &&
+               filsys_lookup(fs, "/n", &ino, NULL) == 0;
+    if (fs)
+        filsys_close(fs);
+    int fd = made && solaris ? open(img, O_RDWR) : -1;
+    if (made && solaris) {
+        made = fd >= 0 && pread(fd, sb, 2048, 8192) == 2048;
+        off_t at = made ? (off_t)bo->get32(sb + 16) * bo->get32(sb + 52) +
+                          (off_t)ino * 128 + 40 : 0;
+        bo->put32(w + (bo == &bo_le ? 4 : 0), word);
+        made = made && pwrite(fd, w, 8, at) == 8;
+        bo->put32(w, 0x7c269d38u - bo->get32(sb + 32));
+        made = made && pwrite(fd, w, 4, 8192 + (bo == &bo_le ? 132 : 1336)) == 4;
+    }
+    if (fd >= 0)
+        close(fd);
+    fs = NULL;
+    filsys_stat_t st = {0};
+    made = made && filsys_open(&fs, edition, img, 1, 0, 0, 0, NULL) == 0 &&
+           filsys_stat_ino(fs, ino, &st) == 0;
+    if (fs)
+        filsys_close(fs);
+    free(said);
+    free(sb);
+    unlink(img);
+    return made && st.rdev_major == major && st.rdev_minor == minor;
+}
+
+/* Every system takes its device words apart its own way past a byte each. */
+void test_devnum(void) {
+    static const char *const flavor[] = { "openbsd", "netbsd", "freebsd", "44bsd" };
+    for (size_t i = 0; i < sizeof flavor / sizeof flavor[0]; i++) {
+        char what[96];
+        snprintf(what, sizeof what, "device 3,7 on a %s volume", flavor[i]);
+        ok(what, devnum_reads(flavor[i], "x86", 0, 0x0307, 3, 7));
+    }
+    /* one word, three readings */
+    ok("device word 0x00120334, OpenBSD: 3,0x1234",
+       devnum_reads("openbsd", "x86", 0, 0x00120334, 3, 0x1234));
+    ok("device word 0x00120334, FreeBSD: 3,0x120034",
+       devnum_reads("freebsd", "x86", 0, 0x00120334, 3, 0x120034));
+    ok("device word 0x00120334, NetBSD: 515,0x134",
+       devnum_reads("netbsd", "x86", 0, 0x00120334, 0x203, 0x134));
+    ok("device word 0x01210334, NetBSD: 259,0x1234",
+       devnum_reads("netbsd", "sparc", 0, 0x01210334, 259, 0x1234));
+    for (int be = 0; be <= 1; be++) {
+        const char *arch = be ? "sparc" : "x86";
+        char what[96];
+        snprintf(what, sizeof what, "Solaris %s device, SVR3 form: 3,7", arch);
+        ok(what, devnum_reads("44bsd", arch, 1, 0x0307, 3, 7));
+        snprintf(what, sizeof what, "Solaris %s device, large form: 5,0x1234", arch);
+        ok(what, devnum_reads("44bsd", arch, 1, (5u << 18) | 0x1234, 5, 0x1234));
+    }
+}
+
+void test_ufs_root_tells(void) {
+    const char *img = "test_matrix_root.img";
+    for (int v = 1; v <= 2; v++) {
+        const int id = v == 1 ? FILSYS_UFS1 : FILSYS_UFS2;
+        const byte_order_ops_t *bo = filsys_getformat(id).bo;
+        for (int gid = 0; gid <= 5; gid += 5) {
+            int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+            filsys_mkfs_opts_t opts = {0};
+            opts.blocks = 70000;
+            opts.flavor = FILSYS_FLAVOR_NETBSD;
+            uint64_t written = 0;
+            const char *err = NULL;
+            filsys_t *fs = NULL;
+            int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                       filsys_mkfs(id, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+            if (made && filsys_open(&fs, id, img, 0, 0, 0, 0, NULL) == 0) {
+                made = filsys_mkdir(fs, "/.snap", 0775, 0, gid) == 0;
+                filsys_close(fs);
+            }
+            char what[96];
+            snprintf(what, sizeof what, "ufs%d: a .snap directory of group %d %s FreeBSD's",
+                     v, gid, gid ? "is" : "is not");
+            ok(what, made &&
+               findfs_says(img, "a .snap directory of group operator") == (gid == 5) &&
+               (v == 2 || !gid || findfs_says(img, "4.4BSD form, FreeBSD")));
+            if (fd >= 0)
+                close(fd);
+        }
+        /* the root's times: all gone tells on UFS1 only, and one left does not */
+        for (int left = 0; left <= 1; left++) {
+            int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+            filsys_mkfs_opts_t opts = {0};
+            opts.blocks = 70000;
+            opts.flavor = FILSYS_FLAVOR_OPENBSD;
+            uint64_t written = 0;
+            const char *err = NULL;
+            uint8_t sb[1536], zero[48] = {0};
+            int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                       filsys_mkfs(id, &filsys_io_file, fd, 0, &opts, &written, &err) == 0 &&
+                       pread(fd, sb, sizeof sb, v == 1 ? 8192 : 65536) == (ssize_t)sizeof sb;
+            if (made) {
+                off_t root = (off_t)bo->get32(sb + 16) * bo->get32(sb + 52) +
+                             2 * (v == 1 ? 128 : 256);
+                size_t n = v == 1 ? (left ? 16 : 24) : (left ? 16 : 24);
+                made = pwrite(fd, zero, n, root + (v == 1 ? 16 : 32)) == (ssize_t)n;
+                if (made && v == 2)     /* the nanoseconds and birth time too */
+                    made = pwrite(fd, zero, 12, root + 64) == 12;
+            }
+            char what[96];
+            snprintf(what, sizeof what, "ufs%d: a root with %s %s NetBSD's", v,
+                     left ? "one time left" : "no times", v == 1 && !left ? "is" : "is not");
+            ok(what, made &&
+               findfs_says(img, "no times on the root directory") == (v == 1 && !left) &&
+               (v == 2 || findfs_says(img, "4.4BSD form, NetBSD") == (!left)));
+            if (fd >= 0)
+                close(fd);
+        }
+    }
+    unlink(img);
+}
+
+/* Every tell of every system, as the table in tools/judge/TELLS lists them:
+ * a volume made for a system, and then given one mark of another, is named
+ * for the system the most tells agree on, and the tells' disagreement shows. */
+void test_ufs_tells(void) {
+    static const struct { int ed, flavor, blocks; off_t sbat; } v[] = {
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD,   8000,  8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_OPENBSD, 8000,  8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD,  8000,  8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 8000,  8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD22, 8000, 8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 8000, 8192 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 70000, 65536 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD,  70000, 65536 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 70000, 65536 },
+    };
+    for (size_t k = 0; k < sizeof v / sizeof v[0]; k++) {
+        const char *img = "test_matrix_tells.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = (uint64_t)v[k].blocks;
+        opts.flavor = v[k].flavor;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)v[k].blocks * 512) == 0 &&
+                   filsys_mkfs(v[k].ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        const byte_order_ops_t *bo = filsys_getformat(v[k].ed).bo;
+        char what[128], cmd[160];
+        const char *out = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s", img);
+        if (made)
+            out = tool_says(cmd);
+        /* NetBSD's UFS1 newfs leaves nothing FreeBSD's could not have: the parent */
+        const char *name = ffs_flavor_name(
+            v[k].ed == FILSYS_UFS1 && v[k].flavor == FILSYS_FLAVOR_NETBSD ?
+                FILSYS_FLAVOR_FREEBSD : v[k].flavor);
+        char want[48];
+        snprintf(want, sizeof want, "made by: %s", name);
+        snprintf(what, sizeof what, "%s -T %s: the tells say %s",
+                 v[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", name, name);
+        const char *at = strstr(out, want);
+        /* the whole name: "FreeBSD" is also how "FreeBSD 4.5" begins */
+        ok(what, made && at && (at[strlen(want)] == ':' || !strncmp(at + strlen(want), " (", 2)));
+        /* FreeBSD 4.5 mounting a 2.2 volume fills in the directory averages */
+        if (made && v[k].flavor == FILSYS_FLAVOR_FREEBSD22) {
+            uint8_t a1[4], a2[4];
+            bo->put32(a1, 16384);
+            bo->put32(a2, 64);
+            made = pwrite(fd, a1, 4, v[k].sbat + 1196) == 4 &&
+                   pwrite(fd, a2, 4, v[k].sbat + 1200) == 4;
+            out = tool_says(cmd);
+            ok("ufs1 -T FreeBSD 2.2 with directory averages is FreeBSD 4.5",
+               made && strstr(out, "made by: FreeBSD 4.5") != NULL);
+            bo->put32(a1, 0);
+            made = made && pwrite(fd, a1, 4, v[k].sbat + 1196) == 4 &&
+                   pwrite(fd, a1, 4, v[k].sbat + 1200) == 4;
+        }
+        /* a mark of a system that does not write the others': FreeBSD's mount
+         * time on a volume of another, which is then a disagreement of tells */
+        if (made && v[k].flavor != FILSYS_FLAVOR_FREEBSD && v[k].ed == FILSYS_UFS1 &&
+            v[k].flavor != FILSYS_FLAVOR_44BSD) {
+            uint8_t w[4];
+            bo->put32(w, 1700000000u);
+            made = pwrite(fd, w, 4, v[k].sbat + 1208) == 4;
+            out = tool_says(cmd);
+            snprintf(what, sizeof what, "ufs1 -T %s with FreeBSD's mount time: tells disagree",
+                     name);
+            ok(what, made && strstr(out, "fs_mtime") != NULL);
+        }
+        /* mounted by OpenBSD: the marks its kernel adds are FreeBSD's and
+         * NetBSD's too, and only its volume has no clusters */
+        if (made && v[k].flavor == FILSYS_FLAVOR_OPENBSD && v[k].ed == FILSYS_UFS1) {
+            uint8_t w[4], flags = 0x80;
+            bo->put32(w, 0);
+            made = pwrite(fd, w, 4, v[k].sbat + 1208) == 4;
+            made = made && pread(fd, w, 4, v[k].sbat + 48) == 4 &&
+                   pwrite(fd, w, 4, v[k].sbat + 860) == 4 &&
+                   pwrite(fd, &flags, 1, v[k].sbat + 211) == 1;
+            out = tool_says(cmd);
+            ok("ufs1 mounted by OpenBSD: no clusters says so without doubt",
+               made && strstr(out, "made by: OpenBSD:") != NULL);
+        }
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+/* The cluster length each system's newfs sets, in the default 16K blocks:
+ * DragonFly 6.4.2's own root volume carries the freebsd45 pair, 7 and 7. */
+void test_ufs_clusters(void) {
+    static const struct { int flavor; uint32_t maxcontig, contig; } v[] = {
+        { FILSYS_FLAVOR_44BSD, 4, 4 },     { FILSYS_FLAVOR_OPENBSD, 1, 0 },
+        { FILSYS_FLAVOR_NETBSD, 4, 4 },    { FILSYS_FLAVOR_FREEBSD, 64, 16 },
+        { FILSYS_FLAVOR_FREEBSD22, 3, 3 }, { FILSYS_FLAVOR_FREEBSD45, 7, 7 },
+    };
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+    for (size_t k = 0; k < sizeof v / sizeof v[0]; k++) {
+        const char *img = "test_matrix_clusters.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 40000;
+        opts.flavor = v[k].flavor;
+        opts.bsize = 16384;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)40000 * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        uint8_t a[4], b[4], where[4], fsz[4], n[4];
+        made = made && pread(fd, a, 4, 8192 + 88) == 4 && pread(fd, b, 4, 8192 + 1316) == 4 &&
+               pread(fd, where, 4, 8192 + 12) == 4 && pread(fd, fsz, 4, 8192 + 52) == 4 &&
+               pread(fd, n, 4, (off_t)bo->get32(where) * bo->get32(fsz) + 112) == 4;
+        char what[128];
+        snprintf(what, sizeof what, "ufs1 %s: cluster length %u, summary %u",
+                 ffs_flavor_name(v[k].flavor), v[k].maxcontig, v[k].contig);
+        ok(what, made && bo->get32(a) == v[k].maxcontig && bo->get32(b) == v[k].contig &&
+                 (bo->get32(n) != 0) == (v[k].contig != 0));
+        char out[4096];
+        const char *const argv[] = { "./findfs.filsys", "-V", img, NULL };
+        const char *line = made && run_argv(argv, out, sizeof out) == 0
+                           ? strstr(out, "made by: ") : NULL;
+        const char *end = line ? strchr(line, 10) : NULL;
+        snprintf(what, sizeof what, "ufs1 %s: the tells are printed whole",
+                 ffs_flavor_name(v[k].flavor));
+        ok(what, end && end[-1] == 0x5d);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+/* The groups mkfs gives a volume are its system's newfs's.  The figures are from volumes the systems' own newfs made (64 MB, 8K blocks:
+ * NetBSD 11's 3968 inodes a group where OpenBSD's form has 4096). */
+void test_ufs_group_layout(void) {
+    static const struct { int ufs2, rule; uint32_t bsize, total, iblkno, contig, fpg, ipg, ncg; } v[] = {
+        { 0, FFS_BY_NETBSD, 8192, 65536, 24, 8, 16384, 3968, 4 },
+        { 1, FFS_BY_NETBSD, 8192, 65536, 88, 8, 16384, 3872, 4 },
+    };
+    for (size_t k = 0; k < sizeof v / sizeof v[0]; k++) {
+        ffs_shape sh = { v[k].bsize, v[k].bsize / 8, 8, v[k].iblkno, v[k].contig,
+                         v[k].ufs2 ? 256u : 128u, v[k].ufs2 };
+        ffs_groups g;
+        char what[96];
+        snprintf(what, sizeof what, "ufs%d: NetBSD's groups for %u fragments",
+                 v[k].ufs2 + 1, (unsigned)v[k].total);
+        ok(what, ffs_group_layout(&sh, v[k].total, v[k].rule, &g) == 0 &&
+                 g.fpg == v[k].fpg && g.ipg == v[k].ipg && g.ncg == v[k].ncg);
+        sh.fsize = 0;
+        ok("a shape that is absurd is refused",
+           ffs_group_layout(&sh, v[k].total, v[k].rule, &g) != 0);
+    }
+}
+
+/* What the walk of the tree finds: directories made on a FreeBSD volume keep
+ * their depth, and no other system's do. */
+void test_ufs_walk(void) {
+    const char *img = "test_matrix_walk.img";
+    for (int v = 1; v <= 2; v++) {
+        const int id = v == 1 ? FILSYS_UFS1 : FILSYS_UFS2;
+        for (int fb = 0; fb <= 1; fb++) {
+            int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+            filsys_mkfs_opts_t opts = {0};
+            opts.blocks = 70000;
+            opts.flavor = fb ? FILSYS_FLAVOR_FREEBSD : FILSYS_FLAVOR_OPENBSD;
+            uint64_t written = 0;
+            const char *err = NULL;
+            filsys_t *fs = NULL;
+            int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                       filsys_mkfs(id, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+            if (made && filsys_open(&fs, id, img, 0, 0, 0, 0, NULL) == 0) {
+                made = filsys_mkdir(fs, "/a", 0755, 0, 0) == 0 &&
+                       filsys_mkdir(fs, "/a/b", 0755, 0, 0) == 0;
+                filsys_close(fs);
+            }
+            char what[96];
+            snprintf(what, sizeof what, "ufs%d %s: the walk %s directory depths", v,
+                     fb ? "FreeBSD" : "OpenBSD", fb ? "finds" : "finds no");
+            ok(what, made && findfs_says(img, "directory depths") == fb);
+            if (fd >= 0)
+                close(fd);
+        }
+    }
+    unlink(img);
+}
+
+/* Inode generation numbers: FreeBSD's and OpenBSD's newfs use all 32 bits,
+ * NetBSD's never the top one. */
+void test_ufs_generations(void) {
+    const char *img = "test_matrix_gens.img", *cmd = "./findfs.filsys -V test_matrix_gens.img 2>&1";
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = 8000;
+    opts.flavor = FILSYS_FLAVOR_NETBSD;
+    uint64_t written = 0;
+    const char *err = NULL;
+    int made = fd >= 0 && ftruncate(fd, (off_t)8000 * 512) == 0 &&
+               filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+    uint8_t w[4], g[4];
+    off_t tab = 0;
+    if (made && pread(fd, w, 4, 8192 + 16) == 4 && pread(fd, g, 4, 8192 + 52) == 4)
+        tab = (off_t)bo->get32(w) * bo->get32(g);
+    for (int i = 3; made && i < 120; i++) {      /* spare inodes, as newfs leaves them */
+        bo->put32(g, (uint32_t)i * 1234567u);
+        made = tab && pwrite(fd, g, 4, tab + i * 128 + 108) == 4;
+    }
+    for (int high = 0; high < 3; high++) {
+        const char *out = "";
+        if (high) {
+            /* first one whose top bit is set in one byte order only */
+            bo->put32(g, high == 1 ? 0x9e000012u : 0x9e3779b9u);
+            made = made && pwrite(fd, g, 4, tab + 5 * 128 + 108) == 4;
+        }
+        if (made)
+            out = tool_says(cmd);
+        ok(high == 2 ? "ufs1: a generation number of 32 bits is not NetBSD's"
+           : high ? "ufs1: a number swapped by newfs -B is still NetBSD's"
+                  : "ufs1: many low generation numbers say NetBSD without doubt",
+           made && strstr(out, high == 2 ? "made by: FreeBSD" : "made by: NetBSD:") != NULL);
+    }
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
+/* FreeBSD keeps each directory's depth below the root in its inode, one more
+ * than its parent's, and its fsck asks to start tracking depths when a
+ * directory below the root has 0; the other systems have no such field. */
+void test_ufs_dirdepth(void) {
+    static const struct { int ed, flavor, blocks; off_t sbat; int at, want_ab; } t[] = {
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 8000,  8192,  4,   1 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 70000, 65536, 240, 1 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD,  8000,  8192,  4,   0 },
+        { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 70000, 65536, 240, 0 },
+    };
+    for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+        const char *img = "test_matrix_depth.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = (uint64_t)t[k].blocks;
+        opts.flavor = t[k].flavor;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)t[k].blocks * 512) == 0 &&
+                   filsys_mkfs(t[k].ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        filsys_t *fs = NULL;
+        uint32_t ia = 0, ib = 0, ic = 0;
+        int bad = !made || filsys_open(&fs, t[k].ed, img, 0, 0, 0, 0, NULL) != 0;
+        if (!bad) {
+            bad |= filsys_mkdir(fs, "/a", 0755, 0, 0) != 0;
+            bad |= filsys_mkdir(fs, "/a/b", 0755, 0, 0) != 0;
+            bad |= filsys_mkdir(fs, "/c", 0755, 0, 0) != 0;
+            bad |= filsys_walk(fs, 2, "a", &ia) != 0;
+            bad |= filsys_walk(fs, ia, "b", &ib) != 0;
+            bad |= filsys_walk(fs, 2, "c", &ic) != 0;
+            /* move b under c: its depth is c's, plus one */
+            bad |= filsys_rename(fs, "/a/b", "/c/b", 0, 0) != 0;
+            filsys_close(fs);
+        }
+        const byte_order_ops_t *bo = filsys_getformat(t[k].ed).bo;
+        uint8_t sb[1536];
+        uint32_t isz = t[k].ed == FILSYS_UFS2 ? 256 : 128;
+        int rd = !bad && pread(fd, sb, sizeof sb, t[k].sbat) == (ssize_t)sizeof sb;
+        uint32_t depth[3] = { 99, 99, 99 };
+        const uint32_t ino[3] = { ia, ib, ic };
+        for (int i = 0; rd && i < 3; i++) {
+            uint8_t w[4];
+            uint32_t ipg = bo->get32(sb + 184), fpg = bo->get32(sb + 188), inopb = bo->get32(sb + 120);
+            uint32_t fsize = bo->get32(sb + 52), frag = bo->get32(sb + 56), iblkno = bo->get32(sb + 16);
+            off_t fsba = (off_t)(ino[i] / ipg) * fpg + iblkno + (off_t)((ino[i] % ipg) / inopb) * frag;
+            off_t at = fsba * fsize + (off_t)(ino[i] % inopb) * isz + t[k].at;
+            if (pread(fd, w, 4, at) == 4)
+                depth[i] = bo->get32(w);
+        }
+        char what[128];
+        snprintf(what, sizeof what, "%s -T %s: directory depths /a=%u /c=%u moved b=%u",
+                 t[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", ffs_flavor_name(t[k].flavor),
+                 depth[0], depth[2], depth[1]);
+        if (!rd)
+            printf("# depth test: made=%d bad=%d err=%s\n", made, bad, err ? err : "-");
+        ok(what, rd && (t[k].want_ab ? (depth[0] == 1 && depth[2] == 1 && depth[1] == 2)
+                                     : (depth[0] == 0 && depth[1] == 0 && depth[2] == 0)));
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+/* The old inodes (fs_inodefmt -1, fs_maxsymlinklen 0), which newfs -O 0 makes in OpenBSD to 7.4, NetBSD and
+ * DragonFly: findfs names the form 43bsd and the tell is there for every flavour, FreeBSD's too (the tell says
+ * which systems can have made it; the volume's other marks then disagree).  A volume with 4.4BSD inodes never
+ * says it.  Real volumes of the three systems are judged by tools/judge. */
+void test_ufs_43bsd(void) {
+    static const int fl[] = { FILSYS_FLAVOR_44BSD, FILSYS_FLAVOR_OPENBSD, FILSYS_FLAVOR_NETBSD,
+                              FILSYS_FLAVOR_FREEBSD };
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+    for (size_t k = 0; k < sizeof fl / sizeof fl[0]; k++) {
+        const char *img = "test_matrix_ifmt.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 8000;
+        opts.flavor = fl[k];
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, 8000L * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        char cmd[96], what[128];
+        const char *out = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s", img);
+        if (made)
+            out = tool_says(cmd);
+        snprintf(what, sizeof what, "ufs1 -T %s: 4.4BSD inodes, no 43bsd", ffs_flavor_name(fl[k]));
+        ok(what, made && strstr(out, "43bsd") == NULL);
+        uint8_t w[8];
+        bo->put32(w, 0);                  /* fs_maxsymlinklen 0 */
+        bo->put32(w + 4, 0xffffffffu);    /* fs_inodefmt -1 */
+        made = made && pwrite(fd, w, 8, 8192 + 1320) == 8;
+        if (made)
+            out = tool_says(cmd);
+        snprintf(what, sizeof what, "ufs1 -T %s with the old inodes: tell and form 43bsd",
+                 ffs_flavor_name(fl[k]));
+        ok(what, made && strstr(out, "fs_inodefmt -1 (43bsd)") != NULL &&
+                     strstr(out, "(43bsd form") != NULL);
+        if (fl[k] != FILSYS_FLAVOR_FREEBSD) {
+            char want[48];
+            snprintf(want, sizeof want, "43bsd form, %s", fl[k] == FILSYS_FLAVOR_44BSD ? "44bsd"
+                                                                                   : ffs_flavor_name(fl[k]));
+            snprintf(what, sizeof what, "ufs1 -T %s with the old inodes is still named for it",
+                     ffs_flavor_name(fl[k]));
+            ok(what, made && strstr(out, want) != NULL);
+        } else {
+            /* FreeBSD never makes these: its marks and the tell disagree, and the tell's three are not FreeBSD */
+            ok("ufs1 -T freebsd with the old inodes: the tells disagree, FreeBSD is not alone",
+               made && strstr(out, "the tells disagree") != NULL);
+        }
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
+void test_ufs_last_ncyl(void) {
+    static const struct { int flavor; const char *name; uint16_t ncyl; } fl[] = {
+        { FILSYS_FLAVOR_44BSD,   "44bsd",   0 },
+        { FILSYS_FLAVOR_OPENBSD, "openbsd", 0 },
+        { FILSYS_FLAVOR_NETBSD,  "netbsd",  1 },
+        { FILSYS_FLAVOR_FREEBSD, "freebsd", 1 },
+    };
+    /* NetBSD's newfs leaves a UFS1 volume that FreeBSD's could have made, and it
+     * works the same for both: it is named for the parent */
+    static const char *const shown[] = { "4.4BSD form, 44bsd", "4.4BSD form, OpenBSD",
+                                         "4.4BSD form, FreeBSD", "4.4BSD form, FreeBSD" };
+    static const char *const shown2[] = { NULL, "64-bit addresses, OpenBSD",
+                                          "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD" };
+    for (size_t k = 0; k < sizeof fl / sizeof fl[0]; k++) {
+        const char *img = "test_matrix_ncyl.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 8000;
+        opts.flavor = fl[k].flavor;
+        uint64_t written = 0;
+        const char *err = NULL;
+        uint8_t sb[1536], cg[32];
+        int made = fd >= 0 && ftruncate(fd, 8000L * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts,
+                               &written, &err) == 0 &&
+                   pread(fd, sb, sizeof sb, 8192) == (ssize_t)sizeof sb;
+        const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+        uint32_t ncg = made ? bo->get32(sb + 44) : 0;
+        made = made && ncg > 1 &&
+               pread(fd, cg, sizeof cg,
+                     ((off_t)(ncg - 1) * bo->get32(sb + 188) + bo->get32(sb + 12)) *
+                         bo->get32(sb + 52)) == (ssize_t)sizeof cg;
+        char what[96];
+        snprintf(what, sizeof what, "ufs1 -T %s: last group's cylinder count is %u",
+                 fl[k].name, fl[k].ncyl);
+        ok(what, made && bo->get16(cg + 16) == fl[k].ncyl);
+        if (made) {
+            uint8_t first[32];
+            ok("ufs1 other groups' cylinder count is 1",
+               pread(fd, first, sizeof first, (off_t)bo->get32(sb + 12) * bo->get32(sb + 52)) ==
+                       (ssize_t)sizeof first && bo->get16(first + 16) == 1);
+        }
+        if (fd >= 0)
+            close(fd);
+        char cmd[256];
+        const char *out = "";
+        snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", img);
+        out = tool_says(cmd);
+        snprintf(what, sizeof what, "ufs1 -T %s: findfs names it %s", fl[k].name, fl[k].name);
+        ok(what, strstr(out, shown[k]) != NULL);
+        unlink(img);
+
+        if (!shown2[k])
+            continue;
+        fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        made = fd >= 0 && ftruncate(fd, 70000L * 512) == 0;
+        opts.blocks = 70000;
+        made = made && filsys_mkfs(FILSYS_UFS2, &filsys_io_file, fd, 0, &opts,
+                                   &written, &err) == 0;
+        if (fd >= 0)
+            close(fd);
+        out = tool_says(cmd);
+        snprintf(what, sizeof what, "ufs2 -T %s: findfs names it %s", fl[k].name, fl[k].name);
+        ok(what, made && strstr(out, shown2[k]) != NULL);
+        unlink(img);
+    }
+}
+
+void test_ufs_full_tail(void) {
+    const char *img = "test_matrix_tail.img";
+    static uint8_t data[8000], back[8000], big[16384];
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (uint8_t)(i * 11 + 1);
+    filsys_t *fs = NULL;
+    uint32_t root, ino[8] = { 0 };
+    filsys_inode_t ip;
+    unlink(img);
+    int made = mkfs_image(FILSYS_UFS1, img, 8000, NULL) == 0 &&
+               filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) == 0;
+    char path[16];
+    for (int i = 0; made && i < 8; i++) {    /* one fragment each */
+        snprintf(path, sizeof path, "/s%d", i);
+        made = filsys_create(fs, path, 0644, 0, 0, NULL) == 0 &&
+               filsys_lookup(fs, path, &ino[i], &ip) == 0 &&
+               filsys_write_ino(fs, ino[i], data + i, 700, 0) == 700;
+    }
+    if (made) {
+        made = filsys_create(fs, "/fill", 0644, 0, 0, NULL) == 0 &&
+               filsys_lookup(fs, "/fill", &root, &ip) == 0;
+        off_t at = 0;
+        while (made && filsys_write_ino(fs, root, big, sizeof big, at) > 0)
+            at += sizeof big;
+    }
+    ok("ufs1: full tail: filled", made);
+    if (!made) {
+        if (fs)
+            filsys_close(fs);
+        return;
+    }
+    ok("ufs1: full tail: a whole block more is refused",
+       filsys_write_ino(fs, ino[0], data, 8000, 20000) == -ENOSPC);
+    /* free the fragments after s0, and grow it into them */
+    ok("ufs1: full tail: two neighbours removed",
+       filsys_unlink(fs, "/s1", 0) == 0 && filsys_unlink(fs, "/s2", 0) == 0);
+    memcpy(back, data, 700);
+    ok("ufs1: full tail: an append within the block",
+       filsys_write_ino(fs, ino[0], data + 700, 3000, 700) == 3000);
+    memset(back, 0, sizeof back);
+    ok("ufs1: full tail: the file reads",
+       filsys_read_ino(fs, ino[0], back, 3700, 0) == 3700 &&
+       !memcmp(back, data, 700) && !memcmp(back + 700, data + 700, 3000));
+    ok("ufs1: full tail: the next file keeps its bytes",
+       filsys_read_ino(fs, ino[3], back, 700, 0) == 700 && !memcmp(back, data + 3, 700));
+    ok("ufs1: full tail: truncated longer",
+       filsys_truncate(fs, "/s0", 5000) == 0 &&
+       filsys_read_ino(fs, ino[0], back, 5000, 0) == 5000 && back[4999] == 0 &&
+       !memcmp(back, data, 700));
+    ok("ufs1: full tail: clean", filsys_check(fs) == 0);
+    filsys_close(fs);
+    unlink(img);
+}

@@ -312,7 +312,13 @@ test_fuse_unlink_open_OBJECTS = $(am_test_fuse_unlink_open_OBJECTS)
 test_fuse_unlink_open_LDADD = $(LDADD)
 test_fuse_unlink_open_LINK = $(CCLD) $(test_fuse_unlink_open_CFLAGS) \
 	$(CFLAGS) $(AM_LDFLAGS) $(LDFLAGS) -o $@
-am_test_matrix_OBJECTS = test_matrix-test_matrix.$(OBJEXT)
+am_test_matrix_OBJECTS = test_matrix-test_matrix.$(OBJEXT) \
+	test_matrix-test_check.$(OBJEXT) \
+	test_matrix-test_faults.$(OBJEXT) \
+	test_matrix-test_label.$(OBJEXT) \
+	test_matrix-test_tools.$(OBJEXT) \
+	test_matrix-test_ufs.$(OBJEXT) \
+	test_matrix-test_unixpc.$(OBJEXT)
 test_matrix_OBJECTS = $(am_test_matrix_OBJECTS)
 test_matrix_LINK = $(CCLD) $(test_matrix_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
@@ -384,7 +390,13 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po \
 	./$(DEPDIR)/mount_filsys-mount.filsys.Po \
 	./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po \
+	./$(DEPDIR)/test_matrix-test_check.Po \
+	./$(DEPDIR)/test_matrix-test_faults.Po \
+	./$(DEPDIR)/test_matrix-test_label.Po \
 	./$(DEPDIR)/test_matrix-test_matrix.Po \
+	./$(DEPDIR)/test_matrix-test_tools.Po \
+	./$(DEPDIR)/test_matrix-test_ufs.Po \
+	./$(DEPDIR)/test_matrix-test_unixpc.Po \
 	./$(DEPDIR)/test_oracle-test_oracle.Po \
 	compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po \
 	compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po \
@@ -911,7 +923,9 @@ EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c test.ps1 g
 	conformance/conformance-client.c conformance/run.sh \
 	fuzz/filsys-fuzz.c
 
-test_matrix_SOURCES = test_matrix.c
+test_matrix_SOURCES = test_matrix.c test_matrix.h test_check.c test_faults.c \
+	test_label.c test_tools.c test_ufs.c test_unixpc.c
+
 test_matrix_LDADD = libfilsys.a
 # test_matrix shells out to ./mkfs.filsys, ./fsck.filsys and ./findfs.filsys, so
 # building the test must also build those tools.  `make check` already gets them
@@ -1265,7 +1279,13 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-mount.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_check.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_faults.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_label.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_matrix.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_tools.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_ufs.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_matrix-test_unixpc.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/test_oracle-test_oracle.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po@am__quote@ # am--include-marker
@@ -2056,6 +2076,90 @@ test_matrix-test_matrix.obj: test_matrix.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_matrix.obj `if test -f 'test_matrix.c'; then $(CYGPATH_W) 'test_matrix.c'; else $(CYGPATH_W) '$(srcdir)/test_matrix.c'; fi`
 
+test_matrix-test_check.o: test_check.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_check.o -MD -MP -MF $(DEPDIR)/test_matrix-test_check.Tpo -c -o test_matrix-test_check.o `test -f 'test_check.c' || echo '$(srcdir)/'`test_check.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_check.Tpo $(DEPDIR)/test_matrix-test_check.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_check.c' object='test_matrix-test_check.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_check.o `test -f 'test_check.c' || echo '$(srcdir)/'`test_check.c
+
+test_matrix-test_check.obj: test_check.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_check.obj -MD -MP -MF $(DEPDIR)/test_matrix-test_check.Tpo -c -o test_matrix-test_check.obj `if test -f 'test_check.c'; then $(CYGPATH_W) 'test_check.c'; else $(CYGPATH_W) '$(srcdir)/test_check.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_check.Tpo $(DEPDIR)/test_matrix-test_check.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_check.c' object='test_matrix-test_check.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_check.obj `if test -f 'test_check.c'; then $(CYGPATH_W) 'test_check.c'; else $(CYGPATH_W) '$(srcdir)/test_check.c'; fi`
+
+test_matrix-test_faults.o: test_faults.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_faults.o -MD -MP -MF $(DEPDIR)/test_matrix-test_faults.Tpo -c -o test_matrix-test_faults.o `test -f 'test_faults.c' || echo '$(srcdir)/'`test_faults.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_faults.Tpo $(DEPDIR)/test_matrix-test_faults.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_faults.c' object='test_matrix-test_faults.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_faults.o `test -f 'test_faults.c' || echo '$(srcdir)/'`test_faults.c
+
+test_matrix-test_faults.obj: test_faults.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_faults.obj -MD -MP -MF $(DEPDIR)/test_matrix-test_faults.Tpo -c -o test_matrix-test_faults.obj `if test -f 'test_faults.c'; then $(CYGPATH_W) 'test_faults.c'; else $(CYGPATH_W) '$(srcdir)/test_faults.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_faults.Tpo $(DEPDIR)/test_matrix-test_faults.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_faults.c' object='test_matrix-test_faults.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_faults.obj `if test -f 'test_faults.c'; then $(CYGPATH_W) 'test_faults.c'; else $(CYGPATH_W) '$(srcdir)/test_faults.c'; fi`
+
+test_matrix-test_label.o: test_label.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_label.o -MD -MP -MF $(DEPDIR)/test_matrix-test_label.Tpo -c -o test_matrix-test_label.o `test -f 'test_label.c' || echo '$(srcdir)/'`test_label.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_label.Tpo $(DEPDIR)/test_matrix-test_label.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_label.c' object='test_matrix-test_label.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_label.o `test -f 'test_label.c' || echo '$(srcdir)/'`test_label.c
+
+test_matrix-test_label.obj: test_label.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_label.obj -MD -MP -MF $(DEPDIR)/test_matrix-test_label.Tpo -c -o test_matrix-test_label.obj `if test -f 'test_label.c'; then $(CYGPATH_W) 'test_label.c'; else $(CYGPATH_W) '$(srcdir)/test_label.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_label.Tpo $(DEPDIR)/test_matrix-test_label.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_label.c' object='test_matrix-test_label.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_label.obj `if test -f 'test_label.c'; then $(CYGPATH_W) 'test_label.c'; else $(CYGPATH_W) '$(srcdir)/test_label.c'; fi`
+
+test_matrix-test_tools.o: test_tools.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_tools.o -MD -MP -MF $(DEPDIR)/test_matrix-test_tools.Tpo -c -o test_matrix-test_tools.o `test -f 'test_tools.c' || echo '$(srcdir)/'`test_tools.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_tools.Tpo $(DEPDIR)/test_matrix-test_tools.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_tools.c' object='test_matrix-test_tools.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_tools.o `test -f 'test_tools.c' || echo '$(srcdir)/'`test_tools.c
+
+test_matrix-test_tools.obj: test_tools.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_tools.obj -MD -MP -MF $(DEPDIR)/test_matrix-test_tools.Tpo -c -o test_matrix-test_tools.obj `if test -f 'test_tools.c'; then $(CYGPATH_W) 'test_tools.c'; else $(CYGPATH_W) '$(srcdir)/test_tools.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_tools.Tpo $(DEPDIR)/test_matrix-test_tools.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_tools.c' object='test_matrix-test_tools.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_tools.obj `if test -f 'test_tools.c'; then $(CYGPATH_W) 'test_tools.c'; else $(CYGPATH_W) '$(srcdir)/test_tools.c'; fi`
+
+test_matrix-test_ufs.o: test_ufs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_ufs.o -MD -MP -MF $(DEPDIR)/test_matrix-test_ufs.Tpo -c -o test_matrix-test_ufs.o `test -f 'test_ufs.c' || echo '$(srcdir)/'`test_ufs.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_ufs.Tpo $(DEPDIR)/test_matrix-test_ufs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_ufs.c' object='test_matrix-test_ufs.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_ufs.o `test -f 'test_ufs.c' || echo '$(srcdir)/'`test_ufs.c
+
+test_matrix-test_ufs.obj: test_ufs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_ufs.obj -MD -MP -MF $(DEPDIR)/test_matrix-test_ufs.Tpo -c -o test_matrix-test_ufs.obj `if test -f 'test_ufs.c'; then $(CYGPATH_W) 'test_ufs.c'; else $(CYGPATH_W) '$(srcdir)/test_ufs.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_ufs.Tpo $(DEPDIR)/test_matrix-test_ufs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_ufs.c' object='test_matrix-test_ufs.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_ufs.obj `if test -f 'test_ufs.c'; then $(CYGPATH_W) 'test_ufs.c'; else $(CYGPATH_W) '$(srcdir)/test_ufs.c'; fi`
+
+test_matrix-test_unixpc.o: test_unixpc.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_unixpc.o -MD -MP -MF $(DEPDIR)/test_matrix-test_unixpc.Tpo -c -o test_matrix-test_unixpc.o `test -f 'test_unixpc.c' || echo '$(srcdir)/'`test_unixpc.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_unixpc.Tpo $(DEPDIR)/test_matrix-test_unixpc.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_unixpc.c' object='test_matrix-test_unixpc.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_unixpc.o `test -f 'test_unixpc.c' || echo '$(srcdir)/'`test_unixpc.c
+
+test_matrix-test_unixpc.obj: test_unixpc.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -MT test_matrix-test_unixpc.obj -MD -MP -MF $(DEPDIR)/test_matrix-test_unixpc.Tpo -c -o test_matrix-test_unixpc.obj `if test -f 'test_unixpc.c'; then $(CYGPATH_W) 'test_unixpc.c'; else $(CYGPATH_W) '$(srcdir)/test_unixpc.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_matrix-test_unixpc.Tpo $(DEPDIR)/test_matrix-test_unixpc.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='test_unixpc.c' object='test_matrix-test_unixpc.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_matrix_CFLAGS) $(CFLAGS) -c -o test_matrix-test_unixpc.obj `if test -f 'test_unixpc.c'; then $(CYGPATH_W) 'test_unixpc.c'; else $(CYGPATH_W) '$(srcdir)/test_unixpc.c'; fi`
+
 test_oracle-test_oracle.o: test_oracle.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_oracle_CFLAGS) $(CFLAGS) -MT test_oracle-test_oracle.o -MD -MP -MF $(DEPDIR)/test_oracle-test_oracle.Tpo -c -o test_oracle-test_oracle.o `test -f 'test_oracle.c' || echo '$(srcdir)/'`test_oracle.c
 @am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/test_oracle-test_oracle.Tpo $(DEPDIR)/test_oracle-test_oracle.Po
@@ -2758,7 +2862,13 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-mount.filsys.Po
 	-rm -f ./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_check.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_faults.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_label.Po
 	-rm -f ./$(DEPDIR)/test_matrix-test_matrix.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_tools.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_ufs.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_unixpc.Po
 	-rm -f ./$(DEPDIR)/test_oracle-test_oracle.Po
 	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po
 	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po
@@ -2865,7 +2975,13 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-mount.filsys.Po
 	-rm -f ./$(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_check.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_faults.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_label.Po
 	-rm -f ./$(DEPDIR)/test_matrix-test_matrix.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_tools.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_ufs.Po
+	-rm -f ./$(DEPDIR)/test_matrix-test_unixpc.Po
 	-rm -f ./$(DEPDIR)/test_oracle-test_oracle.Po
 	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc.Po
 	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-alloc_realloc.Po

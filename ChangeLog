@@ -1,5 +1,12 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* test_matrix.c: split into test_matrix.h, test_check.c,
+	test_faults.c, test_label.c, test_tools.c, test_ufs.c and
+	test_unixpc.c.  The same tests run, in the same order.
+	* Makefile.am: list them.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* ROADMAP.md, NEWS: what is done with UFS2, NeXT and Solaris, and
 	that the kernel drivers write UFS2.
 
