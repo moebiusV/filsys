@@ -1,5 +1,11 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* test_matrix.c (next_fastlink_test): make the volume with -T
+	openbsd; on the other BSDs mkfs imitates the host's newfs, and the
+	test patched a layout it did not have.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_mkfs.c, check.c, mkfs.filsys.c, disklabel.filsys.c,
 	findfs.filsys.c, extract.filsys.c, fuseops_ll.c: block buffers and
 	large structures allocated, as in label.c.

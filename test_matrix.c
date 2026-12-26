@@ -6027,7 +6027,9 @@ static void next_fastlink_test(void) {
     filsys_t *fs = NULL;
     const char *err = NULL;
     unlink(img);
-    const char *mk[] = { "./mkfs.filsys", "-v", "ufs1", "-a", "sparc", img, "8000", NULL };
+    /* One newfs's layout on every host: what is patched below depends on it. */
+    const char *mk[] = { "./mkfs.filsys", "-v", "ufs1", "-T", "openbsd", "-a", "sparc",
+                         img, "8000", NULL };
     char *said = malloc(1024);
     int made = said && run_argv(mk, said, 1024) == 0 &&
                filsys_open_arch(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL, NULL, 0, NULL,
