@@ -1,5 +1,12 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* test_oracle.c: run its programs by argument vector, copy the image
+	itself and look along PATH for pdp11: no popen or system.  Its scratch
+	directory is made where the test runs, not in /tmp, and the output is
+	no longer a megabyte of stack.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* grammars/badblocks.hbnf, grammars/opscript.hbnf: the error callbacks
 	read no message with sscanf.
 	* badblocks_list.c, tests/comparison/opscript.c: regenerated with hbnf

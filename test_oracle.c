@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int failures;
@@ -36,20 +37,70 @@ static void ok(const char *what, int cond) {
         failures++;
 }
 
-/* Run a shell command; capture stdout+stderr (up to outsz-1 bytes) into `out`.
- * Returns the exit status, or -1 if the command couldn't be run. */
-static int sh(const char *cmd, char *out, size_t outsz) {
-    int rc = -1;
+/* Run argv[0], no shell, its stdout and stderr into `out` (up to outsz-1
+ * bytes, the rest read and dropped).  Returns the exit status, or -1. */
+static int run(const char *const argv[], char *out, size_t outsz) {
+    int fd[2], st = 0;
     out[0] = '\0';
-    FILE *p = popen(cmd, "r");
-    if (p) {
-        size_t n = fread(out, 1, outsz - 1, p);
-        out[n] = '\0';
-        int st = pclose(p);
-        if (st != -1)
-            rc = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    if (pipe(fd))
+        return -1;
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(fd[1], STDOUT_FILENO);
+        dup2(fd[1], STDERR_FILENO);
+        close(fd[0]);
+        close(fd[1]);
+        execvp(argv[0], (char *const *)argv);
+        _exit(127);
     }
-    return rc;
+    close(fd[1]);
+    size_t n = 0;
+    char drop[64];
+    for (;;) {
+        ssize_t got = n + 1 < outsz ? read(fd[0], out + n, outsz - 1 - n)
+                                    : read(fd[0], drop, sizeof drop);
+        if (got <= 0 && !(got < 0 && errno == EINTR))
+            break;
+        if (got > 0 && n + 1 < outsz)
+            n += (size_t)got;
+    }
+    out[n] = '\0';
+    close(fd[0]);
+    if (pid < 0 || waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+        return -1;
+    return WEXITSTATUS(st);
+}
+
+static int copy_file(const char *from, const char *to) {
+    FILE *in = fopen(from, "rb"), *out = in ? fopen(to, "wb") : NULL;
+    char *buf = malloc(1 << 16);
+    size_t n;
+    int good = out && buf;
+    while (good && (n = fread(buf, 1, 1 << 16, in)) > 0)
+        good = fwrite(buf, 1, n, out) == n;
+    good = good && !ferror(in);
+    if (out && fclose(out))
+        good = 0;
+    if (in)
+        fclose(in);
+    free(buf);
+    return good ? 0 : -1;
+}
+
+/* Is there an executable `name` in a directory of $PATH? */
+static int on_path(const char *name) {
+    const char *p = getenv("PATH");
+    char *file = malloc(4096);
+    int found = 0;
+    while (file && p && *p && !found) {
+        size_t n = strcspn(p, ":");
+        int len = snprintf(file, 4096, "%.*s/%s", (int)n, n ? p : ".", name);
+        found = len > 0 && len < 4096 && access(file, X_OK) == 0;
+        p += n + (p[n] == ':');
+    }
+    free(file);
+    return found;
 }
 
 /* icheck's summary "missing <n>"; clean means n == 0. */
@@ -106,26 +157,35 @@ int main(void)
         printf("FAIL rp06-0.disk absent (run ./fetch.sh)\n");
         return 1;
     }
-    if (system("command -v pdp11 >/dev/null 2>&1") != 0 &&
-        !getenv("SIMH")) {
+    if (!on_path("pdp11") && !getenv("SIMH")) {   /* as prebsd looks */
         printf("FAIL pdp11 (simh) not found on PATH and $SIMH unset\n");
         return 1;
     }
 
-    char tmp[] = "/tmp/filsys-oracle-XXXXXX";
-    if (!mkdtemp(tmp)) {
+    enum { PATHSZ = 4096, OUTSZ = 1 << 20 };
+    char *img = malloc(PATHSZ), *ini = malloc(PATHSZ), *out = malloc(OUTSZ);
+    char *prebsd_abs = realpath(prebsd, NULL);
+    if (!img || !ini || !out) {
+        perror("malloc");
+        return 1;
+    }
+    /* In the build directory, an RP06 image being no thing for a RAM /tmp;
+     * by its whole name, prebsd changing directory. */
+    char *tmp = malloc(PATHSZ), *here = getcwd(NULL, 0);
+    if (!tmp || !here ||
+        snprintf(tmp, PATHSZ, "%s/filsys-oracle-XXXXXX", here) >= PATHSZ ||
+        !mkdtemp(tmp)) {
         perror("mkdtemp");
         return 1;
     }
-    char img[512], ini[512], cmd[8192], out[1 << 20];
-    snprintf(img, sizeof img, "%s/rp06-0.disk", tmp);
-    snprintf(ini, sizeof ini, "%s/oracle.ini", tmp);
+    free(here);
+    snprintf(img, PATHSZ, "%s/rp06-0.disk", tmp);
+    snprintf(ini, PATHSZ, "%s/oracle.ini", tmp);
 
-    snprintf(cmd, sizeof cmd, "cp rp06-0.disk %s", img);
-    ok("copy pristine image", sh(cmd, out, sizeof out) == 0);
+    ok("copy pristine image", copy_file("rp06-0.disk", img) == 0);
 
-    snprintf(cmd, sizeof cmd, "./fsck.filsys -f -v v7 -s %s", img);
-    ok("repair free list (fsck -s)", sh(cmd, out, sizeof out) == 0);
+    const char *repair[] = { "./fsck.filsys", "-f", "-v", "v7", "-s", img, NULL };
+    ok("repair free list (fsck -s)", run(repair, out, OUTSZ) == 0);
 
     ok("mutate (hard-linked dir, rename, refused cycle)", mutate(img) == 0);
 
@@ -141,21 +201,19 @@ int main(void)
     fclose(f);
 
     /* boot the mutated image and run the historical icheck + dcheck */
-    char prebsd_abs[4096];
-    if (!realpath(prebsd, prebsd_abs))
-        snprintf(prebsd_abs, sizeof prebsd_abs, "%s", prebsd);
-    snprintf(cmd, sizeof cmd,
-             "timeout 300 %s %s 'icheck /dev/rp0; dcheck /dev/rp0' 2>&1",
-             prebsd_abs, ini);
-    int ran = (sh(cmd, out, sizeof out) >= 0);
+    const char *boot[] = { "timeout", "300", prebsd_abs ? prebsd_abs : prebsd, ini,
+                           "icheck /dev/rp0; dcheck /dev/rp0", NULL };
+    int ran = run(boot, out, OUTSZ) >= 0;
     ok("boot under simh and run icheck+dcheck", ran);
 
     ok("icheck: no missing blocks", missing_is_zero(out));
     ok("icheck: no duplicate blocks", strstr(out, "dup") == NULL);
     ok("dcheck: no link-count errors", strstr(out, "link cnt") == NULL);
 
-    snprintf(cmd, sizeof cmd, "rm -rf %s", tmp);
-    (void)!system(cmd);
+    unlink(img);
+    unlink(ini);
+    if (rmdir(tmp))
+        printf("left %s: it holds more than the image and the ini\n", tmp);
 
     if (failures) {
         /* dump the relevant tail so a failure is diagnosable */
@@ -165,6 +223,11 @@ int main(void)
         printf("%d failure(s)\n", failures);
         return 1;
     }
+    free(tmp);
+    free(img);
+    free(ini);
+    free(out);
+    free(prebsd_abs);
     printf("PASS\n");
     return 0;
 }
