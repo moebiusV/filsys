@@ -1,5 +1,12 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* grammars/badblocks.hbnf, grammars/opscript.hbnf: the error callbacks
+	read no message with sscanf.
+	* badblocks_list.c, tests/comparison/opscript.c: regenerated with hbnf
+	028cbf9.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_inline_write): a NeXT volume's new short link goes into
 	the inode, under IC_FASTLINK: NetBSD and Darwin take a short link there
 	by its length alone, and read a block one as rubbish.
