@@ -134,18 +134,36 @@ static int mbr_read(filsys_edition_t *fs, uint8_t sec[SECT], filsys_label_t *t,
 }
 
 /* The active entry of the MBR around a label, or 0 when there is no MBR. */
-static int mbr_active(filsys_edition_t *fs) {
-    uint8_t sec[SECT];
-    filsys_label_t m;
+static int mbr_active_with(filsys_edition_t *fs, uint8_t *sec, filsys_label_t *m) {
     int ux;
-    return mbr_read(fs, sec, &m, &ux) ? 0 : m.active;
+    return mbr_read(fs, sec, m, &ux) ? 0 : m->active;
 }
 
-static int mbr_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t sec[SECT];
+static int mbr_active(filsys_edition_t *fs) {
+    struct { uint8_t sec[SECT]; filsys_label_t m; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = mbr_active_with(fs, b->sec, &b->m);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int mbr_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *sec) {
     int ux;
     (void)why;
     return mbr_read(fs, sec, t, &ux);
+}
+
+static int mbr_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t sec[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = mbr_table_with(fs, t, why, b->sec);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- SVR4 i386 VTOC (<sys/vtoc.h>, <sys/alttbl.h>, io/hd.c) ---------- */
@@ -162,10 +180,9 @@ static int mbr_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
  * bad-sector table uses that table only; -1 is an empty entry, and a sector
  * listed twice goes where its first entry says.  Not applied to slice 0,
  * the whole UNIX partition. */
-static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
-                     uint64_t ustart, uint64_t usize, uint64_t disk, const char **why) {
-    uint8_t a[2048];
-    if (rd(fs, a, sizeof a, at) || bo_get32le(a) != 0xdeadbeefu)
+static int vtoc_alts_with(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
+                     uint64_t ustart, uint64_t usize, uint64_t disk, const char **why, uint8_t *a) {
+    if (rd(fs, a, (2048), at) || bo_get32le(a) != 0xdeadbeefu)
         return lfail(why, "VTOC: pdinfo names no sane alternates table", -EINVAL);
     uint32_t nsecs = t->sects;
     unsigned tused = bo_get16le(a + 8), sused = bo_get16le(a + 1028);
@@ -213,21 +230,30 @@ static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
     return remap_finish(t, disk / SECT, why);
 }
 
-static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t sec[SECT];
-    filsys_label_t m;
+static int vtoc_alts(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
+                     uint64_t ustart, uint64_t usize, uint64_t disk, const char **why) {
+    struct { uint8_t a[2048]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = vtoc_alts_with(fs, t, at, ustart, usize, disk, why, b->a);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int vtoc_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *sec, filsys_label_t *m, uint8_t *pd, uint8_t *v) {
     int ux;
-    if (mbr_read(fs, sec, &m, &ux) || ux < 0)
+    if (mbr_read(fs, sec, m, &ux) || ux < 0)
         return -ENOENT;
-    uint64_t base = m.start[ux];
-    uint8_t pd[SECT];
+    uint64_t base = m->start[ux];
     if (rd(fs, pd, SECT, (base + 29) * SECT) || bo_get32le(pd + 4) != 0xCA5E600Du)
         return -ENOENT;   /* an MBR, but no VTOC in its UNIX partition */
     if (bo_get32le(pd + 36) != SECT)
         return lfail(why, "VTOC: the sector size is not 512", -EINVAL);
     uint32_t vptr = bo_get32le(pd + 84);
-    uint8_t v[316];
-    if (rd(fs, v, sizeof v, base * SECT + vptr) || bo_get32le(v) != 0x600DDEEEu)
+    if (rd(fs, v, (316), base * SECT + vptr) || bo_get32le(v) != 0x600DDEEEu)
         return lfail(why, "VTOC: pdinfo names no sane VTOC", -EINVAL);
     unsigned nparts = bo_get16le(v + 16);
     if (nparts > 16)
@@ -246,22 +272,34 @@ static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why)
         t->size[i] = size;
         t->type[i] = bo_get16le(e);
     }
-    t->active = m.active;
+    t->active = m->active;
     t->cyls = bo_get32le(pd + 24);
     t->heads = bo_get32le(pd + 28);
     t->sects = bo_get32le(pd + 32);
     uint32_t aptr = bo_get32le(pd + 92);
     uint16_t alen = bo_get16le(pd + 96);
     if (aptr && alen) {
-        int rc = vtoc_alts(fs, t, base * SECT + aptr, m.start[ux], m.size[ux], disk, why);
+        int rc = vtoc_alts(fs, t, base * SECT + aptr, m->start[ux], m->size[ux], disk, why);
         if (rc)
             return rc;
         protect(t, base + aptr / SECT, (aptr % SECT + alen + SECT - 1) / SECT);
     }
     protect(t, 0, 1);
     protect(t, base + 29, 1);
-    protect(t, base + vptr / SECT, (vptr % SECT + sizeof v + SECT - 1) / SECT);
+    protect(t, base + vptr / SECT, (vptr % SECT + (316) + SECT - 1) / SECT);
     return 0;
+}
+
+static int vtoc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t sec[SECT]; filsys_label_t m; uint8_t pd[SECT]; uint8_t v[316]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = vtoc_table_with(fs, t, why, b->sec, &b->m, b->pd, b->v);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- AT&T 3B2 VTOC (System V/3B2 <sys/vtoc.h>, <sys/id.h>) ------------ */
@@ -280,15 +318,14 @@ enum { B32_PART = 72, B32_NPART = 16, B32_DEFMAX = 2048 };
  * cylinder (two bytes), head and sector from 0; unused entries are all ones.
  * The driver reads and writes a bad sector's replacement in its place,
  * whichever slice it lies in. */
-static int b32_defects(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
-                       uint32_t len, const char **why) {
+static int b32_defects_with(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
+                       uint32_t len, const char **why, uint8_t *map) {
     uint64_t disk = 0;
     if (len > B32_DEFMAX)
         return lfail(why, "3B2 label: the defect map is too large", -EINVAL);
     if (filsys_dev_size(fs->fd, &disk))
         return lfail(why, "cannot size the disk", -EIO);
     for (uint32_t off = 0; off + SECT <= len; off += SECT) {
-        uint8_t map[SECT];
         if (rd(fs, map, SECT, at * SECT + off))
             return lfail(why, "3B2 label: cannot read the defect map", -EINVAL);
         for (unsigned i = 0; i < SECT; i += 8) {
@@ -316,8 +353,20 @@ static int b32_defects(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
     return remap_finish(t, disk / SECT, why);
 }
 
-static int b32_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t pd[SECT], v[SECT];
+static int b32_defects(filsys_edition_t *fs, filsys_label_t *t, uint64_t at,
+                       uint32_t len, const char **why) {
+    struct { uint8_t map[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = b32_defects_with(fs, t, at, len, why, b->map);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int b32_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *pd, uint8_t *v) {
     if (rd(fs, pd, SECT, 0) || bo_get32be(pd + 4) != 0xCA5E600Du)
         return -ENOENT;
     if (bo_get32be(pd + 36) != SECT)
@@ -352,6 +401,18 @@ static int b32_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
     return dsz ? b32_defects(fs, t, dst, dsz, why) : 0;
 }
 
+static int b32_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t pd[SECT]; uint8_t v[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = b32_table_with(fs, t, why, b->pd, b->v);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* ---- 2.11BSD disklabel (h/disklabel.h, sys/ufs_disksubr.c) ----------- */
 
 /* In sector 1, as a PDP-11 stored it: 16-bit words little-endian, longs
@@ -371,8 +432,8 @@ static int b32_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
  * A table is entries each on the disk before the replacements, none listed
  * twice: anything else on the last track (zeroes, as simh leaves it, or a
  * filesystem's data) is no table, and nothing is remapped. */
-static int bsd211_bad144(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
-                         const char **why) {
+static int bsd211_bad144_with(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
+                         const char **why, uint8_t *b, uint32_t *keys) {
     uint32_t nsect = t->sects, ntrk = t->heads, ncyl = t->cyls;
     uint64_t disk = 0;
     if (!nsect || !ntrk || !ncyl || nspc < nsect * ntrk || ncyl < 2 ||
@@ -381,11 +442,9 @@ static int bsd211_bad144(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
     uint32_t end = ncyl * nspc, at = end - nsect;
     if (end < 2 * nsect + 32)
         return 0;
-    uint8_t b[136];
-    if (rd(fs, b, sizeof b, (uint64_t)at * SECT) || bo_get16le(b + 4) != 0)
+    if (rd(fs, b, (136), (uint64_t)at * SECT) || bo_get16le(b + 4) != 0)
         return 0;
     int n = 0;
-    uint32_t keys[32];
     for (; n < 32; n++) {
         uint16_t cyl = bo_get16le(b + 8 + 4 * n), ts = bo_get16le(b + 10 + 4 * n);
         if (cyl & 0x8000)
@@ -412,8 +471,20 @@ static int bsd211_bad144(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
     return remap_finish(t, disk / SECT, why);
 }
 
-static int bsd211_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t l[SECT];
+static int bsd211_bad144(filsys_edition_t *fs, filsys_label_t *t, uint32_t nspc,
+                         const char **why) {
+    struct { uint8_t b[136]; uint32_t keys[32]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = bsd211_bad144_with(fs, t, nspc, why, b->b, b->keys);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int bsd211_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *l) {
     if (rd(fs, l, SECT, SECT) || bo_get32me(l) != 0x82564557u ||
         bo_get32me(l + 108) != 0x82564557u)
         return -ENOENT;
@@ -441,6 +512,18 @@ static int bsd211_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
     t->cyls = bo_get16le(l + 44);
     protect(t, 1, 1);
     return bsd211_bad144(fs, t, bo_get16le(l + 46), why);
+}
+
+static int bsd211_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t l[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = bsd211_table_with(fs, t, why, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- NeXT's disk label ------------------------------------------------ */
@@ -759,26 +842,34 @@ static int disk_sectors(filsys_edition_t *fs, uint64_t *n) {
 /* The MBR entry of one of the system ids in `types` (ended by 0): the
  * active one, else the first.  -ENOENT when the disk has no MBR or no such
  * entry. */
-static int mbr_find(filsys_edition_t *fs, const uint8_t *types, uint64_t *start,
-                    uint64_t *size) {
-    uint8_t sec[SECT];
-    filsys_label_t m;
+static int mbr_find_with(filsys_edition_t *fs, const uint8_t *types, uint64_t *start,
+                    uint64_t *size, uint8_t *sec, filsys_label_t *m) {
     int ux, pick = -1;
-    if (mbr_read(fs, sec, &m, &ux))
+    if (mbr_read(fs, sec, m, &ux))
         return -ENOENT;
     for (int i = 1; i <= 4; i++) {
-        if (!(m.mask & (1 << i)))
+        if (!(m->mask & (1 << i)))
             continue;
         for (const uint8_t *t = types; *t; t++)
-            if (m.type[i] == *t && (pick < 0 || (sec[446 + 16 * (i - 1)] == 0x80 &&
+            if (m->type[i] == *t && (pick < 0 || (sec[446 + 16 * (i - 1)] == 0x80 &&
                                                  sec[446 + 16 * (pick - 1)] != 0x80)))
                 pick = i;
     }
     if (pick < 0)
         return -ENOENT;
-    *start = m.start[pick];
-    *size = m.size[pick];
+    *start = m->start[pick];
+    *size = m->size[pick];
     return 0;
+}
+
+static int mbr_find(filsys_edition_t *fs, const uint8_t *types, uint64_t *start,
+                    uint64_t *size) {
+    struct { uint8_t sec[SECT]; filsys_label_t m; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = mbr_find_with(fs, types, start, size, b->sec, &b->m);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- Sun SMI label (illumos sys/dklabel.h, _SUNOS_VTOC_8) ------------ */
@@ -789,8 +880,7 @@ static int mbr_find(filsys_edition_t *fs, const uint8_t *types, uint64_t *start,
  * and the SVR4 VTOC's tags at 142 when its sanity word (188) and version
  * (128) say it is there (SunOS 4 labels have none: Linux's sun.c reads them
  * the same way). */
-static int smi_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t l[SECT];
+static int smi_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *l) {
     if (rd(fs, l, SECT, 0) || bo_get16be(l + 508) != 0xDABE)
         return -ENOENT;
     if (xor16(l, SECT, 1))
@@ -818,6 +908,18 @@ static int smi_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
     return 0;
 }
 
+static int smi_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t l[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = smi_table_with(fs, t, why, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* ---- Solaris x86 VTOC (illumos sys/dklabel.h, _SUNOS_VTOC_16) -------- */
 
 /* In an MBR partition of type 0xBF (or 0x82, the old id Linux also gives
@@ -827,10 +929,9 @@ static int smi_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
  * with start counted from the partition, the geometry at 456 to 475 (pcyl,
  * ncyl, acyl, bcyl, nhead, nsect), and dkl_magic 0xDABE at 508 with the
  * XOR checksum at 510, as on SPARC. */
-static int solaris_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+static int solaris_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *l) {
     static const uint8_t types[] = { 0xBF, 0x82, 0 };
     uint64_t base, bsize;
-    uint8_t l[SECT];
     if (mbr_find(fs, types, &base, &bsize) || bsize < 2 ||
         rd(fs, l, SECT, (base + 1) * SECT) || bo_get32le(l + 12) != 0x600DDEEEu ||
         bo_get32le(l + 16) != 1)
@@ -864,6 +965,18 @@ static int solaris_table(filsys_edition_t *fs, filsys_label_t *t, const char **w
     protect(t, 0, 1);
     protect(t, base + 1, 1);
     return 0;
+}
+
+static int solaris_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t l[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = solaris_table_with(fs, t, why, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- the 4.4BSD disklabel and its descendants ------------------------ */
@@ -918,10 +1031,9 @@ static int bsd44_parse(const uint8_t *l, size_t room, int big, filsys_label_t *t
  * FreeBSD's offsets count from partition c's (g_part_bsd.c: c is the slice,
  * at 0 or at the slice's own sector); NetBSD's and OpenBSD's are sectors of
  * the disk. */
-static int bsd_in_mbr(filsys_edition_t *fs, filsys_label_t *t, const uint8_t *types,
-                      int relative, const char **why) {
+static int bsd_in_mbr_with(filsys_edition_t *fs, filsys_label_t *t, const uint8_t *types,
+                      int relative, const char **why, uint8_t *l) {
     uint64_t base, bsize;
-    uint8_t l[SECT];
     if (mbr_find(fs, types, &base, &bsize) || bsize < 2 ||
         rd(fs, l, SECT, (base + 1) * SECT))
         return -ENOENT;
@@ -947,6 +1059,19 @@ static int bsd_in_mbr(filsys_edition_t *fs, filsys_label_t *t, const uint8_t *ty
     protect(t, 0, 1);
     protect(t, base + 1, 1);
     return 0;
+}
+
+static int bsd_in_mbr(filsys_edition_t *fs, filsys_label_t *t, const uint8_t *types,
+                      int relative, const char **why) {
+    struct { uint8_t l[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = bsd_in_mbr_with(fs, t, types, relative, why, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* Found, a BSD's label is looked for in its own MBR partition only.  Named
@@ -978,12 +1103,11 @@ static int netbsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
  * sectors, on a 4-byte boundary, in either byte order, as NetBSD's
  * readdisklabel looks for it (sector 1 on the PC and most ports, sector 0
  * at byte 64 on the VAX and the Alpha).  Offsets are sectors of the disk. */
-static int bsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t b[16 * SECT + 512];
+static int bsd_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *b) {
     uint64_t disk;
     if (disk_sectors(fs, &disk))
         return -ENOENT;
-    size_t n = disk * SECT < sizeof b ? (size_t)(disk * SECT) : sizeof b;
+    size_t n = disk * SECT < (16 * SECT + 512) ? (size_t)(disk * SECT) : (16 * SECT + 512);
     if (n < 148 || rd(fs, b, n, 0))
         return -ENOENT;
     int damaged = 0;
@@ -1006,6 +1130,18 @@ static int bsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
     return damaged ? -EINVAL : -ENOENT;
 }
 
+static int bsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t b[16 * SECT + 512]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = bsd_table_with(fs, t, why, b->b);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* ---- DragonFly disklabel64 (sys/disklabel64.h, subr_disklabel64.c) --- */
 
 /* At byte 512 of a DragonFly MBR partition (type 0x6C, or 0xA5 shared with
@@ -1016,17 +1152,16 @@ static int bsd_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) 
 enum { DL64_PART = 712, DL64_NPART = 16, DL64_LEN = 712 + 64 * 16 };
 static const uint32_t DL64_MAGIC = 0xc4464c59u;
 
-static int dragonfly_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+static int dragonfly_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *l) {
     static const uint8_t types[] = { 0x6C, 0xA5, 0 };
     uint64_t base = 0, bsize = 0, disk;
-    uint8_t l[DL64_LEN];
     if (disk_sectors(fs, &disk))
         return -ENOENT;
     if (mbr_find(fs, types, &base, &bsize)) {
         base = 0;               /* a disk with no MBR: the label at its byte 512 */
         bsize = disk;
     }
-    if (bsize * SECT < sizeof l || rd(fs, l, sizeof l, base * SECT) ||
+    if (bsize * SECT < (DL64_LEN) || rd(fs, l, (DL64_LEN), base * SECT) ||
         bo_get32le(l + 512) != DL64_MAGIC)
         return -ENOENT;
     uint32_t np = bo_get32le(l + 524);
@@ -1058,6 +1193,18 @@ static int dragonfly_table(filsys_edition_t *fs, filsys_label_t *t, const char *
         protect(t, 0, 1);
     protect(t, base + 1, (DL64_LEN - 512 + SECT - 1) / SECT);
     return 0;
+}
+
+static int dragonfly_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t l[DL64_LEN]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = dragonfly_table_with(fs, t, why, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- the window transport -------------------------------------------- */
@@ -1180,48 +1327,59 @@ static const struct label_kind {
 };
 enum { NKINDS = sizeof kinds / sizeof kinds[0] };
 
-static int kind_slices(const struct label_kind *k, filsys_edition_t *fs,
-                       const char **why) {
+static int kind_slices_with(const struct label_kind *k, filsys_edition_t *fs,
+                       const char **why, filsys_label_t *t) {
     if (k->slices)
         return k->slices(fs, why);
-    filsys_label_t t;
-    int rc = k->table(fs, &t, why);
-    return rc ? rc : t.mask;
+    int rc = k->table(fs, t, why);
+    return rc ? rc : t->mask;
 }
 
-static int kind_bind(const struct label_kind *k, filsys_edition_t *fs, int slice,
-                     const char **why) {
+static int kind_slices(const struct label_kind *k, filsys_edition_t *fs,
+                       const char **why) {
+    struct { filsys_label_t t; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = kind_slices_with(k, fs, why, &b->t);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int kind_bind_with(const struct label_kind *k, filsys_edition_t *fs, int slice,
+                     const char **why, filsys_label_t *t) {
     if (k->bind)
         return k->bind(fs, slice, why);
     if (!fs->io)
         fs->io = &filsys_io_file;
-    filsys_label_t t;
-    int rc = k->table(fs, &t, why);
+    int rc = k->table(fs, t, why);
     if (rc)
         return rc;
     uint64_t disk = 0;
     if (filsys_dev_size(fs->fd, &disk))
         return lfail(why, "cannot size the disk", -EIO);
-    if ((t.start[slice] + t.size[slice]) * SECT > disk)
+    if ((t->start[slice] + t->size[slice]) * SECT > disk)
         return lfail(why, "slice extends past the disk", -EINVAL);
-    int nremap = (t.remap_mask >> slice) & 1 ? t.nremap : 0;
+    int nremap = (t->remap_mask >> slice) & 1 ? t->nremap : 0;
     struct window *w = filsys_alloc(FILSYS_AL_MOUNT,
                                     sizeof *w + (size_t)nremap * sizeof w->remap[0], 1);
     if (!w)
         return lfail(why, "out of memory", -ENOMEM);
     w->nremap = nremap;
     for (int i = 0; i < nremap; i++) {
-        w->remap[i].bad = t.remap[i].bad;
-        w->remap[i].len = t.remap[i].len;
-        w->remap[i].alt = t.remap[i].alt;
+        w->remap[i].bad = t->remap[i].bad;
+        w->remap[i].len = t->remap[i].len;
+        w->remap[i].alt = t->remap[i].alt;
     }
     w->inner = fs->io;
-    w->off = t.start[slice] * SECT;
-    w->len = t.size[slice] * SECT;
-    w->nprot = t.nprot;
-    for (int i = 0; i < t.nprot; i++) {
-        w->prot_off[i] = t.prot_start[i] * SECT;
-        w->prot_end[i] = (t.prot_start[i] + t.prot_len[i]) * SECT;
+    w->off = t->start[slice] * SECT;
+    w->len = t->size[slice] * SECT;
+    w->nprot = t->nprot;
+    for (int i = 0; i < t->nprot; i++) {
+        w->prot_off[i] = t->prot_start[i] * SECT;
+        w->prot_end[i] = (t->prot_start[i] + t->prot_len[i]) * SECT;
     }
     fs->io_state = w;
     fs->io = &window_io;
@@ -1229,6 +1387,19 @@ static int kind_bind(const struct label_kind *k, filsys_edition_t *fs, int slice
     if (why)
         *why = NULL;
     return 0;
+}
+
+static int kind_bind(const struct label_kind *k, filsys_edition_t *fs, int slice,
+                     const char **why) {
+    struct { filsys_label_t t; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = kind_bind_with(k, fs, slice, why, &b->t);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* The kind of label fs->label names: -1 for "none", -2 for no such kind. */
@@ -1302,33 +1473,45 @@ int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why) {
     return kind_bind(k, fs, slice, why);
 }
 
-int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
+static int filsys_detect_slice_with(filsys_detect_t *out, int fd, uint64_t offset,
                         uint64_t size, int slice, const char *label, int filter,
-                        const char **why) {
+                        const char **why, filsys_edition_t *ed) {
     if (slice == FILSYS_SLICE_NONE)
         return filsys_detect(out, fd, offset, size, filter, why);
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
-    ed.label = label;
-    if (filsys_label_bind(&ed, slice, why))
+    memset(ed, 0, sizeof *ed);
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
+    ed->label = label;
+    if (filsys_label_bind(ed, slice, why))
         return -1;
-    int rc = filsys_detect_io(out, &ed, fd, 0, ed.imgsize, filter, why);
-    filsys_io_release(&ed);
+    int rc = filsys_detect_io(out, ed, fd, 0, ed->imgsize, filter, why);
+    filsys_io_release(ed);
     return rc;
 }
 
-int filsys_label_pick(int fd, const char *label, int filter, int *slice,
-                      const char **why) {
+int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
+                        uint64_t size, int slice, const char *label, int filter,
+                        const char **why) {
+    struct { filsys_edition_t ed; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = filsys_detect_slice_with(out, fd, offset, size, slice, label, filter, why, &b->ed);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int filsys_label_pick_with(int fd, const char *label, int filter, int *slice,
+                      const char **why, filsys_label_t *t, filsys_edition_t *ed, filsys_detect_t *det) {
     static char msg[256];
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
-    ed.label = label;
+    memset(ed, 0, sizeof *ed);
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
+    ed->label = label;
     const char *kind = NULL;
-    int mask = filsys_label_slices(&ed, &kind, why);
+    int mask = filsys_label_slices(ed, &kind, why);
 
     if (*slice != FILSYS_SLICE_NONE) {
         if (mask == -ENOENT) {
@@ -1358,9 +1541,8 @@ int filsys_label_pick(int fd, const char *label, int filter, int *slice,
     for (int s = 0; s < FILSYS_NSLICE; s++) {
         if (!(mask & (1 << s)))
             continue;
-        filsys_detect_t det;
         const char *w = NULL;
-        if (filsys_detect_slice(&det, fd, 0, 0, s, label, filter, &w) != 0) {
+        if (filsys_detect_slice(det, fd, 0, 0, s, label, filter, &w) != 0) {
             if (w && !why_first) {
                 why_first = w;
                 why_slice = s;
@@ -1373,12 +1555,11 @@ int filsys_label_pick(int fd, const char *label, int filter, int *slice,
      * where the first slice may, and hold it: one filesystem found twice.
      * The smaller slice is the one meant, so a slice that encloses another
      * found at the same start is dropped. */
-    filsys_label_t t;
-    if ((fmask & (fmask - 1)) && filsys_label_read(fd, label, &t, NULL) == 0)
+    if ((fmask & (fmask - 1)) && filsys_label_read(fd, label, t, NULL) == 0)
         for (int s = 0; s < FILSYS_NSLICE; s++)
             for (int r = 0; r < FILSYS_NSLICE; r++)
                 if (r != s && (fmask & (1 << s)) && (fmask & (1 << r)) &&
-                    t.start[r] == t.start[s] && t.size[r] < t.size[s])
+                    t->start[r] == t->start[s] && t->size[r] < t->size[s])
                     fmask &= ~(1 << s);
     char list[4 * FILSYS_NSLICE] = "";
     size_t len = 0;
@@ -1396,11 +1577,10 @@ int filsys_label_pick(int fd, const char *label, int filter, int *slice,
         /* A filesystem's own boot block can look like a label (a PC boot
          * sector carries 0xAA55): with no filesystem in any slice, the
          * flat image is the reading left. */
-        filsys_detect_t det;
         const char *w = NULL;
         uint64_t size = 0;
         if (filsys_dev_size(fd, &size) == 0 &&
-            filsys_detect(&det, fd, 0, size, filter, &w) == 0)
+            filsys_detect(det, fd, 0, size, filter, &w) == 0)
             return 0;
     }
     if (n == 0 && why_first)
@@ -1416,13 +1596,25 @@ int filsys_label_pick(int fd, const char *label, int filter, int *slice,
     return n == 0 ? -ENOENT : -EINVAL;
 }
 
+int filsys_label_pick(int fd, const char *label, int filter, int *slice,
+                      const char **why) {
+    struct { filsys_label_t t; filsys_edition_t ed; filsys_detect_t det; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = filsys_label_pick_with(fd, label, filter, slice, why, &b->t, &b->ed, &b->det);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* ---- reading a label whole (disklabel.filsys) ------------------------- */
 
 /* The UNIX PC label as a table: slices in whole tracks of the disk. */
-static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
-    uint8_t sec[UNIXPC_VHB];
+static int unixpc_table_with(filsys_edition_t *fs, filsys_label_t *t, const char **why, uint8_t *sec) {
     unixpc_vhb_t v;
-    if (rd(fs, sec, sizeof sec, 0))
+    if (rd(fs, sec, (UNIXPC_VHB), 0))
         return -ENOENT;
     int rc = unixpc_parse_vhb(sec, &v, why);
     if (rc)
@@ -1462,12 +1654,23 @@ static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **wh
     return 0;
 }
 
-int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char **why) {
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
-    ed.label = label;
+static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why) {
+    struct { uint8_t sec[UNIXPC_VHB]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = unixpc_table_with(fs, t, why, b->sec);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int filsys_label_read_with(int fd, const char *label, filsys_label_t *out, const char **why, filsys_edition_t *ed) {
+    memset(ed, 0, sizeof *ed);
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
+    ed->label = label;
     int only = label ? named_kind(label) : -3;
     if (only == -2)
         return lfail(why, bad_kind, -EINVAL);
@@ -1476,8 +1679,8 @@ int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char
     for (int k = 0; k < NKINDS; k++) {
         if (only >= 0 && k != only)
             continue;
-        int rc = kinds[k].table ? kinds[k].table(&ed, out, why)
-                                : unixpc_table(&ed, out, why);
+        int rc = kinds[k].table ? kinds[k].table(ed, out, why)
+                                : unixpc_table(ed, out, why);
         if (rc == -ENOENT)
             continue;
         if (rc == 0)
@@ -1490,6 +1693,18 @@ int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char
         return lfail(why, msg, -ENOENT);
     }
     return lfail(why, "no disk label", -ENOENT);
+}
+
+int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char **why) {
+    struct { filsys_edition_t ed; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = filsys_label_read_with(fd, label, out, why, &b->ed);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- writing a label ---------------------------------------------------- */
@@ -1584,7 +1799,7 @@ void filsys_label_iv_list(FILE *f) {
     }
 }
 
-static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+static int write_unixpc_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, uint8_t *sec, uint8_t *b) {
     static char msg[96];
     uint32_t spt = t->sects;
     const unixpc_iv_t *iv = t->iv > 0 && (size_t)t->iv <= sizeof unixpc_iv / sizeof unixpc_iv[0]
@@ -1612,8 +1827,7 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
         return rc;
     /* The home block is the 1024-byte logical block 0; its second sector
      * (cpio's fields, on a floppy) is kept and counted in the checksum. */
-    uint8_t sec[UNIXPC_VHB];
-    memset(sec, 0, sizeof sec);
+    memset(sec, 0, (UNIXPC_VHB));
     if (filsys_pread(fd, sec + SECT, SECT, SECT) < 0)
         return lfail(why, "cannot read sector 1", -EIO);
     bo_put32be(sec, UNIXPC_MAGIC);
@@ -1677,10 +1891,9 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
      * Logical block 1 is sectors 2 and 3 of track 0. */
     /* A logical block is two sectors of one track; a track's spare (an odd
      * count) is skipped. */
-    uint8_t b[UNIXPC_VHB];
     for (uint32_t i = 0; i < (uint32_t)bbt + nldr; i++) {
         uint32_t blk = 1 + i;
-        memset(b, 0, sizeof b);
+        memset(b, 0, (UNIXPC_VHB));
         if (i < bbt)
             bo_put32be(b, 0xffffffffu);
         else if ((uint64_t)(i - bbt) * 1024 < t->bootlen) {
@@ -1688,10 +1901,22 @@ static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **w
             memcpy(b, t->boot + off, n < 1024 ? n : 1024);
         }
         uint64_t s = (uint64_t)(blk / bpt) * spt + 2 * (blk % bpt);
-        if ((rc = wr(fd, b, sizeof b, s * SECT)))
+        if ((rc = wr(fd, b, (UNIXPC_VHB), s * SECT)))
             return rc;
     }
     return wr(fd, sec, UNIXPC_VHB, 0);
+}
+
+static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { uint8_t sec[UNIXPC_VHB]; uint8_t b[UNIXPC_VHB]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_unixpc_with(fd, t, disk, why, b->sec, b->b);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* An MBR entry; CHS from the geometry when it fits, else the LBA marker. */
@@ -1727,17 +1952,26 @@ static int check32(const filsys_label_t *t, int n, const char **why) {
 
 /* The label of kind `table` already on fd, if any, into *old.  0 if there
  * is one. */
-static int existing(int fd, int (*table)(filsys_edition_t *, filsys_label_t *, const char **),
-                    filsys_label_t *old) {
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
+static int existing_with(int fd, int (*table)(filsys_edition_t *, filsys_label_t *, const char **),
+                    filsys_label_t *old, filsys_edition_t *ed) {
+    memset(ed, 0, sizeof *ed);
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
     const char *w = NULL;
-    return table(&ed, old, &w);
+    return table(ed, old, &w);
 }
 
-static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+static int existing(int fd, int (*table)(filsys_edition_t *, filsys_label_t *, const char **),
+                    filsys_label_t *old) {
+    struct { filsys_edition_t ed; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = existing_with(fd, table, old, &b->ed);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int write_mbr_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, uint8_t *sec, filsys_label_t *old) {
     if (t->mask & 1)
         return lfail(why, "MBR slices are 1 to 4", -EINVAL);
     for (int i = 1; i <= 4; i++)
@@ -1763,11 +1997,9 @@ static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     if (active > 0 && !(t->mask & (1 << active)))
         return lfail(why, "the active partition is not one of the slices", -EINVAL);
     if (!active) {
-        filsys_label_t old;
-        if (existing(fd, mbr_table, &old) == 0 && old.active > 0)
-            active = old.active;
+        if (existing(fd, mbr_table, old) == 0 && old->active > 0)
+            active = old->active;
     }
-    uint8_t sec[SECT];
     read0(fd, sec);
     if ((rc = mbr_boot(t, sec, why)))
         return rc;
@@ -1780,10 +2012,22 @@ static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     return wr(fd, sec, SECT, 0);
 }
 
+static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { uint8_t sec[SECT]; filsys_label_t old; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_mbr_with(fd, t, disk, why, b->sec, &b->old);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* An MBR with one active UNIX partition (slice 0 of the VTOC), pdinfo in
  * its sector 29 and the VTOC after it in the same sector, as SVR4's hd.c
  * reads them. */
-static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+static int write_vtoc_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, uint8_t *mbr, uint8_t *pd) {
     if (!(t->mask & 1)) {
         /* Slice 0 is the UNIX partition: by default from the second track
          * (sector 1 without a geometry) to the end of the disk. */
@@ -1812,7 +2056,6 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
     }
     if (t->active > 1)
         return lfail(why, "a VTOC disk's MBR has one partition, entry 1", -EINVAL);
-    uint8_t mbr[SECT];
     read0(fd, mbr);
     if ((rc = mbr_boot(t, mbr, why)))
         return rc;
@@ -1820,8 +2063,7 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
     mbr_entry(mbr + 446, t, t->active < 0 ? 0 : 0x80, 99, base, t->size[0]);
     bo_put16le(mbr + 510, 0xAA55);
 
-    uint8_t pd[SECT];
-    memset(pd, 0, sizeof pd);
+    memset(pd, 0, (SECT));
     bo_put32le(pd + 4, 0xCA5E600Du);       /* sanity */
     bo_put32le(pd + 8, 1);                 /* version */
     bo_put32le(pd + 24, t->cyls);
@@ -1849,14 +2091,25 @@ static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why
     return wr(fd, pd, SECT, (base + 29) * SECT);
 }
 
+static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { uint8_t mbr[SECT]; uint8_t pd[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_vtoc_with(fd, t, disk, why, b->mbr, b->pd);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* A new label puts logical sector 0 a cylinder in, as AT&T's disks have it.
  * Over a 3B2 label, what the command does not give is kept: logical sector 0,
  * the rest of the pdsector, the boot words, the volume name, the times, and
  * the flags of a slice that starts where it did. */
-static int write_3b2(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+static int write_3b2_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, uint8_t *pd, uint8_t *v) {
     if (t->boot)
         return lfail(why, "a 3B2 label takes no boot code", -EINVAL);
-    uint8_t pd[SECT], v[SECT];
     int keep = filsys_pread(fd, pd, SECT, 0) == (ssize_t)SECT &&
                bo_get32be(pd + 4) == 0xCA5E600Du;
     int geom = t->cyls && t->heads && t->sects;
@@ -1876,7 +2129,7 @@ static int write_3b2(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     int old = keep && filsys_pread(fd, v, SECT, (ls + 1) * SECT) == (ssize_t)SECT &&
               bo_get32be(v + 12) == 0x600DDEEEu;
     if (!keep) {
-        memset(pd, 0, sizeof pd);
+        memset(pd, 0, (SECT));
         bo_put32be(pd + 4, 0xCA5E600Du);
         bo_put32be(pd + 8, 1);
         bo_put32be(pd + 36, SECT);
@@ -1888,7 +2141,7 @@ static int write_3b2(int fd, filsys_label_t *t, uint64_t disk, const char **why)
         bo_put32be(pd + 32, t->sects);
     }
     if (!old) {
-        memset(v, 0, sizeof v);
+        memset(v, 0, (SECT));
         bo_put32be(v + 16, 1);                             /* v_version */
         bo_put16be(v + 28, SECT);
     }
@@ -1915,8 +2168,20 @@ static int write_3b2(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     return wr(fd, pd, SECT, 0);
 }
 
+static int write_3b2(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { uint8_t pd[SECT]; uint8_t v[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_3b2_with(fd, t, disk, why, b->pd, b->v);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* Sector 1, as a PDP-11 stores it. */
-static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+static int write_bsd211_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, uint8_t *l, uint8_t *b0) {
     /* d_nsectors, d_ntracks, d_ncylinders and d_secpercyl are 16-bit words. */
     if (t->cyls > 0xffff || t->heads > 0xffff || t->sects > 0xffff ||
         (uint64_t)t->heads * t->sects > 0xffff)
@@ -1928,10 +2193,9 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
      * drive's type and names (4 to 37) and its data, d_rpm, d_interleave,
      * the skews and the rest (52 to 107).  Else they are zero and the type
      * name is "filsys". */
-    uint8_t l[SECT];
     if (filsys_pread(fd, l, SECT, SECT) != (ssize_t)SECT || bo_get32me(l) != 0x82564557u ||
         bo_get32me(l + 108) != 0x82564557u) {
-        memset(l, 0, sizeof l);
+        memset(l, 0, (SECT));
         memcpy(l + 6, "filsys", 6);        /* d_typename */
     }
     memset(l + 112, 0, SECT - 112);        /* the checksum, counts and partitions */
@@ -1972,15 +2236,26 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
     bo_put16le(l + 112, x);
     /* The boot block: sector 0, before the label. */
     if (t->boot) {
-        uint8_t b0[SECT];
         if (t->bootlen > SECT)
             return lfail(why, "a 2.11BSD boot block is at most 512 bytes", -EINVAL);
-        memset(b0, 0, sizeof b0);
+        memset(b0, 0, (SECT));
         memcpy(b0, t->boot, t->bootlen);
         if ((rc = wr(fd, b0, SECT, 0)))
             return rc;
     }
     return wr(fd, l, SECT, SECT);
+}
+
+static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { uint8_t l[SECT]; uint8_t b0[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_bsd211_with(fd, t, disk, why, b->l, b->b0);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* ---- writing the SMI, Solaris, BSD and DragonFly labels ---------------- */
@@ -1989,20 +2264,19 @@ static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **w
  * command gives it, else the old label's, else the MBR's partition of one of
  * `types` already there (a label is written into it), else from the second
  * track (or sector 63 with no geometry) to the end of the disk. */
-static int host_part(int fd, const uint8_t *types, filsys_label_t *t,
+static int host_part_with(int fd, const uint8_t *types, filsys_label_t *t,
                      const filsys_label_t *old, int have_old, int whole, uint64_t disk,
-                     uint64_t *base, uint64_t *size, const char **why) {
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
+                     uint64_t *base, uint64_t *size, const char **why, filsys_edition_t *ed) {
+    memset(ed, 0, sizeof *ed);
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
     if (whole >= 0 && (t->mask & (1 << whole))) {
         *base = t->start[whole];
         *size = t->size[whole] ? t->size[whole] : disk - (*base < disk ? *base : disk);
     } else if (have_old && old->base) {
         *base = old->base;
         *size = old->basesize;
-    } else if (mbr_find(&ed, types, base, size) == 0) {
+    } else if (mbr_find(ed, types, base, size) == 0) {
         ;                       /* the partition is there; the label is new */
     } else {
         *base = t->sects ? t->sects : 63;
@@ -2011,6 +2285,20 @@ static int host_part(int fd, const uint8_t *types, filsys_label_t *t,
     if (*base == 0 || *size < 16 || *base + *size > disk || *base + *size > 0xffffffffu)
         return lfail(why, "the MBR partition for the label does not fit on the disk", -EINVAL);
     return 0;
+}
+
+static int host_part(int fd, const uint8_t *types, filsys_label_t *t,
+                     const filsys_label_t *old, int have_old, int whole, uint64_t disk,
+                     uint64_t *base, uint64_t *size, const char **why) {
+    struct { filsys_edition_t ed; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = host_part_with(fd, types, t, old, have_old, whole, disk, base, size, why, &b->ed);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* The four active flags: entry `active` (1 to 4) alone, or none (-1). */
@@ -2027,9 +2315,8 @@ static int set_active(uint8_t sec[SECT], int active, const char **why) {
  * that do not overlap it are kept, the boot code is kept or replaced by -b.
  * t->active says which entry is active; not given, ours is, or the flags
  * stay when the entry is already there. */
-static int mbr_put(int fd, const filsys_label_t *t, uint8_t type, uint64_t base,
-                   uint64_t size, const char **why) {
-    uint8_t sec[SECT];
+static int mbr_put_with(int fd, const filsys_label_t *t, uint8_t type, uint64_t base,
+                   uint64_t size, const char **why, uint8_t *sec) {
     read0(fd, sec);
     int rc = mbr_boot(t, sec, why);
     if (rc)
@@ -2072,17 +2359,29 @@ static int mbr_put(int fd, const filsys_label_t *t, uint8_t type, uint64_t base,
     return wr(fd, sec, SECT, 0);
 }
 
+static int mbr_put(int fd, const filsys_label_t *t, uint8_t type, uint64_t base,
+                   uint64_t size, const char **why) {
+    struct { uint8_t sec[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = mbr_put_with(fd, t, type, base, size, why, b->sec);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* Sun SMI: sector 0, slices on whole cylinders, slice 2 the whole disk
  * (V_BACKUP) unless given; -b goes to sectors 1 to 15, the boot block. */
-static int write_smi(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+static int write_smi_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, filsys_label_t *old, uint8_t *l, uint8_t *b) {
     uint64_t spc = (uint64_t)t->heads * t->sects;
     if (!spc || !t->cyls || t->cyls > 0xffff || t->heads > 0xffff || t->sects > 0xffff)
         return lfail(why, "the Sun label needs a geometry (-g cyls/heads/sectors)", -EINVAL);
     if (t->cyls * spc > disk)
         return lfail(why, "the disk is smaller than its geometry", -EINVAL);
     disk = t->cyls * spc;
-    filsys_label_t old;
-    int have = existing(fd, smi_table, &old) == 0;
+    int have = existing(fd, smi_table, old) == 0;
     if (!(t->mask & 4) && !have) {          /* a new label: slice 2 the disk */
         t->mask |= 4;
         t->start[2] = 0;
@@ -2095,10 +2394,9 @@ static int write_smi(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     for (int i = 0; i < 8; i++)
         if ((t->mask & (1 << i)) && t->start[i] % spc)
             return lfail(why, "a Sun slice starts on a cylinder (-s N:Nc:...)", -EINVAL);
-    uint8_t l[SECT];
     int keep = have && filsys_pread(fd, l, SECT, 0) == (ssize_t)SECT;
     if (!keep) {
-        memset(l, 0, sizeof l);
+        memset(l, 0, (SECT));
         snprintf((char *)l, 128, "filsys cyl %u alt 0 hd %u sec %u", t->cyls, t->heads,
                  t->sects);
         bo_put32be(l + 128, 1);                    /* v_version */
@@ -2122,7 +2420,7 @@ static int write_smi(int fd, filsys_label_t *t, uint64_t disk, const char **why)
         bo_put32be(m, (uint32_t)(t->start[i] / spc));
         bo_put32be(m + 4, (uint32_t)t->size[i]);
         if (bo_get32be(l + 188) == 0x600DDEEEu) {
-            int same = keep && (old.mask & (1 << i)) && old.start[i] == t->start[i];
+            int same = keep && (old->mask & (1 << i)) && old->start[i] == t->start[i];
             bo_put16be(tag, t->type[i] ? t->type[i] : i == 2 ? 5 : 4);
             if (!same)
                 bo_put16be(tag + 2, i == 2 ? 1 : 0);   /* V_UNMNT on the backup slice */
@@ -2134,26 +2432,36 @@ static int write_smi(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     if (t->boot) {
         if (t->bootlen > 15 * SECT)
             return lfail(why, "a Sun boot block is at most 15 sectors (7680 bytes)", -EINVAL);
-        uint8_t b[15 * SECT];
-        memset(b, 0, sizeof b);
+        memset(b, 0, (15 * SECT));
         memcpy(b, t->boot, t->bootlen);
-        if ((rc = wr(fd, b, sizeof b, SECT)))
+        if ((rc = wr(fd, b, (15 * SECT), SECT)))
             return rc;
     }
     return wr(fd, l, SECT, 0);
 }
 
+static int write_smi(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { filsys_label_t old; uint8_t l[SECT]; uint8_t b[15 * SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_smi_with(fd, t, disk, why, &b->old, b->l, b->b);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* Solaris x86: an MBR partition of type 0xBF (slice 2 when given, which is
  * the whole partition) with the VTOC in its sector 1, slices counted from
  * the partition. */
-static int write_solaris(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
-    filsys_label_t old;
-    int have = existing(fd, solaris_table, &old) == 0;
+static int write_solaris_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, filsys_label_t *old, uint8_t *l) {
+    int have = existing(fd, solaris_table, old) == 0;
     uint64_t base, bsize;
     if (t->mask & 4)                       /* slice 2 is the partition */
         t->size[2] = t->size[2] ? t->size[2] : disk > t->start[2] ? disk - t->start[2] : 0;
     static const uint8_t types[] = { 0xBF, 0x82, 0 };
-    int rc = host_part(fd, types, t, &old, have, 2, disk, &base, &bsize, why);
+    int rc = host_part(fd, types, t, old, have, 2, disk, &base, &bsize, why);
     if (rc)
         return rc;
     if (!(t->mask & 4)) {
@@ -2169,10 +2477,9 @@ static int write_solaris(int fd, filsys_label_t *t, uint64_t disk, const char **
             (t->start[i] < base || t->start[i] + t->size[i] > base + bsize))
             return lfail(why, "a Solaris slice lies outside slice 2, its fdisk partition",
                          -EINVAL);
-    uint8_t l[SECT];
-    int keep = have && old.base == base && filsys_pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
+    int keep = have && old->base == base && filsys_pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
     if (!keep) {
-        memset(l, 0, sizeof l);
+        memset(l, 0, (SECT));
         bo_put32le(l + 12, 0x600DDEEEu);   /* v_sanity */
         bo_put32le(l + 16, 1);             /* v_version */
         bo_put16le(l + 28, SECT);          /* v_sectorsz */
@@ -2192,7 +2499,7 @@ static int write_solaris(int fd, filsys_label_t *t, uint64_t disk, const char **
             memset(e, 0, 12);
             continue;
         }
-        int same = keep && (old.mask & (1 << i)) && old.start[i] == t->start[i];
+        int same = keep && (old->mask & (1 << i)) && old->start[i] == t->start[i];
         bo_put16le(e, t->type[i] ? t->type[i] : i == 2 ? 5 : 4);
         if (!same)
             bo_put16le(e + 2, i == 2 ? 1 : 0);
@@ -2205,6 +2512,18 @@ static int write_solaris(int fd, filsys_label_t *t, uint64_t disk, const char **
     if ((rc = mbr_put(fd, t, 0xBF, base, bsize, why)))
         return rc;
     return wr(fd, l, SECT, (base + 1) * SECT);
+}
+
+static int write_solaris(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { filsys_label_t old; uint8_t l[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_solaris_with(fd, t, disk, why, &b->old, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* The 4.4BSD struct disklabel at l (room bytes), in byte order `big`, with
@@ -2297,16 +2616,15 @@ static void bsd_types(filsys_label_t *t, int raw1, int raw2) {
  * slice and d the disk, offsets absolute) and OpenBSD (0xA6, c the disk,
  * d_bstart and d_bend the slice, 48-bit, offsets absolute), each in sector
  * 1 of its MBR partition. */
-static int write_bsd_mbr(int fd, filsys_label_t *t, uint64_t disk, const char *kind,
-                         const char **why) {
+static int write_bsd_mbr_with(int fd, filsys_label_t *t, uint64_t disk, const char *kind,
+                         const char **why, filsys_label_t *old, uint8_t *l) {
     int fbsd = !strcmp(kind, "freebsd"), obsd = !strcmp(kind, "openbsd");
     int (*table)(filsys_edition_t *, filsys_label_t *, const char **) =
         fbsd ? freebsd_table : obsd ? openbsd_table : netbsd_table;
-    filsys_label_t old;
-    int have = existing(fd, table, &old) == 0;
+    int have = existing(fd, table, old) == 0;
     uint64_t base, bsize;
     static const uint8_t tf[] = { 0xA5, 0 }, to[] = { 0xA6, 0 }, tn[] = { 0xA9, 0 };
-    int rc = host_part(fd, fbsd ? tf : obsd ? to : tn, t, &old, have, obsd ? -1 : 2, disk,
+    int rc = host_part(fd, fbsd ? tf : obsd ? to : tn, t, old, have, obsd ? -1 : 2, disk,
                        &base, &bsize, why);
     if (rc)
         return rc;
@@ -2320,8 +2638,7 @@ static int write_bsd_mbr(int fd, filsys_label_t *t, uint64_t disk, const char *k
     }
     if ((rc = resolve(t, disk, BSD_MAXPART, why)))
         return rc;
-    uint8_t l[SECT];
-    int keep = have && old.base == base && filsys_pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
+    int keep = have && old->base == base && filsys_pread(fd, l, SECT, (base + 1) * SECT) == (ssize_t)SECT;
     /* FreeBSD: the offsets count from c's, which an old label may have put at
      * 0 or at the slice; a new one puts it at 0. */
     uint64_t sub = 0;
@@ -2333,7 +2650,7 @@ static int write_bsd_mbr(int fd, filsys_label_t *t, uint64_t disk, const char *k
             return lfail(why, "FreeBSD's slice c is its MBR partition", -EINVAL);
         sub = base - c;
     }
-    if ((rc = bsd44_fill(l, 0, keep, &old, t, sub, fbsd ? 8 : 16, obsd, disk, why)))
+    if ((rc = bsd44_fill(l, 0, keep, old, t, sub, fbsd ? 8 : 16, obsd, disk, why)))
         return rc;
     if (obsd) {
         bo_put32le(l + 80, (uint32_t)base);               /* d_bstart */
@@ -2348,24 +2665,35 @@ static int write_bsd_mbr(int fd, filsys_label_t *t, uint64_t disk, const char *k
     return wr(fd, l, SECT, (base + 1) * SECT);
 }
 
+static int write_bsd_mbr(int fd, filsys_label_t *t, uint64_t disk, const char *kind,
+                         const char **why) {
+    struct { filsys_label_t old; uint8_t l[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_bsd_mbr_with(fd, t, disk, kind, why, &b->old, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* A 4.4BSD disklabel with no MBR: where an old one lies, in its byte order;
  * a new one little-endian in sector 1 (the PC's place), c the whole disk.
  * -b: sector 0, when the label is not in it. */
-static int write_bsd(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
-    filsys_label_t old;
-    int have = existing(fd, bsd_table, &old) == 0;
-    uint64_t at = have ? old.at : SECT;
-    int big = have ? old.big : 0;
+static int write_bsd_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, filsys_label_t *old, uint8_t *l, uint8_t *b0) {
+    int have = existing(fd, bsd_table, old) == 0;
+    uint64_t at = have ? old->at : SECT;
+    int big = have ? old->big : 0;
     bsd_types(t, 2, -1);
     bsd_raw(t, 2, 0, disk);
     int rc = resolve(t, disk, BSD_MAXPART, why);
     if (rc)
         return rc;
-    uint8_t l[148 + 16 * BSD_MAXPART];
-    size_t room = sizeof l;
+    size_t room = (148 + 16 * BSD_MAXPART);
     int keep = have && filsys_pread(fd, l, room, at) == (ssize_t)room;
     uint64_t unit = (uint64_t)t->cyls * t->heads * t->sects;
-    if ((rc = bsd44_fill(l, big, keep, &old, t, 0, 8, 0, unit ? unit : disk, why)))
+    if ((rc = bsd44_fill(l, big, keep, old, t, 0, 8, 0, unit ? unit : disk, why)))
         return rc;
     if (t->boot) {
         if (at < SECT)
@@ -2373,8 +2701,7 @@ static int write_bsd(int fd, filsys_label_t *t, uint64_t disk, const char **why)
                          -EINVAL);
         if (t->bootlen > SECT)
             return lfail(why, "BSD boot code here is at most 512 bytes (sector 0)", -EINVAL);
-        uint8_t b0[SECT];
-        memset(b0, 0, sizeof b0);
+        memset(b0, 0, (SECT));
         memcpy(b0, t->boot, t->bootlen);
         if ((rc = wr(fd, b0, SECT, 0)))
             return rc;
@@ -2382,13 +2709,24 @@ static int write_bsd(int fd, filsys_label_t *t, uint64_t disk, const char **why)
     return wr(fd, l, 148 + 16 * (size_t)g16(l + 138, big), at);
 }
 
+static int write_bsd(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { filsys_label_t old; uint8_t l[148 + 16 * BSD_MAXPART]; uint8_t b0[SECT]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_bsd_with(fd, t, disk, why, &b->old, b->l, b->b0);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* DragonFly's disklabel64 at byte 512 of an MBR partition of type 0x6C. */
-static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
-    filsys_label_t old;
-    int have = existing(fd, dragonfly_table, &old) == 0;
+static int write_dragonfly_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, filsys_label_t *old, uint8_t *l) {
+    int have = existing(fd, dragonfly_table, old) == 0;
     uint64_t base, bsize;
     static const uint8_t types[] = { 0x6C, 0xA5, 0 };
-    int rc = host_part(fd, types, t, &old, have, -1, disk, &base, &bsize, why);
+    int rc = host_part(fd, types, t, old, have, -1, disk, &base, &bsize, why);
     if (rc)
         return rc;
     bsd_types(t, -1, -1);
@@ -2404,11 +2742,10 @@ static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char 
         if (t->start[i] - base < lo)
             lo = t->start[i] - base;
     }
-    uint8_t l[DL64_LEN];
-    int keep = have && old.base == base &&
-               filsys_pread(fd, l, sizeof l, base * SECT) == (ssize_t)sizeof l;
+    int keep = have && old->base == base &&
+               filsys_pread(fd, l, (DL64_LEN), base * SECT) == (ssize_t)(DL64_LEN);
     if (!keep) {
-        memset(l + 512, 0, sizeof l - 512);
+        memset(l + 512, 0, (DL64_LEN) - 512);
         bo_put32le(l + 520, 4096);                       /* d_align */
         p64le(l + 544, bsize * SECT);                    /* d_total_size */
         p64le(l + 560, lo * SECT < 32768 ? lo * SECT : 32768);   /* d_pbase */
@@ -2427,7 +2764,7 @@ static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char 
                 memset(p, 0, 64);
             continue;
         }
-        if (!(keep && (old.mask & (1 << i)) && old.start[i] == t->start[i]))
+        if (!(keep && (old->mask & (1 << i)) && old->start[i] == t->start[i]))
             memset(p, 0, 64);
         p64le(p, (t->start[i] - base) * SECT);
         p64le(p + 8, t->size[i] * SECT);
@@ -2438,6 +2775,18 @@ static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char 
     if ((rc = mbr_put(fd, t, 0x6C, base, bsize, why)))
         return rc;
     return wr(fd, l + 512, DL64_PART + 64 * np - 512, base * SECT + 512);
+}
+
+static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    struct { filsys_label_t old; uint8_t l[DL64_LEN]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = write_dragonfly_with(fd, t, disk, why, &b->old, b->l);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* The front porch and the boot blocks of a NeXT label.  disk(8) puts two
@@ -2655,59 +3004,81 @@ out:
     return rc;
 }
 
-int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
-                       const char **why) {
+static int filsys_label_write_with(int fd, const char *kind, const filsys_label_t *spec,
+                       const char **why, filsys_label_t *t) {
     uint64_t disk = 0;
     if (filsys_dev_size(fd, &disk))
         return lfail(why, "cannot size the disk", -EIO);
     disk /= SECT;
-    filsys_label_t t = *spec;
-    if (t.active < -1 || t.active > 4)
+    *t = *spec;
+    if (t->active < -1 || t->active > 4)
         return lfail(why, "an MBR has entries 1 to 4", -EINVAL);
-    if (t.active && (!strcmp(kind, "unixpc") || !strcmp(kind, "smi") ||
+    if (t->active && (!strcmp(kind, "unixpc") || !strcmp(kind, "smi") ||
                      !strcmp(kind, "bsd211") || !strcmp(kind, "bsd") ||
                      !strcmp(kind, "3b2") || !strcmp(kind, "next")))
         return lfail(why, "this label has no active partition", -EINVAL);
     if (!strcmp(kind, "unixpc"))
-        return write_unixpc(fd, &t, disk, why);
+        return write_unixpc(fd, t, disk, why);
     if (!strcmp(kind, "mbr"))
-        return write_mbr(fd, &t, disk, why);
+        return write_mbr(fd, t, disk, why);
     if (!strcmp(kind, "vtoc"))
-        return write_vtoc(fd, &t, disk, why);
+        return write_vtoc(fd, t, disk, why);
     if (!strcmp(kind, "bsd211"))
-        return write_bsd211(fd, &t, disk, why);
+        return write_bsd211(fd, t, disk, why);
     if (!strcmp(kind, "3b2"))
-        return write_3b2(fd, &t, disk, why);
+        return write_3b2(fd, t, disk, why);
     if (!strcmp(kind, "smi"))
-        return write_smi(fd, &t, disk, why);
+        return write_smi(fd, t, disk, why);
     if (!strcmp(kind, "next"))
-        return write_next(fd, &t, disk, why);
+        return write_next(fd, t, disk, why);
     if (!strcmp(kind, "solaris"))
-        return write_solaris(fd, &t, disk, why);
+        return write_solaris(fd, t, disk, why);
     if (!strcmp(kind, "freebsd") || !strcmp(kind, "netbsd") || !strcmp(kind, "openbsd"))
-        return write_bsd_mbr(fd, &t, disk, kind, why);
+        return write_bsd_mbr(fd, t, disk, kind, why);
     if (!strcmp(kind, "bsd"))
-        return write_bsd(fd, &t, disk, why);
+        return write_bsd(fd, t, disk, why);
     if (!strcmp(kind, "dragonfly"))
-        return write_dragonfly(fd, &t, disk, why);
+        return write_dragonfly(fd, t, disk, why);
     return lfail(why, "unknown label kind (unixpc, 3b2, smi, bsd211, next, vtoc, solaris, freebsd, "
                  "dragonfly, openbsd, netbsd, bsd, mbr)", -EINVAL);
 }
 
-int filsys_label_active(int fd, int entry, const char **why) {
-    filsys_edition_t ed;
-    memset(&ed, 0, sizeof ed);
-    ed.fd = fd;
-    ed.io = &filsys_io_file;
-    uint8_t sec[SECT];
-    filsys_label_t t;
+int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
+                       const char **why) {
+    struct { filsys_label_t t; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = filsys_label_write_with(fd, kind, spec, why, &b->t);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int filsys_label_active_with(int fd, int entry, const char **why, uint8_t *sec, filsys_label_t *t, filsys_edition_t *ed) {
+    memset(ed, 0, sizeof *ed);
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
     int ux;
     if (entry != -1 && (entry < 1 || entry > 4))
         return lfail(why, "an MBR has entries 1 to 4", -EINVAL);
-    if (mbr_read(&ed, sec, &t, &ux))
+    if (mbr_read(ed, sec, t, &ux))
         return lfail(why, "no PC partition table (MBR)", -ENOENT);
-    if (entry > 0 && !(t.mask & (1 << entry)))
+    if (entry > 0 && !(t->mask & (1 << entry)))
         return lfail(why, "that MBR entry is empty or an extended partition", -ENOENT);
     int rc = set_active(sec, entry, why);
     return rc ? rc : wr(fd, sec, SECT, 0);
+}
+
+int filsys_label_active(int fd, int entry, const char **why) {
+    struct { uint8_t sec[SECT]; filsys_label_t t; filsys_edition_t ed; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b) {
+        if (why)
+            *why = "out of memory";
+        return -ENOMEM;
+    }
+    int rc = filsys_label_active_with(fd, entry, why, b->sec, &b->t, &b->ed);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }

@@ -1,5 +1,14 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c: sector buffers, label and filesystem structures off the
+	stack: each such function is NAME_with(), its storage allocated by
+	NAME().  The largest frame was 21 kilobytes, and is now 288 bytes.
+	* filsys_dev.c: the bounce buffer of 16 kilobytes is allocated.
+	* filsys_path.c: the parent directory is walked in place, not copied
+	to PATH_MAX bytes of stack.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* test_oracle.c: run its programs by argument vector, copy the image
 	itself and look along PATH for pdp11: no popen or system.  Its scratch
 	directory is made where the test runs, not in /tmp, and the output is

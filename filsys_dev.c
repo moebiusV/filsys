@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -135,8 +136,8 @@ int filsys_dev_sector(int fd, uint32_t *sect) {
  * done (short only at the end of the device for a read), or -1 with errno. */
 enum { BOUNCE = 16384 };
 
-ssize_t filsys_pread_sect(int fd, void *buf, size_t n, uint64_t off, uint32_t ss) {
-    uint8_t b[BOUNCE];
+static ssize_t pread_through(int fd, void *buf, size_t n, uint64_t off, uint32_t ss,
+                              uint8_t *b) {
     size_t done = 0;
     if (!ss || ss > BOUNCE || BOUNCE % ss) {
         errno = EINVAL;
@@ -164,8 +165,8 @@ ssize_t filsys_pread_sect(int fd, void *buf, size_t n, uint64_t off, uint32_t ss
     return (ssize_t)done;
 }
 
-ssize_t filsys_pwrite_sect(int fd, const void *buf, size_t n, uint64_t off, uint32_t ss) {
-    uint8_t b[BOUNCE];
+static ssize_t pwrite_through(int fd, const void *buf, size_t n, uint64_t off, uint32_t ss,
+                              uint8_t *b) {
     size_t done = 0;
     if (!ss || ss > BOUNCE || BOUNCE % ss) {
         errno = EINVAL;
@@ -193,6 +194,28 @@ ssize_t filsys_pwrite_sect(int fd, const void *buf, size_t n, uint64_t off, uint
         done += put;
     }
     return (ssize_t)done;
+}
+
+ssize_t filsys_pread_sect(int fd, void *buf, size_t n, uint64_t off, uint32_t ss) {
+    uint8_t *b = malloc(BOUNCE);
+    if (!b)
+        return -1;
+    ssize_t r = pread_through(fd, buf, n, off, ss, b);
+    int e = errno;
+    free(b);
+    errno = e;
+    return r;
+}
+
+ssize_t filsys_pwrite_sect(int fd, const void *buf, size_t n, uint64_t off, uint32_t ss) {
+    uint8_t *b = malloc(BOUNCE);
+    if (!b)
+        return -1;
+    ssize_t r = pwrite_through(fd, buf, n, off, ss, b);
+    int e = errno;
+    free(b);
+    errno = e;
+    return r;
 }
 
 /* The direct call first: it is all a file or a Linux block device needs.
