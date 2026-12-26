@@ -6691,6 +6691,38 @@ static void test_ufs_group_layout(void) {
     }
 }
 
+/* What the walk of the tree finds: directories made on a FreeBSD volume keep
+ * their depth, and no other system's do. */
+static void test_ufs_walk(void) {
+    const char *img = "test_matrix_walk.img";
+    for (int v = 1; v <= 2; v++) {
+        const int id = v == 1 ? FILSYS_UFS1 : FILSYS_UFS2;
+        for (int fb = 0; fb <= 1; fb++) {
+            int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+            filsys_mkfs_opts_t opts = {0};
+            opts.blocks = 70000;
+            opts.flavor = fb ? FILSYS_FLAVOR_FREEBSD : FILSYS_FLAVOR_OPENBSD;
+            uint64_t written = 0;
+            const char *err = NULL;
+            filsys_t *fs = NULL;
+            int made = fd >= 0 && ftruncate(fd, (off_t)70000 * 512) == 0 &&
+                       filsys_mkfs(id, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+            if (made && filsys_open(&fs, id, img, 0, 0, 0, 0, NULL) == 0) {
+                made = filsys_mkdir(fs, "/a", 0755, 0, 0) == 0 &&
+                       filsys_mkdir(fs, "/a/b", 0755, 0, 0) == 0;
+                filsys_close(fs);
+            }
+            char what[96];
+            snprintf(what, sizeof what, "ufs%d %s: the walk %s directory depths", v,
+                     fb ? "FreeBSD" : "OpenBSD", fb ? "finds" : "finds no");
+            ok(what, made && findfs_says(img, "directory depths") == fb);
+            if (fd >= 0)
+                close(fd);
+        }
+    }
+    unlink(img);
+}
+
 /* Inode generation numbers: FreeBSD's and OpenBSD's newfs use all 32 bits,
  * NetBSD's never the top one. */
 static void test_ufs_generations(void) {
@@ -7264,6 +7296,7 @@ int main(void) {
     test_ufs_tells();
     test_ufs_clusters();
     test_ufs_group_layout();
+    test_ufs_walk();
     test_ufs_generations();
     test_ufs_43bsd();
     test_ufs_dirdepth();

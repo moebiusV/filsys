@@ -152,3 +152,20 @@ Not tells (looked at, rejected)
   Inode fields (di_modrev, di_dirdepth: FreeBSD updates them) and the
    directory entries: read in the survey; not used (the superblock and
    group tells are enough, and an inode read would cost a probe a seek).
+
+FOUND BY WALKING THE TREE (ffs_walk; at most 512 inodes, 64 directories)
+
+Only what is there counts: a volume without it may be anyone's.  Each was
+traced through the releases in the history: the first that writes it.
+
+  Mark                          Written by
+  di_dirdepth = the depth of    FreeBSD 13.3 on (ufs_vnops.c, i_dirdepth).
+   the directory in the tree    No other has the field.
+  an inode check hash that      FreeBSD 13.0 on, UFS2
+   verifies                     (ffs_update_dinode_ckhash).
+  di_birthtime with             FreeBSD 5.0 on and NetBSD 2.0 on, UFS2.
+   nanoseconds                  Whole seconds say nothing: filsys writes
+                                those, whatever the volume.
+
+Not used, the source not yet settling them: di_modrev (older systems store it
+through the in-core inode) and the padding after a name in a directory.

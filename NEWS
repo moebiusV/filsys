@@ -2,6 +2,8 @@ filsys 4.4.2
 ============
 
 - The Linux driver, unixfs, mounts read-write.
+- A UFS volume's tree is followed, a bounded way, for marks that only its files carry:
+  findfs, mount and fsck tell FreeBSD (and NetBSD) volumes by what is in them.
 - mkfs.filsys takes each system's own newfs defaults for UFS: block size, reserve, and for
   FreeBSD, NetBSD and OpenBSD the cylinder groups and inodes.  The default block size now
   depends on -T.

@@ -1,5 +1,15 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_walk): follow the tree a bounded way, when a volume is
+	opened or looked for, for directory depths, inode check hashes and
+	creation times; ffs_classify: tells from them.
+	(ffs_cgmarks_of): clear the marks first.
+	* filsys_common.h: keep what the walk found.
+	* test_matrix.c (test_ufs_walk): test it.
+	* filsys.5, tools/judge/TELLS, NEWS.
+
+2026-12-25  David Walther  <david@clearbrookdistillery.com>
+
 	* ffs_mkfs.c: take each system's newfs's block size, minfree and
 	maxbpg; FreeBSD's and NetBSD's cylinder groups and inodes, and
 	OpenBSD's exact loop (ffs_group_layout).  FreeBSD: fs_providersize,

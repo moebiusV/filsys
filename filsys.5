@@ -124,6 +124,13 @@ the old inode format, the old cylinder-table fields of a UFS2 volume
 (OpenBSD sets them, the others leave them empty),
 NetBSD's own UFS2 magic and journal, FreeBSD's check hashes, and for UFS1
 with one-cylinder groups the cylinder count of the last group.
+.PP
+Some marks are found only by following the tree from the root, which every
+program that opens or looks for a volume does, a bounded way: directories that
+keep their true depth (FreeBSD 13.3 and later), inode check hashes that verify
+(FreeBSD 13 and later), and creation times with nanoseconds (FreeBSD 5 and
+NetBSD 2 and later).  A volume without them may be any system\(aqs.
+.PP
 A volume made here has the cluster maps and cluster length that its
 flavour's
 .BR newfs (8)

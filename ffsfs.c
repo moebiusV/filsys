@@ -234,6 +234,10 @@ typedef struct {
     int clusters;
     int root;                   /* ROOT_* */
     int gens, gens_high;        /* non-zero generation numbers; those >= 2^31 */
+    /* found by walking the tree (ffs_walk) */
+    int depth_ok, depth_bad;    /* directories whose stored depth is, is not, theirs */
+    int born;                   /* UFS2 creation times with nanoseconds */
+    int hash_ok;                /* inode check hashes that verify */
 } ffs_cgmarks;
 
 /* What newfs leaves in the root.  Both are read only where they are there:
@@ -394,6 +398,14 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
             ffs_add_tell(v, "no directory averages", FLM_ALL & ~FLM_F4);
         }
     }
+    /* what the walk of the tree found.  Only what is there counts: a volume
+     * without it may be anyone's */
+    if (cg->depth_ok && !cg->depth_bad)         /* FreeBSD 13.3 on */
+        ffs_add_tell(v, "directory depths", FLM_FB);
+    if (cg->hash_ok)                            /* FreeBSD 13 on */
+        ffs_add_tell(v, "inode check hashes that verify", FLM_FB);
+    if (cg->born)       /* FreeBSD 5 and NetBSD 2 on; writing here sets whole seconds */
+        ffs_add_tell(v, "creation times with nanoseconds", FLM_FB | FLM_NB);
     /* the verdict: the one system left; else the most tells; of those left
      * the plain 4.4BSD form if nothing rules it out, then OpenBSD, NetBSD,
      * FreeBSD */
@@ -496,6 +508,7 @@ static const char *ffs_note(const ffs_state *f, int flavor) {
  * `h0` and the last `hl` (CG_PEEK bytes each, NULL if unread). */
 static void ffs_cgmarks_of(const ffs_state *f, const byte_order_ops_t *bo,
                            const uint8_t *h0, const uint8_t *hl, ffs_cgmarks *m) {
+    memset(m, 0, sizeof *m);    /* the walk and the root add to it */
     m->last_ncyl = hl && !f->ufs2 && !f->oldcg ? (int)bo->get16(hl + CG_OLD_NCYL) : -1;
     m->clusters = h0 && !f->oldcg ? (int)bo->get32(h0 + CG_NCLUSTERBLKS) : -1;
     m->root = 0;
@@ -584,7 +597,8 @@ static int ffs_judge(const ffs_state *f, const byte_order_ops_t *bo, const uint8
 /* The tells of an open volume, as text. */
 int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n) {
     ffs_cgmarks m = { fs->ffs.last_ncyl, fs->ffs.cg0_clusters, fs->ffs.root_marks,
-                      fs->ffs.gens, fs->ffs.gens_high };
+                      fs->ffs.gens, fs->ffs.gens_high, fs->ffs.depth_ok,
+                      fs->ffs.depth_bad, fs->ffs.born, fs->ffs.hash_ok };
     if (!fs->ffs.sb)
         return -1;
     ffs_judge(&fs->ffs, fs->desc.bo, fs->ffs.sb, &m, buf, n);
@@ -1305,6 +1319,91 @@ static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb)
     return NULL;
 }
 
+/* Follow the tree from the root, a bounded way, for what the systems leave in
+ * the inodes: a volume need not be walked whole to show it, and mounting one
+ * must not take as long as checking it. */
+typedef int (*ffs_reader)(void *ctx, uint8_t *buf, size_t n, uint64_t off);
+
+enum { WALK_DIRS = 64, WALK_INODES = 512, WALK_BLOCK = 4096, WALK_DIRECT = 4 };
+
+typedef struct {
+    uint32_t ino[WALK_DIRS], depth[WALK_DIRS];
+    uint8_t  dir[FFS_DINODE], child[FFS_DINODE], block[WALK_BLOCK];
+} ffs_walkbuf;
+
+static int walk_inode(const ffs_state *f, uint32_t ino, uint8_t *di,
+                      ffs_reader rd, void *ctx) {
+    uint64_t at = ((uint64_t)(ino / f->ipg) * f->fpg + f->iblkno) * f->fsize +
+                  (uint64_t)(ino % f->ipg) * f->dinosize;
+    return rd(ctx, di, f->dinosize, at);
+}
+
+static void walk_marks(const ffs_state *f, const byte_order_ops_t *bo, uint8_t *di,
+                       uint32_t depth, ffs_cgmarks *m) {
+    if ((bo->get16(di + DI_MODE) & 0170000) == 0040000) {
+        uint32_t kept = bo->get32(di + (f->ufs2 ? DI2_DIRDEPTH : DI1_DIRDEPTH));
+        if (kept) {
+            m->depth_ok += kept == depth;
+            m->depth_bad += kept != depth;
+        }
+    }
+    if (!f->ufs2)
+        return;
+    m->born += get64(bo, di + DI2_BTIME) != 0 && bo->get32(di + DI2_BIRTHNS) != 0;
+    uint32_t was = bo->get32(di + DI2_CKHASH);
+    if (was) {      /* the last thing looked at: the field is cleared to sum */
+        bo->put32(di + DI2_CKHASH, 0);
+        m->hash_ok += ffs_crc32c(~(uint32_t)0, di, f->dinosize) == was;
+    }
+}
+
+static void ffs_walk(const ffs_state *f, const byte_order_ops_t *bo, uint64_t size,
+                     ffs_reader rd, void *ctx, ffs_cgmarks *m) {
+    /* the old inodes keep other things where these are */
+    if (f->oldcg || !f->newfmt || !f->ipg || f->dinosize > FFS_DINODE)
+        return;
+    ffs_walkbuf *w = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *w, 0);
+    if (!w)
+        return;
+    uint32_t n = 1, seen = 0, total = f->ncg * f->ipg;
+    w->ino[0] = FFS_ROOTINO;
+    w->depth[0] = 0;
+    for (uint32_t q = 0; q < n && seen < WALK_INODES; q++) {
+        if (walk_inode(f, w->ino[q], w->dir, rd, ctx) ||
+            (bo->get16(w->dir + DI_MODE) & 0170000) != 0040000)
+            continue;
+        uint64_t left = get64(bo, w->dir + (f->ufs2 ? di2.size : di1.size));
+        for (int k = 0; k < WALK_DIRECT && left; k++) {
+            uint64_t at = f->ufs2 ? get64(bo, w->dir + di2.db + 8 * k)
+                                  : bo->get32(w->dir + di1.db + 4 * k);
+            uint32_t len = left < WALK_BLOCK ? (uint32_t)left : WALK_BLOCK;
+            left -= left < f->frag * f->fsize ? left : f->frag * f->fsize;
+            if (!at || at >= size || rd(ctx, w->block, len, at * f->fsize))
+                continue;
+            for (uint32_t p = 0; p + 8 <= len && seen < WALK_INODES; ) {
+                const uint8_t *e = w->block + p;
+                uint32_t ino = bo->get32(e), rl = bo->get16(e + 4), nl = e[7];
+                if (rl < 8 || rl > len - p)
+                    break;
+                p += rl;
+                if (ino <= FFS_ROOTINO || ino >= total || nl + 8u > rl ||
+                    (nl <= 2 && e[8] == '.' && (nl == 1 || e[9] == '.')))
+                    continue;
+                if (walk_inode(f, ino, w->child, rd, ctx))
+                    continue;
+                seen++;
+                int dir = (bo->get16(w->child + DI_MODE) & 0170000) == 0040000;
+                walk_marks(f, bo, w->child, w->depth[q] + 1, m);
+                if (dir && n < WALK_DIRS) {
+                    w->ino[n] = ino;
+                    w->depth[n++] = w->depth[q] + 1;
+                }
+            }
+        }
+    }
+    filsys_free(FILSYS_AL_SCRATCH, w, sizeof *w);
+}
+
 /* Keep the superblock and summaries, for writing and checking.  The block
  * size and size of the volume are set.  A volume whose groups cannot be read
  * opens read-only, and is not checked. */
@@ -1339,6 +1438,23 @@ static int ffs_fail(filsys_edition_t *fs, int err) {
     filsys_host_detach(fs);
     filsys_io_release(fs);
     return err;
+}
+
+typedef struct {
+    const filsys_io_t *io;
+    filsys_edition_t *fmt;
+    uint64_t base, end;
+} walk_image;
+
+static int walk_probe(void *ctx, uint8_t *buf, size_t n, uint64_t off) {
+    const walk_image *w = ctx;
+    if (w->base + off + n > w->end)
+        return -1;
+    return w->io->read(w->fmt, buf, n, (off_t)(w->base + off));
+}
+
+static int walk_open(void *ctx, uint8_t *buf, size_t n, uint64_t off) {
+    return ffs_bytes(ctx, buf, n, off);
 }
 
 /* Take on the superblock `sb`: the sizes, and what writing and checking keep.
@@ -1379,6 +1495,11 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
                 ffs_genmarks(f, fs->desc.bo, tab, ffs_gen_span(f), &m);
         if (tab)
             filsys_free(FILSYS_AL_SCRATCH, tab, GEN_PEEK);
+        ffs_walk(f, fs->desc.bo, size, walk_open, fs, &m);
+        f->depth_ok = m.depth_ok;
+        f->depth_bad = m.depth_bad;
+        f->born = m.born;
+        f->hash_ok = m.hash_ok;
         f->gens = m.gens;
         f->gens_high = m.gens_high;
         f->root_marks = m.root;
@@ -1448,7 +1569,8 @@ int ffs_check_marks(filsys_edition_t *fs) {
     ffs_verdict v;
     char text[352];
     ffs_cgmarks m = { f->last_ncyl, f->cg0_clusters, f->root_marks,
-                      f->gens, f->gens_high };
+                      f->gens, f->gens_high, f->depth_ok, f->depth_bad,
+                      f->born, f->hash_ok };
     if (!f->sb || f->oldcg)
         return 0;
     ffs_classify(f->sb, bo, f->ufs2, f->oldcg, &m, &v);
@@ -1621,6 +1743,8 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                 }
                 if (tab)
                     filsys_free(FILSYS_AL_SCRATCH, tab, GEN_PEEK);
+                walk_image wi = { io, fmt, base, nbytes };
+                ffs_walk(&f, bo, size, walk_probe, &wi, &m);
                 res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
                                                    sizeof res->marks));
                 if (ffs_solaris(sb, bo, f.ufs2)) {

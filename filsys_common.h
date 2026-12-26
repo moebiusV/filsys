@@ -156,6 +156,8 @@ typedef struct {
     int32_t  cg0_clusters;      /* cluster blocks group 0's header counts */
     int32_t  root_marks;        /* what the root inode and directory tell */
     int32_t  gens, gens_high;   /* inode generation numbers seen; with the top bit */
+    int32_t  depth_ok, depth_bad;   /* directory depths that are, are not, right */
+    int32_t  born, hash_ok;     /* creation times with nanoseconds; hashes verified */
 } ffs_state;
 
 typedef struct filsys_desc {
