@@ -248,7 +248,7 @@ static void entry_with(struct extract *x, uint32_t ino, int fd, const char *name
         char what[64];
         snprintf(what, sizeof what, "%s device %u,%u: not made",
                  S_ISBLK(st.mode) ? "block" : "character",
-                 (unsigned)(st.rdev >> 8) & 0xff, (unsigned)st.rdev & 0xff);
+                 (unsigned)st.rdev_major, (unsigned)st.rdev_minor);
         say(x->path, what);
         x->devices++;
         return;

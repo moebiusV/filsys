@@ -444,6 +444,11 @@ struct filsys_ops {
     void     (*verify)(filsys_edition_t *fs, filsys_check_t *rep, int mode,
                        filsys_ask_t *ask);
 
+    /* Optional: take a device word apart, for a format whose majors and minors
+     * are not a byte each. */
+    void     (*devnum)(const filsys_edition_t *fs, uint64_t word,
+                       uint32_t *major, uint32_t *minor);
+
     /* fill the edition-specific statvfs totals (blocks / free / files / free) */
     void (*statfs)(filsys_edition_t *fs, filsys_statfs_t *st);
 

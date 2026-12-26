@@ -138,7 +138,7 @@ static int fill_stat(filsys_t *fs, const filsys_inode_t *ip, core_attr_t *st)
     st->st_gid   = s.gid;
     st->st_size  = s.size;
     if (s.rdev)
-        st->st_rdev = makedev(s.rdev >> 8, s.rdev & 0xff);
+        st->st_rdev = makedev(s.rdev_major, s.rdev_minor);
     set_times(st, s.atime, s.mtime, s.ctime);
     st->st_blksize = s.blksize;
     st->st_blocks  = (s.bytes + 511) / 512;

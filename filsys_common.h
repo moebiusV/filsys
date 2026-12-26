@@ -143,6 +143,7 @@ typedef struct {
      * fs_fsbtodb, which turns the sectors it names into fragments */
     filsys_bno_t sunlog;
     uint8_t fsbtodb;
+    uint8_t solaris;            /* Solaris wrote it (ffs_solaris) */
     /* writing: */
     uint32_t cblkno, dblkno, cgsize, cssize, contigsumsize;
     /* 4.2BSD's cylinder groups, and the disk geometry their tables of free

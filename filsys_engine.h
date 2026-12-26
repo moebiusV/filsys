@@ -123,19 +123,20 @@ typedef struct {
 
 /* One file's attributes as plain integers, the POSIX-free stand-in for struct
  * stat.  A frontend fills its own type from this (struct stat for FUSE, struct
- * vattr for a kernel).  rdev is the raw on-disk device word (major<<8 | minor)
- * so the frontend re-encodes it with its own makedev, and bytes is the
- * allocated byte count so the frontend converts to 512-byte st_blocks units. */
+ * vattr for a kernel).  rdev is the raw on-disk device word, and rdev_major and
+ * rdev_minor what the system that wrote the volume reads in it, for the
+ * frontend's own makedev; bytes is the allocated byte count so the frontend converts to 512-byte st_blocks units. */
 typedef struct {
     uint32_t ino;
     uint32_t mode;      /* POSIX mode: type bits + permissions */
     uint32_t nlink;
     uint32_t uid, gid;  /* the mounting user */
     uint64_t size;
-    uint32_t rdev;      /* raw device word (major<<8|minor), 0 if not a device */
+    uint32_t rdev;      /* raw device word, 0 if not a device */
     uint64_t atime, mtime, ctime;
     uint32_t blksize;
     uint64_t bytes;     /* allocated bytes (holes not counted) */
+    uint32_t rdev_major, rdev_minor;    /* rdev, taken apart */
 } filsys_stat_t;
 
 /* Plain-integer filesystem totals, the POSIX-free stand-in for struct statvfs.

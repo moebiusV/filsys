@@ -700,9 +700,8 @@ unixfs_getattr(void *v)
 	vap->va_ctime.tv_nsec = 0;
 	vap->va_gen = 0;
 	vap->va_flags = 0;
-	/* The disk's device word is major<<8 | minor. */
 	if (vp->v_type == VCHR || vp->v_type == VBLK)
-		vap->va_rdev = makedev((st->rdev >> 8) & 0xff, st->rdev & 0xff);
+		vap->va_rdev = makedev(st->rdev_major, st->rdev_minor);
 	else
 		vap->va_rdev = 0;
 	vap->va_bytes = st->bytes;

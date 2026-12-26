@@ -6989,6 +6989,81 @@ static void test_ufs_solaris(void) {
     unlink(img);
 }
 
+/* A device node `word` in a new UFS volume of newfs `flavor`, read back as
+ * `major` and `minor`.  With `solaris` set the volume is then stamped as
+ * Solaris's, which keeps the word in di_db[1] on a little-endian machine. */
+static int devnum_reads(const char *flavor, const char *arch, int solaris,
+                        uint32_t word, uint32_t major, uint32_t minor) {
+    const char *img = "test_matrix_devnum.img";
+    /* A new NetBSD UFS1 volume is FreeBSD's too, as far as anything in it
+     * tells; a UFS2 one is NetBSD's. */
+    int u2 = !solaris && !strcmp(flavor, "netbsd") && word > 0xffff;
+    int edition = u2 ? FILSYS_UFS2 : FILSYS_UFS1;
+    const char *mk[] = { "./mkfs.filsys", "-v", u2 ? "ufs2" : "ufs1", "-T", flavor,
+                         "-a", arch, img, "8000", NULL };
+    char *said = malloc(1024);
+    uint8_t *sb = malloc(2048), w[8] = {0};
+    const byte_order_ops_t *bo = strcmp(arch, "sparc") ? &bo_le : &bo_be;
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    unlink(img);
+    int made = said && sb && run_argv(mk, said, 1024) == 0 &&
+               filsys_open(&fs, edition, img, 0, 0, 0, 0, NULL) == 0 &&
+               filsys_mknod(fs, "/n", 0020600, word, 0, 0) == 0 &&
+               filsys_lookup(fs, "/n", &ino, NULL) == 0;
+    if (fs)
+        filsys_close(fs);
+    int fd = made && solaris ? open(img, O_RDWR) : -1;
+    if (made && solaris) {
+        made = fd >= 0 && pread(fd, sb, 2048, 8192) == 2048;
+        off_t at = made ? (off_t)bo->get32(sb + 16) * bo->get32(sb + 52) +
+                          (off_t)ino * 128 + 40 : 0;
+        bo->put32(w + (bo == &bo_le ? 4 : 0), word);
+        made = made && pwrite(fd, w, 8, at) == 8;
+        bo->put32(w, 0x7c269d38u - bo->get32(sb + 32));
+        made = made && pwrite(fd, w, 4, 8192 + (bo == &bo_le ? 132 : 1336)) == 4;
+    }
+    if (fd >= 0)
+        close(fd);
+    fs = NULL;
+    filsys_stat_t st = {0};
+    made = made && filsys_open(&fs, edition, img, 1, 0, 0, 0, NULL) == 0 &&
+           filsys_stat_ino(fs, ino, &st) == 0;
+    if (fs)
+        filsys_close(fs);
+    free(said);
+    free(sb);
+    unlink(img);
+    return made && st.rdev_major == major && st.rdev_minor == minor;
+}
+
+/* Every system takes its device words apart its own way past a byte each. */
+static void test_devnum(void) {
+    static const char *const flavor[] = { "openbsd", "netbsd", "freebsd", "44bsd" };
+    for (size_t i = 0; i < sizeof flavor / sizeof flavor[0]; i++) {
+        char what[96];
+        snprintf(what, sizeof what, "device 3,7 on a %s volume", flavor[i]);
+        ok(what, devnum_reads(flavor[i], "x86", 0, 0x0307, 3, 7));
+    }
+    /* one word, three readings */
+    ok("device word 0x00120334, OpenBSD: 3,0x1234",
+       devnum_reads("openbsd", "x86", 0, 0x00120334, 3, 0x1234));
+    ok("device word 0x00120334, FreeBSD: 3,0x120034",
+       devnum_reads("freebsd", "x86", 0, 0x00120334, 3, 0x120034));
+    ok("device word 0x00120334, NetBSD: 515,0x134",
+       devnum_reads("netbsd", "x86", 0, 0x00120334, 0x203, 0x134));
+    ok("device word 0x01210334, NetBSD: 259,0x1234",
+       devnum_reads("netbsd", "sparc", 0, 0x01210334, 259, 0x1234));
+    for (int be = 0; be <= 1; be++) {
+        const char *arch = be ? "sparc" : "x86";
+        char what[96];
+        snprintf(what, sizeof what, "Solaris %s device, SVR3 form: 3,7", arch);
+        ok(what, devnum_reads("44bsd", arch, 1, 0x0307, 3, 7));
+        snprintf(what, sizeof what, "Solaris %s device, large form: 5,0x1234", arch);
+        ok(what, devnum_reads("44bsd", arch, 1, (5u << 18) | 0x1234, 5, 0x1234));
+    }
+}
+
 static void test_ufs_root_tells(void) {
     const char *img = "test_matrix_root.img";
     for (int v = 1; v <= 2; v++) {
@@ -7802,6 +7877,7 @@ int main(void) {
     test_ufs2_check_hashes();
     test_ufs_root_tells();
     test_ufs_solaris();
+    test_devnum();
     test_v6_bad_chain_count();
     test_ufs_full_tail();
     test_open_io_detects();

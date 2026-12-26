@@ -948,7 +948,10 @@ static int ffs_read_inode(filsys_edition_t *fs, uint32_t ino, filsys_inode_t *ip
     uint32_t t = ip->mode & fs->desc.ifmt;
     int w = fs->ffs.ufs2 ? 8 : 4;
     if (t == fs->desc.ifchr || t == fs->desc.ifblk)
-        ip->addr[0] = fs->ffs.ufs2 ? get64(fs->desc.bo, di + d->db) : get32(di + d->db);
+        /* Solaris on a little-endian machine keeps the word in di_db[1]
+         * (illumos ufs_inode.h, i_ordev); it is never written back. */
+        ip->addr[0] = fs->ffs.ufs2 ? get64(fs->desc.bo, di + d->db)
+                      : get32(di + d->db + (fs->ffs.solaris && fs->desc.bo == &bo_le ? 4 : 0));
     else if (!ffs_short_link(fs, di))
         for (int i = 0; i < fs->desc.niaddr; i++)
             ip->addr[i] = fs->ffs.ufs2 ? get64(fs->desc.bo, di + d->db + w * i)
@@ -1515,8 +1518,9 @@ static int ffs_load(filsys_edition_t *fs, const uint8_t *sb) {
      * fs_logbno is a sector (the multi-terabyte form's, a fragment, has a
      * magic number of its own, not read here). */
     f->sunlog = 0;
+    f->solaris = ffs_solaris(sb, fs->desc.bo, f->ufs2) != 0;
     uint32_t shift = fs->desc.bo->get32(sb + SB_FSBTODB);
-    if (shift < 17 && ffs_solaris(sb, fs->desc.bo, f->ufs2)) {
+    if (shift < 17 && f->solaris) {
         f->fsbtodb = (uint8_t)shift;
         f->sunlog = fs->desc.bo->get32(sb + SB_SUNLOGBNO) >> shift;
     }
@@ -1911,6 +1915,40 @@ static uint32_t ffs_maxino(filsys_edition_t *fs) {
 }
 
 /* The checker's data area is the whole volume, in fragments. */
+/* Each system's major() and minor():
+ *   4.4BSD, FreeBSD and DragonFly   major bits 8-15, minor the rest, in place
+ *                                   (FreeBSD 12's 64-bit form agrees below 2^32)
+ *   OpenBSD                         minor's high bits shifted down over major
+ *   NetBSD                          12 bits of major, 20 of minor
+ *   Solaris (ufs_iget, sysmacros.h) SVR3's 7 and 8 bits, or 14 and 18 */
+static void ffs_devnum(const filsys_edition_t *fs, uint64_t w,
+                       uint32_t *major, uint32_t *minor) {
+    if (fs->ffs.solaris) {
+        uint32_t top = (uint32_t)w & 0xffff0000u;
+        if (!top || top == 0xffff0000u) {
+            *major = (uint32_t)(w >> 8) & 0x7f;
+            *minor = (uint32_t)w & 0xff;
+        } else {
+            *major = (uint32_t)w >> 18;
+            *minor = (uint32_t)w & 0x3ffff;
+        }
+        return;
+    }
+    switch (fs->ffs.flavor) {
+    case FILSYS_FLAVOR_OPENBSD:
+        *major = (uint32_t)(w >> 8) & 0xff;
+        *minor = (uint32_t)((w & 0xff) | ((w & 0xffff0000u) >> 8));
+        break;
+    case FILSYS_FLAVOR_NETBSD:
+        *major = (uint32_t)((w & 0x000fff00u) >> 8);
+        *minor = (uint32_t)(((w & 0xfff00000u) >> 12) | (w & 0xff));
+        break;
+    default:
+        *major = (uint32_t)(((w >> 32) & 0xffffff00u) | ((w >> 8) & 0xff));
+        *minor = (uint32_t)(((w >> 24) & 0xff00u) | (w & 0xffff00ffu));
+    }
+}
+
 static filsys_bno_t ffs_data_start(filsys_edition_t *fs) {
     (void)fs;
     return 0;
@@ -1964,6 +2002,7 @@ const struct filsys_ops ffs_ops = {
     .makefree    = ffs_makefree,
     .block_units = ffs_block_units,
     .claim_meta  = ffs_claim_meta,
+    .devnum      = ffs_devnum,
     .statfs      = ffs_statfs,
     .max_file    = ffs_max_file,
 };

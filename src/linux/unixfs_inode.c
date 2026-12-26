@@ -607,7 +607,8 @@ struct inode *unixfs_iget(struct super_block *sb, uint32_t ino)
 	} else {
 		inode->i_op = &unixfs_file_iops;
 		init_special_inode(inode, inode->i_mode,
-				   MKDEV(st.rdev >> 8, st.rdev & 0xff));
+				   MKDEV(st.rdev_major & 0xfff,
+					 st.rdev_minor & MINORMASK));
 	}
 	unlock_new_inode(inode);
 	return inode;

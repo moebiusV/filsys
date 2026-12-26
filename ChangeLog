@@ -1,5 +1,16 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_devnum): take a device word apart as the system that
+	wrote the volume does; OpenBSD, NetBSD, FreeBSD and Solaris differ
+	past a byte of major and of minor.  Read Solaris's from di_db[1] on
+	a little-endian volume, where every device had been 0,0.
+	* filsys_engine.h (filsys_stat_t): new rdev_major and rdev_minor;
+	filsys.c, filsys_ops.h (devnum), fuse_core.c, extract.filsys.c and
+	both kernel drivers use them.
+	* test_matrix.c (test_devnum): new.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c, alloc_ffs.c (claim_sunlog), filsys_common.h: the check
 	counts the blocks of Solaris's UFS log, which no inode names, as
 	used.  They were reported as missing.

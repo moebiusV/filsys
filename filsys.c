@@ -609,10 +609,17 @@ int filsys_stat_inode(filsys_t *fs, const filsys_inode_t *ip, filsys_stat_t *st)
     st->uid   = fs->disk_owners ? ip->uid : (uint32_t)fs->uid;
     st->gid   = fs->disk_owners ? ip->gid : (uint32_t)fs->gid;
     st->size  = ip->size;
-    if (mode_is_device(fs->fs, ip))
-        /* V7 packs 8-bit major + 8-bit minor into one word; the frontend
-         * re-encodes it with its own makedev into the host dev_t layout. */
+    if (mode_is_device(fs->fs, ip)) {
+        /* V7 packs 8-bit major + 8-bit minor into one word; a later format
+         * says for itself. */
         st->rdev = (uint32_t)ip->addr[0];
+        if (fs->ops->devnum) {
+            fs->ops->devnum(fs->fs, ip->addr[0], &st->rdev_major, &st->rdev_minor);
+        } else {
+            st->rdev_major = (st->rdev >> 8) & 0xff;
+            st->rdev_minor = st->rdev & 0xff;
+        }
+    }
     st->atime = ip->atime;
     st->mtime = ip->mtime;
     st->ctime = ip->ctime;
