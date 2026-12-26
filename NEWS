@@ -204,6 +204,7 @@ filsys 4.4.0
   functions used more than 1024 bytes of kernel stack.
 - OpenBSD: fsck_unixfs, newfs_unixfs and disklabel_unixfs use unveil and
   pledge.
+- OpenBSD: findfs.filsys and extract.filsys use them too.
 - Fixed: the OpenBSD kernel did not link with the UFS code (its libkern has
   an ffs.c of its own), and its programs did not build.
 - Fixed: names over 63 bytes and block maps past 32 bits, which only UFS

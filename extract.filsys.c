@@ -23,6 +23,7 @@
 #include <skalibs/genalloc.h>
 #include <skalibs/sgetopt.h>
 
+#include "filsys_sandbox.h"
 #include "filsys.h"
 #include "filsys_ops.h"
 
@@ -298,9 +299,11 @@ static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
     filsys_dir_release(&it);
 }
 
-/* The destination: made now, or there and empty.  Its descriptor, or -1. */
-static int open_destination(const char *dir) {
-    if (mkdirat(AT_FDCWD, dir, 0777) != 0 && errno != EEXIST)
+/* The destination: made now (*made is set), or there and empty.  Its
+ * descriptor, or -1. */
+static int open_destination(const char *dir, int *made) {
+    *made = mkdirat(AT_FDCWD, dir, 0777) == 0;
+    if (!*made && errno != EEXIST)
         goto bad;
     DIR *d = opendir(dir);
     if (!d)
@@ -445,15 +448,21 @@ int main(int argc, char **argv) {
         fprintf(stderr, "extract.filsys: -S and -L cannot be combined with -o\n");
         return 2;
     }
-    x.fs = open_image(operand[0], edition, offset, slice, label, packing, arch, off_set);
-    if (!x.fs)
+    /* The destination first: unveil(2) of a directory that is not yet there
+     * would not cover what is put into it. */
+    int made = 0;
+    x.root = open_destination(operand[1], &made);
+    if (x.root < 0)
         return 2;
-    filsys_set_disk_owners(x.fs, x.preserve);
-    x.root = open_destination(operand[1]);
-    if (x.root < 0) {
-        filsys_close(x.fs);
+    filsys_sandbox_tree(operand[0], operand[1], !x.preserve);
+    x.fs = open_image(operand[0], edition, offset, slice, label, packing, arch, off_set);
+    if (!x.fs) {
+        close(x.root);
+        if (made)
+            rmdir(operand[1]);
         return 2;
     }
+    filsys_set_disk_owners(x.fs, x.preserve);
     uint32_t top = filsys_rootino(x.fs);
     struct seen *s = seen_of(&x, top);
     if (s)

@@ -36,4 +36,26 @@ static inline void filsys_sandbox(const char *image, int writes,
 #endif
 }
 
+/* The same for a program that reads `image` and writes a tree into `dir`,
+ * making it: no other file is seen.  `restrict_calls` must be 0 if it sets
+ * owners or set-id bits, which pledge(2) strips. */
+static inline void filsys_sandbox_tree(const char *image, const char *dir,
+                                       int restrict_calls) {
+#ifdef __OpenBSD__
+    if (unveil(image, "r") != 0)
+        err(1, "unveil %s", image);
+    if (unveil(dir, "rwc") != 0)
+        err(1, "unveil %s", dir);
+    if (unveil(NULL, NULL) != 0)
+        err(1, "unveil");
+    if (restrict_calls &&
+        pledge("stdio rpath wpath cpath fattr dpath flock disklabel", NULL) != 0)
+        err(1, "pledge");
+#else
+    (void)image;
+    (void)dir;
+    (void)restrict_calls;
+#endif
+}
+
 #endif

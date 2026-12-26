@@ -42,6 +42,7 @@
 #include <skalibs/sgetopt.h>
 
 #include "byteorder.h"
+#include "filsys_sandbox.h"
 #include "filsys.h"
 #include "filsys_ops.h"
 #include "v7fs.h"
@@ -447,6 +448,7 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
     }
     if (!image || stride < 1)
         return usage();
+    filsys_sandbox(image, 0, NULL, 1);
 
     int lrc = findfs_label(image, label, only,
                            edition_filter < 0 ? FILSYS_UNIX : edition_filter, verbose);

@@ -4,6 +4,12 @@
 	openbsd; on the other BSDs mkfs imitates the host's newfs, and the
 	test patched a layout it did not have.
 
+	* filsys_sandbox.h (filsys_sandbox_tree): new.
+	* findfs.filsys.c: on OpenBSD, see only the image (unveil, pledge).
+	* extract.filsys.c: on OpenBSD, see only the image and the
+	destination; with -p, which sets owners and set-id bits, without
+	pledge.  The destination is made before it is unveiled.
+
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
 	* filsys_mkfs.c, check.c, mkfs.filsys.c, disklabel.filsys.c,
