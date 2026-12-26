@@ -23,7 +23,7 @@ enum {
     FFS_SBREAD = 1536,          /* sectors holding the fields used here */
     /* Solaris's fs_state, which its byte orders keep in different places, and
      * what it adds up to with fs_time (illumos ufs_fs.h, FSOKAY) */
-    SB_SUNSTATE_LE = 132, SB_SUNSTATE_BE = 1336, FFS_FSOKAY = 0x7c269d38,
+    SB_SUNSTATE_LE = 132, SB_SUNSTATE_BE = 1336, SB_SUNLOGBNO = 1324, FFS_FSOKAY = 0x7c269d38,
     FFS_DINODE = 256,           /* room for the larger of the inode forms */
     FFS_SECTOR = 512,
 };
@@ -1511,6 +1511,15 @@ static int ffs_load(filsys_edition_t *fs, const uint8_t *sb) {
     if (!f->sb || !f->cs)
         return -ENOMEM;
     memcpy(f->sb, sb, FFS_SBREAD);
+    /* Solaris keeps its log in blocks no inode names (ufs_log.h).  Its
+     * fs_logbno is a sector (the multi-terabyte form's, a fragment, has a
+     * magic number of its own, not read here). */
+    f->sunlog = 0;
+    uint32_t shift = fs->desc.bo->get32(sb + SB_FSBTODB);
+    if (shift < 17 && ffs_solaris(sb, fs->desc.bo, f->ufs2)) {
+        f->fsbtodb = (uint8_t)shift;
+        f->sunlog = fs->desc.bo->get32(sb + SB_SUNLOGBNO) >> shift;
+    }
     return ffs_bytes(fs, f->cs, f->cssize, (uint64_t)f->csaddr * f->fsize);
 }
 

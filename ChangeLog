@@ -1,5 +1,13 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c, alloc_ffs.c (claim_sunlog), filsys_common.h: the check
+	counts the blocks of Solaris's UFS log, which no inode names, as
+	used.  They were reported as missing.
+	* test_matrix.c (test_ufs_solaris): a volume with a log, in both byte
+	orders.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* test_matrix.c (next_fastlink_test): make the volume with -T
 	openbsd; on the other BSDs mkfs imitates the host's newfs, and the
 	test patched a layout it did not have.

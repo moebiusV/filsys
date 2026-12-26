@@ -139,6 +139,10 @@ typedef struct {
     uint8_t  newfmt;            /* 4.4BSD inodes and directory entries */
     uint16_t dirblk;            /* DIRBLKSIZ: no entry crosses one */
     uint8_t devshift;           /* di_blocks counts units of 512 << this */
+    /* Solaris's log: the fragment of its extent block (0: no log), and
+     * fs_fsbtodb, which turns the sectors it names into fragments */
+    filsys_bno_t sunlog;
+    uint8_t fsbtodb;
     /* writing: */
     uint32_t cblkno, dblkno, cgsize, cssize, contigsumsize;
     /* 4.2BSD's cylinder groups, and the disk geometry their tables of free

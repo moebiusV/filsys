@@ -690,8 +690,44 @@ static void claim(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t from,
         cx->bmap[i >> 3] |= (uint8_t)(1u << (i & 7));
 }
 
+/* Solaris's log (illumos ufs_log.h, lufs_alloc and lufs_free): a block
+ * holding an extent_block_t, and the runs of sectors its extents name.  The
+ * block says LUFS_EXTENTS, type 0, so its checksum (setsum: the sum of its
+ * words, the checksum's own as zero) is what tells it from anything else.
+ * One that is not counts for nothing, and its blocks then show as missing. */
+static void claim_sunlog(filsys_edition_t *fs, filsys_chkctx_t *cx) {
+    const ffs_state *f = &fs->ffs;
+    uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
+    uint32_t bsize = fs->desc.bsize;
+    if (!f->sunlog || f->sunlog >= fs->fsize)
+        return;
+    uint8_t *b = filsys_alloc(FILSYS_AL_BLOCK, bsize, 0);
+    if (!b)
+        return;
+    int good = !fs->desc.ops->read_block(fs, f->sunlog, b) && get32(b) == 0 &&
+               get32(b + 8) <= (bsize - 20) / 12;
+    if (good) {
+        uint32_t sum = 0;
+        for (uint32_t i = 0; i < bsize; i += 4)
+            sum += i == 4 ? 0 : get32(b + i);
+        good = sum == get32(b + 4);
+    }
+    if (good) {
+        claim(fs, cx, f->sunlog, f->sunlog + f->frag);
+        for (uint32_t i = 0, n = get32(b + 8); i < n; i++) {
+            const uint8_t *e = b + 20 + 12 * (size_t)i;   /* lbno, pbno, nbno */
+            filsys_bno_t at = get32(e + 4) >> f->fsbtodb;
+            claim(fs, cx, at, at + (get32(e + 8) >> f->fsbtodb));
+        }
+    } else {
+        printf("note: the Solaris log's block of extents is not one: the log's "
+               "blocks are not counted\n");
+    }
+    filsys_free(FILSYS_AL_BLOCK, b, bsize);
+}
+
 /* Each group's superblock copy, header and inodes (in the first group also
- * the boot area before them), and the summary area. */
+ * the boot area before them), the summary area, and Solaris's log. */
 void ffs_claim_meta(filsys_edition_t *fs, filsys_chkctx_t *cx) {
     const ffs_state *f = &fs->ffs;
     for (uint32_t cg = 0; cg < f->ncg; cg++) {
@@ -699,6 +735,7 @@ void ffs_claim_meta(filsys_edition_t *fs, filsys_chkctx_t *cx) {
         claim(fs, cx, cg ? start + f->sblkno : 0, start + f->dblkno);
     }
     claim(fs, cx, f->csaddr, (filsys_bno_t)f->csaddr + f->cssize / f->fsize);
+    claim_sunlog(fs, cx);
 }
 
 /* The inode map and directory count of group `cg`, from the inodes. */

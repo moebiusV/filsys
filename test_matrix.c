@@ -6839,8 +6839,86 @@ static int findfs_says(const char *img, const char *what) {
     return run_argv(argv, out, sizeof out) == 0 && strstr(out, what) != NULL;
 }
 
+/* A Solaris log in a volume of byte order `bo`: four blocks taken from a
+ * file, which keeps none of them, the first holding the extents that name the
+ * other three, and fs_logbno naming the first.  fs_logbno lies where 4.4BSD
+ * has fs_inodefmt, so the volume is restated in Solaris's 4.2BSD form: the
+ * root's names lose their types.  Returns 0 if it could not be laid out. */
+static int solaris_log(const char *img, const byte_order_ops_t *bo) {
+    uint8_t *sb = malloc(2048), *b = NULL, ino_raw[128];
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    int fd = open(img, O_RDWR);
+    int made = sb && fd >= 0 && pread(fd, sb, 2048, 8192) == 2048;
+    uint32_t bsize = made ? bo->get32(sb + 48) : 0, fsize = made ? bo->get32(sb + 52) : 0;
+    uint32_t shift = made ? bo->get32(sb + 100) : 0;
+    made = made && bsize && fsize && shift < 8 && (b = calloc(1, bsize)) != NULL &&
+           filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_create(fs, "/log", 0100600, 0, 0, &ino) == 0;
+    for (uint32_t i = 0; made && i < 4; i++)
+        made = filsys_write(fs, "/log", b, bsize, (off_t)i * bsize) == (ssize_t)bsize;
+    if (fs)
+        filsys_close(fs);
+    off_t itab = made ? (off_t)bo->get32(sb + 16) * fsize : 0;
+    uint8_t w[4] = {0};
+    made = made && pread(fd, w, 4, itab + 2 * 128 + 40) == 4;
+    off_t dir = made ? (off_t)bo->get32(w) * fsize : 0;
+    made = made && pread(fd, b, 512, dir) == 512;
+    for (size_t e = 0, len = 0; made && e + 8 < 512; e += len) {
+        uint8_t namlen = b[e + 7];             /* after d_type */
+        b[e + 6] = bo == &bo_le ? namlen : 0;  /* a 16-bit d_namlen */
+        b[e + 7] = bo == &bo_le ? 0 : namlen;
+        len = bo->get16(b + e + 4);
+        made = len >= 8;
+    }
+    uint8_t none[4] = {0};
+    made = made && pwrite(fd, b, 512, dir) == 512 &&
+           pwrite(fd, none, 4, 8192 + 1320) == 4;   /* fs_maxsymlinklen */
+    if (made)
+        memset(b, 0, bsize);
+    off_t at = itab + (off_t)ino * 128;
+    made = made && pread(fd, ino_raw, 128, at) == 128;
+    if (made) {
+        uint32_t db[4];
+        for (int i = 0; i < 4; i++)
+            db[i] = bo->get32(ino_raw + 40 + 4 * i);
+        memset(ino_raw + 8, 0, 8);             /* di_size */
+        memset(ino_raw + 40, 0, 16);           /* di_db */
+        memset(ino_raw + 104, 0, 4);           /* di_blocks */
+        bo->put32(b + 8, 3);                   /* type 0, three extents */
+        bo->put32(b + 12, 3 * bsize);
+        for (uint32_t i = 0; i < 3; i++) {
+            bo->put32(b + 20 + 12 * i, i * (bsize / 512));
+            bo->put32(b + 24 + 12 * i, db[i + 1] << shift);
+            bo->put32(b + 28 + 12 * i, bsize / 512);
+        }
+        uint32_t sum = 0;
+        for (uint32_t i = 0; i < bsize; i += 4)
+            sum += bo->get32(b + i);
+        bo->put32(b + 4, sum);
+        uint8_t l[4];
+        bo->put32(l, db[0] << shift);
+        made = pwrite(fd, ino_raw, 128, at) == 128 &&
+               pwrite(fd, b, bsize, (off_t)db[0] * fsize) == (ssize_t)bsize &&
+               pwrite(fd, l, 4, 8192 + 1324) == 4;
+    }
+    if (fd >= 0)
+        close(fd);
+    free(b);
+    free(sb);
+    return made;
+}
+
+/* What `fsck.filsys -n` says of a Solaris volume, which no other run opens. */
+static int solaris_check_says(const char *img, const char *what) {
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "./fsck.filsys -n -v ufs1 %s", img);
+    return strstr(tool_says(cmd), what) != NULL;
+}
+
 /* A UFS1 volume with Solaris's fs_state beside fs_time, in either byte order:
- * findfs names it, offers it read-only, and nothing opens it for writing. */
+ * findfs names it, offers it read-only, and nothing opens it for writing; the
+ * check counts its log's blocks as used. */
 static void test_ufs_solaris(void) {
     const char *img = "test_matrix_solaris.img";
     for (int be = 0; be <= 1; be++) {
@@ -6878,6 +6956,35 @@ static void test_ufs_solaris(void) {
         snprintf(what, sizeof what, "Solaris volume (%s): findfs offers it read-only", opts.arch);
         ok(what, made && findfs_says(img, "(Solaris form, read-only)") &&
            findfs_says(img, "-o ro,offset=0"));
+
+        /* fs_time moves when a file is written: the state goes with it */
+        uint8_t none[4] = {0};
+        fd = made ? open(img, O_RDWR) : -1;
+        int logged = fd >= 0 && pwrite(fd, none, 4, 8192 + (be ? 1336 : 132)) == 4 &&
+                     solaris_log(img, bo) && pread(fd, t, 4, 8192 + 32) == 4;
+        if (logged) {
+            bo->put32(s, 0x7c269d38u - bo->get32(t));
+            logged = pwrite(fd, s, 4, 8192 + (be ? 1336 : 132)) == 4;
+        }
+        snprintf(what, sizeof what, "Solaris volume (%s): the log is not missing blocks",
+                 opts.arch);
+        ok(what, logged && solaris_check_says(img, "missing=0  dup=0") &&
+           solaris_check_says(img, "errors=0"));
+        /* without fs_logbno, and with a spoiled checksum, they are */
+        uint8_t l[4] = {0}, keep[4];
+        logged = logged && pread(fd, keep, 4, 8192 + 1324) == 4 &&
+                 pwrite(fd, l, 4, 8192 + 1324) == 4;
+        snprintf(what, sizeof what, "Solaris volume (%s): unnamed, they are missing", opts.arch);
+        ok(what, logged && solaris_check_says(img, "missing=32  dup=0"));
+        off_t head = logged ? (off_t)(bo->get32(keep) / 2) * 1024 : 0;
+        logged = logged && pwrite(fd, keep, 4, 8192 + 1324) == 4 &&
+                 pwrite(fd, "x", 1, head + 100) == 1;
+        snprintf(what, sizeof what, "Solaris volume (%s): a damaged extent block is not believed",
+                 opts.arch);
+        ok(what, logged && solaris_check_says(img, "block of extents is not one") &&
+           solaris_check_says(img, "missing=32  dup=0"));
+        if (fd >= 0)
+            close(fd);
     }
     unlink(img);
 }
