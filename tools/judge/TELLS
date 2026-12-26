@@ -169,3 +169,11 @@ traced through the releases in the history: the first that writes it.
 
 Not used, the source not yet settling them: di_modrev (older systems store it
 through the in-core inode) and the padding after a name in a directory.
+
+SHARING A UFS1 VOLUME: THE SAME LAYOUT, NOT THE SAME BEHAVIOUR
+
+Shown in guests with freecounts-guest.sh (OpenBSD 8.0, NetBSD 11.0): OpenBSD
+makes a volume and fills it; NetBSD empties it, and writes only the newer
+totals in the superblock; OpenBSD reads the old ones, finds no files and no
+room, and its forced fsck says FREE BLK COUNT(S) WRONG IN SUPERBLK.  The
+volume stays marked clean.  filsys writes both.

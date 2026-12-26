@@ -119,7 +119,7 @@ uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n) {
  * FreeBSD's UFS2 has them: OpenBSD keeps its flags in the same place. */
 static uint32_t ffs_ckkept(const ffs_state *f, const byte_order_ops_t *bo) {
     /* without FreeBSD's flag its kernel holds the hashes to be stale */
-    if (!f->ufs2 || f->flavor != FILSYS_FLAVOR_FREEBSD || !f->sb ||
+    if (!f->ufs2 || !(f->format & (1u << FILSYS_FLAVOR_FREEBSD)) || !f->sb ||
         !(bo->get32(f->sb + SB_FLAGS_BSD) & FLAGS_METACKHASH))
         return 0;
     return bo->get32(f->sb + SB_METACKHASH);
@@ -222,7 +222,9 @@ typedef struct {
     ffs_tell t[FFS_NTELL];
     int      n;
     uint8_t  allow;             /* the systems every tell allows */
-    int      flavor;            /* the verdict, a filsys_flavor_t */
+    int      flavor;            /* who probably made it, a filsys_flavor_t */
+    uint8_t  format;            /* the systems whose format it can be: what
+                                 * writing goes by */
     int      conflict;          /* the tells allow no system at all */
     int      ambiguous;         /* the tells allow more than one */
 } ffs_verdict;
@@ -262,7 +264,21 @@ static void ffs_add_tell(ffs_verdict *v, const char *name, unsigned allow) {
     v->allow &= (uint8_t)allow;
 }
 
+/* A tell of the format: something a writer must honour, so that it narrows the
+ * systems whose rules writing keeps, and not only the guess at who made it. */
+static void ffs_add_format(ffs_verdict *v, const char *name, unsigned allow) {
+    ffs_add_tell(v, name, allow);
+    v->format &= (uint8_t)allow;
+}
+
+/* The one name for a set of systems that the volume works the same for: the
+ * parent of them where it is among them.  FreeBSD is that for the newer forms,
+ * UFS2 and the moved flags being its own. */
 static int mask_flavor(unsigned m) {
+    if (m & FLM_44)
+        return FILSYS_FLAVOR_44BSD;
+    if (m & (1u << FILSYS_FLAVOR_FREEBSD))
+        return FILSYS_FLAVOR_FREEBSD;
     for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
         if (m & (1u << fl))
             return fl;
@@ -274,37 +290,40 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
                          int oldcg, const ffs_cgmarks *cg, ffs_verdict *v) {
     memset(v, 0, sizeof *v);
     v->allow = FLM_ALL;
+    v->format = ufs2 ? FLM_NEW : FLM_ALL;   /* UFS2 is none of the older ones' */
     uint32_t maxbsize = bo->get32(sb + SB_MAXBSIZE);
     uint32_t contig = bo->get32(sb + SB_CONTIGSUMSIZE);
     uint32_t cpg = bo->get32(sb + SB_CPG);
     /* NetBSD's own */
     if (bo->get32(sb + SB_MAGIC) == FFS_UFS2EA_MAGIC)
-        ffs_add_tell(v, "extended-attribute magic", FLM_NB);
+        ffs_add_format(v, "extended-attribute magic", FLM_NB);
     /* NetBSD's log: fs_journal_version 1, in a place 1 or 2 (not FreeBSD's
      * fs_unrefs, whose second byte is zero unless it counts to 256) */
     if (sb[SB_JOURNAL_VERSION] == 1 && (sb[SB_JOURNAL_VERSION + 1] == 1 ||
                                         sb[SB_JOURNAL_VERSION + 1] == 2))
-        ffs_add_tell(v, "fs_journal_version", FLM_NB);
+        ffs_add_format(v, "fs_journal_version", FLM_NB);
     /* The old inodes, which OpenBSD's newfs(8) calls "4.3BSD format": fs_inodefmt -1 (and fs_maxsymlinklen 0, symlinks never in the inode).  This is what OpenBSD's
      * fsck calls "Format of filesystem is too old" (sbin/fsck_ffs/setup.c: fs_inodefmt < FS_44INODEFMT), and what
      * newfs -O 0 makes in OpenBSD (to 7.4), NetBSD and DragonFly; FreeBSD's newfs makes only 4.4BSD inodes and its
      * fsck refuses these in the same words, so no FreeBSD volume has it */
     if (!ufs2 && bo->get32(sb + SB_INODEFMT) == 0xffffffffu)
-        ffs_add_tell(v, "fs_inodefmt -1 (43bsd)", FLM_NOTFB);
+        ffs_add_format(v, "fs_inodefmt -1 (43bsd)", FLM_NOTFB);
     /* NetBSD's -O 0 fills the fields after the old ones with -1, in 4.2BSD's
      * groups and in the 4.4BSD form alike: nothing after it can be read */
     if (maxbsize == 0xffffffffu)
-        ffs_add_tell(v, "fs_maxbsize -1", FLM_NB);
+        ffs_add_format(v, "fs_maxbsize -1", FLM_NB);
     if (oldcg || maxbsize == 0xffffffffu) {
+        if (!v->format)
+            v->format = FLM_ALL;
         v->flavor = v->n ? mask_flavor(v->allow) : FILSYS_FLAVOR_NONE;
         return;
     }
     /* FreeBSD's own: it keeps its mount time, the place of its superblock,
      * and (UFS2) the check hashes; neither of the others writes these */
     if (bo->get32(sb + SB_FBSD_MTIME))
-        ffs_add_tell(v, "fs_mtime", FLM_FB);
+        ffs_add_format(v, "fs_mtime", FLM_FB);
     if (bo->get32(sb + SB_SBLOCKACTUALLOC) || bo->get32(sb + SB_SBLOCKACTUALLOC + 4))
-        ffs_add_tell(v, "fs_sblockactualloc", FLM_FB);
+        ffs_add_format(v, "fs_sblockactualloc", FLM_FB);
     if (ufs2) {
         uint32_t ck = bo->get32(sb + SB_METACKHASH);
         /* OpenBSD's flags are here too (0x01, 0x02, 0x04, 0x80): the value is
@@ -313,7 +332,7 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
          * larger than any of those flags */
         uint32_t fl = bo->get32(sb + SB_FLAGS_BSD);
         if (ck && ck <= 0x1f && ((ck & CK_OTHERS) || (fl < 0x10000000u && (fl & FLAGS_METACKHASH))))
-            ffs_add_tell(v, "fs_metackhash", FLM_FB);
+            ffs_add_format(v, "fs_metackhash", FLM_FB);
         uint32_t ifmt = bo->get32(sb + SB_INODEFMT);
         if (ifmt == 0)
             ffs_add_tell(v, "fs_old_inodefmt 0", FLM_FB);   /* the others set 2 */
@@ -324,7 +343,7 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         else
             ffs_add_tell(v, "fs_maxbsize set", FLM_FB | FLM_NB);
         if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
-            ffs_add_tell(v, "fs_old_flags updated", FLM_FB | FLM_NB);
+            ffs_add_format(v, "fs_old_flags updated", FLM_FB | FLM_NB);
         /* OpenBSD's newfs sets these for UFS2 as for UFS1; the others leave
          * the old fields of the cylinder tables empty in UFS2 */
         if (cpg == 1)
@@ -341,11 +360,11 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         else
             ffs_add_tell(v, "fs_maxbsize set", FLM_NEW);
         if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
-            ffs_add_tell(v, "fs_old_flags updated", FLM_NEW);
+            ffs_add_format(v, "fs_old_flags updated", FLM_NEW);    /* flags moved */
         else
             ffs_add_tell(v, "fs_old_flags clear", FLM_NOTFB);   /* FreeBSD 5's newfs sets it */
         if (cpg > 1)
-            ffs_add_tell(v, "fs_cpg over 1", FLM_44 | FLM_OLDFB);  /* 4.4BSD's cylinder layout */
+            ffs_add_format(v, "fs_cpg over 1", FLM_44 | FLM_OLDFB);  /* 4.4BSD's cylinder layout */
         /* the cylinder count of the last group: newfs of FreeBSD and NetBSD
          * (updated) count the whole of it, OpenBSD's leaves 0 */
         if (cpg == 1 && cg->last_ncyl == 1)
@@ -401,9 +420,9 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
     /* what the walk of the tree found.  Only what is there counts: a volume
      * without it may be anyone's */
     if (cg->depth_ok && !cg->depth_bad)         /* FreeBSD 13.3 on */
-        ffs_add_tell(v, "directory depths", FLM_FB);
+        ffs_add_format(v, "directory depths", FLM_FB);
     if (cg->hash_ok)                            /* FreeBSD 13 on */
-        ffs_add_tell(v, "inode check hashes that verify", FLM_FB);
+        ffs_add_format(v, "inode check hashes that verify", FLM_FB);
     if (cg->born)       /* FreeBSD 5 and NetBSD 2 on; writing here sets whole seconds */
         ffs_add_tell(v, "creation times with nanoseconds", FLM_FB | FLM_NB);
     /* the verdict: the one system left; else the most tells; of those left
@@ -423,6 +442,8 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         a = 1u << best;
     }
     v->flavor = mask_flavor(a);
+    if (!v->format)         /* marks of two formats: keep everyone's rules */
+        v->format = FLM_ALL;
     v->ambiguous = (a & (a - 1)) != 0;
 }
 
@@ -485,6 +506,7 @@ static void ffs_verdict_text(const ffs_verdict *v, char *buf, size_t n) {
     }
 }
 
+/* The name: who it was made by, or the parent of those it may have been. */
 static const char *ffs_note(const ffs_state *f, int flavor) {
     static const char *const note[4][7] = {
         { "4.2BSD form", "4.2BSD form", "4.2BSD form", "4.2BSD form, NetBSD", "4.2BSD form",
@@ -586,11 +608,13 @@ static int ffs_rootmarks(const ffs_state *f, const byte_order_ops_t *bo,
 /* How a volume's superblock `sb` is judged, with the text of the tells in
  * `text` (n bytes) if that is not NULL. */
 static int ffs_judge(const ffs_state *f, const byte_order_ops_t *bo, const uint8_t *sb,
-                     const ffs_cgmarks *m, char *text, size_t n) {
+                     const ffs_cgmarks *m, char *text, size_t n, uint8_t *format) {
     ffs_verdict v;
     ffs_classify(sb, bo, f->ufs2, f->oldcg, m, &v);
     if (text)
         ffs_verdict_text(&v, text, n);
+    if (format)
+        *format = v.format;
     return v.flavor;
 }
 
@@ -601,7 +625,7 @@ int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n) {
                       fs->ffs.depth_bad, fs->ffs.born, fs->ffs.hash_ok };
     if (!fs->ffs.sb)
         return -1;
-    ffs_judge(&fs->ffs, fs->desc.bo, fs->ffs.sb, &m, buf, n);
+    ffs_judge(&fs->ffs, fs->desc.bo, fs->ffs.sb, &m, buf, n, NULL);
     return 0;
 }
 
@@ -1172,17 +1196,23 @@ int ffs_flush(filsys_edition_t *fs) {
     return 0;
 }
 
-static int ffs_flags_at(const ffs_state *f);
+static int ffs_flags_at(int flavor);
 
 static int ffs_set_clean(filsys_edition_t *fs, int clean) {
     if (fs->readonly || !fs->ffs.sb)
         return 0;
     fs->ffs.sb[SB_CLEAN] = (uint8_t)clean;
     fs->ffs.sb[SB_FMOD] = 0;
-    if (clean && sb_has_new(&fs->ffs, fs->ffs.sb) && ffs_flags_at(&fs->ffs))
-        fs->desc.bo->put32(fs->ffs.sb + ffs_flags_at(&fs->ffs),
-                           fs->desc.bo->get32(fs->ffs.sb + ffs_flags_at(&fs->ffs)) &
-                               ~(uint32_t)FLAGS_NEEDSFSCK);
+    /* the "needs fsck" flag, where the format's systems keep flags; only where
+     * the updated bit says they are there (1308 is otherwise a count) */
+    if (clean && sb_has_new(&fs->ffs, fs->ffs.sb) &&
+        (fs->ffs.sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED))
+        for (int fl = FILSYS_FLAVOR_OPENBSD; fl <= FILSYS_FLAVOR_FREEBSD; fl++) {
+            int at = ffs_flags_at(fl);
+            if (at && (fs->ffs.format & (1u << fl)))
+                fs->desc.bo->put32(fs->ffs.sb + at, fs->desc.bo->get32(fs->ffs.sb + at) &
+                                                        ~(uint32_t)FLAGS_NEEDSFSCK);
+        }
     fs->fmod = !clean;
     fs->ffs.dirty = 1;
     return ffs_flush(fs);
@@ -1226,9 +1256,9 @@ static const char *ffs_no_maps(const filsys_edition_t *fs, const uint8_t *sb) {
     return NULL;
 }
 
-/* Where the system that wrote the volume keeps its fs_flags: 0 if it has none. */
-static int ffs_flags_at(const ffs_state *f) {
-    switch (f->flavor) {
+/* Where a system keeps its fs_flags: 0 if it has none. */
+static int ffs_flags_at(int flavor) {
+    switch (flavor) {
     case FILSYS_FLAVOR_OPENBSD:
         return SB_FLAGS_OBSD;
     case FILSYS_FLAVOR_NETBSD:
@@ -1242,14 +1272,23 @@ static int ffs_flags_at(const ffs_state *f) {
 /* Why the volume's own system's features forbid writing it, or NULL: each
  * system's flags, and what its journals and check hashes would make of
  * writing that does not keep them. */
-static const char *ffs_flags_refuse(const ffs_state *f, const byte_order_ops_t *bo,
+static const char *ffs_flags_refuse(int flavor, unsigned format,
+                                    const byte_order_ops_t *bo,
                                     const uint8_t *sb, int repair) {
-    int at = ffs_flags_at(f);
+    int at = ffs_flags_at(flavor);
     uint32_t fl = at ? bo->get32(sb + at) : 0;
+    if (flavor == FILSYS_FLAVOR_NETBSD || flavor == FILSYS_FLAVOR_FREEBSD) {
+        /* they read the old byte until the volume says the flags have moved */
+        if (!(sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED))
+            fl = sb[SB_OLDFLAGS];
+        /* where it may be OpenBSD's, a number that large is its fsck's time */
+        else if ((format & (1u << FILSYS_FLAVOR_OPENBSD)) && fl >= 0x10000000u)
+            fl = 0;
+    }
     uint32_t harmless = FLAGS_COMMON;
     if (repair)
         harmless |= FLAGS_NEEDSFSCK;
-    switch (f->flavor) {
+    switch (flavor) {
     case FILSYS_FLAVOR_FREEBSD:
         harmless |= FLAGS_FBSD_MORE;
         if (bo->get32(sb + SB_METACKHASH) & CK_OTHERS)
@@ -1273,6 +1312,12 @@ static const char *ffs_flags_refuse(const ffs_state *f, const byte_order_ops_t *
         harmless = FLAGS_UNCLEAN | FLAGS_SOFTDEP_OLD;
         break;
     case FILSYS_FLAVOR_OPENBSD:
+        /* of a UFS1 volume it takes the flags from the old byte at every
+         * mount, whatever the newer word says */
+        if (bo->get32(sb + SB_MAGIC) == FFS_UFS1_MAGIC &&
+            (sb[SB_OLDFLAGS] & ~(FLAGS_UNCLEAN | FLAGS_SOFTDEP_OLD | OLDFLAGS_UPDATED |
+                                 (repair ? FLAGS_NEEDSFSCK : 0))))
+            return "its system's flags name a feature that writing would break";
         harmless = 0x01 | 0x80 | (repair ? FLAGS_NEEDSFSCK : 0);
         break;
     default:    /* 4.4BSD has no flags in either place: another system's */
@@ -1303,15 +1348,20 @@ static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb)
                "would leave wrong";
     /* a plain 4.4BSD volume has both places spare, later fields or not;
      * 4.2BSD's has its rotational tables there */
-    int plain = !fs->ffs.oldcg && (fs->ffs.flavor == FILSYS_FLAVOR_44BSD ||
-                                   fs->ffs.flavor == FILSYS_FLAVOR_FREEBSD22 ||
-                                   fs->ffs.flavor == FILSYS_FLAVOR_FREEBSD45 ||
-                                   fs->ffs.flavor == FILSYS_FLAVOR_NONE);
-    if (sb_has_new(&fs->ffs, sb) || plain) {
-        const char *flag = ffs_flags_refuse(&fs->ffs, fs->desc.bo, sb, fs->desc.repair);
-        if (flag)
-            return flag;
-    }
+    /* whoever made it, keep the rules of every system whose format it can be */
+    if (sb_has_new(&fs->ffs, sb) || !fs->ffs.oldcg)
+        for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++) {
+            if (!(fs->ffs.format & (1u << fl)))
+                continue;
+            /* 4.4BSD has no flags: its rule, that any there are another's, is
+             * for a volume no system with flags can have */
+            if (fl == FILSYS_FLAVOR_44BSD && (fs->ffs.format & ~FLM_44))
+                continue;
+            const char *flag = ffs_flags_refuse(fl, fs->ffs.format, fs->desc.bo, sb,
+                                                fs->desc.repair);
+            if (flag)
+                return flag;
+        }
     if (sb_has_new(&fs->ffs, sb))
         for (int i = 0; i < SB_NSNAP; i++)
             if (get32(sb + SB_SNAPINUM + 4 * i))
@@ -1505,7 +1555,7 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
         f->root_marks = m.root;
         f->last_ncyl = m.last_ncyl;
         f->cg0_clusters = m.clusters;
-        f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, sb, &m, NULL, 0);
+        f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, sb, &m, NULL, 0, &f->format);
     }
     int rc = ffs_load(fs, sb);
     if (rc == 0)
@@ -1519,7 +1569,7 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
  * start tracking depths when a directory below the root has 0.  Volumes of
  * the other systems have no such field. */
 int ffs_note_parent(filsys_edition_t *fs, uint32_t dir, uint32_t parent) {
-    if (fs->ffs.flavor != FILSYS_FLAVOR_FREEBSD || dir == FFS_ROOTINO)
+    if (fs->ffs.format != 1u << FILSYS_FLAVOR_FREEBSD || dir == FFS_ROOTINO)
         return 0;
     uint8_t pdi[FFS_DINODE], di[FFS_DINODE];
     int at = fs->ffs.ufs2 ? DI2_DIRDEPTH : DI1_DIRDEPTH;
@@ -1587,14 +1637,15 @@ int ffs_check_marks(filsys_edition_t *fs) {
         bad++;
     }
     /* what each system's fsck holds the volume to */
-    if (f->flavor == FILSYS_FLAVOR_OPENBSD && f->ufs2 &&
+    int one = !(v.allow & (v.allow - 1));
+    if (one && f->flavor == FILSYS_FLAVOR_OPENBSD && f->ufs2 &&
         (bo->get32(f->sb + SB_CPG) != 1 || bo->get32(f->sb + SB_POSTBLFORMAT) != 1 ||
          bo->get32(f->sb + SB_NRPOS) != 1)) {
         printf("note: OpenBSD's fsck wants fs_cpg, fs_postblformat and fs_nrpos 1 in "
                "a UFS2 volume\n");
         bad++;
     }
-    if (!f->ufs2 && m.last_ncyl >= 0 && bo->get32(f->sb + SB_CPG) == 1) {
+    if (one && !f->ufs2 && m.last_ncyl >= 0 && bo->get32(f->sb + SB_CPG) == 1) {
         int want = f->flavor == FILSYS_FLAVOR_FREEBSD ||
                    f->flavor == FILSYS_FLAVOR_FREEBSD22 ||
                    f->flavor == FILSYS_FLAVOR_FREEBSD45 ? 1 :
@@ -1746,7 +1797,7 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
                 walk_image wi = { io, fmt, base, nbytes };
                 ffs_walk(&f, bo, size, walk_probe, &wi, &m);
                 res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
-                                                   sizeof res->marks));
+                                                   sizeof res->marks, NULL));
                 if (ffs_solaris(sb, bo, f.ufs2)) {
                     res->note = "Solaris form, read-only";
                     res->readonly = 1;

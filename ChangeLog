@@ -1,5 +1,21 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_classify): keep apart the format, the systems whose
+	rules writing must keep, from who probably made the volume.
+	(mask_flavor): where several remain, name the parent of them.
+	(ffs_flags_refuse): FreeBSD and NetBSD read the old flags byte until
+	the volume says the flags have moved; OpenBSD reads a UFS1 volume's at
+	every mount; a time where OpenBSD keeps one is not flags.
+	(ffs_check_marks): fault a system's fsck rules only where one is left.
+	* filsys_common.h: keep the format.
+	* findfs.filsys.c: -V says "probably made by".
+	* test_matrix.c: follow.
+	* tools/judge/freecounts-guest.sh: new; shows a UFS1 volume losing its
+	free counts between OpenBSD and NetBSD.
+	* filsys.5, tools/judge/TELLS, NEWS.
+
+2026-12-25  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_walk): follow the tree a bounded way, when a volume is
 	opened or looked for, for directory depths, inode check hashes and
 	creation times; ffs_classify: tells from them.

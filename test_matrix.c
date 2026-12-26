@@ -6187,7 +6187,7 @@ static void test_ufs_flags_by_system(void) {
         /* plain 4.4BSD has no flags there: anything but unclean is some other system's */
         { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1308, 0x1, 1, "the unclean flag at 1308" },
         { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1308, 0x8, 0, "an unknown flag at 1308" },
-        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1312, 0x8, 0, "an unknown flag at 1312" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_44BSD, 1312, 0x8, 1, "a count at 1312, not yet flags," },
     };
     for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
         const char *img = "test_matrix_flags.img";
@@ -6234,7 +6234,7 @@ static void test_ufs2_openbsd_flags_no_hashes(void) {
         if (made)
             run_argv(find, out, sizeof out);
         snprintf(what, sizeof what, "ufs2 -T openbsd with flags 0x%x is judged OpenBSD", flags[k]);
-        ok(what, made && strstr(out, "tells: OpenBSD") != NULL && !strstr(out, "fs_metackhash"));
+        ok(what, made && strstr(out, "made by: OpenBSD") != NULL && !strstr(out, "fs_metackhash"));
 
         /* written by the engine where the flags allow it, else by fsck */
         uint32_t ino = 0;
@@ -6488,7 +6488,7 @@ static void test_ufs_root_tells(void) {
                      v, gid, gid ? "is" : "is not");
             ok(what, made &&
                findfs_says(img, "a .snap directory of group operator") == (gid == 5) &&
-               (v == 2 || findfs_says(img, "4.4BSD form, FreeBSD") == (gid == 5)));
+               (v == 2 || !gid || findfs_says(img, "4.4BSD form, FreeBSD")));
             if (fd >= 0)
                 close(fd);
         }
@@ -6558,9 +6558,12 @@ static void test_ufs_tells(void) {
             (void)!fread(out, 1, sizeof out - 1, pp);
             pclose(pp);
         }
-        const char *name = ffs_flavor_name(v[k].flavor);
+        /* NetBSD's UFS1 newfs leaves nothing FreeBSD's could not have: the parent */
+        const char *name = ffs_flavor_name(
+            v[k].ed == FILSYS_UFS1 && v[k].flavor == FILSYS_FLAVOR_NETBSD ?
+                FILSYS_FLAVOR_FREEBSD : v[k].flavor);
         char want[48];
-        snprintf(want, sizeof want, "tells: %s", name);
+        snprintf(want, sizeof want, "made by: %s", name);
         snprintf(what, sizeof what, "%s -T %s: the tells say %s",
                  v[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", name, name);
         const char *at = strstr(out, want);
@@ -6580,7 +6583,7 @@ static void test_ufs_tells(void) {
                 pclose(pp);
             }
             ok("ufs1 -T FreeBSD 2.2 with directory averages is FreeBSD 4.5",
-               made && strstr(out, "tells: FreeBSD 4.5") != NULL);
+               made && strstr(out, "made by: FreeBSD 4.5") != NULL);
             bo->put32(a1, 0);
             made = made && pwrite(fd, a1, 4, v[k].sbat + 1196) == 4 &&
                    pwrite(fd, a1, 4, v[k].sbat + 1200) == 4;
@@ -6618,7 +6621,7 @@ static void test_ufs_tells(void) {
                 pclose(pp);
             }
             ok("ufs1 mounted by OpenBSD: no clusters says so without doubt",
-               made && strstr(out, "tells: OpenBSD:") != NULL);
+               made && strstr(out, "made by: OpenBSD:") != NULL);
         }
         if (fd >= 0)
             close(fd);
@@ -6658,7 +6661,7 @@ static void test_ufs_clusters(void) {
         char out[4096];
         const char *const argv[] = { "./findfs.filsys", "-V", img, NULL };
         const char *line = made && run_argv(argv, out, sizeof out) == 0
-                           ? strstr(out, "tells: ") : NULL;
+                           ? strstr(out, "made by: ") : NULL;
         const char *end = line ? strchr(line, 10) : NULL;
         snprintf(what, sizeof what, "ufs1 %s: the tells are printed whole",
                  ffs_flavor_name(v[k].flavor));
@@ -6759,7 +6762,7 @@ static void test_ufs_generations(void) {
         ok(high == 2 ? "ufs1: a generation number of 32 bits is not NetBSD's"
            : high ? "ufs1: a number swapped by newfs -B is still NetBSD's"
                   : "ufs1: many low generation numbers say NetBSD without doubt",
-           made && strstr(out, high == 2 ? "tells: FreeBSD" : "tells: NetBSD:") != NULL);
+           made && strstr(out, high == 2 ? "made by: FreeBSD" : "made by: NetBSD:") != NULL);
     }
     if (fd >= 0)
         close(fd);
@@ -6895,8 +6898,10 @@ static void test_ufs_last_ncyl(void) {
         { FILSYS_FLAVOR_NETBSD,  "netbsd",  1 },
         { FILSYS_FLAVOR_FREEBSD, "freebsd", 1 },
     };
+    /* NetBSD's newfs leaves a UFS1 volume that FreeBSD's could have made, and it
+     * works the same for both: it is named for the parent */
     static const char *const shown[] = { "4.4BSD form, 44bsd", "4.4BSD form, OpenBSD",
-                                         "4.4BSD form, NetBSD", "4.4BSD form, FreeBSD" };
+                                         "4.4BSD form, FreeBSD", "4.4BSD form, FreeBSD" };
     static const char *const shown2[] = { NULL, "64-bit addresses, OpenBSD",
                                           "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD" };
     for (size_t k = 0; k < sizeof fl / sizeof fl[0]; k++) {

@@ -125,6 +125,14 @@ the old inode format, the old cylinder-table fields of a UFS2 volume
 NetBSD's own UFS2 magic and journal, FreeBSD's check hashes, and for UFS1
 with one-cylinder groups the cylinder count of the last group.
 .PP
+A volume's
+.I format
+is what a writer must honour, and writing keeps the rules of every system it
+allows.  Who made the volume is a guess from the other marks, shown by
+.B findfs \-V
+as \(dqprobably made by\(dq and never changing how it is written.  Where the
+marks leave several systems, the name is that of their parent.
+.PP
 Some marks are found only by following the tree from the root, which every
 program that opens or looks for a volume does, a bounded way: directories that
 keep their true depth (FreeBSD 13.3 and later), inode check hashes that verify

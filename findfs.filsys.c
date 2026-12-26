@@ -222,7 +222,7 @@ static void print_cand(const char *image, const struct cand *c) {
         printf(", root inode ok");
     printf("\n");
     if (show_tells && c->marks[0])
-        printf("  tells: %s\n", c->marks);
+        printf("  probably made by: %s\n", c->marks);
     printf("  mount.filsys -v %s -o %soffset=%llu %s /mnt\n",
            c->ed, c->readonly ? "ro," : "", (unsigned long long)c->byte, image);
 }
@@ -355,7 +355,7 @@ static int findfs_label(const char *image, const char *label, int only, int filt
         if (det.note && det.note[0])
             printf(" [%s]", det.note);
         if (verbose && det.marks[0])
-            printf("\n  tells: %s", det.marks);
+            printf("\n  probably made by: %s", det.marks);
         printf("\n  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
                label ? ",label=" : "", label ? label : "", image);
         found++;

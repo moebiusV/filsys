@@ -152,6 +152,7 @@ typedef struct {
     /* whose volume it is (ffsfs.c, ffs_classify): a filsys_flavor_t, and what
      * the classifier read outside the superblock; -1 where it could not */
     uint8_t  flavor;
+    uint8_t  format;            /* the systems whose format it is (FLM_*): writing */
     int32_t  last_ncyl;         /* cylinders the last group's header counts */
     int32_t  cg0_clusters;      /* cluster blocks group 0's header counts */
     int32_t  root_marks;        /* what the root inode and directory tell */
