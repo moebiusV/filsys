@@ -1,5 +1,15 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_ops.h: FILSYS_FLAVOR_FREEBSD4 split into FREEBSD22 and
+	FREEBSD45.
+	* ffsfs.c: tell them apart by fs_avgfilesize and fs_avgfpdir; read
+	their fs_flags from byte 211, not 1312, which counts inodes being
+	freed.
+	* ffs_mkfs.c, mkfs.filsys.c: -T freebsd22 and freebsd45.
+	* test_matrix.c, filsys.5, mkfs.filsys.1, tools/judge/TELLS, NEWS.
+
+2026-12-25  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_ops.h: FILSYS_FLAVOR_FREEBSD4.
 	* ffsfs.c, ffs_mkfs.c, mkfs.filsys.c: FreeBSD 4 and DragonFly, told
 	from 4.4BSD by an fs_id that mkfs.filsys did not make.

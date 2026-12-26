@@ -260,8 +260,8 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
 
 /* Options for filsys_mkfs().  Zero/NULL = the edition's default.  `boot` is a
  * pointer to a full block (bsize bytes) written at block 0, or NULL. */
-/* The BSD whose marks a UFS volume carries, and whose newfs mkfs imitates.  The
- * four differ in a few redundant superblock fields and in the cylinder count
+/* The BSD whose marks a UFS volume carries, and whose newfs mkfs imitates.  They
+ * differ in a few redundant superblock fields and in the cylinder count
  * of the last group (ffsfs.c, ffs_flavor), not in where the data lies. */
 typedef enum {
     FILSYS_FLAVOR_NONE = 0,     /* not known; mkfs takes OpenBSD's for it */
@@ -269,7 +269,8 @@ typedef enum {
     FILSYS_FLAVOR_OPENBSD,
     FILSYS_FLAVOR_NETBSD,
     FILSYS_FLAVOR_FREEBSD,      /* FreeBSD 5 and later */
-    FILSYS_FLAVOR_FREEBSD4      /* FreeBSD 4 and DragonFly, the same on disk: UFS1 only */
+    FILSYS_FLAVOR_FREEBSD22,    /* FreeBSD 2.2 to 4.4: UFS1 only */
+    FILSYS_FLAVOR_FREEBSD45     /* FreeBSD 4.5 to 4.11 and DragonFly: UFS1 only */
 } filsys_flavor_t;
 
 typedef struct {

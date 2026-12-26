@@ -6168,8 +6168,12 @@ static void test_ufs_flags_by_system(void) {
         { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 1312, 0x2, 1, "soft updates" },
         { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 1312, 0x8, 0, "the soft-updates journal" },
         { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x2, 1, "soft updates" },
-        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD4, 1312, 0x2, 1, "soft updates" },
-        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD4, 1312, 0x8, 0, "an unknown flag" },
+        /* one byte at 211; from 4.5 on 1312 counts inodes being freed */
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 211, 0x2, 1, "soft updates" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 211, 0x8, 0, "an unknown flag" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 1312, 0x8, 1, "inodes pending at 1312" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD22, 211, 0x2, 1, "soft updates" },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD22, 211, 0x8, 0, "an unknown flag" },
         { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x100, 0, "WAPBL, the log" },
         { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD, 1312, 0x200, 0, "in-filesystem quotas" },
         { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD, 1312, 0x100, 0, "WAPBL, the log" },
@@ -6527,7 +6531,8 @@ static void test_ufs_tells(void) {
         { FILSYS_UFS1, FILSYS_FLAVOR_OPENBSD, 8000,  8192 },
         { FILSYS_UFS1, FILSYS_FLAVOR_NETBSD,  8000,  8192 },
         { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD, 8000,  8192 },
-        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD4, 8000, 8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD22, 8000, 8192 },
+        { FILSYS_UFS1, FILSYS_FLAVOR_FREEBSD45, 8000, 8192 },
         { FILSYS_UFS2, FILSYS_FLAVOR_OPENBSD, 70000, 65536 },
         { FILSYS_UFS2, FILSYS_FLAVOR_NETBSD,  70000, 65536 },
         { FILSYS_UFS2, FILSYS_FLAVOR_FREEBSD, 70000, 65536 },
@@ -6555,7 +6560,28 @@ static void test_ufs_tells(void) {
         snprintf(want, sizeof want, "tells: %s", name);
         snprintf(what, sizeof what, "%s -T %s: the tells say %s",
                  v[k].ed == FILSYS_UFS2 ? "ufs2" : "ufs1", name, name);
-        ok(what, made && strstr(out, want) != NULL);
+        const char *at = strstr(out, want);
+        /* the whole name: "FreeBSD" is also how "FreeBSD 4.5" begins */
+        ok(what, made && at && (at[strlen(want)] == ':' || !strncmp(at + strlen(want), " (", 2)));
+        /* FreeBSD 4.5 mounting a 2.2 volume fills in the directory averages */
+        if (made && v[k].flavor == FILSYS_FLAVOR_FREEBSD22) {
+            uint8_t a1[4], a2[4];
+            bo->put32(a1, 16384);
+            bo->put32(a2, 64);
+            made = pwrite(fd, a1, 4, v[k].sbat + 1196) == 4 &&
+                   pwrite(fd, a2, 4, v[k].sbat + 1200) == 4;
+            out[0] = 0;
+            pp = popen(cmd, "r");
+            if (pp) {
+                (void)!fread(out, 1, sizeof out - 1, pp);
+                pclose(pp);
+            }
+            ok("ufs1 -T FreeBSD 2.2 with directory averages is FreeBSD 4.5",
+               made && strstr(out, "tells: FreeBSD 4.5") != NULL);
+            bo->put32(a1, 0);
+            made = made && pwrite(fd, a1, 4, v[k].sbat + 1196) == 4 &&
+                   pwrite(fd, a1, 4, v[k].sbat + 1200) == 4;
+        }
         /* a mark of a system that does not write the others': FreeBSD's mount
          * time on a volume of another, which is then a disagreement of tells */
         if (made && v[k].flavor != FILSYS_FLAVOR_FREEBSD && v[k].ed == FILSYS_UFS1 &&

@@ -41,6 +41,7 @@ enum {
     SB_CSTOTAL64 = 1008, SB_TIME64 = 1072, SB_SNAPINUM = 1116,
     SB_NSNAP = 20, SB_CONTIGSUMSIZE = 1316, SB_MAXCONTIG = 88,
     SB_FSID = 144,
+    SB_AVGFILESIZE = 1196, SB_AVGFPDIR = 1200,  /* FreeBSD 4.5 and later */
     SB_POSTBLFORMAT = 1356,
     SB_FLAGS_OBSD = 1308,       /* OpenBSD's fs_flags */
     SB_FLAGS_BSD = 1312,        /* FreeBSD's and NetBSD's fs_flags */
@@ -62,6 +63,7 @@ enum {
     FLAGS_NEEDSFSCK = 0x04,     /* fsck may open it; writing clears it */
     FLAGS_SUJ = 0x08, FLAGS_GJOURNAL = 0x40,    /* FreeBSD's journals */
     FLAGS_UNCLEAN = 0x01,
+    FLAGS_SOFTDEP_OLD = 0x02,   /* FreeBSD 3 and 4: FS_DOSOFTDEP */
     FLAGS_WAPBL = 0x100, FLAGS_QUOTA2 = 0x200, /* NetBSD's log and quotas */
     SB_NSPF = 124, SB_NPSECT = 132, SB_INTERLEAVE = 136, SB_TRACKSKEW = 140,
     SB_NSECT = 168, SB_SPC = 172, SB_CPG = 180,
@@ -201,10 +203,12 @@ static void ffs_find_journal(filsys_edition_t *fs, const uint8_t *sb) {
 enum {
     FLM_44 = 1 << FILSYS_FLAVOR_44BSD, FLM_OB = 1 << FILSYS_FLAVOR_OPENBSD,
     FLM_NB = 1 << FILSYS_FLAVOR_NETBSD, FLM_FB = 1 << FILSYS_FLAVOR_FREEBSD,
-    FLM_F4 = 1 << FILSYS_FLAVOR_FREEBSD4,       /* and DragonFly */
-    FLM_ALL = FLM_44 | FLM_OB | FLM_NB | FLM_FB | FLM_F4,
+    FLM_F2 = 1 << FILSYS_FLAVOR_FREEBSD22,
+    FLM_F4 = 1 << FILSYS_FLAVOR_FREEBSD45,      /* and DragonFly */
+    FLM_OLDFB = FLM_F2 | FLM_F4,                /* FreeBSD 2.2 to 4.11 */
+    FLM_ALL = FLM_44 | FLM_OB | FLM_NB | FLM_FB | FLM_F2 | FLM_F4,
     FLM_NEW = FLM_OB | FLM_NB | FLM_FB,         /* not the plain 4.4BSD form */
-    FLM_NOTFB = FLM_44 | FLM_OB | FLM_NB | FLM_F4,  /* not FreeBSD 5 or later */
+    FLM_NOTFB = FLM_44 | FLM_OB | FLM_NB | FLM_F2 | FLM_F4,  /* not FreeBSD 5 or later */
     FFS_NTELL = 24,
     CG_OLD_NCYL = 16, CG_NCLUSTERBLKS = 112, CG_PEEK = 120,
 };
@@ -255,7 +259,7 @@ static void ffs_add_tell(ffs_verdict *v, const char *name, unsigned allow) {
 }
 
 static int mask_flavor(unsigned m) {
-    for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD4; fl++)
+    for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
         if (m & (1u << fl))
             return fl;
     return FILSYS_FLAVOR_NONE;
@@ -329,7 +333,7 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
             ffs_add_tell(v, "fs_interleave 1", FLM_OB);
     } else {
         if (maxbsize == 0)
-            ffs_add_tell(v, "fs_maxbsize 0", FLM_44 | FLM_OB | FLM_F4);  /* not set by FreeBSD 5, NetBSD */
+            ffs_add_tell(v, "fs_maxbsize 0", FLM_44 | FLM_OB | FLM_OLDFB);  /* not set by FreeBSD 5, NetBSD */
         else
             ffs_add_tell(v, "fs_maxbsize set", FLM_NEW);
         if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
@@ -337,25 +341,25 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         else
             ffs_add_tell(v, "fs_old_flags clear", FLM_NOTFB);   /* FreeBSD 5's newfs sets it */
         if (cpg > 1)
-            ffs_add_tell(v, "fs_cpg over 1", FLM_44 | FLM_F4);  /* 4.4BSD's cylinder layout */
+            ffs_add_tell(v, "fs_cpg over 1", FLM_44 | FLM_OLDFB);  /* 4.4BSD's cylinder layout */
         /* the cylinder count of the last group: newfs of FreeBSD and NetBSD
          * (updated) count the whole of it, OpenBSD's leaves 0 */
         if (cpg == 1 && cg->last_ncyl == 1)
-            ffs_add_tell(v, "last group counts a cylinder", FLM_44 | FLM_FB | FLM_NB | FLM_F4);
+            ffs_add_tell(v, "last group counts a cylinder", FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB);
         if (bo->get32(sb + SB_PROVIDERSIZE) || bo->get32(sb + SB_PROVIDERSIZE + 4))
             ffs_add_tell(v, "fs_providersize", FLM_FB | FLM_NB);
     }
     /* clusters, which 4.4BSD-Lite2 brought: OpenBSD has none */
     if (contig)
-        ffs_add_tell(v, "fs_contigsumsize", FLM_44 | FLM_FB | FLM_NB | FLM_F4);
+        ffs_add_tell(v, "fs_contigsumsize", FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB);
     if (cg->clusters > 0)
-        ffs_add_tell(v, "cluster blocks in group 0", FLM_44 | FLM_FB | FLM_NB | FLM_F4);
-    /* 4.4BSD-Lite2's newfs writes no identifier; DragonFly's, FreeBSD 4's and
+        ffs_add_tell(v, "cluster blocks in group 0", FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB);
+    /* 4.4BSD-Lite2's newfs writes no identifier; DragonFly's, FreeBSD 2.2's and
      * the later ones do.  mkfs.filsys writes one too, whatever the system,
      * whose second half is made from the first: that one says nothing */
     uint32_t id0 = bo->get32(sb + SB_FSID), id1 = bo->get32(sb + SB_FSID + 4);
     if (!ufs2 && (id0 || id1) && id1 != (uint32_t)(id0 * 2654435761u))
-        ffs_add_tell(v, "an fs_id that mkfs.filsys did not make", FLM_NEW | FLM_F4);
+        ffs_add_tell(v, "an fs_id that mkfs.filsys did not make", FLM_NEW | FLM_OLDFB);
     if (cg->root & ROOT_SNAP)
         ffs_add_tell(v, "a .snap directory of group operator in the root", FLM_FB);
     if (cg->root & ROOT_NOTIMES)
@@ -373,15 +377,27 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
      * among what is allowed: filsys itself counts them up from 1. */
     if (cg->gens_high)
         ffs_add_tell(v, "inode generation numbers of 32 bits", FLM_OB | FLM_FB);
-    else if (cg->gens >= GEN_ENOUGH && (v->allow & (FLM_44 | FLM_NB | FLM_F4)))
-        ffs_add_tell(v, "inode generation numbers of 31 bits", FLM_44 | FLM_NB | FLM_F4);
+    else if (cg->gens >= GEN_ENOUGH && (v->allow & (FLM_44 | FLM_NB | FLM_OLDFB)))
+        ffs_add_tell(v, "inode generation numbers of 31 bits", FLM_44 | FLM_NB | FLM_OLDFB);
+    /* FreeBSD 4.5 added the expected file size and files to a directory:
+     * its newfs writes them and its kernel fills them in when it mounts.
+     * This only chooses between the two old FreeBSD forms, or rules 4.4BSD's
+     * plain form out; it never leaves no system */
+    if (!ufs2 && (v->allow & FLM_OLDFB)) {
+        if (bo->get32(sb + SB_AVGFILESIZE) && bo->get32(sb + SB_AVGFPDIR)) {
+            if (v->allow & FLM_F4)
+                ffs_add_tell(v, "directory averages", FLM_ALL & ~(FLM_44 | FLM_F2));
+        } else if (v->allow & FLM_F2) {
+            ffs_add_tell(v, "no directory averages", FLM_ALL & ~FLM_F4);
+        }
+    }
     /* the verdict: the one system left; else the most tells; of those left
      * the plain 4.4BSD form if nothing rules it out, then OpenBSD, NetBSD,
      * FreeBSD */
     unsigned a = v->allow;
     if (!a) {
         int best = 0, bestn = -1;
-        for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD4; fl++) {
+        for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++) {
             int n = 0;
             for (int i = 0; i < v->n; i++)
                 n += (v->t[i].allow >> fl) & 1;
@@ -397,8 +413,8 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
 
 static const char *flavor_text(int fl) {
     static const char *const nm[] = { "", "4.4BSD", "OpenBSD", "NetBSD", "FreeBSD",
-                                      "FreeBSD 4" };
-    return fl >= 0 && fl <= FILSYS_FLAVOR_FREEBSD4 ? nm[fl] : "";
+                                      "FreeBSD 2.2", "FreeBSD 4.5" };
+    return fl >= 0 && fl <= FILSYS_FLAVOR_FREEBSD45 ? nm[fl] : "";
 }
 
 static void put_s(char *buf, size_t n, size_t *len, const char *s) {
@@ -422,7 +438,7 @@ static void ffs_verdict_text(const ffs_verdict *v, char *buf, size_t n) {
         put_s(buf, n, &len, v->t[i].name);
         put_s(buf, n, &len, " [");
         int first = 1;
-        for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD4; fl++)
+        for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
             if (v->t[i].allow & (1u << fl)) {
                 if (!first)
                     put_s(buf, n, &len, "/");
@@ -434,17 +450,20 @@ static void ffs_verdict_text(const ffs_verdict *v, char *buf, size_t n) {
 }
 
 static const char *ffs_note(const ffs_state *f, int flavor) {
-    static const char *const note[4][6] = {
+    static const char *const note[4][7] = {
         { "4.2BSD form", "4.2BSD form", "4.2BSD form", "4.2BSD form, NetBSD", "4.2BSD form",
-          "4.2BSD form" },
+          "4.2BSD form", "4.2BSD form" },
         { "4.4BSD form", "4.4BSD form, 44bsd", "4.4BSD form, OpenBSD",
           "4.4BSD form, NetBSD", "4.4BSD form, FreeBSD",
-          "4.4BSD form, FreeBSD 4 or DragonFly" },
+          "4.4BSD form, FreeBSD 2.2 to 4.4",
+          "4.4BSD form, FreeBSD 4.5 or DragonFly" },
         { "64-bit addresses", "64-bit addresses", "64-bit addresses, OpenBSD",
-          "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD", "64-bit addresses" },
+          "64-bit addresses, NetBSD", "64-bit addresses, FreeBSD", "64-bit addresses",
+          "64-bit addresses" },
         /* 43bsd: the old inodes in 4.4BSD's groups, as newfs -O 0 makes them in OpenBSD, NetBSD and DragonFly */
         { "43bsd form", "43bsd form, 44bsd", "43bsd form, OpenBSD", "43bsd form, NetBSD", "43bsd form",
-          "43bsd form, FreeBSD 4 or DragonFly" },
+          "43bsd form, FreeBSD 2.2 to 4.4",
+          "43bsd form, FreeBSD 4.5 or DragonFly" },
     };
     return note[f->ufs2 ? 2 : f->newfmt ? 1 : f->oldcg ? 0 : 3][flavor];
 }
@@ -1176,7 +1195,6 @@ static int ffs_flags_at(const ffs_state *f) {
         return SB_FLAGS_OBSD;
     case FILSYS_FLAVOR_NETBSD:
     case FILSYS_FLAVOR_FREEBSD:
-    case FILSYS_FLAVOR_FREEBSD4:
         return SB_FLAGS_BSD;
     default:
         return 0;
@@ -1210,7 +1228,11 @@ static const char *ffs_flags_refuse(const ffs_state *f, const byte_order_ops_t *
         if (fl & (FLAGS_QUOTA2 | FLAGS_SUJ | FLAGS_GJOURNAL))
             return "it has quotas or a journal, which writing would break";
         break;
-    case FILSYS_FLAVOR_FREEBSD4:    /* soft updates and the common ones */
+    case FILSYS_FLAVOR_FREEBSD22:
+    case FILSYS_FLAVOR_FREEBSD45:
+        /* one byte at 211; 1308 and 1312 are counts from 4.5 on */
+        fl = sb[SB_OLDFLAGS];
+        harmless = FLAGS_UNCLEAN | FLAGS_SOFTDEP_OLD;
         break;
     case FILSYS_FLAVOR_OPENBSD:
         harmless = 0x01 | 0x80 | (repair ? FLAGS_NEEDSFSCK : 0);
@@ -1244,7 +1266,8 @@ static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb)
     /* a plain 4.4BSD volume has both places spare, later fields or not;
      * 4.2BSD's has its rotational tables there */
     int plain = !fs->ffs.oldcg && (fs->ffs.flavor == FILSYS_FLAVOR_44BSD ||
-                                   fs->ffs.flavor == FILSYS_FLAVOR_FREEBSD4 ||
+                                   fs->ffs.flavor == FILSYS_FLAVOR_FREEBSD22 ||
+                                   fs->ffs.flavor == FILSYS_FLAVOR_FREEBSD45 ||
                                    fs->ffs.flavor == FILSYS_FLAVOR_NONE);
     if (sb_has_new(&fs->ffs, sb) || plain) {
         const char *flag = ffs_flags_refuse(&fs->ffs, fs->desc.bo, sb, fs->desc.repair);
@@ -1427,7 +1450,8 @@ int ffs_check_marks(filsys_edition_t *fs) {
     }
     if (!f->ufs2 && m.last_ncyl >= 0 && bo->get32(f->sb + SB_CPG) == 1) {
         int want = f->flavor == FILSYS_FLAVOR_FREEBSD ||
-                   f->flavor == FILSYS_FLAVOR_FREEBSD4 ? 1 :
+                   f->flavor == FILSYS_FLAVOR_FREEBSD22 ||
+                   f->flavor == FILSYS_FLAVOR_FREEBSD45 ? 1 :
                    f->flavor == FILSYS_FLAVOR_OPENBSD ? 0 :
                    f->flavor == FILSYS_FLAVOR_NETBSD ?
                        (f->sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED ? 1 : 0) : -1;

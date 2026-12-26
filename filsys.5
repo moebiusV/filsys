@@ -136,14 +136,26 @@ A number with the top bit set in both byte orders (NetBSD's
 leaves some in its own) rules those three out.
 Many numbers and none so chooses only among what the other tells allow.
 .PP
-FreeBSD 4 and DragonFly make the same superblock, and no mark has been found that parts
-them: they are one flavour,
-.BR freebsd4 .
-It is 4.4BSD's layout with a volume identifier, which 4.4BSD's
+FreeBSD 2.2 gave a volume an identifier, which 4.4BSD's
 .BR newfs (8)
 does not write;
 .BR mkfs.filsys (1)
 writes one of its own on its other volumes, which is recognised and does not count.
+From 2.2 to 4.11, and in DragonFly, there are two forms:
+.BR freebsd22 ,
+FreeBSD 2.2 to 4.4, and
+.BR freebsd45 ,
+FreeBSD 4.5 to 4.11 and DragonFly.
+4.5 added the expected size of a file and files in a directory
+.RI ( fs_avgfilesize " at byte 1196, " fs_avgfpdir
+at 1200), which its
+.BR newfs (8)
+writes and its kernel fills in when it mounts a volume without them.
+They choose only between the two, so a 2.2 volume that a later system has
+mounted is called
+.BR freebsd45 .
+Both keep their flags in the one byte at 211 (soft updates is 0x02); from
+4.5 on, bytes 1308 and 1312 count blocks and inodes being freed.
 Writing such a volume keeps none of FreeBSD 5's fields (the directory depth, the check hashes).
 Two tells are in the root, and count only where they are there: a
 .I .snap
@@ -151,7 +163,7 @@ directory of group operator (FreeBSD's
 .BR newfs (8)),
 and a UFS1 root without any times (NetBSD's, until something writes the root).
 Each tell names the systems that write it, and the verdict is the systems
-all of them allow: FreeBSD, NetBSD, OpenBSD, freebsd4, or 44bsd, the 4.4BSD form that
+all of them allow: FreeBSD, NetBSD, OpenBSD, freebsd22, freebsd45, or 44bsd, the 4.4BSD form that
 none of these has changed.  Every volume the three systems' own newfs programs make carries at
 least one tell, so a volume with none is 44bsd.
 .BR findfs.filsys (1)

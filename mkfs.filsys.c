@@ -197,7 +197,7 @@ static uint64_t number(const char *what, const char *s, uint64_t max) {
 }
 
 /* The flavour of the BSD this program runs on, for a UFS volume made without
- * -T; anywhere else OpenBSD's (0 stands for that).  DragonFly keeps FreeBSD 4's
+ * -T; anywhere else OpenBSD's (0 stands for that).  DragonFly keeps FreeBSD 4.5's
  * form, and has no UFS2. */
 static int host_flavor(int edition) {
 #if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
@@ -210,7 +210,7 @@ static int host_flavor(int edition) {
     (void)edition;
     return FILSYS_FLAVOR_OPENBSD;
 #elif defined(__DragonFly__)
-    return edition == FILSYS_UFS1 ? FILSYS_FLAVOR_FREEBSD4 : 0;
+    return edition == FILSYS_UFS1 ? FILSYS_FLAVOR_FREEBSD45 : 0;
 #else
     (void)edition;
     return 0;
@@ -277,20 +277,21 @@ int main(int argc, char **argv)
             else if (!strcmp(optarg, "openbsd")) flavor = FILSYS_FLAVOR_OPENBSD;
             else if (!strcmp(optarg, "netbsd")) flavor = FILSYS_FLAVOR_NETBSD;
             else if (!strcmp(optarg, "freebsd")) flavor = FILSYS_FLAVOR_FREEBSD;
-            else if (!strcmp(optarg, "freebsd4")) flavor = FILSYS_FLAVOR_FREEBSD4;
+            else if (!strcmp(optarg, "freebsd22")) flavor = FILSYS_FLAVOR_FREEBSD22;
+            else if (!strcmp(optarg, "freebsd45")) flavor = FILSYS_FLAVOR_FREEBSD45;
             else {
-                fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd, freebsd or freebsd4, not '%s'\n", prog, optarg);
+                fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd, freebsd, freebsd22 or freebsd45, not '%s'\n", prog, optarg);
                 return 1;
             }
             break;
         default:
-            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd4] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", prog, filsys_editions_usage());
             return 1;
         }
     }
     if (optind >= argc) {
-        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd4] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", prog, filsys_editions_usage());
         return 1;
     }
