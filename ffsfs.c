@@ -370,8 +370,11 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
      * others make them for any block under 64K.  As their newfs -a 1 would
      * do the same, this only chooses among what the other tells allow. */
     if (!ufs2 && !contig && bo->get32(sb + SB_MAXCONTIG) == 1 &&
-        bo->get32(sb + SB_BSIZE) < 65536u && (v->allow & (FLM_44 | FLM_OB)))
-        ffs_add_tell(v, "no clusters (fs_maxcontig 1)", FLM_44 | FLM_OB);
+        bo->get32(sb + SB_BSIZE) < 65536u && (v->allow & (FLM_44 | FLM_OB))) {
+        /* FreeBSD 2.2's newfs makes none in blocks of 32K either */
+        unsigned f2 = bo->get32(sb + SB_BSIZE) >= 32768u ? FLM_F2 : 0;
+        ffs_add_tell(v, "no clusters (fs_maxcontig 1)", FLM_44 | FLM_OB | f2);
+    }
     /* Generation numbers: FreeBSD and OpenBSD draw all 32 bits, NetBSD (and
      * 4.4BSD and DragonFly) never the top one.  Many without it choose only
      * among what is allowed: filsys itself counts them up from 1. */
@@ -433,19 +436,40 @@ static void ffs_verdict_text(const ffs_verdict *v, char *buf, size_t n) {
         put_s(buf, n, &len, " (the tells disagree)");
     else if (v->ambiguous)
         put_s(buf, n, &len, " (taken from several the tells allow)");
+    /* tells that allow the same systems share one list of them */
+    int groups = 0;
     for (int i = 0; i < v->n; i++) {
-        put_s(buf, n, &len, i ? ", " : ": ");
-        put_s(buf, n, &len, v->t[i].name);
+        int k = 0;
+        while (k < i && v->t[k].allow != v->t[i].allow)
+            k++;
+        if (k < i)
+            continue;
+        for (int j = i; j < v->n; j++) {
+            if (v->t[j].allow != v->t[i].allow)
+                continue;
+            put_s(buf, n, &len, j != i ? ", " : groups ? "; " : ": ");
+            put_s(buf, n, &len, v->t[j].name);
+        }
         put_s(buf, n, &len, " [");
+        /* the shorter list: the systems allowed, or those ruled out */
+        unsigned allow = v->t[i].allow & FLM_ALL, set = allow;
+        int count = 0;
+        for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
+            count += (allow >> fl) & 1;
+        if (count > 3 && allow != FLM_ALL) {
+            set = FLM_ALL & ~allow;
+            put_s(buf, n, &len, "not ");
+        }
         int first = 1;
         for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
-            if (v->t[i].allow & (1u << fl)) {
+            if (set & (1u << fl)) {
                 if (!first)
                     put_s(buf, n, &len, "/");
                 put_s(buf, n, &len, flavor_text(fl));
                 first = 0;
             }
         put_s(buf, n, &len, "]");
+        groups++;
     }
 }
 

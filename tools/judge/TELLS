@@ -107,6 +107,7 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
   fs_maxcontig 1 (88) and no    plain 4.4BSD or OpenBSD, which fixes it at
    contigsumsize (UFS1, blocks   1 (OpenBSD mkfs.c:264); FreeBSD and NetBSD
    under 64K)                    make it MAXPHYS/bsize (mkfs.c:246, :301).
+                                 FreeBSD 2.2 also makes none in blocks of 32K.
                                  Their newfs -a 1 does the same, so it only
                                  chooses among what the other tells allow.
   di_gen, bit 31 and bit 7      FreeBSD or OpenBSD: they draw 32 bits;

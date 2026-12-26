@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: ISC */
 /* ffs_mkfs.c - make a UFS1 volume in the 4.4BSD form or a UFS2 volume, with
  * the layouts BSD's newfs -O1 and -O2 give: one cylinder to a group, no
- * rotational tables to speak of, no clustering.
+ * rotational tables to speak of, and the cluster maps each one's newfs makes.
  *
  * The superblock, empty inode tables and the root directory are written here;
  * the group headers, their maps and the summaries are then built by the
@@ -44,6 +44,7 @@ typedef struct {
     int ufs2;
     uint32_t boot, dinode;  /* the superblock's place, an inode's size */
     int flavor;             /* filsys_flavor_t, never NONE here */
+    uint32_t maxcontig, contig;     /* cluster length, and the summary's */
 } geometry;
 
 static uint32_t units(uint64_t n, uint32_t unit) {
@@ -61,11 +62,30 @@ static uint32_t ipg_for(const geometry *g, uint32_t fpg) {
     return ipg < max ? ipg : max;
 }
 
+/* fs_maxcontig as each system's newfs sets it: the largest transfer in
+ * blocks.  OpenBSD's fixes it at 1; FreeBSD 2.2 to 4.11's takes one off.
+ * FreeBSD's MAXPHYS here is the 64-bit machines'. */
+static uint32_t maxcontig_of(int flavor, uint32_t bsize) {
+    uint32_t maxphys = 65536, less = 0, n;
+    switch (flavor) {
+    case FILSYS_FLAVOR_OPENBSD:   return 1;
+    case FILSYS_FLAVOR_FREEBSD:   maxphys = 1u << 20; break;
+    case FILSYS_FLAVOR_FREEBSD22: less = 1; break;
+    case FILSYS_FLAVOR_FREEBSD45: maxphys = 1u << 17; less = 1; break;
+    default:                      break;    /* 4.4BSD and NetBSD */
+    }
+    n = maxphys / bsize;
+    return n > less + 1 ? n - less : 1;
+}
+
 static uint32_t cg_bytes(const geometry *g, uint32_t fpg) {
     /* OpenBSD's UFS2 keeps the old tables by cylinder too (fs_cpg 1,
      * fs_nrpos 1), and its fsck counts their 6 bytes, as UFS1's */
     int old_tables = !g->ufs2 || g->flavor == FILSYS_FLAVOR_OPENBSD;
-    return (old_tables ? CGHDR : CGHDR2) + units(ipg_for(g, fpg), 8) + units(fpg, 8);
+    /* FreeBSD's CGSIZE: the cluster summary and map with the rest */
+    uint32_t clusters = g->contig ? 4 * g->contig + units(fpg / g->frag, 8) : 0;
+    return (old_tables ? CGHDR : CGHDR2) + units(ipg_for(g, fpg), 8) + units(fpg, 8) +
+           clusters;
 }
 
 /* The groups of a volume of `total` fragments, or -1 if it is too small. */
@@ -134,7 +154,7 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         { 68, 60 },                             /* rps */
         { 72, ~(g->bsize - 1) }, { 76, ~(g->fsize - 1) },
         { 80, shift_of(g->bsize) }, { 84, shift_of(g->fsize) },
-        { 88, 1 }, { 92, nindir }, { 96, shift_of(g->frag) },
+        { 92, nindir }, { 96, shift_of(g->frag) },
         { 100, shift_of(nspf) },
         { 104, frag_up(SBUSED, g->fsize) }, { 116, nindir },
         { 120, g->bsize / DINODE }, { 124, nspf },
@@ -156,7 +176,7 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         { 60, MINFREE },
         { 72, ~(g->bsize - 1) }, { 76, ~(g->fsize - 1) },
         { 80, shift_of(g->bsize) }, { 84, shift_of(g->fsize) },
-        { 88, 1 }, { 92, nindir }, { 96, shift_of(g->frag) },
+        { 92, nindir }, { 96, shift_of(g->frag) },
         { 100, shift_of(nspf) },
         { 104, frag_up(SBUSED, g->fsize) }, { 116, nindir },
         { 120, g->bsize / DINODE2 },
@@ -176,6 +196,8 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
         for (size_t i = 0; i < sizeof word / sizeof word[0]; i++)
             bo->put32(sb + word[i].at, word[i].v);
     sb[209] = 1;                                /* clean */
+    bo->put32(sb + 88, g->maxcontig);
+    bo->put32(sb + 1316, g->contig);            /* fs_contigsumsize */
     /* The marks of whose newfs it was (ffs_flavor reads them back).  The
      * plain 4.4BSD UFS1 has the "updated flags" bit clear and maxbsize zero;
      * the three BSDs set them once they have the volume (OpenBSD, NetBSD and
@@ -189,15 +211,15 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
          * number that, as random() gives, has its top bit clear */
         bo->put32(sb + 144, now);
         bo->put32(sb + 148, (now * 1103515245u & 0x7fffffffu) | 1u);
-        if (g->flavor == FILSYS_FLAVOR_FREEBSD22) {     /* 4.5 added these */
-            bo->put32(sb + 1196, 0);        /* fs_avgfilesize */
-            bo->put32(sb + 1200, 0);        /* fs_avgfpdir */
-        }
     } else if (!g->ufs2 && g->flavor != FILSYS_FLAVOR_44BSD) {
         sb[211] |= 0x80;
         bo->put32(sb + 860, g->bsize);
         if (g->flavor == FILSYS_FLAVOR_FREEBSD)
             bo->put32(sb + 1208, now);
+    }
+    if (g->flavor == FILSYS_FLAVOR_44BSD || g->flavor == FILSYS_FLAVOR_FREEBSD22) {
+        bo->put32(sb + 1196, 0);    /* fs_avgfilesize and fs_avgfpdir: */
+        bo->put32(sb + 1200, 0);    /* neither system has them */
     }
     if (g->ufs2) {
         if (g->flavor == FILSYS_FLAVOR_OPENBSD) {
@@ -261,6 +283,8 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     geometry g = { .bsize = bsize ? bsize : ufs2 ? 32768 : 16384, .ufs2 = ufs2,
                    .boot = ufs2 ? BOOT2 : BOOT,
                    .dinode = ufs2 ? DINODE2 : DINODE, .flavor = flavor };
+    g.maxcontig = maxcontig_of(flavor, g.bsize ? g.bsize : 1);
+    g.contig = g.maxcontig > 16 ? 16 : g.maxcontig > 1 ? g.maxcontig : 0;
     if (g.bsize < 4096 || g.bsize > 65536 || (g.bsize & (g.bsize - 1))) {
         *why = "the block size is a power of two from 4096 to 65536";
         return -EINVAL;

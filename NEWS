@@ -2,6 +2,8 @@ filsys 4.4.2
 ============
 
 - The Linux driver, unixfs, mounts read-write.
+- mkfs.filsys makes the block clusters that each system's newfs makes (none for OpenBSD);
+  until now its UFS volumes had none.
 - findfs names an OpenBSD UFS1 volume without doubt: it alone has no block clusters.
 - findfs tells a NetBSD volume from a FreeBSD one by the inodes' generation numbers.
 - Two new UFS1 flavours: freebsd22 (FreeBSD 2.2 to 4.4) and freebsd45 (FreeBSD 4.5

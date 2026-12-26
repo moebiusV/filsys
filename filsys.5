@@ -124,9 +124,16 @@ the old inode format, the old cylinder-table fields of a UFS2 volume
 (OpenBSD sets them, the others leave them empty),
 NetBSD's own UFS2 magic and journal, FreeBSD's check hashes, and for UFS1
 with one-cylinder groups the cylinder count of the last group.
+A volume made here has the cluster maps and cluster length that its
+flavour's
+.BR newfs (8)
+gives it: the largest transfer in blocks, which is 64 KB for 4.4BSD and
+NetBSD, 1 MB for FreeBSD 5 and later on a 64-bit machine, one block short of
+64 KB and 128 KB for FreeBSD 2.2 and 4.5, and none for OpenBSD.
 A UFS1 volume without cluster maps whose cluster length is 1, in blocks under 64 KB, is
-OpenBSD's where the other tells leave that open:
-its
+OpenBSD's where the other tells leave that open
+(FreeBSD 2.2 makes none either in blocks of 32 KB):
+OpenBSD's
 .BR newfs (8)
 fixes that length.
 Last, the generation numbers of the inodes in the first groups, in use or not: FreeBSD and

@@ -6623,6 +6623,48 @@ static void test_ufs_tells(void) {
     }
 }
 
+/* The cluster length each system's newfs sets, in the default 16K blocks:
+ * DragonFly 6.4.2's own root volume carries the freebsd45 pair, 7 and 7. */
+static void test_ufs_clusters(void) {
+    static const struct { int flavor; uint32_t maxcontig, contig; } v[] = {
+        { FILSYS_FLAVOR_44BSD, 4, 4 },     { FILSYS_FLAVOR_OPENBSD, 1, 0 },
+        { FILSYS_FLAVOR_NETBSD, 4, 4 },    { FILSYS_FLAVOR_FREEBSD, 64, 16 },
+        { FILSYS_FLAVOR_FREEBSD22, 3, 3 }, { FILSYS_FLAVOR_FREEBSD45, 7, 7 },
+    };
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+    for (size_t k = 0; k < sizeof v / sizeof v[0]; k++) {
+        const char *img = "test_matrix_clusters.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 40000;
+        opts.flavor = v[k].flavor;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)40000 * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        uint8_t a[4], b[4], where[4], fsz[4], n[4];
+        made = made && pread(fd, a, 4, 8192 + 88) == 4 && pread(fd, b, 4, 8192 + 1316) == 4 &&
+               pread(fd, where, 4, 8192 + 12) == 4 && pread(fd, fsz, 4, 8192 + 52) == 4 &&
+               pread(fd, n, 4, (off_t)bo->get32(where) * bo->get32(fsz) + 112) == 4;
+        char what[128];
+        snprintf(what, sizeof what, "ufs1 %s: cluster length %u, summary %u",
+                 ffs_flavor_name(v[k].flavor), v[k].maxcontig, v[k].contig);
+        ok(what, made && bo->get32(a) == v[k].maxcontig && bo->get32(b) == v[k].contig &&
+                 (bo->get32(n) != 0) == (v[k].contig != 0));
+        char out[4096];
+        const char *const argv[] = { "./findfs.filsys", "-V", img, NULL };
+        const char *line = made && run_argv(argv, out, sizeof out) == 0
+                           ? strstr(out, "tells: ") : NULL;
+        const char *end = line ? strchr(line, 10) : NULL;
+        snprintf(what, sizeof what, "ufs1 %s: the tells are printed whole",
+                 ffs_flavor_name(v[k].flavor));
+        ok(what, end && end[-1] == 0x5d);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 /* Inode generation numbers: FreeBSD's and OpenBSD's newfs use all 32 bits,
  * NetBSD's never the top one. */
 static void test_ufs_generations(void) {
@@ -7194,6 +7236,7 @@ int main(void) {
     test_ufs_cgsize();
     test_ufs_last_ncyl();
     test_ufs_tells();
+    test_ufs_clusters();
     test_ufs_generations();
     test_ufs_43bsd();
     test_ufs_dirdepth();

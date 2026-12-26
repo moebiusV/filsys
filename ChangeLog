@@ -1,5 +1,18 @@
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
+	* ffs_mkfs.c (maxcontig_of): make block clusters as each system's
+	newfs does; OpenBSD's makes none.  Leave fs_avgfilesize and
+	fs_avgfpdir zero for 44bsd, which has no such fields.
+	* ffsfs.c (ffs_classify): no clusters in blocks of 32K or more may
+	also be FreeBSD 2.2.
+	(ffs_verdict_text): tells that allow the same systems share one
+	list, and a long list is given as what it rules out: the text was
+	being cut off.
+	* test_matrix.c (test_ufs_clusters): test both.
+	* filsys.5, NEWS.
+
+2026-12-25  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_ops.h: FILSYS_FLAVOR_FREEBSD4 split into FREEBSD22 and
 	FREEBSD45.
 	* ffsfs.c: tell them apart by fs_avgfilesize and fs_avgfpdir; read
