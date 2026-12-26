@@ -51,6 +51,39 @@ clean() {               # edition, label: fsck finds nothing
 }
 free_blocks() { sync -f "$m"; stat -f -c '%f %d' "$m"; }
 
+# shared and private mappings of a file of the disk, against read and write
+cat >"$work/mm.py" <<'END'
+import mmap, os, sys
+p = sys.argv[1]
+if len(sys.argv) > 2:                      # a store into a hole, no room left
+    fd = os.open(p, os.O_RDWR)
+    m = mmap.mmap(fd, 65536)
+    m[40000:40001] = b"x"
+    sys.exit(0)
+fd = os.open(p, os.O_RDWR | os.O_CREAT, 0o644)
+os.write(fd, b"a" * 10000)
+m = mmap.mmap(fd, 10000)
+m[5000:5001] = b"Z"
+assert os.pread(fd, 1, 5000) == b"Z", "read does not see a stored byte"
+os.pwrite(fd, b"W", 5001)
+assert m[5000:5002] == b"ZW", "the mapping does not see a written byte"
+m.flush()
+m.close()
+os.ftruncate(fd, 200000)                   # a hole, stored into
+m = mmap.mmap(fd, 200000)
+m[150000:150003] = b"end"
+m.close()
+os.fsync(fd)
+v = mmap.mmap(fd, 200000, flags=mmap.MAP_PRIVATE)
+v[0:1] = b"P"
+v.close()
+os.close(fd)
+os.system("sync; echo 3 >/proc/sys/vm/drop_caches")
+d = open(p, "rb").read()
+assert d[4999:5003] == b"aZWa", "not on the disk: stored and written bytes"
+assert d[150000:150003] == b"end" and d[0:1] == b"a", "not on the disk: the hole, or a private store"
+END
+
 # every way of changing a mounted disk; names fit 14 characters
 changes() {
     w=$m/w
@@ -112,10 +145,28 @@ changes() {
 
     check "many names" sh -c "mkdir $w/many && for i in \$(seq 200); do : >$w/many/f\$i || exit 1; done"
     check "and some gone" sh -c "rm $w/many/f1*"
+    check "a program runs from the disk" sh -c "cp /bin/true $w/prog && $w/prog"
+    check "and from a cold cache" sh -c "sync; echo 3 >/proc/sys/vm/drop_caches; $w/prog"
+    check "written over, the new one runs" sh -c "cp /bin/false $w/prog && ! $w/prog"
+    check "a script runs" sh -c "printf '#!/bin/sh\necho ran\n' >$w/sc && chmod 755 $w/sc && [ \$($w/sc) = ran ]"
+    if command -v python3 >/dev/null; then
+        check "mappings" python3 "$work/mm.py" "$w/mapped"
+    else
+        echo "skip mappings: no python3"
+    fi
+
     before=$(free_blocks)
+    truncate -s 64k "$w/nohole"
     dd if=/dev/zero of="$w/fill" bs=64k 2>/dev/null
     refused "full disk" dd if=/dev/zero of="$w/fill2" bs=64k count=1
-    check "room again" rm -f "$w/fill" "$w/fill2"
+    if command -v python3 >/dev/null; then
+        # a 64 KB write that does not fit leaves blocks: take the last ones
+        dd if=/dev/zero of="$w/fill3" bs=512 2>/dev/null
+        python3 "$work/mm.py" "$w/nohole" full >/dev/null 2>&1
+        st=$?
+        [ $st = 135 ] && ok || bad "a store with no room is not SIGBUS: status $st, $(stat -f -c %f $m) free"
+    fi
+    check "room again" rm -f "$w/fill" "$w/fill2" "$w/fill3" "$w/nohole"
     check "all blocks back" sh -c "[ \"$before\" = \"\$(sync -f $m; stat -f -c '%f %d' $m)\" ]"
     check "sync" sync -f "$m"
     check "fsync of a file" dd if=/dev/zero of="$w/synced" bs=100 count=1 conv=fsync

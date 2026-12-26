@@ -3,8 +3,7 @@
  * The on-disk formats are the filsys engine's (engine/, copied in from filsys
  * by tools/linux-drop.sh); this driver is the VFS side.
  *
- * Read and write, the editions the engine mounts on a transport.  There is no
- * page cache: a program on the disk cannot be run or mapped.
+ * Read and write, the editions the engine mounts on a transport.
  *
  * SPDX-License-Identifier: ISC */
 #ifndef UNIXFS_LINUX_H

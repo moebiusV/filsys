@@ -13,8 +13,10 @@ V10, Coherent, Xenix, UFS1, UFS2).  Built and tested on Linux 6.12 (Debian 13, a
 
 Without edition= (or with edition=unix) the driver looks at the disk, and
 mount(8) shows what it found; arch=NAME chooses a byte order as it does for
-mount.filsys.  There is no page cache, so no mmap: a program on the disk
-cannot be run from it.  Device files are listed but not
+mount.filsys.  Files are read through the page cache, so they can be mapped
+and programs on the disk run; write(2) goes straight to the disk, and a
+store into a shared mapping reaches it at writeback or msync(2), or raises
+SIGBUS where the disk has no room for it.  Device files are listed but not
 opened.  See unixfs.5.
 
 Files: unixfs_super.c (mounting), unixfs_inode.c (inodes, directories,

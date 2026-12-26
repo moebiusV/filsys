@@ -53,7 +53,9 @@ say, as for
 .Xr mount.filsys 1 .
 .El
 .Sh CAVEATS
-Files cannot be mapped into memory, so programs cannot be run from the disk.
+A file can be mapped into memory and a program on the disk run.
+A store into a shared mapping of a disk with no room for it raises
+.Dv SIGBUS .
 Device files are shown and cannot be opened.
 .Sh SEE ALSO
 .Xr mount 8 ,

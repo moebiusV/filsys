@@ -1,8 +1,10 @@
 /* unixfs_inode.c - inodes, names, directories and data.
  *
  * The VFS inode cache is keyed by the inode number, and an inode keeps nothing
- * of its own: the engine is asked by number.  There is no page cache, so no
- * mmap: read and write copy through the engine.
+ * of its own: the engine is asked by number.  Reading goes through the page
+ * cache, which is what mmap and exec map.  write(2) goes straight to the
+ * engine: what a shared mapping dirtied is flushed before it, and the pages it
+ * wrote over are dropped after it.
  *
  * An unlinked file that is still open stays allocated (the engine's "defer")
  * and is freed when its inode is evicted.  A removed directory is freed at
@@ -14,7 +16,9 @@
 #include <linux/cred.h>
 #include <linux/pagemap.h>
 #include <linux/splice.h>
+#include <linux/mm.h>
 #include <linux/version.h>
+#include <linux/writeback.h>
 #include <linux/slab.h>
 #include <linux/uio.h>
 
@@ -22,45 +26,116 @@
 
 enum { UNIXFS_CHUNK = 16384 };
 
-static ssize_t unixfs_read_iter(struct kiocb *iocb, struct iov_iter *to)
+/* A page of a file, for read, splice, mmap and exec: the engine's bytes, and
+ * zeros past the end.  The folio is locked, which comes before the engine
+ * lock, never after it. */
+static int unixfs_read_folio(struct file *file, struct folio *folio)
 {
-	struct inode *inode = file_inode(iocb->ki_filp);
+	struct inode *inode = folio->mapping->host;
 	struct unixfs_sb *u = unixfs_sb(inode->i_sb);
-	loff_t size = i_size_read(inode);
-	ssize_t done = 0, err = 0;
-	uint8_t *buf;
+	size_t len = folio_size(folio);
+	uint8_t *addr = kmap_local_folio(folio, 0);
+	unsigned int nofs;
+	ssize_t got;
 
-	if (iocb->ki_pos < 0)
-		return -EINVAL;
-	if (!iov_iter_count(to) || iocb->ki_pos >= size)
-		return 0;
-	buf = kvmalloc(UNIXFS_CHUNK, GFP_KERNEL);
-	if (!buf)
-		return -ENOMEM;
-	while (iov_iter_count(to) && iocb->ki_pos < size) {
-		size_t n = min_t(size_t, iov_iter_count(to), UNIXFS_CHUNK);
-		size_t copied;
-		unsigned int nofs;
-		ssize_t got;
+	nofs = unixfs_lock(u);
+	got = filsys_read_ino(u->fs, inode->i_ino, addr, len, folio_pos(folio));
+	unixfs_unlock(u, nofs);
+	if (got >= 0)
+		memset(addr + got, 0, len - got);
+	kunmap_local(addr);
+	flush_dcache_folio(folio);
+	folio_end_read(folio, got >= 0);
+	return got < 0 ? got : 0;
+}
 
-		n = min_t(loff_t, n, size - iocb->ki_pos);
-		nofs = unixfs_lock(u);
-		got = filsys_read_ino(u->fs, inode->i_ino, buf, n, iocb->ki_pos);
-		unixfs_unlock(u, nofs);
-		if (got <= 0) {
-			err = got;
-			break;
-		}
-		copied = copy_to_iter(buf, got, to);
-		iocb->ki_pos += copied;
-		done += copied;
-		if (copied != got) {
-			err = -EFAULT;
-			break;
-		}
+/* Put a locked page's bytes, up to the end of the file, on the disk. */
+static int unixfs_put_folio(struct inode *inode, struct folio *folio)
+{
+	struct unixfs_sb *u = unixfs_sb(inode->i_sb);
+	loff_t pos = folio_pos(folio), size;
+	unsigned int nofs;
+	ssize_t n = 0, got = 0;
+	uint8_t *addr = kmap_local_folio(folio, 0);
+
+	nofs = unixfs_lock(u);
+	size = i_size_read(inode);
+	if (pos < size) {
+		n = min_t(loff_t, folio_size(folio), size - pos);
+		got = filsys_write_ino(u->fs, inode->i_ino, addr, n, pos);
 	}
-	kvfree(buf);
-	return done ? done : err;
+	unixfs_unlock(u, nofs);
+	kunmap_local(addr);
+	if (got == n)
+		return 0;
+	return got < 0 ? got : -ENOSPC;
+}
+
+/* The pages a shared mapping dirtied. */
+static int unixfs_writepages(struct address_space *mapping,
+			     struct writeback_control *wbc)
+{
+	struct folio *folio = NULL;
+	int err = 0;
+
+	while ((folio = writeback_iter(mapping, wbc, folio, &err))) {
+		folio_start_writeback(folio);
+		err = unixfs_put_folio(mapping->host, folio);
+		if (err)
+			mapping_set_error(mapping, err);
+		folio_unlock(folio);
+		folio_end_writeback(folio);
+	}
+	return err;
+}
+
+static const struct address_space_operations unixfs_aops = {
+	.read_folio	= unixfs_read_folio,
+	.writepages	= unixfs_writepages,
+	.dirty_folio	= filemap_dirty_folio,
+	.migrate_folio	= filemap_migrate_folio,
+};
+
+/* A first store into a page of a shared mapping.  The page is written at once,
+ * so that the blocks under a hole are had here, where a full disk can still
+ * be told (SIGBUS), and writeback has none left to find. */
+static vm_fault_t unixfs_page_mkwrite(struct vm_fault *vmf)
+{
+	struct inode *inode = file_inode(vmf->vma->vm_file);
+	struct folio *folio = page_folio(vmf->page);
+	vm_fault_t ret = VM_FAULT_LOCKED;
+
+	sb_start_pagefault(inode->i_sb);
+	file_update_time(vmf->vma->vm_file);
+	filemap_invalidate_lock_shared(inode->i_mapping);
+	folio_lock(folio);
+	if (folio->mapping != inode->i_mapping ||
+	    folio_pos(folio) >= i_size_read(inode)) {
+		folio_unlock(folio);
+		ret = VM_FAULT_NOPAGE;
+	} else if (unixfs_put_folio(inode, folio)) {
+		folio_unlock(folio);
+		ret = VM_FAULT_SIGBUS;
+	} else {
+		folio_mark_dirty(folio);
+		folio_wait_stable(folio);
+	}
+	filemap_invalidate_unlock_shared(inode->i_mapping);
+	sb_end_pagefault(inode->i_sb);
+	return ret;
+}
+
+static const struct vm_operations_struct unixfs_vm_ops = {
+	.fault		= filemap_fault,
+	.map_pages	= filemap_map_pages,
+	.page_mkwrite	= unixfs_page_mkwrite,
+};
+
+static int unixfs_mmap(struct file *file, struct vm_area_struct *vma)
+{
+	file_accessed(file);
+	vma->vm_ops = &unixfs_vm_ops;
+	return 0;
 }
 
 /* The VFS inode's attributes from the engine's.  The engine lock is held. */
@@ -156,6 +231,9 @@ static int unixfs_fsync(struct file *file, loff_t start, loff_t end,
 
 	if (!u->writable)
 		return 0;
+	rc = file_write_and_wait_range(file, start, end);
+	if (rc)
+		return rc;
 	nofs = unixfs_lock(u);
 	rc = filsys_sync(u->fs);
 	unixfs_unlock(u, nofs);
@@ -170,12 +248,19 @@ static ssize_t unixfs_write_iter(struct kiocb *iocb, struct iov_iter *from)
 	ssize_t done = 0, ret;
 	unsigned int nofs;
 	uint8_t *buf = NULL;
+	loff_t from_pos = 0;
 
 	inode_lock(inode);
 	ret = generic_write_checks(iocb, from);
 	if (ret <= 0)
 		goto out;
 	ret = file_modified(file);
+	if (ret)
+		goto out;
+	/* from the old end, if the write begins past it */
+	from_pos = min_t(loff_t, iocb->ki_pos, i_size_read(inode));
+	ret = filemap_write_and_wait_range(inode->i_mapping, from_pos,
+					   iocb->ki_pos + iov_iter_count(from) - 1);
 	if (ret)
 		goto out;
 	buf = kvmalloc(UNIXFS_CHUNK, GFP_KERNEL);
@@ -211,6 +296,11 @@ static ssize_t unixfs_write_iter(struct kiocb *iocb, struct iov_iter *from)
 	nofs = unixfs_lock(u);
 	unixfs_refresh(inode);
 	unixfs_unlock(u, nofs);
+	if (done && invalidate_inode_pages2_range(inode->i_mapping,
+						  from_pos >> PAGE_SHIFT,
+						  (iocb->ki_pos - 1) >> PAGE_SHIFT))
+		pr_warn_ratelimited("unixfs: inode %lu: stale pages kept\n",
+				    (unsigned long)inode->i_ino);
 out:
 	inode_unlock(inode);
 	kvfree(buf);
@@ -223,12 +313,17 @@ static int unixfs_setattr(struct mnt_idmap *idmap, struct dentry *dentry,
 	struct inode *inode = d_inode(dentry);
 	struct unixfs_sb *u = unixfs_sb(inode->i_sb);
 	unsigned int nofs, valid;
+	loff_t old;
 	int rc;
 
 	rc = setattr_prepare(idmap, dentry, attr);
 	if (rc)
 		return rc;
 	valid = attr->ia_valid;
+	old = i_size_read(inode);
+	/* no page is read in while its blocks are being taken away */
+	if (valid & ATTR_SIZE)
+		filemap_invalidate_lock(inode->i_mapping);
 	nofs = unixfs_lock(u);
 	/* A removed directory's number may be another file's by now. */
 	if (inode_unhashed(inode)) {
@@ -263,6 +358,16 @@ static int unixfs_setattr(struct mnt_idmap *idmap, struct dentry *dentry,
 	unixfs_refresh(inode);
 out:
 	unixfs_unlock(u, nofs);
+	if (valid & ATTR_SIZE) {
+		if (!rc) {
+			loff_t size = i_size_read(inode);
+
+			if (size > old)
+				pagecache_isize_extended(inode, old, size);
+			truncate_pagecache(inode, size);
+		}
+		filemap_invalidate_unlock(inode->i_mapping);
+	}
 	return rc;
 }
 
@@ -523,9 +628,10 @@ static const char *unixfs_get_link(struct dentry *dentry, struct inode *inode,
 
 static const struct file_operations unixfs_file_fops = {
 	.llseek		= generic_file_llseek,
-	.read_iter	= unixfs_read_iter,
+	.read_iter	= generic_file_read_iter,
 	.write_iter	= unixfs_write_iter,
-	.splice_read	= copy_splice_read,
+	.mmap		= unixfs_mmap,
+	.splice_read	= filemap_splice_read,
 	.splice_write	= iter_file_splice_write,
 	.fsync		= unixfs_fsync,
 	.open		= generic_file_open,
@@ -598,6 +704,7 @@ struct inode *unixfs_iget(struct super_block *sb, uint32_t ino)
 	if (S_ISREG(inode->i_mode)) {
 		inode->i_op = &unixfs_file_iops;
 		inode->i_fop = &unixfs_file_fops;
+		inode->i_mapping->a_ops = &unixfs_aops;
 	} else if (S_ISDIR(inode->i_mode)) {
 		inode->i_op = &unixfs_dir_iops;
 		inode->i_fop = &unixfs_dir_fops;

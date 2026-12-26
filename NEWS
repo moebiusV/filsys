@@ -207,6 +207,7 @@ filsys 4.4.0
 - OpenBSD: findfs.filsys and extract.filsys use them too.
 - fsck.filsys no longer reports the blocks of a Solaris volume's UFS log
   as missing.
+- The Linux driver maps files and runs programs from its disks.
 - UFS device nodes show the major and minor numbers their own system
   would, past 255 too, and Solaris x86 volumes' are no longer 0,0.
 - Fixed: the OpenBSD kernel did not link with the UFS code (its libkern has

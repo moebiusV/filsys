@@ -1,5 +1,14 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* src/linux/unixfs_inode.c: a page cache: read, splice, mmap and
+	exec go through it (read_folio), shared mappings are written back
+	(page_mkwrite, writepages), and write(2), truncation and fsync keep
+	it and the disk the same.
+	* src/linux/test.sh: programs run from the disk; mappings; SIGBUS on
+	a full one.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_devnum): take a device word apart as the system that
 	wrote the volume does; OpenBSD, NetBSD, FreeBSD and Solaris differ
 	past a byte of major and of minor.  Read Solaris's from di_db[1] on
