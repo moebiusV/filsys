@@ -1,5 +1,10 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* .github/workflows/linux.yml: retry the download of the V7 disk,
+	and fail on an HTTP error rather than unpacking the reply.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_getopt.c, filsys_getopt.h: new: the tools' options, read
 	with skalibs's subgetopt; operands may come anywhere, as before.
 	* mkfs.filsys.c, fsck.filsys.c, disklabel.filsys.c: use them.

@@ -115,7 +115,7 @@ jobs:
           make check; rc=$?; cat test.sh.log test-suite.log 2>/dev/null; exit $rc
       - name: Mount a real V7 image through FUSE (test.sh)
         run: |
-          curl -L -o rp06-0.disk.gz \
+          curl -fL --retry 5 --retry-all-errors -o rp06-0.disk.gz \
             https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
           gunzip rp06-0.disk.gz
           make distclean 2>/dev/null || true
@@ -185,7 +185,7 @@ jobs:
           (cd ../prebsd && ./configure && make)   # its Makefile is made by configure
       - name: Fetch the V7 image
         run: |
-          curl -L -o rp06-0.disk.gz \
+          curl -fL --retry 5 --retry-all-errors -o rp06-0.disk.gz \
             https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
           gunzip rp06-0.disk.gz
       - name: Build and run the simh oracle test
