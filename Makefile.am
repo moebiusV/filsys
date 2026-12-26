@@ -119,12 +119,15 @@ CLEANFILES = libwinfsp-delay.a winfsp-delay.def
 endif
 
 if HAVE_OPENBSD_DISKLABEL
-disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_openbsd.c
+disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_openbsd.c \
+	filsys_getopt.c filsys_getopt.h
 else
-disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_none.c
+disklabel_filsys_SOURCES = disklabel.filsys.c label_incore_none.c \
+	filsys_getopt.c filsys_getopt.h
 endif
 EXTRA_disklabel_filsys_SOURCES = label_incore_openbsd.c label_incore_none.c
-disklabel_filsys_LDADD = libfilsys.a
+disklabel_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
+disklabel_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 
 extract_filsys_SOURCES = extract.filsys.c
 extract_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
@@ -138,12 +141,14 @@ findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;
 # hbnf is not needed to build: see make regen-parsers below)
-mkfs_filsys_SOURCES = mkfs.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
-mkfs_filsys_LDADD = libfilsys.a
+mkfs_filsys_SOURCES = mkfs.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
+mkfs_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
+mkfs_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
-fsck_filsys_LDADD = libfilsys.a
+fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
+fsck_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
+fsck_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1 extract.filsys.1

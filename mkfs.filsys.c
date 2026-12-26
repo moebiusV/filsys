@@ -49,6 +49,7 @@
 #include "v7fs.h"
 #include "pdp7fs.h"
 #include "badblocks_list.h"
+#include "filsys_getopt.h"
 
 static const char *prog = "mkfs.filsys";
 
@@ -239,57 +240,63 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
     int off_set = 0;
     int flavor = 0;               /* -T: whose newfs to imitate */
     int c;
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
+    char const *operand[2] = {NULL, NULL};   /* image, block count */
+    int noperand = 0;
 
-    while ((c = getopt(argc, argv, "v:o:b:m:n:P:a:B:g:S:L:l:T:c")) != -1) {
+    while ((c = filsys_getopt(argc, args, ":v:o:b:m:n:P:a:B:g:S:L:l:T:c",
+                              &l, operand, 2, &noperand)) != -1) {
         switch (c) {
         case 'v':
-            edition = filsys_parse_edition(prog, optarg);
+            edition = filsys_parse_edition(prog, l.arg);
             if (edition < 0)
                 return 1;
             break;
         case 'o':
-            offblock = number("offset", optarg, INT64_MAX / V7_MAXBSIZE);
+            offblock = number("offset", l.arg, INT64_MAX / V7_MAXBSIZE);
             off_set = 1;
             break;
-        case 'L': label = optarg; break;
+        case 'L': label = l.arg; break;
         case 'S': {
             char *end = NULL;
-            long v = strtol(optarg, &end, 10);
-            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
-                fprintf(stderr, "%s: bad slice '%s'\n", prog, optarg);
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "%s: bad slice '%s'\n", prog, l.arg);
                 return 1;
             }
             slice = (int)v;
             break;
         }
-        case 'b': bootfile = optarg; break;
-        case 'm': m = (uint16_t)number("-m", optarg, UINT16_MAX); break;
-        case 'n': n = (uint16_t)number("-n", optarg, UINT16_MAX); break;
-        case 'P': packing = optarg; break;
-        case 'a': arch = optarg; break;
-        case 'B': user_bsize = (uint32_t)number("block size", optarg, UINT32_MAX); break;
-        case 'g': geom_spec = optarg; break;
-        case 'l': badfile = optarg; break;
+        case 'b': bootfile = l.arg; break;
+        case 'm': m = (uint16_t)number("-m", l.arg, UINT16_MAX); break;
+        case 'n': n = (uint16_t)number("-n", l.arg, UINT16_MAX); break;
+        case 'P': packing = l.arg; break;
+        case 'a': arch = l.arg; break;
+        case 'B': user_bsize = (uint32_t)number("block size", l.arg, UINT32_MAX); break;
+        case 'g': geom_spec = l.arg; break;
+        case 'l': badfile = l.arg; break;
         case 'c': scan = 1; break;
         case 'T':
-            if (!strcmp(optarg, "44bsd")) flavor = FILSYS_FLAVOR_44BSD;
-            else if (!strcmp(optarg, "openbsd")) flavor = FILSYS_FLAVOR_OPENBSD;
-            else if (!strcmp(optarg, "netbsd")) flavor = FILSYS_FLAVOR_NETBSD;
-            else if (!strcmp(optarg, "freebsd")) flavor = FILSYS_FLAVOR_FREEBSD;
-            else if (!strcmp(optarg, "freebsd22")) flavor = FILSYS_FLAVOR_FREEBSD22;
-            else if (!strcmp(optarg, "freebsd45")) flavor = FILSYS_FLAVOR_FREEBSD45;
+            if (!strcmp(l.arg, "44bsd")) flavor = FILSYS_FLAVOR_44BSD;
+            else if (!strcmp(l.arg, "openbsd")) flavor = FILSYS_FLAVOR_OPENBSD;
+            else if (!strcmp(l.arg, "netbsd")) flavor = FILSYS_FLAVOR_NETBSD;
+            else if (!strcmp(l.arg, "freebsd")) flavor = FILSYS_FLAVOR_FREEBSD;
+            else if (!strcmp(l.arg, "freebsd22")) flavor = FILSYS_FLAVOR_FREEBSD22;
+            else if (!strcmp(l.arg, "freebsd45")) flavor = FILSYS_FLAVOR_FREEBSD45;
             else {
-                fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd, freebsd, freebsd22 or freebsd45, not '%s'\n", prog, optarg);
+                fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd, freebsd, freebsd22 or freebsd45, not '%s'\n", prog, l.arg);
                 return 1;
             }
             break;
         default:
+            filsys_badopt(prog, c, &l);
             fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", prog, filsys_editions_usage());
             return 1;
         }
     }
-    if (optind >= argc) {
+    if (noperand == 0) {
         fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", prog, filsys_editions_usage());
         return 1;
@@ -298,13 +305,13 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
         fprintf(stderr, "%s: no filesystem version given; use -v <edition>\n", prog);
         return 1;
     }
-    path = argv[optind];
+    path = operand[0];
     struct badblocks_list bad = { NULL, 0, 0 };
     if (badfile && badblocks_list_parse(badfile, &bad))
         return 1;
     filsys_sandbox(path, 1, bootfile, 1);   /* the bad list is read */
-    if (optind + 1 < argc)
-        blocks = (uint32_t)number("block count", argv[optind + 1], UINT32_MAX);
+    if (noperand > 1)
+        blocks = (uint32_t)number("block count", operand[1], UINT32_MAX);
 
     if (flavor == 0 && (edition == FILSYS_UFS1 || edition == FILSYS_UFS2))
         flavor = host_flavor(edition);

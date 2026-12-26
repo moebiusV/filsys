@@ -684,6 +684,26 @@ void mkfs_number_tests(void) {
         ok(what, strstr(out, "rc=1") && strstr(out, "bad ") && stat(img, &st) != 0);
     }
     unlink(img);
+
+    /* Options go before, between or after the operands, and "--" ends them. */
+    static const struct { const char *cmd, *say; int rc; } opt[] = {
+        {"./mkfs.filsys test_matrix_num.img 2000 -v v7", "filesystem written", 0},
+        {"./mkfs.filsys -vv7 -- test_matrix_num.img 2000", "filesystem written", 0},
+        {"./fsck.filsys test_matrix_num.img -n -v v7", "errors=0", 0},
+        {"./fsck.filsys -nf -- test_matrix_num.img", "errors=0", 0},
+        {"./fsck.filsys -Z test_matrix_num.img", "unknown option -Z", 2},
+        {"./mkfs.filsys test_matrix_num.img -v", "option -v needs an argument", 1},
+        {"./disklabel.filsys -Z test_matrix_num.img", "unknown option -Z", 1},
+    };
+    for (size_t k = 0; k < sizeof opt / sizeof opt[0]; k++) {
+        char rc[16];
+        snprintf(cmd, sizeof cmd, "%s 2>&1; echo rc=$?", opt[k].cmd);
+        snprintf(rc, sizeof rc, "rc=%d", opt[k].rc);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "options: %s", opt[k].cmd);
+        ok(what, strstr(out, opt[k].say) && strstr(out, rc));
+    }
+    unlink(img);
 }
 
 /* The four boot flags of an image's MBR, as a bit mask of the set entries. */

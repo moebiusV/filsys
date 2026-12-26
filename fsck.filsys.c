@@ -50,6 +50,7 @@
 #include "filsys_ops.h"
 #include "filsys_sandbox.h"
 #include "badblocks_list.h"
+#include "filsys_getopt.h"
 #include "v1fs.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
@@ -144,26 +145,31 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     const char *badfile = NULL;   /* -l: a bad-block list to add */
     int scan = 0;                 /* -c: read every block, add the unreadable */
     int c;
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
+    char const *operand[1] = {NULL};
+    int noperand = 0;
 
-    while ((c = getopt(argc, argv, "v:o:S:L:srpfinN:C:yP:a:Fg:l:cb:")) != -1) {
+    while ((c = filsys_getopt(argc, args, ":v:o:S:L:srpfinN:C:yP:a:Fg:l:cb:",
+                              &l, operand, 1, &noperand)) != -1) {
         switch (c) {
         case 'v':
-            edition = filsys_parse_edition(prog, optarg);
+            edition = filsys_parse_edition(prog, l.arg);
             if (edition < 0)
                 return 2;
             break;
         case 'o':
-            offblock = number("block offset", optarg, INT64_MAX / 512);
+            offblock = number("block offset", l.arg, INT64_MAX / 512);
             off_set = 1;
             break;
         case 'L':
-            label = optarg;
+            label = l.arg;
             break;
         case 'S': {
             char *end = NULL;
-            long v = strtol(optarg, &end, 10);
-            if (end == optarg || *end || v < 0 || v >= FILSYS_NSLICE) {
-                fprintf(stderr, "fsck.filsys: bad slice '%s'\n", optarg);
+            long v = strtol(l.arg, &end, 10);
+            if (end == l.arg || *end || v < 0 || v >= FILSYS_NSLICE) {
+                fprintf(stderr, "fsck.filsys: bad slice '%s'\n", l.arg);
                 return 2;
             }
             slice = (int)v;
@@ -171,7 +177,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         }
         case 'b':
             /* BSD's: a sector of the volume holding a superblock copy */
-            sbsector = number("superblock sector", optarg, INT64_MAX / 512);
+            sbsector = number("superblock sector", l.arg, INT64_MAX / 512);
             break;
         case 's':
             salvage = 1;
@@ -195,39 +201,40 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             yes = 1;
             break;
         case 'l':
-            badfile = optarg;
+            badfile = l.arg;
             break;
         case 'c':
             scan = 1;
             break;
         case 'N':
             ncheck = 1;
-            ino = (uint32_t)number("inode number", optarg, UINT32_MAX);
+            ino = (uint32_t)number("inode number", l.arg, UINT32_MAX);
             break;
         case 'C':
             clri = 1;
-            ino = (uint32_t)number("inode number", optarg, UINT32_MAX);
+            ino = (uint32_t)number("inode number", l.arg, UINT32_MAX);
             break;
         case 'P':
-            packing = optarg;
+            packing = l.arg;
             break;
         case 'a':
-            arch = optarg;
+            arch = l.arg;
             break;
         case 'F':
             force_arch = 1;   /* open despite a bad superblock magic */
             break;
         case 'g':
-            geom_spec = optarg;
+            geom_spec = l.arg;
             break;
         default:
+            filsys_badopt(prog, c, &l);
             return usage(prog);
         }
     }
-    if (optind >= argc) {
+    if (noperand == 0) {
         return usage(prog);
     }
-    path = argv[optind];
+    path = operand[0];
     filsys_sandbox(path, !nochange, badfile, 1);
 
     /* A disk label names the slices (label.c): check a named -S exists, or

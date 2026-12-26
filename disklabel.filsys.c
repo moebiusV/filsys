@@ -39,11 +39,13 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <skalibs/stralloc.h>
 
 #include "filsys_sandbox.h"
 #include "filsys.h"
 #include "unixpc.h"
 #include "filsys_ops.h"
+#include "filsys_getopt.h"
 
 static const char *prog = "disklabel.filsys";
 
@@ -375,7 +377,45 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
     return rc;
 }
 
-static int run(int argc, char **argv, filsys_label_t *spec) {
+/* The boot code is any file, up to the largest a label holds (a UNIX PC
+ * loader area of 65535 blocks).  Returns 0, or -1 with the reason said. */
+static int read_boot(const char *path, stralloc *boot) {
+    const size_t max = 65535u * (size_t)1024, step = 65536;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        fprintf(stderr, "%s: %s: %s\n", prog, path, strerror(errno));
+        return -1;
+    }
+    const char *why = NULL;
+    for (;;) {
+        if (!stralloc_readyplus(boot, step)) {
+            why = strerror(errno);
+            break;
+        }
+        ssize_t n = read(fd, boot->s + boot->len, step);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            why = "read error";
+        if (n <= 0)
+            break;
+        boot->len += (size_t)n;
+        if (boot->len > max) {
+            why = "too big for any label";
+            break;
+        }
+    }
+    close(fd);
+    if (!why && !boot->len)
+        why = "empty";
+    if (why) {
+        fprintf(stderr, "%s: %s: %s\n", prog, path, why);
+        return -1;
+    }
+    return 0;
+}
+
+static int run(int argc, char **argv, filsys_label_t *spec, stralloc *boot) {
     const char *slash = strrchr(argv[0], '/');
     prog = slash ? slash + 1 : argv[0];
 
@@ -387,15 +427,20 @@ static int run(int argc, char **argv, filsys_label_t *spec) {
 
     const char *desc = NULL, *bootfile = NULL;
     int incore = 0, active = 0;
-    while ((c = getopt(argc, argv, "t:g:s:d:b:L:ka:")) != -1) {
+    subgetopt l = SUBGETOPT_ZERO;
+    char const *const *args = (char const *const *)argv;
+    char const *operand[1] = {NULL};
+    int noperand = 0;
+    while ((c = filsys_getopt(argc, args, ":t:g:s:d:b:L:ka:",
+                              &l, operand, 1, &noperand)) != -1) {
         switch (c) {
         case 'a':
-            if (!strcmp(optarg, "none")) {
+            if (!strcmp(l.arg, "none")) {
                 active = -1;
-            } else if (optarg[0] >= '1' && optarg[0] <= '4' && !optarg[1]) {
-                active = optarg[0] - '0';
+            } else if (l.arg[0] >= '1' && l.arg[0] <= '4' && !l.arg[1]) {
+                active = l.arg[0] - '0';
             } else {
-                bad("active partition (want 1 to 4, or none)", optarg);
+                bad("active partition (want 1 to 4, or none)", l.arg);
                 return 1;
             }
             break;
@@ -403,44 +448,45 @@ static int run(int argc, char **argv, filsys_label_t *spec) {
             incore = 1;
             break;
         case 'b':
-            bootfile = optarg;
+            bootfile = l.arg;
             break;
         case 'd':
-            desc = optarg;
+            desc = l.arg;
             break;
         case 't':
-            kind = optarg;
+            kind = l.arg;
             break;
         case 'L':
-            label = optarg;
+            label = l.arg;
             break;
         case 'g':
-            if (parse_geometry(optarg, spec)) {
-                bad("geometry (want cyls/heads/sectors)", optarg);
+            if (parse_geometry(l.arg, spec)) {
+                bad("geometry (want cyls/heads/sectors)", l.arg);
                 return 1;
             }
             break;
         case 's':
             if (nslices == (int)(sizeof slices / sizeof slices[0])) {
-                bad("slice (too many)", optarg);
+                bad("slice (too many)", l.arg);
                 return 1;
             }
-            slices[nslices++] = optarg;   /* parsed after -g, whatever the order */
+            slices[nslices++] = l.arg;   /* parsed after -g, whatever the order */
             break;
         default:
+            filsys_badopt(prog, c, &l);
             print_usage();
             return 1;
         }
     }
-    if (desc && !strcmp(desc, "list") && optind == argc) {
+    if (desc && !strcmp(desc, "list") && noperand == 0) {
         filsys_label_iv_list(stdout);
         return 0;
     }
-    if (optind + 1 != argc) {
+    if (noperand != 1) {
         print_usage();
         return 1;
     }
-    const char *path = argv[optind];
+    const char *path = operand[0];
     /* -k sets the kernel's label, an ioctl no promise of pledge(2) allows */
     filsys_sandbox(path, kind || desc || active || incore, bootfile, !incore);
     if (incore) {
@@ -481,25 +527,11 @@ static int run(int argc, char **argv, filsys_label_t *spec) {
         if (parse_slice(slices[i], spec))
             return 1;
     spec->active = active;
-    /* The boot code: any file, up to the largest a label holds (a UNIX PC
-     * loader area of 65535 blocks). */
-    static uint8_t boot[65535u * 1024];
     if (bootfile) {
-        FILE *bf = fopen(bootfile, "rb");
-        if (!bf) {
-            fprintf(stderr, "%s: %s: %s\n", prog, bootfile, strerror(errno));
+        if (read_boot(bootfile, boot))
             return 1;
-        }
-        size_t n = fread(boot, 1, sizeof boot, bf);
-        int more = getc(bf) != EOF, err = ferror(bf);
-        fclose(bf);
-        if (err || more || n == 0) {
-            fprintf(stderr, "%s: %s: %s\n", prog, bootfile,
-                    err ? "read error" : n ? "too big for any label" : "empty");
-            return 1;
-        }
-        spec->boot = boot;
-        spec->bootlen = (uint32_t)n;
+        spec->boot = (const uint8_t *)boot->s;
+        spec->bootlen = (uint32_t)boot->len;
     }
 
     /* A run that fails leaves no file it made, and no image it grew. */
@@ -558,7 +590,9 @@ int main(int argc, char **argv) {
         perror(argv[0]);
         return 1;
     }
-    int rc = run(argc, argv, &b->spec);
+    stralloc boot = STRALLOC_ZERO;
+    int rc = run(argc, argv, &b->spec, &boot);
+    stralloc_free(&boot);
     filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
     return rc;
 }

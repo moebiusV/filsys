@@ -1,5 +1,18 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_getopt.c, filsys_getopt.h: new: the tools' options, read
+	with skalibs's subgetopt; operands may come anywhere, as before.
+	* mkfs.filsys.c, fsck.filsys.c, disklabel.filsys.c: use them.
+	* disklabel.filsys.c: read the boot code into a stralloc, not a
+	static buffer of 64 MB.
+	* Makefile.am: link the three with skalibs.
+	* src/openbsd/sbin/{newfs,fsck,disklabel}_unixfs/Makefile,
+	tools/openbsd-drop.sh: copy the parts of compat/skalibs they use
+	into the source tree.
+	* test_tools.c: test the options' order, "--" and refusals.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* test_matrix.c: split into test_matrix.h, test_check.c,
 	test_faults.c, test_label.c, test_tools.c, test_ufs.c and
 	test_unixpc.c.  The same tests run, in the same order.

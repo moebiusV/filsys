@@ -153,7 +153,7 @@ filsys 4.4.2
   -r does.
 - findfs.filsys reads in 64 KB pieces and keeps them: on a raw device, which
   has no cache, a scan that took minutes now takes well under a second.
-- findfs.filsys, extract.filsys and mount.filsys use skalibs for option
+- The tools use skalibs for option
   parsing and growable lists.  An installed skalibs is used; otherwise the
   parts needed are built from compat/skalibs, so it is not a new requirement.
 - mount.filsys no longer limits the -o options passed to FUSE to 512 bytes.

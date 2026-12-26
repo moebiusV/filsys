@@ -12,7 +12,8 @@
 #   src/openbsd/sbin/mount_unixfs -> SRC/sbin/mount_unixfs
 #   src/openbsd/sbin/{fsck,newfs,disklabel}_unixfs
 #                                 -> SRC/sbin, each with the filsys files
-#                                    its Makefile names
+#                                    its Makefile names, and the parts of
+#                                    compat/skalibs it uses
 #
 # and applies src/openbsd/registration.diff unless it is applied already.  Run
 # it again after changing filsys: the copies are refreshed, the diff left alone.
@@ -108,6 +109,13 @@ for d in $programs; do
     done
     for f in $(mkvar FILSYS_SRCS "$mk") $(mkvar FILSYS_HDRS "$mk"); do
         put "$top/$f" "$src/sbin/$d/$f"
+    done
+    for f in $(mkvar SKALIBS_SRCS "$mk"); do
+        put "$top/compat/skalibs/$f" "$src/sbin/$d/skalibs/$f"
+        put "$top/compat/skalibs/COPYING" "$src/sbin/$d/skalibs/COPYING"
+    done
+    for f in $(mkvar SKALIBS_HDRS "$mk"); do
+        put "$top/compat/skalibs/include/skalibs/$f" "$src/sbin/$d/include/skalibs/$f"
     done
 done
 

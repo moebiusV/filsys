@@ -20,14 +20,22 @@ FILSYS_SRCS=	mkfs.filsys.c \
 		filsys_alloc_user.c \
 		label.c \
 		filsys_dev.c \
-		unixpc.c
-FILSYS_HDRS=	badblocks_list.h hbnf_conf.h unixpc.h unixpc_iv.h filsys_sandbox.h
+		unixpc.c \
+		filsys_getopt.c
+FILSYS_HDRS=	badblocks_list.h hbnf_conf.h unixpc.h unixpc_iv.h filsys_sandbox.h filsys_getopt.h
+
+# The parts of skalibs it uses, from filsys's compat/skalibs, which the drop
+# copies to skalibs/ and include/skalibs/ here: base takes no outside library.
+SKALIBS_SRCS=	subgetopt.c
+SKALIBS_HDRS=	sgetopt.h
 
 ENGINE=	${.CURDIR}/../../sys/unixfs/engine
 ENGINE_SRCS!=	grep '\.c$$' ${ENGINE}/MANIFEST.kernel
 
-SRCS=	${FILSYS_SRCS} ${ENGINE_SRCS}
+SRCS=	${FILSYS_SRCS} ${SKALIBS_SRCS} ${ENGINE_SRCS}
 CFLAGS+= -std=c17 -Wall -I${.CURDIR} -I${ENGINE}
 .PATH:	${ENGINE}
+CFLAGS+= -I${.CURDIR}/include
+.PATH:	${.CURDIR}/skalibs
 
 .include <bsd.prog.mk>

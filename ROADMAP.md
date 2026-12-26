@@ -41,9 +41,9 @@ Decided 2026-12-20:
 - **Never violate OpenBSD security policies**, in the kernel driver or in the
   tools.
 - **Use skalibs wherever it can be used** (details pending).  It cannot go
-  into the engine, which the kernels compile, or into the tools built as part
-  of OpenBSD, whose base system takes no outside library; skalibs does not
-  build on Windows.
+  into the engine, which the kernels compile.  The tools built as part of
+  OpenBSD link no outside library: `tools/openbsd-drop.sh` copies the few
+  parts they use from `compat/skalibs`.  Windows builds those parts too.
 
 ## BSD filesystems
 
