@@ -1,7 +1,8 @@
 /* Copyright (C) 2026 David Walther */
 /* SPDX-License-Identifier: ISC */
 /* dir_ffs.c - Fast File System directories: variable-length entries that do
- * not cross a 512-byte chunk.  An entry is a 32-bit inode number, a 16-bit
+ * not cross a chunk of the volume's DIRBLKSIZ (512 bytes; 1024 on NeXT's and
+ * Apple's volumes).  An entry is a 32-bit inode number, a 16-bit
  * record length, the name length and the name.  4.2BSD stores the length in
  * 16 bits; 4.4BSD in 8, after a byte of file type. */
 #include "filsys_sys.h"
@@ -11,7 +12,6 @@
 #include "ffs.h"
 
 enum {
-    DIRBLK = 512,
     DIRHDR = 8,
     DT_WHITEOUT = 14,
 };
@@ -22,12 +22,13 @@ static int ffs_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **nam
                         uint16_t *namlen, uint64_t *next_off) {
     filsys_edition_t *fs = st->fs;
     filsys_inode_t *ip = &st->ip;
+    const size_t blk = fs->ffs.dirblk;
 
     while (st->next_off < ip->size) {
         uint64_t off = st->next_off;
-        uint64_t chunk = off & ~(uint64_t)(DIRBLK - 1);
+        uint64_t chunk = off & ~(uint64_t)(blk - 1);
         if (st->buf_off != chunk || st->buf_n == 0) {
-            size_t n = DIRBLK;
+            size_t n = blk;
             if (n > ip->size - chunk)
                 n = (size_t)(ip->size - chunk);
             ssize_t got = filsys_dir_read(fs, ip, st->buf, n, (off_t)chunk);
@@ -59,14 +60,14 @@ static int ffs_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **nam
             }
             rel += reclen;
         }
-        st->next_off = chunk + DIRBLK;
+        st->next_off = chunk + blk;
     }
     return 0;
 }
 
 static int ffs_dir_lookup(filsys_edition_t *fs, filsys_inode_t *ip,
                           const char *name, uint32_t *ino) {
-    size_t bytes = sizeof(filsys_iter_state_t) + DIRBLK;
+    size_t bytes = sizeof(filsys_iter_state_t) + fs->ffs.dirblk;
     filsys_iter_state_t *st = filsys_alloc(FILSYS_AL_SCRATCH, bytes, 1);
     if (!st)
         return -ENOMEM;
@@ -109,18 +110,20 @@ static void put_entry(filsys_edition_t *fs, uint8_t *d, uint32_t ino,
 
 /* Read chunk `at` of the directory, whole. */
 static int chunk_read(filsys_edition_t *fs, filsys_inode_t *ip, uint8_t *c, uint64_t at) {
-    ssize_t got = filsys_dir_read(fs, ip, c, DIRBLK, (off_t)at);
-    return got < 0 ? (int)got : got == DIRBLK ? 0 : -EIO;
+    const size_t blk = fs->ffs.dirblk;
+    ssize_t got = filsys_dir_read(fs, ip, c, blk, (off_t)at);
+    return got < 0 ? (int)got : got == (ssize_t)blk ? 0 : -EIO;
 }
 
 /* The record at c+rel, or -1 if it is malformed. */
 static int record(filsys_edition_t *fs, const uint8_t *c, size_t rel,
                   uint16_t *reclen, uint16_t *nlen) {
-    if (rel + DIRHDR > DIRBLK)
+    const size_t blk = fs->ffs.dirblk;
+    if (rel + DIRHDR > blk)
         return -1;
     *reclen = fs->desc.bo->get16(c + rel + 4);
     *nlen = fs->ffs.newfmt ? c[rel + 7] : fs->desc.bo->get16(c + rel + 6);
-    if (*reclen < DIRHDR || (*reclen & 3u) || rel + *reclen > DIRBLK ||
+    if (*reclen < DIRHDR || (*reclen & 3u) || rel + *reclen > blk ||
         (uint32_t)*nlen + DIRHDR > *reclen)
         return -1;
     return 0;
@@ -130,13 +133,14 @@ static int record(filsys_edition_t *fs, const uint8_t *c, size_t rel,
  * directory by a chunk. */
 static int add_in(filsys_edition_t *fs, filsys_inode_t *ip, uint8_t *c,
                   uint32_t ino, const char *name, size_t len, uint8_t type) {
+    const size_t blk = fs->ffs.dirblk;
     uint32_t need = dirsiz(len);
-    for (uint64_t at = 0; at + DIRBLK <= ip->size; at += DIRBLK) {
+    for (uint64_t at = 0; at + blk <= ip->size; at += blk) {
         int rc = chunk_read(fs, ip, c, at);
         if (rc)
             return rc;
         uint16_t reclen, nlen;
-        for (size_t rel = 0; rel < DIRBLK; rel += reclen) {
+        for (size_t rel = 0; rel < blk; rel += reclen) {
             if (record(fs, c, rel, &reclen, &nlen))
                 return -EIO;
             uint32_t used = fs->desc.bo->get32(c + rel) ? dirsiz(nlen) : 0;
@@ -145,20 +149,21 @@ static int add_in(filsys_edition_t *fs, filsys_inode_t *ip, uint8_t *c,
             if (used)
                 fs->desc.bo->put16(c + rel + 4, (uint16_t)used);
             put_entry(fs, c + rel + used, ino, reclen - used, name, len, type);
-            ssize_t w = filsys_file_write(fs, ip, c, DIRBLK, (off_t)at);
+            ssize_t w = filsys_file_write(fs, ip, c, blk, (off_t)at);
             return w < 0 ? (int)w : 0;
         }
     }
-    if (ip->size % DIRBLK)
+    if (ip->size % blk)
         return -EIO;
-    memset(c, 0, DIRBLK);
-    put_entry(fs, c, ino, DIRBLK, name, len, type);
-    ssize_t w = filsys_file_write(fs, ip, c, DIRBLK, (off_t)ip->size);
+    memset(c, 0, blk);
+    put_entry(fs, c, ino, (uint32_t)blk, name, len, type);
+    ssize_t w = filsys_file_write(fs, ip, c, blk, (off_t)ip->size);
     return w < 0 ? (int)w : 0;
 }
 
 static int ffs_dir_add(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t ino,
                        const char *name) {
+    const size_t blk = fs->ffs.dirblk;
     size_t len = strlen(name);
     if (len == 0 || len > FFS_MAXNAMLEN)
         return -ENAMETOOLONG;
@@ -168,12 +173,12 @@ static int ffs_dir_add(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t ino,
     int rc = fs->desc.ops->inode->read_inode(fs, ino, &target);
     if (rc)
         return rc;
-    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, DIRBLK, 0);
+    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, blk, 0);
     if (!c)
         return -ENOMEM;
     /* the type byte is the inode's type bits */
     rc = add_in(fs, ip, c, ino, name, len, (uint8_t)(target.mode >> 12));
-    filsys_free(FILSYS_AL_BLOCK, c, DIRBLK);
+    filsys_free(FILSYS_AL_BLOCK, c, blk);
     if (rc == 0 && len == 2 && name[0] == '.' && name[1] == '.')
         rc = ffs_note_parent(fs, ip->ino, ino);
     return rc;
@@ -183,13 +188,14 @@ static int ffs_dir_add(filsys_edition_t *fs, filsys_inode_t *ip, uint32_t ino,
  * only marked free. */
 static int remove_in(filsys_edition_t *fs, filsys_inode_t *ip, uint8_t *c,
                      const char *name, size_t len) {
-    for (uint64_t at = 0; at + DIRBLK <= ip->size; at += DIRBLK) {
+    const size_t blk = fs->ffs.dirblk;
+    for (uint64_t at = 0; at + blk <= ip->size; at += blk) {
         int rc = chunk_read(fs, ip, c, at);
         if (rc)
             return rc;
         uint16_t reclen, nlen;
-        size_t prev = DIRBLK;
-        for (size_t rel = 0; rel < DIRBLK; rel += reclen) {
+        size_t prev = blk;
+        for (size_t rel = 0; rel < blk; rel += reclen) {
             if (record(fs, c, rel, &reclen, &nlen))
                 return -EIO;
             if (!fs->desc.bo->get32(c + rel) || nlen != len ||
@@ -197,12 +203,12 @@ static int remove_in(filsys_edition_t *fs, filsys_inode_t *ip, uint8_t *c,
                 prev = rel;
                 continue;
             }
-            if (prev == DIRBLK)
+            if (prev == blk)
                 fs->desc.bo->put32(c + rel, 0);
             else
                 fs->desc.bo->put16(c + prev + 4, (uint16_t)(
                     fs->desc.bo->get16(c + prev + 4) + reclen));
-            ssize_t w = filsys_file_write(fs, ip, c, DIRBLK, (off_t)at);
+            ssize_t w = filsys_file_write(fs, ip, c, blk, (off_t)at);
             return w < 0 ? (int)w : 0;
         }
     }
@@ -210,11 +216,12 @@ static int remove_in(filsys_edition_t *fs, filsys_inode_t *ip, uint8_t *c,
 }
 
 static int ffs_dir_remove(filsys_edition_t *fs, filsys_inode_t *ip, const char *name) {
-    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, DIRBLK, 0);
+    const size_t blk = fs->ffs.dirblk;
+    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, blk, 0);
     if (!c)
         return -ENOMEM;
     int rc = remove_in(fs, ip, c, name, strlen(name));
-    filsys_free(FILSYS_AL_BLOCK, c, DIRBLK);
+    filsys_free(FILSYS_AL_BLOCK, c, blk);
     return rc;
 }
 
@@ -222,36 +229,37 @@ static int ffs_dir_remove(filsys_edition_t *fs, filsys_inode_t *ip, const char *
  * chunk whose first record is malformed becomes one free record. */
 static int ffs_dir_salvage(filsys_edition_t *fs, filsys_inode_t *ip, int fix,
                            uint64_t *at_out) {
-    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, DIRBLK, 0);
+    const size_t blk = fs->ffs.dirblk;
+    uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, blk, 0);
     if (!c)
         return -ENOMEM;
     int found = 0, rc = 0;
-    for (uint64_t at = 0; !rc && at + DIRBLK <= ip->size; at += DIRBLK) {
+    for (uint64_t at = 0; !rc && at + blk <= ip->size; at += blk) {
         rc = chunk_read(fs, ip, c, at);
         if (rc)
             break;
         uint16_t reclen, nlen;
-        size_t prev = DIRBLK;
-        for (size_t rel = 0; rel < DIRBLK; prev = rel, rel += reclen) {
+        size_t prev = blk;
+        for (size_t rel = 0; rel < blk; prev = rel, rel += reclen) {
             if (!record(fs, c, rel, &reclen, &nlen))
                 continue;
             if (!found)
                 *at_out = at + rel;
             found = 1;
             if (fix) {
-                if (prev == DIRBLK) {
-                    memset(c, 0, DIRBLK);
-                    fs->desc.bo->put16(c + 4, DIRBLK);
+                if (prev == blk) {
+                    memset(c, 0, blk);
+                    fs->desc.bo->put16(c + 4, (uint16_t)blk);
                 } else {
-                    fs->desc.bo->put16(c + prev + 4, (uint16_t)(DIRBLK - prev));
+                    fs->desc.bo->put16(c + prev + 4, (uint16_t)(blk - prev));
                 }
-                ssize_t w = filsys_file_write(fs, ip, c, DIRBLK, (off_t)at);
+                ssize_t w = filsys_file_write(fs, ip, c, blk, (off_t)at);
                 rc = w < 0 ? (int)w : 0;
             }
             break;
         }
     }
-    filsys_free(FILSYS_AL_BLOCK, c, DIRBLK);
+    filsys_free(FILSYS_AL_BLOCK, c, blk);
     return rc ? rc : found;
 }
 

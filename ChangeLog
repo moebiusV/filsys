@@ -1,3 +1,8 @@
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
+	* dir_ffs.c, filsys_common.h, ffsfs.c: the directory block size is the
+	volume's, not a constant; 512 for all so far.
+
 2026-12-25  David Walther  <david@clearbrookdistillery.com>
 
 	* ffsfs.c (ffs_classify): keep apart the format, the systems whose

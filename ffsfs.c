@@ -715,6 +715,7 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
         f->cpg = get32(sb + SB_CPG);
     }
     f->newfmt = u2 || get32(sb + SB_INODEFMT) == 2;
+    f->dirblk = 512;
     if (f->newfmt)
         f->maxsymlinklen = get32(sb + SB_MAXSYMLINKLEN);
 
