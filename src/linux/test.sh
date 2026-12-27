@@ -338,6 +338,25 @@ else
     bad "fuse mount ufs1"
 fi
 
+# A wide number made by the kernel: only where the volume says whose it is,
+# so that the word means to that system what was asked.
+echo "== ufs1, mknod of a wide device number"
+rm -f "$work/img"; truncate -s 20M "$work/img"
+"$tools/mkfs.filsys" -v ufs1 -T openbsd "$work/img" 8000 >"$work/mkfs.log" 2>&1 || bad "mkfs ufs1 openbsd"
+if mount -t unixfs -o loop,rw,edition=ufs1 "$work/img" "$m" 2>"$work/err"; then
+    check "mknod 4,0x1234" mknod "$m/wide" c 4 4660
+    refused "a major past a byte" mknod "$m/no" c 300 1
+    umount "$m"
+    if mount -t unixfs -o loop,ro,edition=ufs1 "$work/img" "$m" 2>"$work/err"; then
+        check "and it reads back" sh -c "[ \"\$(stat -c %t:%T $m/wide)\" = 4:1234 ]"
+        umount "$m"
+    else
+        bad "remount ufs1: $(cat "$work/err")"
+    fi
+else
+    bad "mount ufs1 rw: $(cat "$work/err")"
+fi
+
 echo "== refusals"
 refused "unknown edition" mount -t unixfs -o loop,ro,edition=v99 "$work/img" "$m"
 refused "an edition with no kernel mount" mount -t unixfs -o loop,ro,edition=pdp7 "$work/img" "$m"

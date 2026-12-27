@@ -172,7 +172,10 @@ int filsys_create(filsys_t *fs, const char *path, mode_t mode, uid_t uid,
                   gid_t gid, uint32_t *ino);
 int filsys_mkdir(filsys_t *fs, const char *path, mode_t mode, uid_t uid,
                  gid_t gid);
-/* rdev is the packed (major<<8 | minor) device word, as filsys_stat_t reports. */
+/* The device word filsys_mknod() takes for a major and minor number on this
+ * volume.  0, or -EINVAL where the disk cannot hold them. */
+int filsys_devword(filsys_t *fs, uint32_t major, uint32_t minor, uint32_t *rdev);
+/* rdev is the disk's device word, as filsys_stat_t reports. */
 int filsys_mknod(filsys_t *fs, const char *path, mode_t mode, uint32_t rdev,
                  uid_t uid, gid_t gid);
 /* Unlink `path`.  When the inode reaches nlink 0 it is freed, unless `defer` is

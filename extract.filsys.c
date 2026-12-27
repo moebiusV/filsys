@@ -264,9 +264,17 @@ static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int
     filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
 }
 
-static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
+/* One level of the tree, on the heap: the recursion is as deep as the disk is. */
+typedef struct {
     filsys_iter_t it;
-    if (filsys_dir_seek(x->fs, ino, 0, &it)) {
+    char name[NAME_ROOM];
+} level_t;
+
+static void walk_level(struct extract *x, uint32_t ino, int fd, int depth,
+                       level_t *l) {
+    filsys_iter_t *it = &l->it;
+    char *name = l->name;
+    if (filsys_dir_seek(x->fs, ino, 0, it)) {
         fail(x, "cannot read the directory");
         return;
     }
@@ -276,14 +284,13 @@ static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
     uint16_t n;
     uint64_t next;
     int rc;
-    while ((rc = filsys_dir_next(&it, &child, &raw, &n, &next)) == 1) {
+    while ((rc = filsys_dir_next(it, &child, &raw, &n, &next)) == 1) {
         if ((n == 1 && raw[0] == '.') || (n == 2 && raw[0] == '.' && raw[1] == '.'))
             continue;
         if (!n || n >= NAME_ROOM || memchr(raw, '/', n) || memchr(raw, '\0', n)) {
             fail(x, "holds a name that no file can have: skipped");
             continue;
         }
-        char name[NAME_ROOM];
         memcpy(name, raw, n);      /* raw is the iterator's, reused below */
         name[n] = '\0';
         if (len + (len != 0) + n >= sizeof x->path) {
@@ -296,7 +303,17 @@ static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
     }
     if (rc < 0)
         fail(x, "cannot read all of the directory");
-    filsys_dir_release(&it);
+    filsys_dir_release(it);
+}
+
+static void walk(struct extract *x, uint32_t ino, int fd, int depth) {
+    level_t *l = calloc(1, sizeof *l);
+    if (!l) {
+        fail(x, "out of memory");
+        return;
+    }
+    walk_level(x, ino, fd, depth, l);
+    free(l);
 }
 
 /* The destination: made now (*made is set), or there and empty.  Its

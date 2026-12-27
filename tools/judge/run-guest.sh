@@ -9,7 +9,7 @@ script=${2:+age-images.sh}
 script=${script:-gen-images.sh}
 prebsd=${PREBSD:-$HOME/claude/prebsd}
 here=$(cd "$(dirname "$0")" && pwd)
-work=${TMPDIR:-/tmp}/judge-$guest
+work=${TMPDIR:-$(dirname "$here")/../tmp}/judge-$guest
 mkdir -p "$work" && rm -f "$work"/*.img "$work"/*.manifest "$work"/*.verdict "$work"/ref-*.h || exit 1
 cp "$here/$script" "$work/$script"
 (cd "$work" && DEV_SYNC=1 "$prebsd/dev/dev-images" run "$guest" sh "$script") || exit 1

@@ -1252,6 +1252,16 @@ fail:
     return rc;
 }
 
+int filsys_devword(filsys_t *fs, uint32_t major, uint32_t minor,
+                   uint32_t *rdev) {
+    if (fs->ops->devword)
+        return fs->ops->devword(fs->fs, major, minor, rdev);
+    if (major > 0xff || minor > 0xff)
+        return -EINVAL;
+    *rdev = major << 8 | minor;
+    return 0;
+}
+
 int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
                     uint32_t rdev, uid_t uid, gid_t gid) {
     if (uidgid_fit(fs, uid, gid))
@@ -1340,22 +1350,22 @@ int filsys_unlink_in(filsys_t *fs, uint32_t dir, const char *name, int defer) {
     return unlink_name(fs, dir, name, defer, 0);
 }
 
-int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
+static int rmdir_with(filsys_t *fs, uint32_t dir, const char *name,
+                      filsys_inode_t *ddir, filsys_inode_t *tip,
+                      filsys_inode_t *uip) {
     /* rmdir("d/.") would free d while its parent still names it (POSIX: EINVAL);
      * rmdir("d/..") would remove d's parent from under it. */
     if (!strcmp(name, "."))
         return -EINVAL;
     if (!strcmp(name, ".."))
         return -ENOTEMPTY;
-    filsys_inode_t ddir;
-    int rc = read_inode(fs, dir, &ddir);
+    int rc = read_inode(fs, dir, ddir);
     if (rc) return rc;
     uint32_t ino;
-    rc = dir_lookup(fs, &ddir, name, &ino);
+    rc = dir_lookup(fs, ddir, name, &ino);
     if (rc) return rc;
-    filsys_inode_t tip;
-    if (read_inode(fs, ino, &tip)) return -EIO;
-    if (!mode_is_dir(fs->fs, &tip)) return -ENOTDIR;
+    if (read_inode(fs, ino, tip)) return -EIO;
+    if (!mode_is_dir(fs->fs, tip)) return -ENOTDIR;
     int e = dir_is_empty(fs, ino);
     if (e < 0) return e;
     if (!e) return -ENOTEMPTY;
@@ -1363,14 +1373,14 @@ int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
     /* One fewer name points at the directory now.  Its nlink counts its own "."
      * plus each parent entry (a historical directory may be hard-linked); it is
      * orphaned -- and freed -- only when "." alone remains (nlink <= 1). */
-    tip.nlink--;
-    if (tip.nlink > 1) {
+    tip->nlink--;
+    if (tip->nlink > 1) {
         /* Still linked elsewhere: drop just this name and persist the child's
          * decremented link count.  The parent's nlink is unchanged -- the
          * child's ".." entry survives. */
-        rc = dir_remove(fs, &ddir, name);
+        rc = dir_remove(fs, ddir, name);
         if (rc) return rc;
-        return write_inode(fs, ino, &tip);
+        return write_inode(fs, ino, tip);
     }
     /* Orphaned: the name goes first, then the directory, whose ".." counted
      * its parent; that parent's count drops last, so that a crash anywhere
@@ -1379,15 +1389,23 @@ int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
      * the directory its last name was in. */
     uint32_t up = dotdot_of(fs, ino);
     if (up == 0) up = dir;
-    rc = dir_remove(fs, &ddir, name);
+    rc = dir_remove(fs, ddir, name);
     if (rc) return rc;
-    rc = inode_destroy(fs, ino, &tip);   /* orphaned: truncate, clear, free */
+    rc = inode_destroy(fs, ino, tip);   /* orphaned: truncate, clear, free */
     if (rc) return rc;
-    filsys_inode_t uip;
-    if (read_inode(fs, up, &uip) == 0 && uip.nlink > 1) {
-        uip.nlink--;
-        rc = write_inode(fs, up, &uip);
+    if (read_inode(fs, up, uip) == 0 && uip->nlink > 1) {
+        uip->nlink--;
+        rc = write_inode(fs, up, uip);
     }
+    return rc;
+}
+
+int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
+    filsys_inode_t *ip = filsys_alloc(FILSYS_AL_SCRATCH, 3 * sizeof *ip, 1);
+    if (!ip)
+        return -ENOMEM;
+    int rc = rmdir_with(fs, dir, name, &ip[0], &ip[1], &ip[2]);
+    filsys_free(FILSYS_AL_SCRATCH, ip, 3 * sizeof *ip);
     return rc;
 }
 

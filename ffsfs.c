@@ -639,15 +639,26 @@ static int ffs_rootmarks(const ffs_state *f, const byte_order_ops_t *bo,
 static int ffs_judge(const ffs_state *f, const byte_order_ops_t *bo, const uint8_t *sb,
                      const ffs_cgmarks *m, char *text, size_t n, uint8_t *format,
                      uint8_t *maybe) {
-    ffs_verdict v;
-    ffs_classify(sb, bo, f->ufs2, f->oldcg, m, &v);
+    ffs_verdict *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
+    if (!v) {       /* nothing known: every system's rules, none named */
+        if (text && n)
+            text[0] = 0;
+        if (format)
+            *format = FLM_ALL;
+        if (maybe)
+            *maybe = FLM_ALL;
+        return FILSYS_FLAVOR_NONE;
+    }
+    ffs_classify(sb, bo, f->ufs2, f->oldcg, m, v);
     if (text)
-        ffs_verdict_text(&v, text, n);
+        ffs_verdict_text(v, text, n);
     if (format)
-        *format = v.format;
+        *format = v->format;
     if (maybe)
-        *maybe = v.maybe;
-    return v.flavor;
+        *maybe = v->maybe;
+    int flavor = v->flavor;
+    filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+    return flavor;
 }
 
 /* The tells of an open volume, as text. */
@@ -2044,19 +2055,18 @@ int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip) {
  * volume's own system's fsck insists on is there.  Notes only: nothing here
  * is wrong with the volume's contents.  Returns how many tells disagree. */
 static int ffs_check_marks_with(filsys_edition_t *fs,
-        char *text) {
+        char *text, ffs_verdict *v) {
     const ffs_state *f = &fs->ffs;
     const byte_order_ops_t *bo = fs->desc.bo;
-    ffs_verdict v;
     ffs_cgmarks m = { f->last_ncyl, f->cg0_clusters, f->root_marks,
                       f->gens, f->gens_high, f->depth_ok, f->depth_bad,
                       f->born, f->hash_ok, f->backup_allow };
     if (!f->sb || f->oldcg)
         return 0;
-    ffs_classify(f->sb, bo, f->ufs2, f->oldcg, &m, &v);
+    ffs_classify(f->sb, bo, f->ufs2, f->oldcg, &m, v);
     int bad = 0;
-    if (v.conflict) {
-        ffs_verdict_text(&v, text, 352);
+    if (v->conflict) {
+        ffs_verdict_text(v, text, 352);
         if (!fs->quiet) printf("note: the superblock carries the marks of more than one system: %s\n", text);
         bad++;
     }
@@ -2067,7 +2077,7 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
         bad++;
     }
     /* what each system's fsck holds the volume to */
-    int one = !(v.allow & (v.allow - 1));
+    int one = !(v->allow & (v->allow - 1));
     if (one && f->flavor == FILSYS_FLAVOR_OPENBSD && f->ufs2 &&
         (bo->get32(f->sb + SB_CPG) != 1 || bo->get32(f->sb + SB_POSTBLFORMAT) != 1 ||
          bo->get32(f->sb + SB_NRPOS) != 1)) {
@@ -2092,10 +2102,11 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
 int ffs_check_marks(filsys_edition_t *fs) {
     struct {
         char text[352];
+        ffs_verdict v;
     } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
     if (!b)
         return 0;
-    int rc = ffs_check_marks_with(fs, b->text);
+    int rc = ffs_check_marks_with(fs, b->text, &b->v);
     filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
     return rc;
 }
@@ -2167,7 +2178,7 @@ static int ffs_close(filsys_edition_t *fs) {
 
 static int ffs_probe_with(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
                      int bsize, uint64_t nbytes, filsys_probe_t *res,
-        uint8_t *h0, uint8_t *hl) {
+        uint8_t *h0, uint8_t *hl, ffs_state *f) {
     (void)bsize;
     res->marks[0] = 0;
     uint32_t magic = fmt->desc.magic;
@@ -2175,7 +2186,6 @@ static int ffs_probe_with(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t
     if (!sb)
         return 0;
     int found = 0;
-    ffs_state f;
     uint32_t bs = 0;
     filsys_bno_t size = 0;
     const char *why = NULL;
@@ -2195,41 +2205,41 @@ static int ffs_probe_with(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t
             res->byteorder = bo == &bo_le ? "le" : "be";
             res->bitmap = 1;
             res->conf = FILSYS_PROBE_MAGIC;
-            if (ffs_decode(sb, bo, magic, *p, &f, &bs, &size, &why)) {
+            if (ffs_decode(sb, bo, magic, *p, f, &bs, &size, &why)) {
                 res->why = why;
                 found = 2;
-            } else if (base + size * f.fsize > nbytes) {
+            } else if (base + size * f->fsize > nbytes) {
                 res->why = "the volume is longer than the image";
                 found = 2;
             } else {
                 /* findfs reckons the end as fsize * blocksize */
-                res->blocksize = f.fsize;
+                res->blocksize = f->fsize;
                 res->fsize = size;
-                uint64_t at0 = base + (uint64_t)f.cblkno * f.fsize;
-                uint64_t atl = base + ((uint64_t)(f.ncg ? f.ncg - 1 : 0) * f.fpg + f.cblkno) * f.fsize;
-                int ok0 = f.ncg && at0 + CG_PEEK <= nbytes &&
+                uint64_t at0 = base + (uint64_t)f->cblkno * f->fsize;
+                uint64_t atl = base + ((uint64_t)(f->ncg ? f->ncg - 1 : 0) * f->fpg + f->cblkno) * f->fsize;
+                int ok0 = f->ncg && at0 + CG_PEEK <= nbytes &&
                           io->read(fmt, h0, CG_PEEK, (off_t)at0) == 0;
-                int okl = f.ncg && atl + CG_PEEK <= nbytes &&
+                int okl = f->ncg && atl + CG_PEEK <= nbytes &&
                           io->read(fmt, hl, CG_PEEK, (off_t)atl) == 0;
                 ffs_cgmarks m;
-                ffs_cgmarks_of(&f, bo, ok0 ? h0 : NULL, okl ? hl : NULL, &m);
+                ffs_cgmarks_of(f, bo, ok0 ? h0 : NULL, okl ? hl : NULL, &m);
                 uint8_t *ino = filsys_alloc(FILSYS_AL_SCRATCH, ROOT_BUF, 0);
                 uint8_t *dir = ino ? ino + ROOT_PEEK : NULL;
-                uint64_t ati = base + (uint64_t)f.iblkno * f.fsize;
+                uint64_t ati = base + (uint64_t)f->iblkno * f->fsize;
                 if (ino && ati + ROOT_PEEK <= nbytes &&
                     io->read(fmt, ino, ROOT_PEEK, (off_t)ati) == 0) {
-                    uint64_t at = ffs_root_dir_at(&f, bo, ino, size);
-                    uint64_t atd = base + at * f.fsize;
+                    uint64_t at = ffs_root_dir_at(f, bo, ino, size);
+                    uint64_t atd = base + at * f->fsize;
                     int okd = at && atd + ROOT_DIRPEEK <= nbytes &&
                               io->read(fmt, dir, ROOT_DIRPEEK, (off_t)atd) == 0;
-                    m.root = ffs_rootmarks(&f, bo, ino, okd ? dir : NULL);
+                    m.root = ffs_rootmarks(f, bo, ino, okd ? dir : NULL);
                 }
                 if (ino)
                     filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
-                res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
+                res->note = ffs_note(f, ffs_judge(f, bo, sb, &m, res->marks,
                                                    sizeof res->marks, NULL,
                                                    &res->systems));
-                if (ffs_solaris(sb, bo, f.ufs2)) {
+                if (ffs_solaris(sb, bo, f->ufs2)) {
                     res->note = "Solaris form, read-only";
                     res->readonly = 1;
                     memcpy(res->marks, "Solaris: fs_state goes with fs_time", 36);
@@ -2247,10 +2257,11 @@ static int ffs_probe(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base
     struct {
         uint8_t h0[CG_PEEK];
         uint8_t hl[CG_PEEK];
+        ffs_state f;
     } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
     if (!b)
         return 0;
-    int rc = ffs_probe_with(fmt, io, base, bsize, nbytes, res, b->h0, b->hl);
+    int rc = ffs_probe_with(fmt, io, base, bsize, nbytes, res, b->h0, b->hl, &b->f);
     filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
     return rc;
 }
@@ -2318,6 +2329,29 @@ static void ffs_devnum(const filsys_edition_t *fs, uint64_t w,
     }
 }
 
+/* The 32-bit word for a device: ffs_devnum() the other way.  A number past a
+ * byte of each is written only on a volume known to be one system's; below
+ * that all of them write the same.  (Solaris's volumes are never written.) */
+static int ffs_devword(const filsys_edition_t *fs, uint32_t major,
+                       uint32_t minor, uint32_t *word) {
+    if ((major > 0xff || minor > 0xff) && fs->ffs.flavor == FILSYS_FLAVOR_NONE)
+        return -EINVAL;
+    uint32_t w;
+    if (fs->ffs.flavor == FILSYS_FLAVOR_OPENBSD)
+        w = (major & 0xff) << 8 | (minor & 0xff) | (minor & 0xffff00) << 8;
+    else if (fs->ffs.flavor == FILSYS_FLAVOR_NETBSD)
+        w = (major << 8 & 0x000fff00u) | (minor << 12 & 0xfff00000u) |
+            (minor & 0xff);
+    else
+        w = (major & 0xff) << 8 | (minor & 0xffff00ffu);
+    uint32_t a, b;
+    ffs_devnum(fs, w, &a, &b);          /* does the word say what was asked? */
+    if (a != major || b != minor)
+        return -EINVAL;
+    *word = w;
+    return 0;
+}
+
 static filsys_bno_t ffs_data_start(filsys_edition_t *fs) {
     (void)fs;
     return 0;
@@ -2372,6 +2406,7 @@ const struct filsys_ops ffs_ops = {
     .block_units = ffs_block_units,
     .claim_meta  = ffs_claim_meta,
     .devnum      = ffs_devnum,
+    .devword     = ffs_devword,
     .statfs      = ffs_statfs,
     .max_file    = ffs_max_file,
 };

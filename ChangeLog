@@ -1,5 +1,19 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_probe, ffs_check_marks, ffs_judge), check.c
+	(filsys_check_common, filsys_preen, ncheck), filsys.c (filsys_rmdir_in),
+	filsys_detect.c (detect_with): keep large objects off the stack.
+	* extract.filsys.c (walk): a level of the tree is on the heap.
+	* tools/check-kernel-engine.sh: no frame over 512 bytes; work in tmp/.
+	* ffsfs.c (ffs_devword), filsys.c (filsys_devword), filsys.h: new, the
+	disk word for a major and minor number.
+	* src/linux/unixfs_inode.c (unixfs_make): use it.
+	* test_ufs.c, src/linux/test.sh: wide device numbers written.
+	* findfs.filsys.c: a stralloc for the superblock buffer.
+	* fuzz/filsys-fuzz.c, tools/judge/run-guest.sh: scratch files in tmp/.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_walk): no limit on directories, inodes or blocks; double
 	and triple indirect blocks; the staggered groups of old volumes.
 	(ffs_deep, ffs_whose): read every group and backup superblock, and walk,

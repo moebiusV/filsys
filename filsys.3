@@ -175,7 +175,14 @@ The name it gives is not NUL\-terminated; use the length given with it.
 .BR filsys_chown ()
 and
 .BR filsys_utimens ()
-work on paths.  Those ending in
+work on paths.
+.BR filsys_mknod ()
+takes the disk\(aqs own device word;
+.BR filsys_devword ()
+gives it for a major and minor number, or
+.B \-EINVAL
+where the volume cannot hold them.
+The calls above  Those ending in
 .B _in
 take a directory's inode number and a name, and those ending in
 .B _ino

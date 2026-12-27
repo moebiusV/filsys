@@ -529,10 +529,26 @@ static int devnum_reads(const char *flavor, const char *arch, int solaris,
            filsys_stat_ino(fs, ino, &st) == 0;
     if (fs)
         filsys_close(fs);
+    made = made && st.rdev_major == major && st.rdev_minor == minor;
+    /* and the other way: the word the library gives for these numbers.  A
+     * Solaris volume is never written. */
+    uint32_t back = 0, ino2 = 0;
+    filsys_stat_t st2 = {0};
+    fs = NULL;
+    made = made && (solaris ||
+           (filsys_open(&fs, edition, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_devword(fs, major, minor, &back) == 0 &&
+           filsys_mknod(fs, "/m", 0020600, back, 0, 0) == 0 &&
+           filsys_lookup(fs, "/m", &ino2, NULL) == 0 &&
+           filsys_stat_ino(fs, ino2, &st2) == 0 &&
+           st2.rdev_major == major && st2.rdev_minor == minor &&
+           filsys_devword(fs, 0x10000, 0, &back) == -EINVAL));
+    if (fs)
+        filsys_close(fs);
     free(said);
     free(sb);
     unlink(img);
-    return made && st.rdev_major == major && st.rdev_minor == minor;
+    return made;
 }
 
 /* Every system takes its device words apart its own way past a byte each. */

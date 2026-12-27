@@ -48,6 +48,7 @@
 #include "filsys_ops.h"
 #include "v7fs.h"
 #include "pdp7fs.h"
+#include <skalibs/stralloc.h>
 
 enum { BSIZE = 512 };
 
@@ -537,8 +538,9 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
     uint64_t sz = 0;
     if (filsys_dev_size(fd, &sz) || sz < BSIZE) { fprintf(stderr, "cannot size image\n"); return 1; }
     uint64_t nblocks = sz / BSIZE;
-    uint8_t *sb_buf = malloc(8192);
-    if (!sb_buf) { fprintf(stderr, "out of memory\n"); return 1; }
+    stralloc sa = STRALLOC_ZERO;
+    if (!stralloc_ready(&sa, BSIZE)) { fprintf(stderr, "out of memory\n"); return 1; }
+    uint8_t *sb_buf = (uint8_t *)sa.s;
 
     int found = 0;
     uint64_t skip_end = 0;
@@ -630,7 +632,7 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
             }
         }
     }
-    free(sb_buf);
+    stralloc_free(&sa);
 
     emit(image, verbose);
 

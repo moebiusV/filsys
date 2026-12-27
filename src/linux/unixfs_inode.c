@@ -387,10 +387,9 @@ static int unixfs_make(struct inode *dir, struct dentry *dentry, umode_t mode,
 	int rc;
 
 	if (S_ISCHR(mode) || S_ISBLK(mode)) {
-		/* The disk's device word has a byte for each. */
-		if (MAJOR(dev) > 0xff || MINOR(dev) > 0xff)
-			return -EINVAL;
-		rdev = MAJOR(dev) << 8 | MINOR(dev);
+		rc = filsys_devword(u->fs, MAJOR(dev), MINOR(dev), &rdev);
+		if (rc)
+			return rc;
 	}
 	nofs = unixfs_lock(u);
 	if (target)

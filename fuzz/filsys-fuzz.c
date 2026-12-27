@@ -35,6 +35,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static uint16_t xor16(const uint8_t *p, size_t n, int big) {
@@ -124,7 +125,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         return 0;               /* below the smallest superblock */
 
     /* The library reads by path/fd, so stage the input in a scratch file. */
-    char tmpl[] = "/tmp/filsys-fuzz-XXXXXX";
+    char tmpl[1024];
+    const char *dir = getenv("TMPDIR");
+    if (!dir || !*dir) {
+        dir = "tmp";
+        (void)mkdir(dir, 0700);
+    }
+    int len = snprintf(tmpl, sizeof tmpl, "%s/filsys-fuzz-XXXXXX", dir);
+    if (len < 0 || (size_t)len >= sizeof tmpl)
+        return 0;
     int fd = mkstemp(tmpl);
     if (fd < 0)
         return 0;

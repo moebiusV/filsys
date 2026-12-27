@@ -166,11 +166,19 @@ static void detect_keep(detect_set *set, const filsys_detect_t *d) {
     }
 }
 
-static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
+/* What one edition's probe works in, too large for a kernel's stack. */
+typedef struct {
+    filsys_edition_t desc;
+    filsys_probe_t res;
+} probe_scratch;
+
+static int detect_with(probe_scratch *ps, filsys_detect_t *out,
                        const filsys_io_t *io, int fd, void *io_state,
                        uint64_t imgsize, uint64_t offset, uint64_t size,
                        int filter, const char **why, detect_set *set)
 {
+    filsys_edition_t *desc = &ps->desc;
+    filsys_probe_t *res = &ps->res;
     if (why)
         *why = NULL;
     memset(out, 0, sizeof *out);
@@ -195,14 +203,13 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                     continue;
                 desc->fd = fd;
                 desc->io = io;
-                filsys_probe_t res;
-                memset(&res, 0, sizeof res);
+                memset(res, 0, sizeof *res);
                 /* The probe also tries surface 1 (a two-surface RB09 dump),
                  * but a filesystem there is at its own offset, not this one:
                  * taking it here named a V7 disk PDP-7. */
-                if (desc->desc.ops->probe(desc, io, offset, 0, size, &res) == 1 &&
-                    res.base == 0) {
-                    int rc = resolve_class(res.class, &res, filter, out, why);
+                if (desc->desc.ops->probe(desc, io, offset, 0, size, res) == 1 &&
+                    res->base == 0) {
+                    int rc = resolve_class(res->class, res, filter, out, why);
                     if (!set)
                         return rc;
                     if (rc == 0)
@@ -221,18 +228,17 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                 desc->io = io;
                 desc->io_state = io_state;
                 desc->imgsize = imgsize;
-                filsys_probe_t res;
-                memset(&res, 0, sizeof res);
-                int hit = desc->desc.ops->probe(desc, io, offset, bsize, size, &res);
+                memset(res, 0, sizeof *res);
+                int hit = desc->desc.ops->probe(desc, io, offset, bsize, size, res);
                 if (hit == 1) {
-                    int rc = resolve_class(res.class, &res, filter, out, why);
+                    int rc = resolve_class(res->class, res, filter, out, why);
                     if (!set)
                         return rc;
                     if (rc == 0)
                         detect_keep(set, out);
                 }
-                if (hit == 2 && res.class)
-                    near_add(res.class, res.why);
+                if (hit == 2 && res->class)
+                    near_add(res->class, res->why);
             }
         }
     }
@@ -245,7 +251,7 @@ int filsys_detect_via(filsys_detect_t *out, const filsys_io_t *io, int fd,
                       void *io_state, uint64_t imgsize, uint64_t offset,
                       uint64_t size, int filter, const char **why)
 {
-    filsys_edition_t *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
+    probe_scratch *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
     if (!desc) {
         if (why)
             *why = "out of memory";
@@ -261,7 +267,7 @@ int filsys_detect_all_via(filsys_detect_t *c, int max, const filsys_io_t *io,
                           int fd, void *io_state, uint64_t imgsize,
                           uint64_t offset, uint64_t size)
 {
-    filsys_edition_t *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
+    probe_scratch *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
     filsys_detect_t *one = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *one, 1);
     detect_set set = { c, max, 0 };
     const char *why = NULL;

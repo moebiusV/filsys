@@ -497,6 +497,9 @@ struct filsys_ops {
      * are not a byte each. */
     void     (*devnum)(const filsys_edition_t *fs, uint64_t word,
                        uint32_t *major, uint32_t *minor);
+    /* The other way; -EINVAL where the disk's word cannot say it. */
+    int      (*devword)(const filsys_edition_t *fs, uint32_t major,
+                        uint32_t minor, uint32_t *word);
 
     /* fill the edition-specific statvfs totals (blocks / free / files / free) */
     void (*statfs)(filsys_edition_t *fs, filsys_statfs_t *st);
