@@ -713,9 +713,12 @@ struct inode *unixfs_iget(struct super_block *sb, uint32_t ino)
 		inode_nohighmem(inode);
 	} else {
 		inode->i_op = &unixfs_file_iops;
+		/* Numbers Linux cannot hold make device 0, which opens
+		 * nothing, not some other device's. */
 		init_special_inode(inode, inode->i_mode,
-				   MKDEV(st.rdev_major & 0xfff,
-					 st.rdev_minor & MINORMASK));
+				   st.rdev_major > 0xfff ||
+				   st.rdev_minor > MINORMASK ? MKDEV(0, 0) :
+				   MKDEV(st.rdev_major, st.rdev_minor));
 	}
 	unlock_new_inode(inode);
 	return inode;

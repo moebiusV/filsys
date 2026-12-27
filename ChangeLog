@@ -1,5 +1,12 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* src/linux/unixfs_inode.c, src/openbsd/sys/unixfs/unixfs_vnops.c: a
+	device whose major or minor the system cannot hold is no device (0,0;
+	NODEV), not some other one with the high bits cut off.
+	* src/linux/test.sh, src/openbsd/test.sh: read wide device numbers.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_ops.h (FILSYS_NREMAP): 1670, so that a NeXT label's whole
 	bad-block table is taken.
 	* filsys_getopt.c (filsys_badopt): word the errors as getopt did.

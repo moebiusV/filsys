@@ -272,6 +272,43 @@ for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix
     clean $ed "after the remounts"
 done
 
+# device numbers past a byte, as a BSD writes them into a UFS1 inode: the
+# word is put there directly, mknod here taking a byte of each.  The inode of
+# a file in the first group is at fs_iblkno fragments, 128 bytes each; the
+# device word is its first block address, 40 bytes in.
+echo "== ufs1, wide device numbers"
+cat >"$work/rdev.py" <<'END'
+import struct, sys
+img, ino, word = sys.argv[1], int(sys.argv[2]), int(sys.argv[3], 0)
+with open(img, "r+b") as f:
+    f.seek(8192)
+    sb = f.read(1376)
+    iblkno, fsize = (struct.unpack_from("<I", sb, at)[0] for at in (16, 52))
+    f.seek(iblkno * fsize + ino * 128 + 40)
+    f.write(struct.pack("<I", word))
+END
+rm -f "$work/img"; truncate -s 20M "$work/img"
+"$tools/mkfs.filsys" -v ufs1 "$work/img" 8000 >"$work/mkfs.log" 2>&1 || bad "mkfs ufs1"
+if fuse_mount ufs1; then
+    mknod "$m/held" c 4 2
+    mknod "$m/past" c 4 2
+    held=$(stat -c %i "$m/held") past=$(stat -c %i "$m/past")
+    fuse_umount
+    # 4,0x1234, which Linux holds, and 4,0x200000, a minor past its 20 bits
+    check "write the wide word" python3 "$work/rdev.py" "$work/img" "$held" 0x120434
+    check "write the wider word" python3 "$work/rdev.py" "$work/img" "$past" 0x20000400
+    if mount -t unixfs -o loop,ro,edition=ufs1 "$work/img" "$m" 2>"$work/err"; then
+        check "a wide minor" sh -c "[ \"\$(stat -c %t:%T $m/held)\" = 4:1234 ]"
+        check "one Linux cannot hold is no device" sh -c "[ \"\$(stat -c %t:%T $m/past)\" = 0:0 ]"
+        refused "and opens nothing" sh -c "exec 3<$m/past"
+        umount "$m"
+    else
+        bad "mount ufs1: $(cat "$work/err")"
+    fi
+else
+    bad "fuse mount ufs1"
+fi
+
 echo "== refusals"
 refused "unknown edition" mount -t unixfs -o loop,ro,edition=v99 "$work/img" "$m"
 refused "an edition with no kernel mount" mount -t unixfs -o loop,ro,edition=pdp7 "$work/img" "$m"

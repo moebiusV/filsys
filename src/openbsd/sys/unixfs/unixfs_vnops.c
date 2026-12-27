@@ -701,7 +701,11 @@ unixfs_getattr(void *v)
 	vap->va_gen = 0;
 	vap->va_flags = 0;
 	if (vp->v_type == VCHR || vp->v_type == VBLK)
-		vap->va_rdev = makedev(st->rdev_major, st->rdev_minor);
+		/* Numbers OpenBSD cannot hold make NODEV, which opens
+		 * nothing, not some other device's. */
+		vap->va_rdev = st->rdev_major > 0xff ||
+		    st->rdev_minor > 0xffffff ? NODEV :
+		    makedev(st->rdev_major, st->rdev_minor);
 	else
 		vap->va_rdev = 0;
 	vap->va_bytes = st->bytes;
