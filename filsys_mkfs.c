@@ -810,6 +810,9 @@ static int mkfs_run_with(int edition, const filsys_io_t *io, int fd, uint64_t ba
         fs->base = 0;
     }
 
+    /* NeXT's machines are big-endian */
+    if (opts->flavor == FILSYS_FLAVOR_NEXTSTEP)
+        fs->desc.bo = &bo_be;
     if (opts->arch) {
         const char *awhy = NULL;
         if (filsys_arch_layout(&fs->desc, opts->arch, &awhy))

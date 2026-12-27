@@ -29,6 +29,12 @@ enum {
     DINODE2 = 256,
     IPG_MAX = 32767,        /* the group header counts them in 16 bits */
     DIRBLK = 512,
+    DIRBLK_NEXT = 1024,
+    MINFREE_NEXT = 10,
+    NEXT_SECTOR = 1024,     /* a NeXT drive's, and here the fragment */
+    NEXT_NSECT = 32,
+    NEXT_NTRAK = 16,
+    NEXT_CPG = 16,
     MINFREE = 5,
     MINFREE_FBSD = 8,       /* FreeBSD's and DragonFly's */
     SYMLINKLEN = 60,
@@ -279,6 +285,32 @@ static int plan_newfs(geometry *g, uint32_t total) {
     return 0;
 }
 
+/* NeXTSTEP's: 4.2BSD groups of whole cylinders, everything in a group's
+ * header at a fixed place, which bounds the cylinders and the inodes. */
+static int plan_next(geometry *g, uint32_t total) {
+    uint32_t spc = NEXT_NSECT * NEXT_NTRAK;     /* a sector is a fragment */
+    uint32_t cpg = units(total, spc);
+    if (cpg > NEXT_CPG)
+        cpg = NEXT_CPG;
+    g->fpg = cpg * spc;
+    g->ipg = ipg_for(g, g->fpg);
+    if (g->ipg > OCG_MAXIPG)
+        g->ipg = OCG_MAXIPG;
+    g->dblkno = g->iblkno + g->ipg / (g->bsize / g->dinode) * g->frag;
+    g->ncg = units(total, g->fpg);
+    if (g->ncg > 1 && total - (g->ncg - 1) * g->fpg < g->dblkno + g->frag) {
+        g->ncg--;
+        total = g->ncg * g->fpg;
+    }
+    g->size = total;
+    g->cssize = frag_up(g->ncg * 16, g->fsize);
+    g->cgsize = frag_up(OCG_FREE + units(g->fpg, 8), g->fsize);
+    if (total < g->dblkno + g->cssize / g->fsize + 2 * g->frag ||
+        g->dblkno + g->cssize / g->fsize + g->frag > g->fpg)
+        return -1;
+    return 0;
+}
+
 /* The groups of a volume of `total` fragments, or -1 if it is too small. */
 static int plan(geometry *g, uint64_t total) {
     g->sblkno = frag_up(units(g->boot + SBAREA, g->fsize), g->frag);
@@ -286,6 +318,8 @@ static int plan(geometry *g, uint64_t total) {
     g->iblkno = g->cblkno + g->frag;
     if (total > 0x7fffffffu)
         return -1;
+    if (g->flavor == FILSYS_FLAVOR_NEXTSTEP)
+        return plan_next(g, (uint32_t)total);
     if (g->flavor == FILSYS_FLAVOR_OPENBSD || g->flavor == FILSYS_FLAVOR_NETBSD ||
         g->flavor == FILSYS_FLAVOR_FREEBSD)
         return plan_newfs(g, (uint32_t)total);
@@ -459,19 +493,62 @@ static void superblock(const byte_order_ops_t *bo, const geometry *g,
     put64(bo, sb + 1344, g->fsize - 1);
 }
 
+/* The 4.3BSD superblock NeXTSTEP's newfs writes, with 4.2BSD's groups: no
+ * inode format, cluster or table-format fields, which are all ones, and no
+ * rotational tables (fs_cpc 0). */
+static void superblock_next(const byte_order_ops_t *bo, const geometry *g,
+                            uint8_t *sb) {
+    uint32_t now = (uint32_t)filsys_now();
+    uint32_t csfrags = g->cssize / g->fsize, spc = NEXT_NSECT * NEXT_NTRAK;
+    uint32_t dsize = g->size - g->sblkno - g->ncg * (g->dblkno - g->sblkno) - csfrags;
+    uint32_t percs = g->bsize / 16;         /* summaries to a block */
+    const struct { uint16_t at; uint32_t v; } word[] = {
+        { 8, g->sblkno }, { 12, g->cblkno }, { 16, g->iblkno }, { 20, g->dblkno },
+        { 28, 0xffffffffu },                    /* cgmask: no rotation */
+        { 32, now }, { 36, g->size }, { 40, dsize }, { 44, g->ncg },
+        { 48, g->bsize }, { 52, g->fsize }, { 56, g->frag }, { 60, MINFREE_NEXT },
+        { 68, 60 },
+        { 72, ~(g->bsize - 1) }, { 76, ~(g->fsize - 1) },
+        { 80, shift_of(g->bsize) }, { 84, shift_of(g->fsize) },
+        { 88, 1 }, { 92, g->bsize / 4 }, { 96, shift_of(g->frag) },
+        { 100, shift_of(g->fsize / NEXT_SECTOR) },
+        { 104, frag_up(SBUSED, g->fsize) },
+        { 108, ~(percs - 1) }, { 112, shift_of(percs) },
+        { 116, g->bsize / 4 }, { 120, g->bsize / DINODE },
+        { 124, g->fsize / NEXT_SECTOR },
+        { 144, now }, { 148, now * 2654435761u },
+        { 152, g->dblkno }, { 156, g->cssize }, { 160, g->cgsize },
+        { 164, NEXT_NTRAK }, { 168, NEXT_NSECT }, { 172, spc },
+        { 176, units(g->size, spc) }, { 180, g->fpg / spc },
+        { 184, g->ipg }, { 188, g->fpg },
+        { 1372, FFS_UFS1_MAGIC },
+    };
+    memset(sb, 0, SBUSED);
+    for (size_t i = 0; i < sizeof word / sizeof word[0]; i++)
+        bo->put32(sb + word[i].at, word[i].v);
+    /* NeXT fills from 1312; the word there is left zero, since a later system
+     * reads flags in it and NetBSD refuses -1 */
+    memset(sb + 1316, 0xff, 1372 - 1316);
+    sb[209] = 1;                                /* clean */
+}
+
 static int put(filsys_edition_t *fs, const void *buf, size_t n, uint64_t off) {
     return fs->io->write(fs, buf, n, (off_t)(fs->base + off)) ? -EIO : 0;
 }
 
 /* The root's one directory block: "." and "..", which fills the rest. */
-static void root_dir(const byte_order_ops_t *bo, uint8_t *d) {
-    memset(d, 0, DIRBLK);
+static void root_dir(const byte_order_ops_t *bo, uint8_t *d, uint32_t size, int old) {
+    memset(d, 0, size);
     for (int i = 0; i < 2; i++) {
         uint8_t *e = d + 12 * i;
         bo->put32(e, FFS_ROOTINO);
-        bo->put16(e + 4, i ? DIRBLK - 12 : 12);
-        e[6] = 4;                       /* DT_DIR */
-        e[7] = (uint8_t)(i + 1);
+        bo->put16(e + 4, (uint16_t)(i ? size - 12 : 12));
+        if (old) {                      /* 4.2BSD: a 16-bit length, no type */
+            bo->put16(e + 6, (uint16_t)(i + 1));
+        } else {
+            e[6] = 4;                   /* DT_DIR */
+            e[7] = (uint8_t)(i + 1);
+        }
         memcpy(e + 8, "..", (size_t)i + 1);
     }
 }
@@ -481,6 +558,18 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     int ufs2 = fs->desc.magic == FFS_UFS2_MAGIC;
     if (flavor == FILSYS_FLAVOR_NONE)
         flavor = FILSYS_FLAVOR_OPENBSD;
+    int next = flavor == FILSYS_FLAVOR_NEXTSTEP;
+    if (ufs2 && next) {
+        *why = "NeXTSTEP has no UFS2";
+        return -EINVAL;
+    }
+    if (next && bsize && bsize != 8192) {
+        *why = "a NeXTSTEP volume has blocks of 8192 bytes";
+        return -EINVAL;
+    }
+    if (next)
+        bsize = 8192;
+    uint32_t dirblk = next ? DIRBLK_NEXT : DIRBLK;
     if (ufs2 && (flavor == FILSYS_FLAVOR_44BSD || flavor == FILSYS_FLAVOR_FREEBSD22 ||
                  flavor == FILSYS_FLAVOR_FREEBSD45)) {
         *why = "UFS2 is not 4.4BSD's or FreeBSD 2.2 to 4.11's: -T is openbsd, netbsd or freebsd for it";
@@ -526,11 +615,14 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
 
     uint32_t rootfrag = g.dblkno + g.cssize / g.fsize;
     if (!rc) {
-        root_dir(bo, blk);
+        root_dir(bo, blk, dirblk, next);
         rc = put(fs, blk, g.fsize, (uint64_t)rootfrag * g.fsize);
     }
     if (!rc) {
-        superblock(bo, &g, sb);
+        if (next)
+            superblock_next(bo, &g, sb);
+        else
+            superblock(bo, &g, sb);
         rc = put(fs, sb, sbn, g.boot);
     }
     if (!rc) {
@@ -546,7 +638,7 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
         root.ino = FFS_ROOTINO;
         root.mode = fs->desc.ifdir | 0755;
         root.nlink = 2;
-        root.size = DIRBLK;
+        root.size = dirblk;
         root.atime = root.mtime = root.ctime = (uint32_t)filsys_now();
         root.addr[0] = rootfrag;
         rc = ffs_clear_inode(fs, FFS_ROOTINO);
@@ -611,6 +703,7 @@ const char *ffs_flavor_name(int flavor) {
     case FILSYS_FLAVOR_FREEBSD: return "FreeBSD";
     case FILSYS_FLAVOR_FREEBSD22: return "FreeBSD 2.2";
     case FILSYS_FLAVOR_FREEBSD45: return "FreeBSD 4.5";
+    case FILSYS_FLAVOR_NEXTSTEP: return "NeXTSTEP";
     default:                    return "";
     }
 }

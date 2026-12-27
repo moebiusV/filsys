@@ -284,20 +284,21 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
             else if (!strcmp(l.arg, "freebsd")) flavor = FILSYS_FLAVOR_FREEBSD;
             else if (!strcmp(l.arg, "freebsd22")) flavor = FILSYS_FLAVOR_FREEBSD22;
             else if (!strcmp(l.arg, "freebsd45")) flavor = FILSYS_FLAVOR_FREEBSD45;
+            else if (!strcmp(l.arg, "nextstep")) flavor = FILSYS_FLAVOR_NEXTSTEP;
             else {
-                fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd, freebsd, freebsd22 or freebsd45, not '%s'\n", prog, l.arg);
+                fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd, freebsd, freebsd22, freebsd45 or nextstep, not '%s'\n", prog, l.arg);
                 return 1;
             }
             break;
         default:
             filsys_badopt(prog, c, &l);
-            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+            fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45|nextstep] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                             "  editions: %s\n", prog, filsys_editions_usage());
             return 1;
         }
     }
     if (noperand == 0) {
-        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
+        fprintf(stderr, "usage: %s -v <edition> [-o block | -S slice [-L label]] [-P packing] [-a arch] [-B bsize] [-g geom] [-l badlist] [-T 44bsd|openbsd|netbsd|freebsd|freebsd22|freebsd45|nextstep] [-c] [-b boot] [-m m] [-n n] image [blocks]\n"
                         "  editions: %s\n", prog, filsys_editions_usage());
         return 1;
     }

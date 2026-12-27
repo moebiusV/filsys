@@ -963,6 +963,49 @@ void test_ufs_43bsd(void) {
     }
 }
 
+/* mkfs -T nextstep: NeXT's form, clean to fsck, and a lost group header is
+ * rebuilt although NeXT leaves fs_nrpos all ones. */
+void test_ufs_next_mkfs(void) {
+    const char *img = "test_matrix_next.img";
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = 40000;
+    opts.flavor = FILSYS_FLAVOR_NEXTSTEP;
+    uint64_t written = 0;
+    const char *err = NULL;
+    int made = fd >= 0 && ftruncate(fd, 40000L * 512) == 0 &&
+               filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+    ok("nextstep mkfs: made", made);
+    uint8_t sb[1376];
+    made = made && pread(fd, sb, sizeof sb, 8192) == sizeof sb;
+    ok("nextstep mkfs: big-endian UFS1, fragments of 1024 bytes",
+       made && bo_be.get32(sb + 1372) == 0x011954 && bo_be.get32(sb + 48) == 8192 &&
+       bo_be.get32(sb + 52) == 1024);
+    ok("nextstep mkfs: no inode format, no table format, no flags",
+       made && bo_be.get32(sb + 1324) == 0xffffffffu &&
+       bo_be.get32(sb + 1356) == 0xffffffffu && bo_be.get32(sb + 1312) == 0);
+    char cmd[96], out[1024];
+    const char *const check[] = { "./fsck.filsys", "-n", img, NULL };
+    ok("nextstep mkfs: fsck clean", made && run_argv(check, out, sizeof out) == 0 &&
+       strstr(out, "errors=0") != NULL);
+    /* the magic of the first group's header, fs_cblkno fragments in; -f,
+     * the volume being marked clean */
+    static const uint8_t zero[4];
+    made = made && pwrite(fd, zero, sizeof zero,
+                          (off_t)bo_be.get32(sb + 12) * 1024 + OCG_MAGIC_OFF) == sizeof zero;
+    const char *const repair[] = { "./fsck.filsys", "-y", "-f", img, NULL };
+    if (made)
+        run_argv(repair, out, sizeof out);
+    ok("nextstep mkfs: a lost group header is rebuilt",
+       made && run_argv(check, out, sizeof out) == 0 && strstr(out, "errors=0") != NULL);
+    snprintf(cmd, sizeof cmd, "./findfs.filsys -V %s", img);
+    ok("nextstep mkfs: read as the 4.2BSD form",
+       made && strstr(tool_says(cmd), "4.2BSD form") != NULL);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 void test_ufs_last_ncyl(void) {
     static const struct { int flavor; const char *name; uint16_t ncyl; } fl[] = {
         { FILSYS_FLAVOR_44BSD,   "44bsd",   0 },

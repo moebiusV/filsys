@@ -64,7 +64,7 @@ Home: <https://github.com/moebiusV/filsys>
 | OpenBSD | `ufs1`, `ufs2`, `-T openbsd` | as FreeBSD 5 | OpenBSD disklabel |
 | NetBSD | `ufs1`, `ufs2`, `-T netbsd` | as FreeBSD 5 | NetBSD disklabel |
 | DragonFly BSD | `ufs1`, `-T freebsd45` | read, write, `mkfs`, `fsck`; HAMMER is not read | disklabel64 |
-| NeXTSTEP, OpenStep, Darwin 0.x | `ufs1`, NeXT's 4.2BSD form | read, write, `fsck`; no `mkfs` | NeXT label (`next`), with boot blocks and bad-block tables |
+| NeXTSTEP, OpenStep, Darwin 0.x | `ufs1`, NeXT's 4.2BSD form | read, write, `mkfs` (`-T nextstep`), `fsck` | NeXT label (`next`), with boot blocks and bad-block tables |
 
 A UFS volume is written only when filsys can keep every rule its features
 need: one with a journal, or with check hashes over indirect blocks or

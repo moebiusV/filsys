@@ -1025,7 +1025,8 @@ int ffs_cg_layout(const filsys_edition_t *fs, uint32_t cg, uint8_t *b,
                   uint32_t cpg, uint32_t nrpos) {
     const ffs_state *f = &fs->ffs;
     const byte_order_ops_t *bo = fs->desc.bo;
-    if (cpg > 4096 || nrpos > 64)
+    /* a 4.2BSD group has no table sized by nrpos, which NeXT leaves all ones */
+    if (cpg > 4096 || (!f->oldcg && nrpos > 64))
         return -1;
     /* newfs's rule, which fsck_ffs holds the last group to: ncyl % cpg */
     uint16_t ncyl = (uint16_t)(cg == f->ncg - 1 && cpg ? f->ncg % cpg : cpg);

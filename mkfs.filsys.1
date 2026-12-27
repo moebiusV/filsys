@@ -275,9 +275,19 @@ whose newfs to imitate,
 .B freebsd22
 (FreeBSD 2.2 to 4.4) or
 .B freebsd45
-(FreeBSD 4.5 to 4.11 and DragonFly); the last two are
+(FreeBSD 4.5 to 4.11 and DragonFly) or
+.B nextstep
+(NeXTSTEP, OpenStep and Darwin 0.x); the last three are
 .B ufs1
 only.
+A
+.B nextstep
+volume has NeXT's form: big-endian unless
+.B \-a
+says otherwise, blocks of 8192 bytes, fragments of 1024, 4.2BSD cylinder
+groups and directory chunks of 1024 bytes.
+.BR findfs.filsys (1)
+calls it the 4.2BSD form.
 A
 .B ufs2
 volume of the

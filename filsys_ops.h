@@ -270,7 +270,9 @@ typedef enum {
     FILSYS_FLAVOR_NETBSD,
     FILSYS_FLAVOR_FREEBSD,      /* FreeBSD 5 and later */
     FILSYS_FLAVOR_FREEBSD22,    /* FreeBSD 2.2 to 4.4: UFS1 only */
-    FILSYS_FLAVOR_FREEBSD45     /* FreeBSD 4.5 to 4.11 and DragonFly: UFS1 only */
+    FILSYS_FLAVOR_FREEBSD45,    /* FreeBSD 4.5 to 4.11 and DragonFly: UFS1 only */
+    /* made only, never judged: its volumes read as the 4.2BSD form */
+    FILSYS_FLAVOR_NEXTSTEP
 } filsys_flavor_t;
 
 typedef struct {

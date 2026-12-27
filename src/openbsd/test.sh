@@ -244,7 +244,7 @@ for ed in $editions; do
     vnd=
 done
 
-# device numbers past a byte, as another BSD writes them into a UFS1 inode:
+# device numbers past a byte, as FreeBSD writes them into a UFS1 inode:
 # the word is put there directly.  The inode of a file in the first group is at
 # fs_iblkno fragments, 128 bytes each; the device word is its first block
 # address, 40 bytes in.
@@ -263,7 +263,7 @@ case " $editions " in
     rm -f "$img"
     dd if=/dev/zero of="$img" bs=1m count=20 2>/dev/null
     vnd=$(vnconfig "$img")
-    check "newfs_unixfs, NetBSD's form" newfs_unixfs -v ufs1 -T netbsd "/dev/r${vnd}c" 16000
+    check "newfs_unixfs, FreeBSD's form" newfs_unixfs -v ufs1 -T freebsd "/dev/r${vnd}c" 16000
     mnt_rw
     mknod "$mnt/held" c 4 2
     mknod "$mnt/past" c 4 2
@@ -271,12 +271,13 @@ case " $editions " in
     past=$(stat -f %i "$mnt/past")
     umount "$mnt"
     vnconfig -u "$vnd"
-    # 4,300 and, past OpenBSD's byte of major, 0x123,5
-    check "write the wide word" set_rdev "$held" 0x0010042c
-    check "write the wider word" set_rdev "$past" 0x00012305
+    # FreeBSD keeps the minor in place around the major: 4,0x1002c, and
+    # 4,0xff000005, past OpenBSD's 24 bits
+    check "write the wide word" set_rdev "$held" 0x0001042c
+    check "write the wider word" set_rdev "$past" 0xff000405
     vnd=$(vnconfig "$img")
     check "mount" mount_unixfs -o rdonly -v ufs1 "/dev/${vnd}c" "$mnt"
-    same "a wide minor" 4,300 "$(stat -f %Hr,%Lr "$mnt/held")"
+    same "a wide minor" 4,65580 "$(stat -f %Hr,%Lr "$mnt/held")"
     same "one OpenBSD cannot hold is no device" 255,16777215 "$(stat -f %Hr,%Lr "$mnt/past")"
     refuse "and opens nothing" sh -c "exec 3<$mnt/past"
     umount "$mnt"

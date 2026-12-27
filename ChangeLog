@@ -1,5 +1,14 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ffs_mkfs.c (plan_next, superblock_next, root_dir), filsys_mkfs.c,
+	mkfs.filsys.c, filsys_ops.h: mkfs -T nextstep makes a NeXTSTEP volume.
+	* alloc_ffs.c (ffs_cg_layout): a 4.2BSD group's header can be rebuilt
+	where fs_nrpos is all ones, as on NeXT volumes.
+	* test_ufs.c (test_ufs_next_mkfs), mkfs.filsys.1, README.md, NEWS,
+	docs/fs-variants.md: likewise.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* src/linux/unixfs_inode.c, src/openbsd/sys/unixfs/unixfs_vnops.c: a
 	device whose major or minor the system cannot hold is no device (0,0;
 	NODEV), not some other one with the high bits cut off.
