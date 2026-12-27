@@ -39,7 +39,7 @@ jobs:
       - name: Mount and test
         shell: pwsh
         run: |
-          curl.exe -fsSL -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+          curl.exe -fsSL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
           if ($LASTEXITCODE) { throw 'cannot fetch the V7 disk' }
           $in = [IO.File]::OpenRead("$PWD\rp06-0.disk.gz")
           $out = [IO.File]::Create("$PWD\rp06-0.disk")

@@ -9,7 +9,7 @@ echo "== disk image =="
 if [ -f rp06-0.disk.gz ]; then
     echo "  rp06-0.disk.gz present"
 else
-    curl -L -o rp06-0.disk.gz \
+    curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz \
         https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
 fi
 if [ -f rp06-0.disk ]; then

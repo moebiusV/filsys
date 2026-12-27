@@ -31,7 +31,7 @@ jobs:
             pkg install -y gmake pkgconf fusefs-libs3 curl
             kldload fusefs
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
@@ -58,7 +58,7 @@ jobs:
             pkg_add pkgconf || pkg_add pkg-config
             pkg_add coreutils || true
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             set +e
             # Both adapters are mounted and tested here, the one CI platform
@@ -99,7 +99,7 @@ jobs:
             /usr/sbin/pkg_add pkgconf || /usr/sbin/pkg_add pkg-config
             /usr/sbin/pkg_add coreutils || true
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
@@ -126,7 +126,7 @@ jobs:
             pkg install -y gmake pkgconf fusefs-libs3 curl
             kldload fusefs || true
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
@@ -154,7 +154,7 @@ jobs:
             pkg install -y gmake pkgconf fusefs-libs curl
             kldload fuse || true
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             MAKE=gmake ./configure --enable-image-tests
             gmake
@@ -181,7 +181,7 @@ jobs:
             mport install curl || true
             kldload fusefs || true
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
@@ -208,7 +208,7 @@ jobs:
             pkg install fuse || true
             pkg install curl || true
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             MAKE=gmake ./configure --with-fuse=fuse2 --enable-image-tests
             gmake
@@ -234,7 +234,7 @@ jobs:
             pkg install -y gmake pkgconf fusefs-libs3 curl
             kldload fusefs || true
           run: |
-            curl -L -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
+            curl -fL --retry 5 --retry-delay 10 -o rp06-0.disk.gz https://github.com/pcollinson/unixv7-extras/raw/main/bootstrap/rp06-0.disk.gz
             gunzip -f rp06-0.disk.gz
             MAKE=gmake ./configure --with-fuse=fuse3 --enable-image-tests
             gmake
