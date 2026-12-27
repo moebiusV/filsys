@@ -749,6 +749,19 @@ unsigned filsys_systems(filsys_t *k) {
     return ffs_survey(k->fs);
 }
 
+const char *filsys_note(const filsys_t *k) {
+    if (k->ver != FILSYS_UFS1 && k->ver != FILSYS_UFS2)
+        return NULL;
+    return ffs_note_of(k->fs);
+}
+
+int filsys_marks(filsys_t *k, char *buf, size_t n) {
+    if (k->ver != FILSYS_UFS1 && k->ver != FILSYS_UFS2)
+        return -EINVAL;
+    ffs_examine(k->fs);
+    return ffs_marks_text(k->fs, buf, n) ? -ENOENT : 0;
+}
+
 int filsys_choose_system(filsys_t *fs, const char *name) {
     if (fs->ver != FILSYS_UFS1 && fs->ver != FILSYS_UFS2)
         return -EINVAL;

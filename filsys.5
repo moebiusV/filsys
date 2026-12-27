@@ -139,8 +139,14 @@ allows.  Who made the volume is a guess from the other marks, shown by
 as \(dqprobably made by\(dq and never changing how it is written.  Where the
 marks leave several systems, the name is that of their parent.
 .PP
-Some marks are found only by following the tree from the root, which every
-program that opens or looks for a volume does, a bounded way: directories that
+Where the superblock leaves more than one system, a program that opens the
+volume, and
+.B findfs \-V
+for any UFS volume, read all of it: every group and backup superblock, and the
+tree from the root.  The backup superblocks are as
+.BR newfs (8)
+left them, and so say which system made it.  The other marks found that way are
+directories that
 keep their true depth (FreeBSD 13.3 and later), inode check hashes that verify
 (FreeBSD 13 and later), and creation times with nanoseconds (FreeBSD 5 and
 NetBSD 2 and later).  A volume without them may be any system\(aqs.

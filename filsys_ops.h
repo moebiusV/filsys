@@ -292,6 +292,10 @@ int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
 /* Whether what filsys_identify left is not safe to take. */
 int filsys_unsafe_tie(const filsys_detect_t *det, int writing);
 /* A candidate of an image of the host's, opened read-only and unlocked. */
+/* UFS: the tells, after reading all of the volume.  0 or -errno. */
+int filsys_marks(filsys_t *fs, char *buf, size_t n);
+/* UFS: the form and whose newfs, as the volume is judged now; else NULL. */
+const char *filsys_note(const filsys_t *fs);
 int filsys_open_found(filsys_t **out, const filsys_detect_t *c, const char *path,
                       uint64_t offset, int slice, const char *label, uid_t uid,
                       gid_t gid);

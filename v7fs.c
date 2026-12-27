@@ -1438,9 +1438,8 @@ static int probe_v8(filsys_edition_t *fmt, const filsys_io_t *io,
     return r;
 }
 
-/* V6 (16-bit fields; isize_count).  Root-inode cross-check is absent here: V6's
- * root is inode 1 in a 32-byte inode, a different layout, so the chain walk is
- * the structural test. */
+/* V6 (16-bit fields; isize_count): the free-list chain, and the root, inode 1,
+ * the first of the 32-byte inodes of block 2. */
 static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
 
@@ -1474,6 +1473,13 @@ static int probe_v6_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     }
     res->class = "v4, v5, v6 or usgpg3";
     res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 512;
+    /* allocated and a directory, its first block (di_addr[0]) on the volume */
+    if (io->read(fmt, sb, 512, (off_t)(base + 1024)) != 0 ||
+        (bo_get16le(sb) & 0160000) != 0140000 ||
+        bo_get16le(sb + 8) < isz || bo_get16le(sb + 8) >= fsz) {
+        res->why = "inode 1 is not a root directory";
+        return 2;
+    }
     res->conf = FILSYS_PROBE_STRUCTURAL;
     return 1;
 }

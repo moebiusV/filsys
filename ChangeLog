@@ -1,5 +1,21 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_walk): no limit on directories, inodes or blocks; double
+	and triple indirect blocks; the staggered groups of old volumes.
+	(ffs_deep, ffs_whose): read every group and backup superblock, and walk,
+	only where more than one system is left.
+	(ffs_next_dirs): NeXT's directory blocks are looked for in all of them.
+	(ffs_classify): the backup superblocks say who made the volume.
+	(ffs_probe): superblock, group headers and root only.
+	(ffs_examine): new.
+	* filsys.c (filsys_marks): new.
+	* findfs.filsys.c: -V judges by the whole volume; a V8 reading no longer
+	ends the raw search.
+	* v7fs.c (probe_v6): inode 1 must be a root directory.
+	* tools/judge/TELLS: say so.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys.c (filsys_identify, filsys_unsafe_tie, filsys_open_found): new,
 	the one judgement of which edition a volume is.
 	(sole_edition, candidate_faults, reading_faults): removed.

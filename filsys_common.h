@@ -169,6 +169,8 @@ typedef struct {
     int32_t  gens, gens_high;   /* inode generation numbers seen; with the top bit */
     int32_t  depth_ok, depth_bad;   /* directory depths that are, are not, right */
     int32_t  born, hash_ok;     /* creation times with nanoseconds; hashes verified */
+    uint8_t  maybe;             /* the systems that may have made it (FLM_*) */
+    uint8_t  backup_allow;      /* those the backup superblocks allow; 0: not read */
 } ffs_state;
 
 typedef struct filsys_desc {

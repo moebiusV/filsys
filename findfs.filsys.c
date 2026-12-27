@@ -210,37 +210,72 @@ static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char 
     }
 }
 
-/* Walk what lies at `byte`, or in `slice`, and say what could not be told
- * apart.  Returns the edition it is, or NULL if nothing new was learnt. */
-static const char *survey_say(const char *image, uint64_t byte, int slice,
-                              const char *label, const char **arch) {
-    filsys_detect_t *det = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *det, 1);
-    const char *why = NULL, *is = NULL;
+/* What the walk of the volume at a place says of it. */
+typedef struct {
+    filsys_detect_t det;
+    int judged;                 /* det is filled */
+    char note[64];              /* UFS: in place of the probe's, or "" */
+    char tells[352];            /* UFS with -V: who probably made it */
+} verdict_t;
+
+/* Judge what lies at `byte`, or in `slice`.  A UFS volume is opened, which
+ * reads all of it where its superblock leaves more than one system; -V reads
+ * all of it whatever that says.  Solaris's form keeps what the probe saw. */
+static void judge(verdict_t *v, const char *image, uint64_t byte, int slice,
+                  const char *label) {
+    const char *why = NULL;
+    filsys_detect_t *det = &v->det;
     int fd = open(image, O_RDONLY);
     uint64_t size = 0;
-    if (det && fd >= 0 && filsys_dev_size(fd, &size) == 0 &&
-        filsys_detect_slice(det, fd, byte, size, slice, label, FILSYS_UNIX, &why) == 0 &&
-        filsys_survey(det, image, byte, slice, label) == 0) {
-        char names[96];
-        is = filsys_getformat(det->edition).name;
-        *arch = det->arch;
-        if (filsys_detect_editions(det, names, sizeof names) > 1)
-            printf("  could be any of: %s (-v picks%s)\n", names,
-                   !strcmp(names, "v7|sysiii") ? ", sysiii with -o arch=pdp11" : "");
-        if (ffs_systems_text(det->systems, names, sizeof names) > 1)
-            printf("  could be from: %s (-o system= picks)\n", names);
-    }
+    v->judged = fd >= 0 && filsys_dev_size(fd, &size) == 0 &&
+                filsys_detect_slice(det, fd, byte, size, slice, label, FILSYS_UNIX,
+                                    &why) == 0 &&
+                filsys_survey(det, image, byte, slice, label) == 0;
     if (fd >= 0)
         close(fd);
-    if (det)
-        filsys_free(FILSYS_AL_SCRATCH, det, sizeof *det);
-    return is;
+    if (!v->judged || (det->edition != FILSYS_UFS1 && det->edition != FILSYS_UFS2))
+        return;
+    if (show_tells)
+        snprintf(v->tells, sizeof v->tells, "%s", det->marks);
+    if (det->note && !strncmp(det->note, "Solaris", 7))
+        return;
+    filsys_t *k = NULL;
+    if (filsys_open_found(&k, det, image, byte, slice, label, getuid(), getgid()))
+        return;
+    if (show_tells && filsys_marks(k, v->tells, sizeof v->tells))
+        snprintf(v->tells, sizeof v->tells, "%s", det->marks);
+    const char *note = filsys_note(k);
+    if (note)
+        snprintf(v->note, sizeof v->note, "%s", note);
+    (void)filsys_close(k);
+}
+
+/* The lines under a filesystem's: who made it, and what could not be told
+ * apart.  Returns the edition it is, or NULL if nothing was learnt. */
+static const char *survey_say(const verdict_t *v, const char **arch) {
+    char names[96];
+    if (!v->judged)
+        return NULL;
+    const filsys_detect_t *det = &v->det;
+    *arch = det->arch;
+    if (v->tells[0])
+        printf("  probably made by: %s\n", v->tells);
+    if (filsys_detect_editions(det, names, sizeof names) > 1)
+        printf("  could be any of: %s (-v picks%s)\n", names,
+               !strcmp(names, "v7|sysiii") ? ", sysiii with -o arch=pdp11" : "");
+    if (ffs_systems_text(det->systems, names, sizeof names) > 1)
+        printf("  could be from: %s (-o system= picks)\n", names);
+    return filsys_getformat(det->edition).name;
 }
 
 static void print_cand(const char *image, const struct cand *c) {
+    verdict_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
+    if (v)
+        judge(v, image, c->byte, FILSYS_SLICE_NONE, NULL);
+    const char *note = v && v->note[0] ? v->note : c->note;
     printf("found a %s filesystem", c->class_desc);
-    if (c->note[0])
-        printf(" (%s)", c->note);
+    if (note[0])
+        printf(" (%s)", note);
     printf(" at block %llu (byte %llu), isize=%u fsize=%llu", (unsigned long long)c->blk,
            (unsigned long long)c->byte, c->isz, c->fsz);
     if (c->bitmap)
@@ -250,13 +285,13 @@ static void print_cand(const char *image, const struct cand *c) {
     if (c->root)
         printf(", root inode ok");
     printf("\n");
-    if (show_tells && c->marks[0])
-        printf("  probably made by: %s\n", c->marks);
     const char *arch = NULL;
-    const char *is = survey_say(image, c->byte, FILSYS_SLICE_NONE, NULL, &arch);
+    const char *is = v ? survey_say(v, &arch) : NULL;
     printf("  mount.filsys -v %s -o %s%s%s%soffset=%llu %s /mnt\n",
            is ? is : c->ed, c->readonly ? "ro," : "", arch ? "arch=" : "",
            arch ? arch : "", arch ? "," : "", (unsigned long long)c->byte, image);
+    if (v)
+        filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
 }
 
 static void print_miss(const struct cand *c) {
@@ -389,21 +424,25 @@ static int findfs_label_with(const char *image, const char *label, int only, int
             continue;
         }
         const char *name = filsys_getformat(det->edition).name;
+        verdict_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
+        if (v)
+            judge(v, image, 0, s, label);
         printf("found a %s filesystem in slice %d", name, s);
         if (det->byteorder)
             printf(" (%s)", det->byteorder);
-        if (det->note && det->note[0])
-            printf(" [%s]", det->note);
-        if (verbose && det->marks[0])
-            printf("\n  probably made by: %s", det->marks);
+        const char *note = v && v->note[0] ? v->note : det->note;
+        if (note && note[0])
+            printf(" [%s]", note);
         printf("\n");
         const char *arch = NULL;
-        const char *is = survey_say(image, 0, s, label, &arch);
+        const char *is = v ? survey_say(v, &arch) : NULL;
         if (is)
             name = is;
         printf("  mount.filsys -v %s -o %s%s%sslice=%d%s%s %s /mnt\n", name,
                arch ? "arch=" : "", arch ? arch : "", arch ? "," : "", s,
                label ? ",label=" : "", label ? label : "", image);
+        if (v)
+            filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
         found++;
     }
     close(fd);
@@ -551,7 +590,9 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
                             .readonly = res.readonly;
                         if (de > skip_end)
                             skip_end = de;
-                        if (pass == 0)
+                        /* V8 and its kin have no magic word: what fits one may
+                         * fit another, so the rest are still looked for */
+                        if (pass == 0 && !filsys_getformat(f->edition).sb_decode)
                             strong_hit = 1;
                         found++;
                     } else if (r == 2 && matches(edition_filter, res.class)) {

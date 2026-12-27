@@ -111,7 +111,7 @@ UFS2 and UFS1 (4.4BSD form), superblock; "only" means no other system writes it:
                                  Their newfs -a 1 does the same, so it only
                                  chooses among what the other tells allow.
   di_gen, bit 31 and bit 7      FreeBSD or OpenBSD: they draw 32 bits;
-   both set (groups 0 to 7,      NetBSD masks to 31 (newfs: arc4random() &
+   both set (every group,        NetBSD masks to 31 (newfs: arc4random() &
    used inodes or not)           INT32_MAX), 4.4BSD and DragonFly likewise
                                  stay below.  Both byte orders: NetBSD's
                                  newfs -B leaves some numbers unswapped.
@@ -149,11 +149,19 @@ Not tells (looked at, rejected)
    differs in nothing else.
   fs_cgrotor, fs_time, fs_id, fs_cstotal, the in-core pointers at 824..852
    and the 64-bit copies of the totals: they change with use.
-  Inode fields (di_modrev, di_dirdepth: FreeBSD updates them) and the
-   directory entries: read in the survey; not used (the superblock and
-   group tells are enough, and an inode read would cost a probe a seek).
+  di_modrev and the directory entries' padding: the source has not yet
+   settled who writes them.
 
-FOUND BY WALKING THE TREE (ffs_walk; at most 512 inodes, 64 directories)
+FOUND BY READING THE WHOLE VOLUME (ffs_deep)
+
+Done where the superblock leaves more than one system, and by findfs -V: every
+group's header, inode table (UFS2: the inodes ever written) and backup
+superblock, then every directory of the tree and every inode a name leads to.
+
+  The backup superblocks        newfs writes them and nothing that mounts or
+                                 uses the volume does: judged as the first one
+                                 is, they say which of the systems left made
+                                 it.  A guess at who, not a mark of the format.
 
 Only what is there counts: a volume without it may be anyone's.  Each was
 traced through the releases in the history: the first that writes it.

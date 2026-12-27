@@ -47,6 +47,8 @@ int ffs_system_by_name(const char *name);
 int ffs_systems_text(unsigned mask, char *buf, size_t n);
 int ffs_choose_system(filsys_edition_t *fs, const char *name);
 unsigned ffs_survey(filsys_edition_t *fs);
+void ffs_examine(filsys_edition_t *fs);
+const char *ffs_note_of(const filsys_edition_t *fs);
 int ffs_check_marks(filsys_edition_t *fs);
 uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n);
 uint32_t ffs_ckhash_kept(const filsys_edition_t *fs);

@@ -20,6 +20,9 @@ filsys 4.4.2
   is read whole, inodes, block maps and directories.  A System III disk with a FIFO
   and a V7 disk with a multiplexed file are now mounted as what they are; the drivers
   refused them.
+- A UFS volume that more than one system could have made is read whole, however
+  large: every group, backup superblock, directory and inode.  Mounting such a
+  volume takes as long as reading it; -o system= or -v does not shorten that.
 - An OpenBSD source tree with 4.4.1's unixfs dropped into it: put back the files
   that registration.diff names before running openbsd-drop.sh again.
 - mount.filsys and fsck.filsys, given no -v, likewise refuse to write a disk that fits
@@ -30,8 +33,8 @@ filsys 4.4.2
 - What is written to a UFS volume goes by the rules of every system its format
   allows; findfs -V says who probably made it.  A volume that works the same for
   several systems is named for the parent of them.
-- A UFS volume's tree is followed, a bounded way, for marks that only its files carry:
-  findfs, mount and fsck tell FreeBSD (and NetBSD) volumes by what is in them.
+- A UFS volume's tree is followed for marks that only its files carry: findfs,
+  mount and fsck tell FreeBSD (and NetBSD) volumes by what is in them.
 - mkfs.filsys takes each system's own newfs defaults for UFS: block size, reserve, and for
   FreeBSD, NetBSD and OpenBSD the cylinder groups and inodes.  The default block size now
   depends on -T.
