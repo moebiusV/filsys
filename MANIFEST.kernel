@@ -1,6 +1,6 @@
 # MANIFEST.kernel -- the engine a kernel driver compiles (docs/openbsd-native-fs/):
 # the edition codecs, the allocators, the directory formats, the block tree, the
-# byte orders, the mount core, the format table and the edition names, with their
+# checker, the byte orders, the mount core, the format table and the edition names, with their
 # headers.  Nothing
 # here may use libc: tools/check-kernel-engine.sh compiles these files against
 # an OpenBSD kernel tree, and tools/openbsd-drop.sh copies them into one.  The
@@ -19,6 +19,7 @@ filsys.c
 filsys_format.c
 filsys_names.c
 filsys_detect.c
+check.c
 ffsfs.c
 alloc_ffs.c
 dir_ffs.c

@@ -186,12 +186,12 @@ libfilsys_a_LIBADD =
 am__libfilsys_a_SOURCES_DIST = filsys.c filsys_path.c filsys.h \
 	filsys_ops.h filsys_common.h filsys_format.c filsys_names.c \
 	filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c \
-	byteorder.h check.c check.h instrument.c instrument.h v1fs.c \
-	v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c \
-	dir_bsd211.c dir_ffs.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c \
-	alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c \
-	filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h \
-	compat/win/posix.c
+	byteorder.h check.c check.h check_query.c instrument.c \
+	instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h \
+	dir_fixed.c dir_bsd211.c dir_ffs.c ffsfs.c ffs.h alloc_ffs.c \
+	ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c \
+	filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h \
+	unixpc.c unixpc.h unixpc_iv.h compat/win/posix.c
 am__dirstamp = $(am__leading_dot)dirstamp
 @WINDOWS_TRUE@am__objects_1 = compat/win/libfilsys_a-posix.$(OBJEXT)
 am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
@@ -202,6 +202,7 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-filsys_mkfs.$(OBJEXT) \
 	libfilsys_a-blocktree.$(OBJEXT) \
 	libfilsys_a-byteorder.$(OBJEXT) libfilsys_a-check.$(OBJEXT) \
+	libfilsys_a-check_query.$(OBJEXT) \
 	libfilsys_a-instrument.$(OBJEXT) libfilsys_a-v1fs.$(OBJEXT) \
 	libfilsys_a-v7fs.$(OBJEXT) libfilsys_a-pdp7fs.$(OBJEXT) \
 	libfilsys_a-dir_fixed.$(OBJEXT) \
@@ -363,6 +364,7 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/libfilsys_a-blocktree.Po \
 	./$(DEPDIR)/libfilsys_a-byteorder.Po \
 	./$(DEPDIR)/libfilsys_a-check.Po \
+	./$(DEPDIR)/libfilsys_a-check_query.Po \
 	./$(DEPDIR)/libfilsys_a-dir_bsd211.Po \
 	./$(DEPDIR)/libfilsys_a-dir_ffs.Po \
 	./$(DEPDIR)/libfilsys_a-dir_fixed.Po \
@@ -841,11 +843,12 @@ EXTRA_DIST_SKALIBS = compat/skalibs/COPYING compat/skalibs/README
 libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h \
 	filsys_common.h filsys_format.c filsys_names.c filsys_detect.c \
 	filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c \
-	check.h instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h \
-	pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c dir_ffs.c ffsfs.c \
-	ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c \
-	filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h \
-	unixpc.c unixpc.h unixpc_iv.h $(am__append_2)
+	check.h check_query.c instrument.c instrument.h v1fs.c v1fs.h \
+	v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_bsd211.c \
+	dir_ffs.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c \
+	alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c \
+	filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h \
+	$(am__append_2)
 EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h compat/win/sys/uio.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
@@ -1263,6 +1266,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-blocktree.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-byteorder.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-check.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-check_query.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-dir_bsd211.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-dir_ffs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-dir_fixed.Po@am__quote@ # am--include-marker
@@ -1461,6 +1465,20 @@ libfilsys_a-check.obj: check.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='check.c' object='libfilsys_a-check.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-check.obj `if test -f 'check.c'; then $(CYGPATH_W) 'check.c'; else $(CYGPATH_W) '$(srcdir)/check.c'; fi`
+
+libfilsys_a-check_query.o: check_query.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-check_query.o -MD -MP -MF $(DEPDIR)/libfilsys_a-check_query.Tpo -c -o libfilsys_a-check_query.o `test -f 'check_query.c' || echo '$(srcdir)/'`check_query.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-check_query.Tpo $(DEPDIR)/libfilsys_a-check_query.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='check_query.c' object='libfilsys_a-check_query.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-check_query.o `test -f 'check_query.c' || echo '$(srcdir)/'`check_query.c
+
+libfilsys_a-check_query.obj: check_query.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-check_query.obj -MD -MP -MF $(DEPDIR)/libfilsys_a-check_query.Tpo -c -o libfilsys_a-check_query.obj `if test -f 'check_query.c'; then $(CYGPATH_W) 'check_query.c'; else $(CYGPATH_W) '$(srcdir)/check_query.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-check_query.Tpo $(DEPDIR)/libfilsys_a-check_query.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='check_query.c' object='libfilsys_a-check_query.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-check_query.obj `if test -f 'check_query.c'; then $(CYGPATH_W) 'check_query.c'; else $(CYGPATH_W) '$(srcdir)/check_query.c'; fi`
 
 libfilsys_a-instrument.o: instrument.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-instrument.o -MD -MP -MF $(DEPDIR)/libfilsys_a-instrument.Tpo -c -o libfilsys_a-instrument.o `test -f 'instrument.c' || echo '$(srcdir)/'`instrument.c
@@ -2920,6 +2938,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-blocktree.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-byteorder.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-check.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-check_query.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_bsd211.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_fixed.Po
@@ -3036,6 +3055,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-blocktree.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-byteorder.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-check.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-check_query.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_bsd211.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_ffs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-dir_fixed.Po

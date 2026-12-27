@@ -58,6 +58,8 @@ extern const filsys_io_t filsys_io_file;
 
 /* Open the image at `path` for fs: fs->fd and the file transport.  0 or -errno. */
 int filsys_host_attach(struct filsys_edition *fs, const char *path, int readonly);
+/* What error number `err` means, for the checker's report. */
+const char *filsys_host_strerror(int err);
 /* Close fs's image file, if one is open (fs->fd becomes -1). */
 void filsys_host_detach(struct filsys_edition *fs);
 /* Read n bytes at byte off of the image at path.  0; or -errno, *why then

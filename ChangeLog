@@ -1,5 +1,16 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* MANIFEST.kernel: check.c, the checker, is engine code.
+	* check.c: no stdio, qsort or strerror; a heapsort, and the host names
+	errors.  A silent check keeps no owner of each block.
+	* check_query.c: new; filsys_query moved here, filsys_host_strerror.
+	* filsys_sys.h: INT32_MAX and ENOTSUP for Linux.
+	* src/linux/unixfs_kern.c, src/openbsd/sys/unixfs/unixfs_kern.c:
+	filsys_query and filsys_host_strerror; no stub filsys_check_common.
+	* src/openbsd/registration.diff: build engine/check.c.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* label.c (filsys_refuse_tie): new; (survey_with) judge the tie left.
 	* mount.filsys.c, fsck.filsys.c: use it where no edition is named.
 	* filsys_detect.c (detect_keep): System III beside V7 is opened with

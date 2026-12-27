@@ -170,9 +170,13 @@ int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why)
 	return -EOPNOTSUPP;
 }
 
-int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
-			filsys_check_t *rep, int mode)
+/* A mount's check repairs nothing, so there is nothing to ask. */
+int filsys_query(int mode, const char *fmt, ...)
 {
-	memset(rep, 0, sizeof(*rep));
-	return -EOPNOTSUPP;
+	return 0;
+}
+
+const char *filsys_host_strerror(int err)
+{
+	return "I/O error";
 }

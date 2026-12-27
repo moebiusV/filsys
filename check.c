@@ -5,59 +5,9 @@
  *
  * SPDX-License-Identifier: ISC
  */
-#include <config.h>
+#include "filsys_sys.h"
 #include "filsys.h"
 #include "filsys_ops.h"
-
-#include <errno.h>
-#include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-/* The repair prompt; filsys_ops.h says what mode means.  Here, not inline in
- * the header, so that the engine files including filsys_ops.h need no stdio. */
-static int query_said(int mode, const char *msg);
-
-int filsys_query(int mode, const char *fmt, ...) {
-    if (mode & FILSYS_CK_SILENT)
-        return 0;
-    enum { MSG = 256 };
-    char *msg = filsys_alloc(FILSYS_AL_SCRATCH, MSG, 1);
-    if (!msg)
-        return 0;               /* nothing is mended unasked */
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(msg, MSG, fmt, ap);
-    va_end(ap);
-    int yes = query_said(mode, msg);
-    filsys_free(FILSYS_AL_SCRATCH, msg, MSG);
-    return yes;
-}
-
-static int query_said(int mode, const char *msg) {
-    if (mode & (FILSYS_CK_YES | FILSYS_CK_PREEN)) {
-        printf("%s [yes]\n", msg);
-        return 1;
-    }
-    if (!(mode & FILSYS_CK_ASK)) {
-        printf("%s [no]\n", msg);
-        return 0;
-    }
-    for (;;) {
-        printf("%s [yes/no]? ", msg);
-        fflush(stdout);
-        int c = getchar();
-        if (c == EOF)
-            return 0;               /* end of input: decline, don't spin */
-        if (c == '\n')
-            continue;               /* empty line: ask again */
-        while (getchar() != '\n' && !feof(stdin))
-            ;                       /* drain the rest of the line */
-        if (c == 'y' || c == 'Y') return 1;
-        if (c == 'n' || c == 'N') return 0;
-    }
-}
 
 /* ---- shared integrity-check driver --------------------------------------
  *
@@ -313,8 +263,36 @@ static void check_dots(filsys_edition_t *fs, uint32_t maxino, const uint8_t *sta
  * (2.11BSD's 63 characters), so that names compare with memcmp. */
 enum { CK_NAMEW = 64 };
 
-static int name_cmp(const void *a, const void *b) {
+static int name_cmp(const uint8_t *a, const uint8_t *b) {
     return memcmp(a, b, CK_NAMEW);
+}
+
+static void name_swap(uint8_t *a, uint8_t *b) {
+    for (int i = 0; i < CK_NAMEW; i++) {
+        uint8_t t = a[i];
+        a[i] = b[i];
+        b[i] = t;
+    }
+}
+
+static void name_sift(uint8_t *v, size_t at, size_t n) {
+    for (size_t kid; (kid = 2 * at + 1) < n; at = kid) {
+        if (kid + 1 < n && name_cmp(v + kid * CK_NAMEW, v + (kid + 1) * CK_NAMEW) < 0)
+            kid++;
+        if (name_cmp(v + at * CK_NAMEW, v + kid * CK_NAMEW) >= 0)
+            return;
+        name_swap(v + at * CK_NAMEW, v + kid * CK_NAMEW);
+    }
+}
+
+/* A heapsort: a kernel has no qsort, and this needs no stack to speak of. */
+static void name_sort(uint8_t *v, size_t n) {
+    for (size_t at = n / 2; at-- > 0; )
+        name_sift(v, at, n);
+    while (n-- > 1) {
+        name_swap(v, v + n * CK_NAMEW);
+        name_sift(v, 0, n);
+    }
 }
 
 int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
@@ -374,15 +352,18 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         return -ENOMEM;
     /* owner table: name the inode that first claimed each block (BSD fsck's
      * phase-1b rescan), so a duplicate report says who already owns it. */
-    cx.owner = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 1) * sizeof(uint32_t), 1);
-    if (!cx.owner) {
+    const int owners = !(mode & FILSYS_CK_SILENT);
+    if (owners)
+        cx.owner = filsys_alloc(FILSYS_AL_SCRATCH, (nblk + 1) * sizeof(uint32_t), 1);
+    if (owners && !cx.owner) {
         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
         return -ENOMEM;
     }
 
     uint8_t *state = filsys_alloc(FILSYS_AL_SCRATCH, maxino + 1, 1);
     if (!state) {
-        filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
+        if (cx.owner)
+            filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
         return -ENOMEM;
     }
@@ -400,7 +381,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         filsys_check_t again;
         memset(&again, 0, sizeof again);
         memset(cx.bmap, 0, (nblk + 7) / 8);
-        memset(cx.owner, 0, (nblk + 1) * sizeof(uint32_t));
+        if (cx.owner)
+            memset(cx.owner, 0, (nblk + 1) * sizeof(uint32_t));
         cx.errors = cx.bad_blocks = cx.dup_blocks = cx.used_blocks = 0;
         if (o->claim_meta)
             o->claim_meta(fs, &cx);
@@ -416,7 +398,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         if (!fs->quiet) printf("too many bad blocks (%llu); skipping free-list and directory checks\n",
                cx.bad_blocks);
         filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
-        filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
+        if (cx.owner)
+            filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
         return -1;
     }
@@ -425,7 +408,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
         filsys_bno_t nf = o->makefree(fs, &cx);
         if (!fs->quiet) printf("salvaged: free space rebuilt (%llu free blocks)\n", nf);
         filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
-        filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
+        if (cx.owner)
+            filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
         return rep->errors ? -1 : 0;
     }
@@ -586,14 +570,14 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
                      * directory is not walked, and its entries are not
                      * counted. */
                     if (!fs->quiet) printf("dir %u: unreadable past byte %llu (%s)\n", ino,
-                           (unsigned long long)it->next_off, strerror(-rc));
+                           (unsigned long long)it->next_off, filsys_host_strerror(-rc));
                     rep->errors++;
                 }
                 filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + it->bufsz);
                 /* The same name twice in one directory (System V fsck's
                  * "DUPLICATE ENTRY"): lookup finds only the first. */
                 if (names.n > 1) {
-                    qsort(names.v, names.n, CK_NAMEW, name_cmp);
+                    name_sort(names.v, names.n);
                     for (size_t i = 1; i < names.n; i++)
                         if (!name_cmp(names.v + (i - 1) * CK_NAMEW, names.v + i * CK_NAMEW)) {
                             if (!fs->quiet) printf("dir %u: name \"%s\" appears more than once\n", ino,
@@ -700,7 +684,8 @@ int filsys_check_common(filsys_desc_t *fmt, filsys_edition_t *fs,
     }
 
     filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
-    filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
+    if (cx.owner)
+        filsys_free(FILSYS_AL_SCRATCH, cx.owner, (nblk + 1) * sizeof(uint32_t));
     filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
 
     if (!(mode & FILSYS_CK_QUIET))
