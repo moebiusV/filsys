@@ -1077,6 +1077,21 @@ static int surveyed(const char *img, int fd, char *editions, size_t n, unsigned 
     return 1;
 }
 
+/* What a tool given no edition would do with `img`: refuse to write (2), to
+ * read as well (3), or neither (0); -1 if nothing is found. */
+static int tie_answer(const char *img, int fd, const char **arch) {
+    filsys_detect_t d;
+    const char *why = NULL;
+    off_t size = lseek(fd, 0, SEEK_END);
+    if (filsys_detect(&d, fd, 0, (uint64_t)size, FILSYS_UNIX, &why) ||
+        filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL))
+        return -1;
+    if (arch)
+        *arch = d.arch;
+    return (filsys_refuse_tie(&d, 1, "test", img) ? 2 : 0) |
+           (filsys_refuse_tie(&d, 0, "test", img) ? 1 : 0);
+}
+
 /* The whole volume decides among the editions a superblock fits, and what
  * cannot be told apart is listed. */
 void test_survey(void) {
@@ -1085,6 +1100,8 @@ void test_survey(void) {
     int fd = survey_image(img, FILSYS_V7, 4000, 0);
     ok("survey: a V7 volume with nothing to tell it apart is v7 or sysiii",
        fd >= 0 && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v7|sysiii"));
+    ok("survey: a v7|sysiii tie is read, not written",
+       fd >= 0 && tie_answer(img, fd, NULL) == 2);
     filsys_t *fs = NULL;
     uint32_t ino = 0;
     int made = fd >= 0 && filsys_open(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL) == 0;
@@ -1098,6 +1115,9 @@ void test_survey(void) {
     made = made && pwrite(fd, fifo, 2, at) == 2;
     ok("survey: a FIFO rules V7 out",
        made && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "sysiii"));
+    const char *arch = NULL;
+    ok("survey: System III found on a PDP-11 volume is opened as the PDP-11's",
+       made && tie_answer(img, fd, &arch) == 0 && arch && !strcmp(arch, "pdp11"));
     made = made && pwrite(fd, mpx, 2, at) == 2;
     ok("survey: a multiplexed file rules System III out",
        made && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v7"));
@@ -1107,6 +1127,7 @@ void test_survey(void) {
     fd = survey_image(img, FILSYS_V8, 4000, 0);
     ok("survey: V8, V10 and the VAX V9 read alike",
        fd >= 0 && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v8|v10|v9"));
+    ok("survey: and may be written as any of them", fd >= 0 && tie_answer(img, fd, NULL) == 0);
     if (fd >= 0)
         close(fd);
 

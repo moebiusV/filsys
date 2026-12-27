@@ -123,6 +123,9 @@ typedef struct {
     int         editions[3];  /* FILSYS_*, `edition` among them */
     int         neditions;    /* 0 when a filter chose */
     uint8_t     systems;      /* UFS: bits 1 << filsys_flavor_t */
+    const char *arch;         /* the arch this reading is opened with, or NULL */
+    int         tie;          /* filsys_survey: FILSYS_TIE_*, or -1 */
+    int         differs;      /* and: a file reads differently in the editions tied */
 } filsys_detect_t;
 
 /* The editions `d` was narrowed down to, as "v7|sysiii"; returns how many. */

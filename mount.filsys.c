@@ -251,6 +251,8 @@ int main(int argc, char *argv[]) {
     /* Autodetect: `-v unix` (or an omitted -v) and `-v v10` resolve the edition
      * and geometry by probing; an explicit `-o` override still wins. */
     int det_ver = ver;
+    filsys_detect_t tied;       /* what detection left, when -v named nothing */
+    memset(&tied, 0, sizeof tied);
     if (ver == FILSYS_UNIX || ver == FILSYS_V10) {
         int dfd = open(image, O_RDONLY);
         if (dfd < 0) {
@@ -277,7 +279,10 @@ int main(int argc, char *argv[]) {
         if (ver == FILSYS_UNIX)
             (void)filsys_survey(&det, image, offset, slice, label);
         systems = det.systems;
-        filsys_tell_alike(&det, argv[0], image, system_name ? NULL : "-o system=");
+        if (ver == FILSYS_UNIX)
+            tied = det;
+        if (!arch && det.arch)
+            arch = strdup(det.arch);
         det_ver = det.edition;
         if (det.blocksize && !geom.blocksize)   geom.blocksize = det.blocksize;
         if (det.freemap >= 0 && geom.freemap < 0) geom.freemap = det.freemap;
@@ -349,6 +354,10 @@ int main(int argc, char *argv[]) {
                 argv[0], filsys_getformat(det_ver).name);
         readonly = 1;
     }
+    /* a tie is mounted only where the wrong choice could do no harm */
+    if (filsys_refuse_tie(&tied, !readonly && !check, argv[0], image))
+        return 1;
+    filsys_tell_alike(&tied, argv[0], image, system_name ? NULL : "-o system=");
     int rc = filsys_open_disk(&k, det_ver, image, readonly || check, offset,
                               uid >= 0 ? (uid_t)uid : getuid(),
                               gid >= 0 ? (gid_t)gid : getgid(), packing, arch,

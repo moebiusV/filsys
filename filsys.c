@@ -436,7 +436,7 @@ static const char *tie_say(const char *which, const char *then) {
 }
 
 /* Whether a file on the volume reads differently in the editions tied. */
-static int tie_shows(filsys_t *k, int tie) {
+int filsys_tie_shows(filsys_t *k, int tie) {
     filsys_edition_t *fs = k->fs;
     uint32_t max = fs->desc.ops->maxino(fs);
     for (uint32_t ino = 1; ino <= max; ino++) {
@@ -511,9 +511,9 @@ static uint64_t reading_faults(filsys_t *k) {
 
 /* How reading `c` of the volume on a transport adds up, opened read-only. */
 static uint64_t candidate_faults(const filsys_io_t *io, void *io_state, uint64_t size,
-                                 const filsys_detect_t *c, const char *arch) {
+                                 const filsys_detect_t *c) {
     filsys_t *k = NULL;
-    if (filsys_open_io(&k, c->edition, io, io_state, size, 1, 0, 0, arch, 0, NULL))
+    if (filsys_open_io(&k, c->edition, io, io_state, size, 1, 0, 0, c->arch, 0, NULL))
         return UINT64_MAX;
     uint64_t faults = reading_faults(k);
     (void)filsys_close(k);
@@ -544,13 +544,9 @@ static int sole_edition(filsys_detect_t *out, const filsys_io_t *io, void *io_st
         if (tie != FILSYS_TIE_NONE) {
             filsys_io_t keep = *io;
             keep.release = NULL;    /* the transport stays the mount's */
-            int pdp11 = 0, kept = 0;
-            for (int i = 0; i < n; i++)
-                pdp11 |= c[i].edition == FILSYS_V7;
+            int kept = 0;
             for (int i = 0; i < n; i++)     /* kept <= i: in place */
-                if (!candidate_faults(&keep, io_state, size, &c[i],
-                                      pdp11 && c[i].edition == FILSYS_SYSIII
-                                          ? "pdp11" : NULL))
+                if (!candidate_faults(&keep, io_state, size, &c[i]))
                     c[kept++] = c[i];
             if (kept) {
                 n = kept;
@@ -598,6 +594,8 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
             found.freemap = det.freemap;
             found.byteorder = (char *)det.byteorder;
             alike = why;
+            if (any && !arch)
+                arch = det.arch;
         } else if (any) {
             if (errmsg)
                 *errmsg = why;
@@ -629,7 +627,7 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
     if (rc)
         return rc;
     /* before anything is written */
-    if (tie != FILSYS_TIE_NONE && tie_shows(fs, tie)) {
+    if (tie != FILSYS_TIE_NONE && filsys_tie_shows(fs, tie)) {
         if (errmsg)
             *errmsg = tie_say(alike, ", and files on it read differently: "
                                      "name the edition");

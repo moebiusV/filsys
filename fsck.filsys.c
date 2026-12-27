@@ -293,7 +293,15 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         }
         if (edition == FILSYS_UNIX)
             (void)filsys_survey(&det, path, offblock * 512, slice, label);
+        /* a tie is repaired only where the wrong choice could do no harm */
+        if (edition == FILSYS_UNIX &&
+            filsys_refuse_tie(&det, salvage || resolve || clri || preen || yes || ask ||
+                                        ((badfile || scan) && !nochange),
+                              "fsck.filsys", path))
+            return 2;
         filsys_tell_alike(&det, "fsck.filsys", path, system_name ? NULL : "-T");
+        if (!arch)
+            arch = det.arch;
         edition = det.edition;
         det_geom.blocksize = det.blocksize;
         det_geom.freemap = det.freemap;

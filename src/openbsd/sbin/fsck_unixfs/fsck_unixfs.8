@@ -86,6 +86,21 @@ changing nothing:
 # vnconfig vnd0 rp06-0.disk
 # fsck -t unixfs -n /dev/vnd0c
 .Ed
+.Sh CAVEATS
+A V7 or 32V disk also fits System III, which writes the superblock
+differently, and
+.Xr fsck 8
+cannot say which is meant:
+.Nm
+will not repair it, and
+.Ql fsck -p
+at boot stops there.
+Give such a disk a pass number of 0 in
+.Xr fstab 5 ,
+and check it by hand with
+.Xr fsck.filsys 1
+and its
+.Fl v .
 .Sh SEE ALSO
 .Xr fsck.filsys 1 ,
 .Xr fstab 5 ,

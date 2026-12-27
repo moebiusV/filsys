@@ -357,6 +357,8 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
             (void)filsys_survey(&det, image, offset, slice, label);
         filsys_tell_alike(&det, "extract.filsys", image, NULL);
         edition = det.edition;
+        if (!arch)
+            arch = det.arch;
         geom.blocksize = det.blocksize;
         geom.freemap = det.freemap;
         geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;

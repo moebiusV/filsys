@@ -1,5 +1,13 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c (filsys_refuse_tie): new; (survey_with) judge the tie left.
+	* mount.filsys.c, fsck.filsys.c: use it where no edition is named.
+	* filsys_detect.c (detect_keep): System III beside V7 is opened with
+	arch=pdp11; it was opened as the VAX's, and so misread.
+	* extract.filsys.c, findfs.filsys.c, filsys.c: take that arch.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys.c (sole_edition, reading_faults): a mount with no edition drops
 	the readings whose blocks do not add up, and takes a tie only where the
 	wrong choice can neither damage nor misread the volume.

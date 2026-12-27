@@ -272,6 +272,12 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
 /* A volume opened with no edition named, which the editions that fit would
  * write differently: it may not be remounted to write. */
 int filsys_only_readonly(const filsys_t *fs);
+/* Whether a file on the open volume reads differently in the editions tied. */
+int filsys_tie_shows(filsys_t *fs, int tie);
+/* For a tool given no edition: whether what filsys_survey left is not safe to
+ * use, to write (`writing`) or at all; the reason goes to stderr. */
+int filsys_refuse_tie(const filsys_detect_t *det, int writing, const char *prog,
+                      const char *image);
 int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
                    void *io_state, uint64_t size, int readonly, uid_t uid,
                    gid_t gid, const char *arch, int force, const char **errmsg);

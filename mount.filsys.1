@@ -314,7 +314,16 @@ and
 .B \-v
 picks: a PDP-11 volume of the Seventh Edition and one of System III look
 alike until a FIFO or a multiplexed file shows which, and so do V8, V10 and
-the VAX's V9.  A UFS volume is walked whole to tell which system made it; if
+the VAX's V9.
+The earliest is used, with that note, unless using the wrong one could damage
+the volume or misread it: then the run is refused until
+.B \-v
+names one.
+V8, V10 and the VAX's V9 write alike, and are refused only where a setuid or
+setgid file also has mode bit 01000.
+A tie with System III is not written to, that is, not mounted read\-write and
+not repaired; other ties are refused altogether.
+A UFS volume is walked whole to tell which system made it; if
 more than one could have, they are listed.
 .SH SEE ALSO
 .BR disklabel.filsys (1),

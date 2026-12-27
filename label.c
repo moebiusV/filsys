@@ -3126,14 +3126,6 @@ static int survey_gather(survey_t *v, const char *path, uint64_t offset, int sli
     return n;
 }
 
-/* A PDP-11 volume read as System III: V7's packing, not the VAX's. */
-static int pdp11_sysiii(const filsys_detect_t *d, int edition) {
-    int v7 = 0;
-    for (int k = 0; k < d->neditions; k++)
-        v7 |= d->editions[k] == FILSYS_V7;
-    return edition == FILSYS_SYSIII && v7;
-}
-
 /* Open candidate `i` read-only as a tool would, and count what is wrong. */
 static void survey_walk(survey_t *v, int i, const char *path, uint64_t offset,
                         int slice, const char *label) {
@@ -3142,7 +3134,7 @@ static void survey_walk(survey_t *v, int i, const char *path, uint64_t offset,
     filsys_t *k = NULL;
     const char *err = NULL;
     if (filsys_open_disk(&k, c->edition, path, 1, offset, getuid(), getgid(),
-                         c->packing, pdp11_sysiii(c, c->edition) ? "pdp11" : NULL, 0,
+                         c->packing, c->arch, 0,
                          &geom, 1, &err, slice, label))
         return;
     v->ok[i] = filsys_faults(k, &v->impossible[i], &v->faults[i]) == 0;
@@ -3152,6 +3144,7 @@ static void survey_walk(survey_t *v, int i, const char *path, uint64_t offset,
 static void survey_with(survey_t *v, filsys_detect_t *det, const char *path,
                         uint64_t offset, int slice, const char *label) {
     int n = survey_gather(v, path, offset, slice, label);
+    det->tie = det->differs = 0;
     /* several systems could have made a UFS volume: walk all of it */
     if (det->systems & (det->systems - 1)) {
         filsys_t *k = NULL;
@@ -3186,13 +3179,33 @@ static void survey_with(survey_t *v, filsys_detect_t *det, const char *path,
             if (left < 3)
                 editions[left++] = v->c[i].edition;
         }
-    if (first < 0)
+    if (first < 0) {    /* none would open: all stand */
+        det->tie = filsys_detect_tie(v->c, n, NULL);
         return;
+    }
     uint8_t systems = det->edition == v->c[first].edition ? det->systems : v->c[first].systems;
     *det = v->c[first];
     det->systems = systems;
     det->neditions = left;
     memcpy(det->editions, editions, sizeof det->editions);
+    if (det->conf == FILSYS_PROBE_MAGIC)
+        return;
+    int kept = 0;
+    for (int i = 0; i < n; i++)     /* kept <= i: in place, after first's use */
+        if (v->ok[i] && v->impossible[i] == best_i && v->faults[i] == best_f)
+            v->c[kept++] = v->c[i];
+    det->tie = filsys_detect_tie(v->c, kept, NULL);
+    if (det->tie > FILSYS_TIE_NONE) {
+        filsys_t *k = NULL;
+        const char *err = NULL;
+        filsys_geom_t geom = {det->blocksize, det->freemap, (char *)det->byteorder};
+        det->differs = 1;
+        if (!filsys_open_disk(&k, det->edition, path, 1, offset, getuid(), getgid(),
+                              det->packing, det->arch, 0, &geom, 1, &err, slice, label)) {
+            det->differs = filsys_tie_shows(k, det->tie);
+            (void)filsys_close(k);
+        }
+    }
 }
 
 int filsys_survey(filsys_detect_t *det, const char *path, uint64_t offset,
@@ -3211,7 +3224,23 @@ void filsys_tell_alike(const filsys_detect_t *det, const char *prog,
     if (filsys_detect_editions(det, names, sizeof names) > 1)
         fprintf(stderr, "%s: %s: cannot tell %s apart; taken as %s (-v picks%s)\n",
                 prog, image, names, filsys_getformat(det->edition).name,
-                pdp11_sysiii(det, FILSYS_SYSIII) ? ", sysiii with arch=pdp11" : "");
+                !strcmp(names, "v7|sysiii") ? ", sysiii with arch=pdp11" : "");
     if (how && ffs_systems_text(det->systems, names, sizeof names) > 1)
         fprintf(stderr, "%s: %s: could be from %s (%s picks)\n", prog, image, names, how);
+}
+
+int filsys_refuse_tie(const filsys_detect_t *det, int writing, const char *prog,
+                      const char *image) {
+    char names[96];
+    if (det->tie == FILSYS_TIE_NONE ||
+        !(det->tie < 0 || det->differs || (det->tie == FILSYS_TIE_SUPER && writing)) ||
+        filsys_detect_editions(det, names, sizeof names) < 2)
+        return 0;
+    fprintf(stderr, "%s: %s: could be %s, %s: name the edition with -v%s\n", prog, image,
+            names,
+            det->tie < 0 ? "which differ"
+            : det->differs ? "and files on it read differently"
+                           : "which write the superblock differently",
+            !strcmp(names, "v7|sysiii") ? " (sysiii with arch=pdp11)" : "");
+    return 1;
 }

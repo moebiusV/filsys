@@ -247,7 +247,9 @@ not a fallback.  `mkfs.filsys` has nothing to detect and still requires `-v`.
 Where no edition is named, a superblock that fits several is not the end of it:
 each is checked through, inodes, block maps and directories, and one that would
 need a file type it never wrote, or that checks worse than the best, is dropped.
-What is left is used without a word if it is one.  If it is several they are
+What is left is used without a word if it is one.  Where several are left and the
+wrong one could damage or misread the volume, nothing is written until `-v` names
+one (`v7` or `vax32` against `sysiii`: read-only at most).  If it is several they are
 listed, for `-v` to pick: `v7` or `sysiii` until a FIFO or a multiplexed file
 shows which, `vax32` or `sysiii`, and `v8`, `v10` or `v9`.  A UFS volume is
 walked whole to tell which system made it; when more than one could have, they

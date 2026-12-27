@@ -158,6 +158,10 @@ static int detect_keep(detect_set *set, const filsys_detect_t *d) {
         if (seen || set->n == set->max)
             continue;
         set->c[set->n] = *d;
+        /* System III found beside V7 is the PDP-11's, V7's packing */
+        for (int v = 0; v < d->neditions; v++)
+            if (e == FILSYS_SYSIII && d->editions[v] == FILSYS_V7)
+                set->c[set->n].arch = "pdp11";
         set->c[set->n++].edition = e;
     }
     return d->conf == FILSYS_PROBE_MAGIC;
@@ -170,6 +174,7 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
 {
     if (why)
         *why = NULL;
+    memset(out, 0, sizeof *out);
     near_buf[0] = 0;
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; ; i++) {

@@ -16,6 +16,9 @@ filsys 4.4.2
 - The unixfs drivers, given no edition, refuse a disk that fits several when the wrong
   one could damage or misread it: V7 or 32V against System III is mounted read-only
   at most.  They tell a V8 disk from 2.9BSD's reading of it by adding up its blocks.
+- mount.filsys and fsck.filsys, given no -v, likewise refuse to write a disk that fits
+  editions which would write it differently.  At boot, fsck_unixfs will not repair a
+  V7 disk: give it pass number 0 in fstab.
 - fsck.filsys no longer calls a socket on a UFS volume an unknown type, which -y could
   have removed.
 - What is written to a UFS volume goes by the rules of every system its format
