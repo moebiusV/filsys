@@ -269,6 +269,9 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
  * kernel driver mounts (docs/openbsd-native-fs/).  The V7 family only: other
  * editions open their own file (-EINVAL).  0 or -errno, *errmsg as for
  * filsys_open_arch. */
+/* A volume opened with no edition named, which the editions that fit would
+ * write differently: it may not be remounted to write. */
+int filsys_only_readonly(const filsys_t *fs);
 int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
                    void *io_state, uint64_t size, int readonly, uid_t uid,
                    gid_t gid, const char *arch, int force, const char **errmsg);

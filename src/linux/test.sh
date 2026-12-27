@@ -230,6 +230,20 @@ for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix
     else
         bad "autodetect: $(cat "$work/err"; dmesg | tail -2)"
     fi
+    # V7, 32V and System III fit each other's superblocks and write them
+    # differently: with no edition named, no writing
+    case $ed in
+    v7|vax32|sysiii)
+        dev=$(losetup -f --show "$work/img")
+        refused "a tie is not mounted to write" mount -t unixfs "$dev" "$m"
+        if mount -t unixfs -o ro "$dev" "$m" 2>"$work/err"; then
+            refused "nor remounted to write" mount -o remount,rw "$m"
+            umount "$m"
+        else
+            bad "a tie read-only: $(cat "$work/err"; dmesg | tail -2)"
+        fi
+        losetup -d "$dev" ;;
+    esac
 
     if ! mount -t unixfs -o loop,edition=$ed "$work/img" "$m" 2>"$work/err"; then
         bad "mount read-write: $(cat "$work/err"; dmesg | tail -2)"; continue

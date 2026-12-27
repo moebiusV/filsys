@@ -1355,17 +1355,51 @@ static void test_div_32(void) {
     ok("64-by-32-bit division without the hardware's", !bad);
 }
 
+/* A file whose mode the tied editions read differently settles that neither
+ * may be guessed: di_mode, little-endian, of inode 3. */
+static void test_open_io_ties(void) {
+    static const struct {
+        int edition; off_t at; uint16_t mode; int opens; const char *what;
+    } t[] = {
+        { FILSYS_V7, 1024 + 128, 0010644, 0, "a tie: a FIFO where V7 fits too" },
+        { FILSYS_V7, 1024 + 128, 0030644, 0, "a tie: a multiplexed file where System III fits too" },
+        { FILSYS_V8, 2048 + 128, 0101755, 1, "a tie: V8 or V10 with a sticky file opens" },
+        { FILSYS_V8, 2048 + 128, 0105755, 0, "a tie: V8 or V10 with setuid and bit 01000 does not" },
+    };
+    const char *img = "test_matrix_tie.img";
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        unlink(img);
+        int fd = mkfs_image(t[i].edition, img, 2000, NULL) == 0 ? open(img, O_RDWR) : -1;
+        uint8_t mode[2] = { (uint8_t)t[i].mode, (uint8_t)(t[i].mode >> 8) };
+        int made = fd >= 0 && pwrite(fd, mode, 2, t[i].at) == 2;
+        uint64_t size = made ? (uint64_t)lseek(fd, 0, SEEK_END) : 0;
+        filsys_t *fs = NULL;
+        const char *why = NULL;
+        int rc = made ? filsys_open_io(&fs, FILSYS_UNIX, &tio, &fd, size, 1, 0, 0, NULL, 0,
+                                       &why) : -1;
+        ok(t[i].what, made && (t[i].opens ? rc == 0 : rc == -EINVAL && why != NULL));
+        if (rc == 0)
+            filsys_close(fs);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 static void test_open_io_detects(void) {
     static char be[] = "be", le[] = "le";
-    static const struct { int edition, blocks; filsys_geom_t geom; int given; } t[] = {
-        { FILSYS_V6, 2000, {0, -1, NULL}, 0 },   { FILSYS_V7, 2000, {0, -1, NULL}, 0 },
-        { FILSYS_BSD29, 2000, {0, -1, NULL}, 0 }, { FILSYS_BSD211, 2000, {0, -1, NULL}, 0 },
-        { FILSYS_SVR2, 2000, {0, -1, NULL}, 0 }, { FILSYS_SVR4, 2000, {0, -1, NULL}, 0 },
-        { FILSYS_V8, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 0 },
-        { FILSYS_V9, 1000, {8192, FILSYS_FREEMAP_LIST, be}, 1 },
-        { FILSYS_V9, 1000, {8192, FILSYS_FREEMAP_LIST, le}, 1 },
-        { FILSYS_V9, 2000, {1024, FILSYS_FREEMAP_LIST, le}, 1 },
-        { FILSYS_V10, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 1 },
+    static const struct { int edition, blocks; filsys_geom_t geom; int given;
+                          const char *tied; } t[] = {
+        { FILSYS_V6, 2000, {0, -1, NULL}, 0, NULL },
+        { FILSYS_V7, 2000, {0, -1, NULL}, 0, "v7|sysiii" },
+        { FILSYS_32V, 2000, {0, -1, NULL}, 0, "vax32|sysiii" },
+        { FILSYS_BSD29, 2000, {0, -1, NULL}, 0, NULL }, { FILSYS_BSD211, 2000, {0, -1, NULL}, 0, NULL },
+        { FILSYS_SVR2, 2000, {0, -1, NULL}, 0, NULL }, { FILSYS_SVR4, 2000, {0, -1, NULL}, 0, NULL },
+        { FILSYS_V8, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 0, NULL },
+        { FILSYS_V9, 1000, {8192, FILSYS_FREEMAP_LIST, be}, 1, NULL },
+        { FILSYS_V9, 1000, {8192, FILSYS_FREEMAP_LIST, le}, 1, NULL },
+        { FILSYS_V9, 2000, {1024, FILSYS_FREEMAP_LIST, le}, 1, NULL },
+        { FILSYS_V10, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 1, NULL },
     };
     const char *img = "test_matrix_openio.img";
     for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
@@ -1385,8 +1419,19 @@ static void test_open_io_detects(void) {
         snprintf(what, sizeof what, "open through a transport, case %zu: found and clean", i);
         ok(what, rc == 0 && filsys_edition(fs) == (t[i].given ? ask : det.edition) &&
                  filsys_check(fs) == 0);
-        if (rc == 0)
+        if (rc == 0) {
+            snprintf(what, sizeof what, "open through a transport, case %zu: %s", i,
+                     t[i].tied ? "a tie may not be remounted to write" : "no tie");
+            ok(what, !filsys_only_readonly(fs) == !t[i].tied);
             filsys_close(fs);
+        }
+        if (t[i].tied) {
+            fs = NULL;
+            why = NULL;
+            snprintf(what, sizeof what, "open through a transport, case %zu: not to write", i);
+            ok(what, filsys_open_io(&fs, FILSYS_UNIX, &tio, &fd, size, 0, 0, 0, NULL, 0,
+                                    &why) == -EINVAL && why && strstr(why, t[i].tied));
+        }
         if (fd >= 0)
             close(fd);
         unlink(img);
@@ -1449,6 +1494,7 @@ int main(void) {
     test_ufs_socket_inode();
     test_survey();
     test_open_io_detects();
+    test_open_io_ties();
     test_div_32();
 
     int phase = g_only && g_only[0];

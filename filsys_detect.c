@@ -271,6 +271,59 @@ int filsys_detect_all_via(filsys_detect_t *c, int max, const filsys_io_t *io,
     return set.n;
 }
 
+/* "could be v7|sysiii", kept for the caller of a mount */
+static char alike_buf[96];
+
+static const char *edition_name(int edition) {
+    for (size_t i = 0; ; i++) {
+        const filsys_format_t *f = filsys_format_nth(i);
+        if (!f || f->edition == edition)
+            return f ? f->name : "?";
+    }
+}
+
+static int v8_family(int e) {
+    return e == FILSYS_V8 || e == FILSYS_V9 || e == FILSYS_V10;
+}
+
+/* What the readings c[0..n) have in common, naming them in alike_buf. */
+static int tie_of(const filsys_detect_t *c, int n) {
+    size_t len = 0;
+    int names = 0, v8 = 1, sysiii = 0, other = 0, base = 0;
+    for (int i = 0; i < n; i++) {
+        int e = c[i].edition, seen = 0;
+        for (int k = 0; k < i; k++)
+            seen |= c[k].edition == e;
+        v8 &= v8_family(e) && c[i].blocksize == c[0].blocksize &&
+              c[i].freemap == c[0].freemap;
+        if (seen || len >= sizeof alike_buf)
+            continue;
+        if (e == FILSYS_SYSIII)
+            sysiii++;
+        else if (e == FILSYS_V7 || e == FILSYS_32V)
+            base++;
+        else
+            other++;
+        len += (size_t)snprintf(alike_buf + len, sizeof alike_buf - len, "%s%s",
+                                names++ ? "|" : "could be ", edition_name(e));
+    }
+    if (names == 1)
+        return FILSYS_TIE_NONE;
+    if (v8)
+        return FILSYS_TIE_MODES;
+    if (sysiii == 1 && base == 1 && !other)
+        return FILSYS_TIE_SUPER;
+    return -1;
+}
+
+int filsys_detect_tie(const filsys_detect_t *c, int n, const char **why)
+{
+    int tie = tie_of(c, n);
+    if (why)
+        *why = tie == FILSYS_TIE_NONE ? NULL : alike_buf;
+    return tie;
+}
+
 int filsys_detect_editions(const filsys_detect_t *d, char *buf, size_t n) {
     size_t len = 0;
     if (n)

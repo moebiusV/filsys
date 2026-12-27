@@ -227,6 +227,11 @@ unixfs_remount(struct mount *mp, int writable, struct proc *p)
 	filsys_t *old, *new;
 	int edition, error, rc;
 
+	if (writable && filsys_only_readonly(ump->um_fs)) {
+		printf("unixfs: mounted on a tie between editions: name one to write\n");
+		return EINVAL;
+	}
+
 	/* The disk is not opened again for writing: a mounted one cannot be
 	 * (EBUSY), and, as for FFS, writing goes by the buffer cache. */
 	if (!writable) {

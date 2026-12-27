@@ -244,6 +244,10 @@ static int unixfs_reconfigure(struct fs_context *fc)
 
 	if (!(fc->sb_flags_mask & SB_RDONLY) || writable == u->writable)
 		return 0;
+	if (writable && filsys_only_readonly(u->fs)) {
+		errorf(fc, "unixfs: mounted on a tie between editions: name one to write");
+		return -EINVAL;
+	}
 	sync_filesystem(sb);
 	down_write(&u->remount);
 	nofs = unixfs_lock(u);

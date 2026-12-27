@@ -1,5 +1,15 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.c (sole_edition, reading_faults): a mount with no edition drops
+	the readings whose blocks do not add up, and takes a tie only where the
+	wrong choice can neither damage nor misread the volume.
+	(filsys_only_readonly): new.
+	* filsys_detect.c (filsys_detect_tie): how the readings differ.
+	* src/linux, src/openbsd: no remount of a tie to write; tests, manuals.
+	* test_matrix.c (test_open_io_ties): new.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys.3: new, the library's manual page.
 	* Makefile.am (dist_man_MANS), packaging: install it.
 	* .github/workflows, fetch.sh: a test image download that returns an

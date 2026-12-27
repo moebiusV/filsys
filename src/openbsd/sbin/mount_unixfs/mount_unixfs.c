@@ -98,6 +98,11 @@ main(int argc, char **argv)
 	args.edition = edition;
 	args.arch = arch;
 	if (mount(MOUNT_UNIXFS, node, flags, &args) == -1) {
+		if (errno == EINVAL && edition != NULL &&
+		    strcmp(edition, "unix") == 0)
+			errx(1, "%s on %s: no file system recognised, or one that "
+			    "could be of several editions (dmesg says which): "
+			    "name it with -v", argv[0], node);
 		if (errno == EINVAL && edition != NULL)
 			errx(1, "%s on %s: not a %s file system, or an edition "
 			    "this kernel does not mount", argv[0], node, edition);

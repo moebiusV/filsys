@@ -224,7 +224,16 @@ for ed in $editions; do
 
     check "mount, finding the edition" mount_unixfs -o rdonly "/dev/${vnd}c" "$mnt"
     same "autodetected: big file" "$bigsum" "$(sha256 -q "$mnt/e/big")"
+    # V7, 32V and System III fit each other's superblocks and write them
+    # differently: with no edition named, no writing
+    case $ed in
+    v7|vax32|sysiii) refuse "a tie is not remounted to write" mount -u -o rw "$mnt" ;;
+    esac
     umount "$mnt"
+    case $ed in
+    v7|vax32|sysiii)
+        refuse "a tie is not mounted to write" mount_unixfs "/dev/${vnd}c" "$mnt" ;;
+    esac
 
     # fill the disk, free it all, and count what comes back
     mnt_rw

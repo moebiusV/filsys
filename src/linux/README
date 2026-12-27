@@ -18,6 +18,8 @@ and programs on the disk run; write(2) goes straight to the disk, and a
 store into a shared mapping reaches it at writeback or msync(2), or raises
 SIGBUS where the disk has no room for it.  Device files are listed but not
 opened.  See unixfs.5.
+Where several editions fit and the wrong one could damage or misread the disk,
+the mount is refused and they are named; see unixfs(5).
 
 Files: unixfs_super.c (mounting), unixfs_inode.c (inodes, directories,
 data), unixfs_kern.c (the engine's seams), test.sh (run as root on a test

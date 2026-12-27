@@ -90,8 +90,26 @@ Without
 .Fl v ,
 or with
 .Cm unix ,
-the driver looks at the disk and, where editions share a format, takes the
-earliest.
+the driver looks at the disk.
+Where several editions fit, it mounts the disk, as the earliest, only if taking
+the wrong one could neither damage it nor misread it.
+.Cm v8 , v9
+and
+.Cm v10
+with 1K or 4K blocks write alike and are mounted as
+.Cm v8 ,
+unless a setuid or setgid file also has mode bit 01000, which they read
+differently.
+.Cm v7
+or
+.Cm vax32
+and
+.Cm sysiii
+write their superblocks differently: such a disk is mounted read-only, and
+only if it has no FIFO and no multiplexed file.
+Any other disk that fits several is refused.
+The kernel's message names them; give one with
+.Fl v .
 For V8 to V10 the block size, free list form and byte order are found on the
 disk in either case.
 Berkeley's

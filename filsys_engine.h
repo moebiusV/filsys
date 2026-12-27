@@ -135,6 +135,17 @@ int filsys_detect_all_via(filsys_detect_t *c, int max, const struct filsys_io *i
                           int fd, void *io_state, uint64_t imgsize,
                           uint64_t offset, uint64_t size);
 
+/* How the editions that fit a volume differ, when more than one does. */
+enum {
+    FILSYS_TIE_NONE  = 0,  /* only one fits */
+    FILSYS_TIE_MODES = 1,  /* V8, V10, V9: written alike, one mode bit read two ways */
+    FILSYS_TIE_SUPER = 2,  /* V7 or 32V, and System III: superblocks written differently */
+};
+
+/* How the readings c[0..n) differ: a FILSYS_TIE_*, with *why naming them when
+ * there is a tie, or -1 when no one of them may stand for the rest. */
+int filsys_detect_tie(const filsys_detect_t *c, int n, const char **why);
+
 /* One file's attributes as plain integers, the POSIX-free stand-in for struct
  * stat.  A frontend fills its own type from this (struct stat for FUSE, struct
  * vattr for a kernel).  rdev is the raw on-disk device word, and rdev_major and
