@@ -17,9 +17,8 @@ big-, little- and middle-endian byte order.
 
 **filsys 4.4.1 mounts through FUSE.**  Native filesystem drivers are filsys 5,
 designed in `docs/openbsd-native-fs/`; details are pending for NetBSD, FreeBSD,
-Haiku, plan9, QNX and macOS.  Two are in the tree: an OpenBSD kernel driver
-that reads and writes (`src/openbsd/`) and a read-only Linux one
-(`src/linux/`).
+Haiku, plan9, QNX and macOS.  Two are in the tree: an OpenBSD kernel driver (`src/openbsd/`) and a Linux one
+(`src/linux/`), both of which read, write, and run programs from the disks.
 
 One binary, every edition we care about: the on-disk format is understood
 (middle-endian, little-endian, and big-endian byte orders, and the kernel's own
