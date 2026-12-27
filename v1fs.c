@@ -158,12 +158,12 @@ done:
 
 /* ---- inode io ---------------------------------------------------------- */
 
-int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip) {
+static int v1fs_read_inode_with(v1fs_t *fs, uint32_t ino, v1_inode_t *ip,
+        uint8_t *raw) {
     if (ino == 0 || ino > fs->maxino)
         return -EINVAL;
     filsys_bno_t bno = v1_itod(ino);
     uint32_t off = v1_itoo(ino);
-    uint8_t raw[V1_BSIZE];
     if (v1fs_read_block(fs, bno, raw))
         return -EIO;
     const uint8_t *d = raw + off * V1_INODESZ;
@@ -185,7 +185,19 @@ int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip) {
     return 0;
 }
 
-int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
+int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip) {
+    struct {
+        uint8_t raw[V1_BSIZE];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = v1fs_read_inode_with(fs, ino, ip, b->raw);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int v1fs_write_inode_with(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip,
+        uint8_t *raw) {
     if (ino == 0 || ino > fs->maxino)
         return -EINVAL;
     /* Allocator state before reference: flush the bitmap before this inode's
@@ -198,7 +210,6 @@ int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
     }
     filsys_bno_t bno = v1_itod(ino);
     uint32_t off = v1_itoo(ino);
-    uint8_t raw[V1_BSIZE];
     if (v1fs_read_block(fs, bno, raw))
         return -EIO;
     uint8_t *d = raw + off * V1_INODESZ;
@@ -213,9 +224,21 @@ int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
     return v1fs_write_block(fs, bno, raw);
 }
 
+int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
+    struct {
+        uint8_t raw[V1_BSIZE];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = v1fs_write_inode_with(fs, ino, ip, b->raw);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
 /* ---- allocation (bitmap) ------------------------------------------------ */
 
-int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno) {
+static int v1fs_balloc_with(v1fs_t *fs, filsys_bno_t *bno,
+        uint8_t *z) {
     for (filsys_bno_t b = v1_data_start(fs->maxino); b < fs->fsize; b++) {
         if (fs->bm.freemap[b >> 3] & (1u << (b & 7))) {          /* 1 = free */
             fs->bm.freemap[b >> 3] &= (uint8_t)~(1u << (b & 7)); /* mark used */
@@ -223,7 +246,7 @@ int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno) {
             *bno = b;
             /* Zero the freshly-allocated block so a deleted file's data
              * doesn't leak into a new one (V7's alloc() clrbuf()s). */
-            uint8_t z[V1_BSIZE] = {0};
+            memset(z, 0, V1_BSIZE * sizeof *z);
             if (v1fs_write_block(fs, b, z))
                 return -EIO;
             fs->fl_dirty = 1;   /* free map changed: flush before reference */
@@ -232,6 +255,17 @@ int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno) {
         }
     }
     return -ENOSPC;
+}
+
+int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno) {
+    struct {
+        uint8_t z[V1_BSIZE];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = v1fs_balloc_with(fs, bno, b->z);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 int v1fs_bfree(v1fs_t *fs, filsys_bno_t bno) {
@@ -374,9 +408,9 @@ static const struct filsys_inode_ops inode_v1 = {
 /* V1 superblock probe (blocks 0+1, dual bitmaps): no boot block, so the
  * filesystem starts AT `base`; the root inode 41 sits in block 4.  Returns 1
  * (validated) or 0 (not a candidate). */
-static int v1_probe(filsys_edition_t *fmt, const filsys_io_t *io,
-                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
-{
+static int v1_probe_with(filsys_edition_t *fmt, const filsys_io_t *io,
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res,
+        uint8_t *blk) {
     (void)bsize;
     /* the maps' two lengths are all that is wanted of blocks 0 and 1 */
     uint8_t len[2];
@@ -399,8 +433,7 @@ static int v1_probe(filsys_edition_t *fmt, const filsys_io_t *io,
     uint32_t dstart = (maxino + 31) / 16 + 1;
     if (fsz <= dstart || base + (uint64_t)fsz * V1_BSIZE > nbytes)
         return 0;
-    uint8_t blk[V1_BSIZE];
-    if (io->read(fmt, blk, sizeof blk, (off_t)(base + 4 * V1_BSIZE)) != 0)
+    if (io->read(fmt, blk, V1_BSIZE, (off_t)(base + 4 * V1_BSIZE)) != 0)
         return 0;
     const uint8_t *d = blk + 8 * 32;
     uint16_t mode = fmt->desc.bo->get16(d + 0);
@@ -420,6 +453,18 @@ static int v1_probe(filsys_edition_t *fmt, const filsys_io_t *io,
     res->bitmap = 1;
     res->conf = FILSYS_PROBE_STRUCTURAL;
     return 1;
+}
+
+static int v1_probe(filsys_edition_t *fmt, const filsys_io_t *io,
+                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res) {
+    struct {
+        uint8_t blk[V1_BSIZE];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return 0;
+    int rc = v1_probe_with(fmt, io, base, bsize, nbytes, res, b->blk);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 const struct filsys_ops v1fs_ops = {

@@ -1,5 +1,11 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c, v1fs.c, v7fs.c, pdp7fs.c, unixpc.c, dir_bsd211.c, check.c,
+	filsys.c: sector, inode and block buffers, and rename's inodes, come
+	from the allocator, not the stack.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* ffs_mkfs.c (plan_next, superblock_next, root_dir), filsys_mkfs.c,
 	mkfs.filsys.c, filsys_ops.h: mkfs -T nextstep makes a NeXTSTEP volume.
 	* alloc_ffs.c (ffs_cg_layout): a 4.2BSD group's header can be rebuilt

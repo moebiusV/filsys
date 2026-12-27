@@ -39,9 +39,9 @@ static int open_fail(filsys_edition_t *fs, int err) {
 int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
               const filsys_desc_t *proto, uint64_t offset);
 
-static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
-              const filsys_desc_t *proto, uint64_t offset, uint8_t *sb)
-{
+static int v7fs_open_buf_with(filsys_edition_t *fs, const char *path, int readonly,
+              const filsys_desc_t *proto, uint64_t offset, uint8_t *sb,
+        uint8_t *probe) {
     int bound = fs->io_state != NULL;
     if (&fs->desc != proto)
         fs->desc = *proto;   /* copy the static descriptor fields */
@@ -60,9 +60,8 @@ static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
          * not "block 1" -- that only coincides with byte 512 when the block size
          * is 512.  s_type sits four bytes after the magic (508, or 500 on the
          * packed UNIX PC superblock). */
-        uint8_t probe[512];
         int mag = fs->desc.magic_off;
-        if (fs->io->read(fs, probe, sizeof probe, 512 + (off_t)fs->base))
+        if (fs->io->read(fs, probe, 512, 512 + (off_t)fs->base))
             return open_fail(fs, -EIO);
         if (!fs->desc.ignore_magic &&
             fs->desc.bo->get32(probe + mag) != V7_SYSV_MAGIC)
@@ -199,6 +198,18 @@ static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
     if (!fs->io_state)
         fs->imgsize = end > rawsize ? end : rawsize;
     return 0;
+}
+
+static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
+              const filsys_desc_t *proto, uint64_t offset, uint8_t *sb) {
+    struct {
+        uint8_t probe[512];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = v7fs_open_buf_with(fs, path, readonly, proto, offset, sb, b->probe);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 /* v7fs_open proper: the block buffers on the heap, not the stack
@@ -1626,14 +1637,14 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
  * and so unreliable on foreign media.  Read-only: never mutates the image. */
 
 
-int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
+static int v6_read_inode_with(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip,
+        uint8_t *raw) {
     if (ino == 0)
         return -EINVAL;
     filsys_bno_t bno = v7_itod(fs, ino);
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= v6_data_start(fs->isize))   /* i-list is blocks 2..s_isize+1 */
         return -EINVAL;
-    uint8_t raw[V6_BSIZE];
     if (v7fs_read_block(fs, bno, raw))
         return -EIO;
     const uint8_t *d = raw + off * fs->desc.inode_size;
@@ -1652,7 +1663,19 @@ int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
     return 0;
 }
 
-static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
+int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
+    struct {
+        uint8_t raw[V6_BSIZE];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = v6_read_inode_with(fs, ino, ip, b->raw);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static int v6_write_inode_with(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip,
+        uint8_t *raw) {
     if (ino == 0)
         return -EINVAL;
     /* Allocator state before reference: flush the superblock before this
@@ -1667,7 +1690,6 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
     uint32_t off = v7_itoo(fs, ino);
     if (bno >= v6_data_start(fs->isize))
         return -EINVAL;
-    uint8_t raw[V6_BSIZE];
     if (v7fs_read_block(fs, bno, raw))
         return -EIO;
     uint8_t *d = raw + off * fs->desc.inode_size;
@@ -1684,11 +1706,21 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
     return v7fs_write_block(fs, bno, raw);
 }
 
-static filsys_bno_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
+static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
+    struct {
+        uint8_t raw[V6_BSIZE];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return -ENOMEM;
+    int rc = v6_write_inode_with(fs, ino, ip, b->raw);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
+}
+
+static filsys_bno_t v6_makefree_with(filsys_edition_t *fs, filsys_chkctx_t *cx,
+        uint32_t *adr, uint8_t *flg) {
     filsys_edition_t *f = fs;
     uint32_t m = 3, n = 100;
-    uint32_t adr[100];
-    uint8_t flg[100] = {0};
     uint32_t i, j;
     i = 0;
     for (j = 0; j < n; j++) {
@@ -1722,6 +1754,18 @@ static filsys_bno_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
     }
     v7fs_super_write(f);
     return nfree;
+}
+
+static filsys_bno_t v6_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
+    struct {
+        uint32_t adr[100];
+        uint8_t flg[100];
+    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    if (!b)
+        return 0;
+    filsys_bno_t rc = v6_makefree_with(fs, cx, b->adr, b->flg);
+    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
+    return rc;
 }
 
 static uint8_t v6_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode) {

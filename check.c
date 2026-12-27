@@ -17,13 +17,23 @@
 
 /* The repair prompt; filsys_ops.h says what mode means.  Here, not inline in
  * the header, so that the engine files including filsys_ops.h need no stdio. */
+static int query_said(int mode, const char *msg);
+
 int filsys_query(int mode, const char *fmt, ...) {
-    char msg[256];
+    enum { MSG = 256 };
+    char *msg = filsys_alloc(FILSYS_AL_SCRATCH, MSG, 1);
+    if (!msg)
+        return 0;               /* nothing is mended unasked */
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(msg, sizeof msg, fmt, ap);
+    vsnprintf(msg, MSG, fmt, ap);
     va_end(ap);
+    int yes = query_said(mode, msg);
+    filsys_free(FILSYS_AL_SCRATCH, msg, MSG);
+    return yes;
+}
 
+static int query_said(int mode, const char *msg) {
     if (mode & (FILSYS_CK_YES | FILSYS_CK_PREEN)) {
         printf("%s [yes]\n", msg);
         return 1;
