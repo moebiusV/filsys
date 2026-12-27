@@ -959,7 +959,7 @@ against corrupting an image the emulator has open.
   backend's `*_check()`).
 - `test_matrix.c`, `test_oracle.c`: the regression and oracle tests.
 - `filsys.5`, `mount.filsys.1`, `findfs.filsys.1`, `mkfs.filsys.1`,
-  `fsck.filsys.1`: the format and tool manpages.
+  `fsck.filsys.1`: the format and tool manpages; `filsys.3`: the library's.
 - `configure.ac`, `Makefile.am`: GNU autotools build.
 - `test.sh`, `fetch.sh`.
 - `packaging/`: preliminary distro packaging templates (Debian, RPM, Arch,

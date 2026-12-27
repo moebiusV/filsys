@@ -65,6 +65,7 @@ headers filsys/filsys.h and filsys/filsys_engine.h, and filsys.pc.
 %{_includedir}/filsys/
 %{_libdir}/libfilsys.a
 %{_libdir}/pkgconfig/filsys.pc
+%{_mandir}/man3/filsys.3*
 
 %changelog
 * Mon Dec 21 2026 David Walther <david@clearbrookdistillery.com> - 4.4.1-1

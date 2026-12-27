@@ -1,3 +1,10 @@
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
+	* filsys.3: new, the library's manual page.
+	* Makefile.am (dist_man_MANS), packaging: install it.
+	* .github/workflows, fetch.sh: a test image download that returns an
+	error page fails at once and is retried.
+
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
 	* filsys_detect.c (filsys_detect_all_via): every reading a probe accepts.

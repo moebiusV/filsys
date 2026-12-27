@@ -15,4 +15,5 @@ share/man/man1/findfs.filsys.1.gz
 share/man/man1/fsck.filsys.1.gz
 share/man/man1/mkfs.filsys.1.gz
 share/man/man1/mount.filsys.1.gz
+share/man/man3/filsys.3.gz
 share/man/man5/filsys.5.gz

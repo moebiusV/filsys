@@ -1,0 +1,231 @@
+.TH FILSYS 3 "2026-12-27" "filsys" "Library Functions Manual"
+.SH NAME
+filsys_open, filsys_close, filsys_detect, filsys_walk, filsys_lookup, filsys_read,
+filsys_write \- read and write old Unix filesystem images
+.SH SYNOPSIS
+.nf
+.B #include <filsys.h>
+.PP
+.BI "int filsys_open(filsys_t **" out ", int " edition ", const char *" path ", int " readonly ,
+.BI "                uint64_t " offset ", uid_t " uid ", gid_t " gid ", const char *" packing );
+.BI "int filsys_close(filsys_t *" fs );
+.BI "int filsys_detect(filsys_detect_t *" out ", int " fd ", uint64_t " offset ,
+.BI "                  uint64_t " size ", int " filter ", const char **" why );
+.BI "int filsys_lookup(filsys_t *" fs ", const char *" path ", uint32_t *" ino ,
+.BI "                  filsys_inode_t *" ip );
+.BI "ssize_t filsys_read(filsys_t *" fs ", const char *" path ", void *" buf ,
+.BI "                    size_t " size ", off_t " off );
+.fi
+.PP
+Compile and link with
+.B "cc prog.c $(pkg\-config \-\-cflags \-\-libs filsys)" .
+.SH DESCRIPTION
+The library reads and writes filesystem images of the old Unixes and the
+BSDs.  An open volume is a
+.BR filsys_t ,
+which the caller never looks into.  The formats themselves are described in
+.BR filsys (5).
+.PP
+Functions that return
+.B int
+return 0, or a negated
+.I errno
+number, unless said otherwise below.  Those that return
+.B ssize_t
+return a count of bytes, or a negated
+.I errno
+number.
+.SS Editions
+An edition is one of
+.BR FILSYS_PDP7 ", " FILSYS_V1 ", " FILSYS_V6 ", " FILSYS_V7 ", " FILSYS_V8 ,
+.BR FILSYS_V9 ", " FILSYS_V10 ", " FILSYS_32V ", " FILSYS_COHERENT ,
+.BR FILSYS_XENIX ", " FILSYS_BSD29 ", " FILSYS_BSD211 ", " FILSYS_BSD41 ,
+.BR FILSYS_SYSIII ", " FILSYS_SVR2 ", " FILSYS_SVR4 ", " FILSYS_UFS1
+or
+.BR FILSYS_UFS2 ;
+.B FILSYS_UNIX
+stands for any of them where one is to be detected.
+.BR filsys_edition_by_name ()
+gives the number of a name as the tools'
+.B \-v
+takes it, or \-1;
+.BR filsys_parse_edition ()
+does the same and prints a message for a bad one;
+.BR filsys_editions_usage ()
+is all the names joined by "|"; and
+.BR filsys_format_nth ()
+walks the table of names, returning NULL past its end.
+.SS Detection
+.BR filsys_detect ()
+looks at the volume whose block 0 is at byte
+.I offset
+of the open descriptor
+.IR fd ,
+in an image of
+.I size
+bytes, and fills
+.IR out .
+.I filter
+is an edition to accept, or
+.BR FILSYS_UNIX .
+It returns 0, or \-1 with
+.I *why
+saying why nothing was recognised.  It reads superblocks and a little more,
+not the whole volume as the tools do, so where
+.I out\->neditions
+is more than 1 the editions in
+.I out\->editions
+all fit;
+.BR filsys_detect_editions ()
+names them.
+.BR filsys_detect_near_misses ()
+says why the last search turned down those that nearly fit.
+.BR filsys_dev_size ()
+gives the size of a file or disk device, returning 0 or \-1.
+.SS Opening and closing
+.BR filsys_open ()
+opens the image
+.IR path ,
+whose volume starts at byte
+.IR offset .
+.I uid
+and
+.I gid
+are the owner reported for every file.
+.I packing
+chooses how PDP\-7 words are held
+.RB ( rb09 ", " packed18 " or " rim );
+NULL is the default, and other editions ignore it.
+.BR filsys_open_arch ()
+also takes the machine that wrote the volume, the geometry of the V8 family
+(a
+.BR filsys_geom_t ),
+a flag to open despite a bad magic word and one to take no lock.
+.BR filsys_close ()
+writes what is pending; its result should be checked, as the last write is
+the one a silent failure loses the most.
+.BR filsys_sync ()
+writes without closing.
+.BR filsys_is_readonly (),
+.BR filsys_edition (),
+.BR filsys_uid (),
+.BR filsys_gid (),
+.BR filsys_rootino ()
+and
+.BR filsys_namemax ()
+report on the open volume.
+.BR filsys_set_disk_owners ()
+reports the owners the inodes hold instead of
+.I uid
+and
+.IR gid .
+.BR filsys_choose_system ()
+makes a UFS volume that several systems could have made follow one of them
+.RB ( 44bsd ", " openbsd ", " netbsd ", " freebsd ", " freebsd22 " or " freebsd45 ),
+before anything is written;
+.B \-EPERM
+means the volume's format rules it out.
+.BR filsys_check ()
+checks the volume, reporting on standard output, and returns 0 if it is
+clean and \-1 if not.
+.SS Reading
+.BR filsys_lookup ()
+finds a path;
+.BR filsys_walk ()
+one name in one directory.
+.BR filsys_read_inode ()
+gives the inode as stored, and
+.BR filsys_stat_inode ()
+or
+.BR filsys_stat_ino ()
+its POSIX attributes.
+.BR filsys_statfs ()
+gives the totals of the volume,
+.BR filsys_is_dir ()
+tells a directory,
+.BR filsys_readlink ()
+and
+.BR filsys_readlink_ino ()
+read a symbolic link (no NUL is added), and
+.BR filsys_bmap_ino ()
+maps a range of a file to bytes of the image.  File data is read with
+.BR filsys_read ()
+or, by inode number,
+.BR filsys_read_ino ().
+.PP
+A directory is read with
+.BR filsys_dir_seek (),
+then
+.BR filsys_dir_next ()
+until it returns 0 (1 is an entry, less than 0 an error), then
+.BR filsys_dir_release ().
+The name it gives is not NUL\-terminated; use the length given with it.
+.SS Writing
+.BR filsys_create (),
+.BR filsys_mkdir (),
+.BR filsys_mknod (),
+.BR filsys_symlink (),
+.BR filsys_link (),
+.BR filsys_rename (),
+.BR filsys_unlink (),
+.BR filsys_rmdir (),
+.BR filsys_write (),
+.BR filsys_truncate (),
+.BR filsys_chmod (),
+.BR filsys_chown ()
+and
+.BR filsys_utimens ()
+work on paths.  Those ending in
+.B _in
+take a directory's inode number and a name, and those ending in
+.B _ino
+an inode number.  With
+.I defer
+set, unlink and rename leave an inode that lost its last name allocated, for
+.BR filsys_free_ino ()
+to free when the file is closed.
+.SH THREADS
+An open volume does no locking of its own between threads.  The message of
+.BR filsys_detect ()
+and its near misses are in static storage, which the next call overwrites.
+.SH EXAMPLE
+Print the size of a file on a volume of any edition:
+.PP
+.EX
+#include <fcntl.h>
+#include <filsys.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    filsys_detect_t d;
+    const char *why;
+    uint64_t size;
+    uint32_t ino;
+    filsys_inode_t ip;
+    filsys_t *fs;
+
+    if (argc != 3)
+        return 2;
+    int fd = open(argv[1], O_RDONLY);
+    if (fd < 0 || filsys_dev_size(fd, &size) ||
+        filsys_detect(&d, fd, 0, size, FILSYS_UNIX, &why))
+        return 1;
+    close(fd);
+    if (filsys_open(&fs, d.edition, argv[1], 1, 0, getuid(), getgid(),
+                    d.packing))
+        return 1;
+    int rc = filsys_lookup(fs, argv[2], &ino, &ip);
+    if (!rc)
+        printf("%llu\en", (unsigned long long)ip.size);
+    filsys_close(fs);
+    return rc != 0;
+}
+.EE
+.SH SEE ALSO
+.BR filsys (5),
+.BR extract.filsys (1),
+.BR findfs.filsys (1),
+.BR fsck.filsys (1),
+.BR mount.filsys (1)
+.SH AUTHOR
+David Walther

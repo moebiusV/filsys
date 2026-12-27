@@ -15,5 +15,6 @@ lib/pkgconfig/filsys.pc
 @man man/man1/fsck.filsys.1
 @man man/man1/mkfs.filsys.1
 @man man/man1/mount.filsys.1
+@man man/man3/filsys.3
 @man man/man5/filsys.5
 @bin sbin/mount.filsys

@@ -151,7 +151,7 @@ fsck_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
 fsck_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-dist_man_MANS = filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1 extract.filsys.1
+dist_man_MANS = filsys.3 filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsys.1 mkfs.filsys.1 fsck.filsys.1 extract.filsys.1
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
