@@ -75,6 +75,10 @@ int filsys_open_arch(filsys_t **out, int edition, const char *path, int readonly
  * non-zero exit status -- the final write is the one a silent failure loses
  * the most. */
 int filsys_close(filsys_t *fs);
+/* On a UFS volume several systems could have made, follow the ways of the one
+ * named ("netbsd", as mkfs.filsys -T), before anything is written.  -EINVAL: no
+ * such system, or not UFS; -EPERM: the volume's format rules it out. */
+int filsys_choose_system(filsys_t *fs, const char *name);
 /* Flush the superblock (and pending metadata) without closing. */
 int filsys_sync(filsys_t *fs);
 int filsys_is_readonly(const filsys_t *fs);

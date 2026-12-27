@@ -10,6 +10,9 @@ filsys 4.4.2
   sectors, directory chunks of 1024 bytes and symbolic links kept in the inode.  Before,
   such a volume's links could not be read and a write to it would have damaged it.
   mkfs.filsys -T nextstep makes one, and fsck can rebuild its lost group headers.
+- Detection checks the whole of a volume, not its superblock alone: every edition that
+  could be meant is walked through, and those the volume rules out are dropped.  What
+  cannot be told apart is listed, for -v, mount's -o system= or fsck's -T to pick.
 - fsck.filsys no longer calls a socket on a UFS volume an unknown type, which -y could
   have removed.
 - What is written to a UFS volume goes by the rules of every system its format

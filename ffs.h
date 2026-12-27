@@ -41,6 +41,12 @@ int ffs_group_layout(const ffs_shape *s, uint32_t total, int rule, ffs_groups *o
  * text, and fsck's notes on them; the number of tells that disagree. */
 int ffs_flavor_of(const filsys_edition_t *fs);
 int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n);
+/* "netbsd" and so on to a filsys_flavor_t, or -1; a set of them as text,
+ * "netbsd|freebsd", returning how many; and the choice of one for a volume. */
+int ffs_system_by_name(const char *name);
+int ffs_systems_text(unsigned mask, char *buf, size_t n);
+int ffs_choose_system(filsys_edition_t *fs, const char *name);
+unsigned ffs_survey(filsys_edition_t *fs);
 int ffs_check_marks(filsys_edition_t *fs);
 uint32_t ffs_crc32c(uint32_t crc, const uint8_t *p, size_t n);
 uint32_t ffs_ckhash_kept(const filsys_edition_t *fs);

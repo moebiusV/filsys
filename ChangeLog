@@ -1,5 +1,20 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_detect.c (filsys_detect_all_via): every reading a probe accepts.
+	(filsys_detect_near_misses): why the others were turned down.
+	* label.c (filsys_survey): walk each candidate, drop the impossible;
+	(filsys_tell_alike): say what is left when more than one is.
+	* filsys.c (filsys_faults, filsys_systems, filsys_choose_system): new.
+	* ffsfs.c (ffs_walk): may walk the whole tree, indirect blocks too;
+	(ffs_survey, ffs_choose_system): new; keep the set of systems.
+	* check.c, blocktree.c, alloc_ffs.c, alloc_freelist.c, v7fs.c, ffsfs.c:
+	a quiet volume is checked without a word.
+	* mount.filsys.c (system=), fsck.filsys.c (-T), findfs.filsys.c,
+	extract.filsys.c: use the survey.
+	* test_ufs.c (test_survey): new.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* label.c (write_next): a label with no geometry gets NeXT disk(8)'s
 	for a hard disk; newfs on NeXTSTEP 3.3 rejected ntracks 0.
 	* test_label.c (label_next_test): check it.

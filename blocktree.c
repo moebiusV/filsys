@@ -54,7 +54,7 @@ static int mark_run(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno,
         (full > 1 && filsys_mod(bno, full) + n > full)) {
         if (fs->desc.badino && cx->ino == fs->desc.badino && bno >= 2 && bno < dstart)
             return 0;   /* bad-block record: a gone-bad i-list block */
-        printf("block %llu bad; inode=%u\n", bno, cx->ino);
+        if (!fs->quiet) printf("block %llu bad; inode=%u\n", bno, cx->ino);
         cx->bad_blocks++;
         cx->errors++;
         return 1;
@@ -62,7 +62,9 @@ static int mark_run(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t bno,
     for (filsys_bno_t d = bno - dstart, end = d + n; d < end; d++) {
         uint8_t m = (uint8_t)(1u << (d & 7));
         if (cx->bmap[d >> 3] & m) {
-            if (cx->owner)
+            if (fs->quiet)
+                ;
+            else if (cx->owner)
                 printf("block %llu dup; inode=%u (owner %u)\n", bno, cx->ino,
                        cx->owner[d]);
             else
@@ -103,7 +105,7 @@ static void filsys_mark_tree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, fils
     if (filsys_mark_block(fs, cx, blk) != 0)
         return;                       /* bad or duplicate: don't chase it */
     if (fs->desc.ops->read_block(fs, blk, buf)) {
-        printf("cannot read indirect block %llu\n", blk);
+        if (!fs->quiet) printf("cannot read indirect block %llu\n", blk);
         cx->errors++;
         return;
     }

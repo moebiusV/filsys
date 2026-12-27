@@ -46,6 +46,7 @@
 #include <fcntl.h>
 #include <errno.h>
 
+#include "ffs.h"
 #include "filsys.h"
 #include "filsys_ops.h"
 #include "filsys_sandbox.h"
@@ -115,7 +116,7 @@ static int parse_geom(const char *spec, filsys_geom_t *g, const char **errmsg)
 /* -v is optional: without it the edition is detected, as with -v unix. */
 static int usage(const char *prog) {
     fprintf(stderr,
-        "usage: %s [-v edition] [-o block] [-S slice] [-L label] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] image\n"
+        "usage: %s [-v edition] [-o block] [-S slice] [-L label] [-P packing] [-a arch] [-g geom] [-s] [-r] [-p] [-i] [-y] [-f] [-F] [-n] [-l badlist] [-c] [-T system] image\n"
         "       %s [-v edition] [-o block] -N ino image\n"
         "       %s [-v edition] [-o block] -C ino image\n"
         "  editions: %s (default: detect)\n", prog, prog, prog,
@@ -143,6 +144,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     const char *label = NULL;      /* -L: its kind of label, or NULL: found */
     int off_set = 0;
     const char *badfile = NULL;   /* -l: a bad-block list to add */
+    const char *system_name = NULL;   /* -T: of the UFS systems, this one */
     int scan = 0;                 /* -c: read every block, add the unreadable */
     int c;
     subgetopt l = SUBGETOPT_ZERO;
@@ -150,7 +152,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     char const *operand[1] = {NULL};
     int noperand = 0;
 
-    while ((c = filsys_getopt(argc, args, ":v:o:S:L:srpfinN:C:yP:a:Fg:l:cb:",
+    while ((c = filsys_getopt(argc, args, ":v:o:S:L:srpfinN:C:yP:a:Fg:l:cb:T:",
                               &l, operand, 1, &noperand)) != -1) {
         switch (c) {
         case 'v':
@@ -199,6 +201,9 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             break;
         case 'y':
             yes = 1;
+            break;
+        case 'T':
+            system_name = l.arg;
             break;
         case 'l':
             badfile = l.arg;
@@ -286,6 +291,9 @@ int fsck_filsys(const char *prog, int argc, char **argv)
                     path, why ? why : "no match");
             return 1;
         }
+        if (edition == FILSYS_UNIX)
+            (void)filsys_survey(&det, path, offblock * 512, slice, label);
+        filsys_tell_alike(&det, "fsck.filsys", path, system_name ? NULL : "-T");
         edition = det.edition;
         det_geom.blocksize = det.blocksize;
         det_geom.freemap = det.freemap;
@@ -560,6 +568,14 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             filsys_fl_free(&fs);
             fprintf(stderr, "%s: %s\n", path, strerror(-rc));
             return 1;
+        }
+        int src = system_name ? ffs_choose_system(&fs, system_name) : 0;
+        if (src) {
+            fprintf(stderr, "fsck.filsys: %s: -T %s: %s\n", path, system_name,
+                    src == -EPERM ? "the volume's format rules it out" : "no such system");
+            (void)fs.desc.ops->close(&fs);
+            filsys_fl_free(&fs);
+            return 2;
         }
         int err;
         if (ncheck) {

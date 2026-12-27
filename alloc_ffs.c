@@ -720,7 +720,7 @@ static void claim_sunlog(filsys_edition_t *fs, filsys_chkctx_t *cx) {
             claim(fs, cx, at, at + (get32(e + 8) >> f->fsbtodb));
         }
     } else {
-        printf("note: the Solaris log's block of extents is not one: the log's "
+        if (!fs->quiet) printf("note: the Solaris log's block of extents is not one: the log's "
                "blocks are not counted\n");
     }
     filsys_free(FILSYS_AL_BLOCK, b, bsize);
@@ -845,7 +845,7 @@ static uint32_t di_blocks(filsys_edition_t *fs, uint32_t cg, const uint8_t *used
         if (fix)
             (void)io->write_inode(fs, ino, &ip);
         else
-            printf("inode %u block count %llu should be %llu\n", ino,
+            if (!fs->quiet) printf("inode %u block count %llu should be %llu\n", ino,
                    (unsigned long long)have, (unsigned long long)want);
     }
     return wrong;
@@ -857,7 +857,7 @@ static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
     const ffs_state *f = &fs->ffs;
     uint8_t *c = filsys_alloc(FILSYS_AL_BLOCK, f->cgsize, 0);
     if (!c) {
-        printf("cylinder group %u: out of memory\n", cg);
+        if (!fs->quiet) printf("cylinder group %u: out of memory\n", cg);
         rep->errors++;
         return;
     }
@@ -876,18 +876,18 @@ static void check_group(filsys_edition_t *fs, uint32_t cg, const uint8_t *b,
     };
     for (size_t i = 0; i < sizeof part / sizeof part[0]; i++)
         if (memcmp(b + part[i].at, c + part[i].at, part[i].len)) {
-            printf("cylinder group %u: %s wrong\n", cg, part[i].what);
+            if (!fs->quiet) printf("cylinder group %u: %s wrong\n", cg, part[i].what);
             rep->errors++;
         }
     if (f->ufs2 && (g32(fs, b + CG_INITEDIBLK) > f->ipg ||
                     g32(fs, b + CG_INITEDIBLK) % f->inopb)) {
-        printf("cylinder group %u: initialized inode count wrong\n", cg);
+        if (!fs->quiet) printf("cylinder group %u: initialized inode count wrong\n", cg);
         rep->errors++;
     }
     const uint8_t *cs = f->cs + cg * CS_SIZE;
     for (uint32_t i = 0; i < 4; i++)
         if (g32(fs, cs + 4 * i) != g32(fs, c + CG_NDIR + 4 * i)) {
-            printf("cylinder group %u: summary area entry wrong\n", cg);
+            if (!fs->quiet) printf("cylinder group %u: summary area entry wrong\n", cg);
             rep->errors++;
             break;
         }
@@ -905,7 +905,7 @@ void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
         return;
     uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, fs->desc.bsize, 0);
     if (!blk) {
-        printf("check hashes not verified: out of memory\n");
+        if (!fs->quiet) printf("check hashes not verified: out of memory\n");
         rep->errors++;
         return;
     }
@@ -922,7 +922,7 @@ void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
             uint32_t want = ffs_crc32c(~(uint32_t)0, b, f->cgsize);
             bo->put32(b + CG_CKHASH, was);
             if (was != want) {
-                printf("cylinder group %u: check hash wrong\n", cg);
+                if (!fs->quiet) printf("cylinder group %u: check hash wrong\n", cg);
                 rep->errors++;
                 mend = ffs_may_mend(fs, mode, ask, "rewrite cylinder group %u", cg);
             }
@@ -930,13 +930,13 @@ void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
         if (!mend)
             cg_drop(fs, b);
         else if (cg_write(fs, cg, b)) {
-            printf("cylinder group %u: cannot write it\n", cg);
+            if (!fs->quiet) printf("cylinder group %u: cannot write it\n", cg);
             rep->errors++;
         }
         for (uint32_t i = 0; (kept & CK_INODE) && i < lim; i += f->inopb) {
             filsys_bno_t at = cg_start(fs, cg) + f->iblkno + i / f->inopb * f->frag;
             if (fs->desc.ops->read_block(fs, at, blk)) {
-                printf("inode %u: cannot read it\n", cg * f->ipg + i);
+                if (!fs->quiet) printf("inode %u: cannot read it\n", cg * f->ipg + i);
                 rep->errors++;
                 continue;
             }
@@ -946,7 +946,7 @@ void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
                 uint32_t ino = cg * f->ipg + i + j, was = g32(fs, di + DI2_CKHASH_AT);
                 if (!ffs_dinode_rehash(fs, di))
                     continue;
-                printf("inode %u: check hash wrong\n", ino);
+                if (!fs->quiet) printf("inode %u: check hash wrong\n", ino);
                 rep->errors++;
                 if (ffs_may_mend(fs, mode, ask, "rewrite inode %u", ino))
                     changed = 1;
@@ -954,7 +954,7 @@ void ffs_verify_cg_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
                     bo->put32(di + DI2_CKHASH_AT, was);
             }
             if (changed && fs->desc.ops->write_block(fs, at, blk)) {
-                printf("inode %u: cannot write its block\n", cg * f->ipg + i);
+                if (!fs->quiet) printf("inode %u: cannot write its block\n", cg * f->ipg + i);
                 rep->errors++;
             }
         }
@@ -976,7 +976,7 @@ void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *re
         uint8_t *b;
         uint32_t ndir;
         if (cg_read(fs, cg, &b)) {
-            printf("cylinder group %u: bad header\n", cg);
+            if (!fs->quiet) printf("cylinder group %u: bad header\n", cg);
             rep->errors++;
             continue;
         }
@@ -989,7 +989,7 @@ void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *re
             uint8_t m = (uint8_t)(1u << (at & 7));
             if (cx->bmap[at >> 3] & m) {
                 if (shown++ < 10)
-                    printf("fragment %llu is in use and marked free\n", at);
+                    if (!fs->quiet) printf("fragment %llu is in use and marked free\n", at);
                 cx->dup_blocks++;
                 rep->errors++;
             } else {
@@ -998,7 +998,7 @@ void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *re
             }
         }
         if (cg_inodes(fs, cg, iused, &ndir)) {
-            printf("cylinder group %u: cannot read its inodes\n", cg);
+            if (!fs->quiet) printf("cylinder group %u: cannot read its inodes\n", cg);
             rep->errors++;
         } else {
             check_group(fs, cg, b, iused, ndir, rep);
@@ -1010,7 +1010,7 @@ void ffs_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *re
     }
     if (total[0] != f->ndir || total[1] != f->nbfree || total[2] != f->nifree ||
         total[3] != f->nffree) {
-        printf("superblock totals wrong\n");
+        if (!fs->quiet) printf("superblock totals wrong\n");
         rep->errors++;
     }
     filsys_free(FILSYS_AL_SCRATCH, iused, (f->ipg + 7) / 8);
@@ -1086,7 +1086,7 @@ filsys_bno_t ffs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
     for (uint32_t ino = FFS_ROOTINO; ino <= fs->maxino; ino++) {
         filsys_inode_t ip;
         if (fs->desc.ops->inode->read_inode(fs, ino, &ip)) {
-            printf("inode %u unreadable: clear it first (-C %u)\n", ino, ino);
+            if (!fs->quiet) printf("inode %u unreadable: clear it first (-C %u)\n", ino, ino);
             return 0;
         }
     }
@@ -1140,7 +1140,7 @@ filsys_bno_t ffs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx) {
     if (iused)
         filsys_free(FILSYS_AL_SCRATCH, iused, (f->ipg + 7) / 8);
     if (failed) {
-        printf("rebuilding the free maps failed\n");
+        if (!fs->quiet) printf("rebuilding the free maps failed\n");
         return 0;
     }
     return (filsys_bno_t)f->nbfree * f->frag + f->nffree;

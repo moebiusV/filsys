@@ -110,6 +110,17 @@ findfs.filsys -s 418 rp06-0.disk
 
 mount.filsys -v 7 -o offset=9416704 rp06-0.disk /mnt/usr
 .fi
+.SH WHEN IT CANNOT BE TOLD
+Where no edition is named, every one whose superblock fits is checked
+through, inodes, block maps and directories.  One that would need a file type
+it never wrote, or that checks worse than the best, is dropped.  If one is
+left it is used, and nothing is said.  If several are left they are listed,
+and
+.B \-v
+picks: a PDP-11 volume of the Seventh Edition and one of System III look
+alike until a FIFO or a multiplexed file shows which, and so do V8, V10 and
+the VAX's V9.  A UFS volume is walked whole to tell which system made it; if
+more than one could have, they are listed.
 .SH SEE ALSO
 .BR disklabel.filsys (1),
 .BR mount.filsys (1),

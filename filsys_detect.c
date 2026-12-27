@@ -30,6 +30,26 @@ static const char *conf_name(filsys_probe_conf_t c) {
 /* Static buffer for the "volume is <class> (<conf> match)" mismatch message,
  * so the tools can tell the user what the volume actually is under a wrong -v. */
 static char mismatch_buf[160];
+/* the near misses of the last search, each with its reason: for verbose use */
+static char near_buf[512];
+
+/* whether near_buf already names `class` (a kernel may have no strstr) */
+static int near_named(const char *class, size_t len) {
+    size_t n = strlen(class);
+    for (size_t i = 0; i + n <= len; i++)
+        if (!memcmp(near_buf + i, class, n))
+            return 1;
+    return 0;
+}
+
+static void near_add(const char *class, const char *why) {
+    size_t len = strlen(near_buf);
+    if (!why || near_named(class, len) || len + 1 >= sizeof near_buf)
+        return;
+    snprintf(near_buf + len, sizeof near_buf - len, "%s %s (%s)",
+             len ? "," : "nearest:",
+             class, why);
+}
 
 /* Map a probe's equivalence class to a FILSYS_* edition + geometry, honouring
  * `filter` (FILSYS_UNIX/-1 = the canonical, earliest member; else must be one
@@ -70,6 +90,11 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     }
 
     int edition = candidates[0];
+    out->neditions = 0;
+    if (filter < 0 || filter == FILSYS_UNIX)
+        for (int k = 0; k < 3; k++)
+            if (candidates[k] >= 0)
+                out->editions[out->neditions++] = candidates[k];
     if (filter >= 0 && filter != FILSYS_UNIX) {
         edition = -1;
         for (int k = 0; k < 3 && candidates[k] >= 0; k++)
@@ -93,6 +118,7 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
     out->conf      = res->conf;
     out->note      = res->note;
     memcpy(out->marks, res->marks, sizeof out->marks);
+    out->systems = res->systems;
     return 0;
 }
 
@@ -117,13 +143,34 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
 
 /* One edition's probe needs a filsys_edition_t: desc, a scratch one, too large
  * for a kernel's stack. */
+/* The hits of an exhaustive search: every (edition, geometry) some probe
+ * accepts.  A magic word settles it at once. */
+typedef struct {
+    filsys_detect_t *c;
+    int max, n;
+} detect_set;
+
+static int detect_keep(detect_set *set, const filsys_detect_t *d) {
+    for (int k = 0; k < (d->neditions ? d->neditions : 1); k++) {
+        int e = d->neditions ? d->editions[k] : d->edition, seen = 0;
+        for (int i = 0; i < set->n; i++)
+            seen |= set->c[i].edition == e && set->c[i].blocksize == d->blocksize;
+        if (seen || set->n == set->max)
+            continue;
+        set->c[set->n] = *d;
+        set->c[set->n++].edition = e;
+    }
+    return d->conf == FILSYS_PROBE_MAGIC;
+}
+
 static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                        const filsys_io_t *io, int fd, void *io_state,
                        uint64_t imgsize, uint64_t offset, uint64_t size,
-                       int filter, const char **why)
+                       int filter, const char **why, detect_set *set)
 {
     if (why)
         *why = NULL;
+    near_buf[0] = 0;
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; ; i++) {
             const filsys_format_t *f = filsys_format_nth(i);
@@ -150,8 +197,13 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                  * but a filesystem there is at its own offset, not this one:
                  * taking it here named a V7 disk PDP-7. */
                 if (desc->desc.ops->probe(desc, io, offset, 0, size, &res) == 1 &&
-                    res.base == 0)
-                    return resolve_class(res.class, &res, filter, out, why);
+                    res.base == 0) {
+                    int rc = resolve_class(res.class, &res, filter, out, why);
+                    if (!set)
+                        return rc;
+                    if (rc == 0 && detect_keep(set, out))
+                        return 0;
+                }
                 continue;
             }
             int sizes[3];
@@ -167,8 +219,16 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                 desc->imgsize = imgsize;
                 filsys_probe_t res;
                 memset(&res, 0, sizeof res);
-                if (desc->desc.ops->probe(desc, io, offset, bsize, size, &res) == 1)
-                    return resolve_class(res.class, &res, filter, out, why);
+                int hit = desc->desc.ops->probe(desc, io, offset, bsize, size, &res);
+                if (hit == 1) {
+                    int rc = resolve_class(res.class, &res, filter, out, why);
+                    if (!set)
+                        return rc;
+                    if (rc == 0 && detect_keep(set, out))
+                        return 0;
+                }
+                if (hit == 2 && res.class)
+                    near_add(res.class, res.why);
             }
         }
     }
@@ -188,7 +248,39 @@ int filsys_detect_via(filsys_detect_t *out, const filsys_io_t *io, int fd,
         return -1;
     }
     int rc = detect_with(desc, out, io, fd, io_state, imgsize, offset, size,
-                         filter, why);
+                         filter, why, NULL);
     filsys_free(FILSYS_AL_SCRATCH, desc, sizeof *desc);
     return rc;
+}
+
+int filsys_detect_all_via(filsys_detect_t *c, int max, const filsys_io_t *io,
+                          int fd, void *io_state, uint64_t imgsize,
+                          uint64_t offset, uint64_t size)
+{
+    filsys_edition_t *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
+    filsys_detect_t *one = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *one, 1);
+    detect_set set = { c, max, 0 };
+    const char *why = NULL;
+    if (desc && one)
+        (void)detect_with(desc, one, io, fd, io_state, imgsize, offset, size,
+                          FILSYS_UNIX, &why, &set);
+    if (desc)
+        filsys_free(FILSYS_AL_SCRATCH, desc, sizeof *desc);
+    if (one)
+        filsys_free(FILSYS_AL_SCRATCH, one, sizeof *one);
+    return set.n;
+}
+
+int filsys_detect_editions(const filsys_detect_t *d, char *buf, size_t n) {
+    size_t len = 0;
+    if (n)
+        buf[0] = 0;
+    for (int k = 0; k < d->neditions && len < n; k++)
+        len += (size_t)snprintf(buf + len, n - len, "%s%s", k ? "|" : "",
+                                filsys_getformat(d->editions[k]).name);
+    return d->neditions;
+}
+
+const char *filsys_detect_near_misses(void) {
+    return near_buf;
 }

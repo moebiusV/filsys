@@ -225,6 +225,7 @@ typedef struct {
     int      flavor;            /* who probably made it, a filsys_flavor_t */
     uint8_t  format;            /* the systems whose format it can be: what
                                  * writing goes by */
+    uint8_t  maybe;             /* the systems that may have made it */
     int      conflict;          /* the tells allow no system at all */
     int      ambiguous;         /* the tells allow more than one */
 } ffs_verdict;
@@ -316,6 +317,7 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         if (!v->format)
             v->format = FLM_ALL;
         v->flavor = v->n ? mask_flavor(v->allow) : FILSYS_FLAVOR_NONE;
+        v->maybe = v->allow;
         return;
     }
     /* FreeBSD's own: it keeps its mount time, the place of its superblock,
@@ -442,21 +444,47 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         a = 1u << best;
     }
     v->flavor = mask_flavor(a);
+    v->maybe = (uint8_t)a;
     if (!v->format)         /* marks of two formats: keep everyone's rules */
         v->format = FLM_ALL;
     v->ambiguous = (a & (a - 1)) != 0;
-}
-
-static const char *flavor_text(int fl) {
-    static const char *const nm[] = { "", "4.4BSD", "OpenBSD", "NetBSD", "FreeBSD",
-                                      "FreeBSD 2.2", "FreeBSD 4.5" };
-    return fl >= 0 && fl <= FILSYS_FLAVOR_FREEBSD45 ? nm[fl] : "";
 }
 
 static void put_s(char *buf, size_t n, size_t *len, const char *s) {
     while (*s && *len + 1 < n)
         buf[(*len)++] = *s++;
     buf[*len] = 0;
+}
+
+/* The names -T and system= take, by filsys_flavor_t. */
+static const char *const system_names[] = { "", "44bsd", "openbsd", "netbsd",
+                                            "freebsd", "freebsd22", "freebsd45" };
+
+int ffs_system_by_name(const char *name) {
+    for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
+        if (!strcmp(name, system_names[fl]))
+            return fl;
+    return -1;
+}
+
+int ffs_systems_text(unsigned mask, char *buf, size_t n) {
+    size_t len = 0;
+    int count = 0;
+    if (n)
+        buf[0] = 0;
+    for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
+        if (mask & (1u << fl)) {
+            if (count++)
+                put_s(buf, n, &len, "|");
+            put_s(buf, n, &len, system_names[fl]);
+        }
+    return count;
+}
+
+static const char *flavor_text(int fl) {
+    static const char *const nm[] = { "", "4.4BSD", "OpenBSD", "NetBSD", "FreeBSD",
+                                      "FreeBSD 2.2", "FreeBSD 4.5" };
+    return fl >= 0 && fl <= FILSYS_FLAVOR_FREEBSD45 ? nm[fl] : "";
 }
 
 /* The verdict and its tells as text: "FreeBSD: fs_mtime (FreeBSD), ..." */
@@ -608,13 +636,16 @@ static int ffs_rootmarks(const ffs_state *f, const byte_order_ops_t *bo,
 /* How a volume's superblock `sb` is judged, with the text of the tells in
  * `text` (n bytes) if that is not NULL. */
 static int ffs_judge(const ffs_state *f, const byte_order_ops_t *bo, const uint8_t *sb,
-                     const ffs_cgmarks *m, char *text, size_t n, uint8_t *format) {
+                     const ffs_cgmarks *m, char *text, size_t n, uint8_t *format,
+                     uint8_t *maybe) {
     ffs_verdict v;
     ffs_classify(sb, bo, f->ufs2, f->oldcg, m, &v);
     if (text)
         ffs_verdict_text(&v, text, n);
     if (format)
         *format = v.format;
+    if (maybe)
+        *maybe = v.maybe;
     return v.flavor;
 }
 
@@ -625,12 +656,26 @@ int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n) {
                       fs->ffs.depth_bad, fs->ffs.born, fs->ffs.hash_ok };
     if (!fs->ffs.sb)
         return -1;
-    ffs_judge(&fs->ffs, fs->desc.bo, fs->ffs.sb, &m, buf, n, NULL);
+    ffs_judge(&fs->ffs, fs->desc.bo, fs->ffs.sb, &m, buf, n, NULL, NULL);
     return 0;
 }
 
 int ffs_flavor_of(const filsys_edition_t *fs) {
     return fs->ffs.flavor;
+}
+
+/* The user's choice among the systems a volume cannot tell apart: it names
+ * whose ways are followed from here on.  One the volume's format rules out is
+ * refused.  -EINVAL: no such system; -EPERM: not this volume's. */
+int ffs_choose_system(filsys_edition_t *fs, const char *name) {
+    int fl = ffs_system_by_name(name);
+    if (fl < 0)
+        return -EINVAL;
+    if (!(fs->ffs.format & (1u << fl)))
+        return -EPERM;
+    fs->ffs.flavor = (uint8_t)fl;
+    fs->ffs.format = (uint8_t)(1u << fl);
+    return 0;
 }
 
 static int power_of_2(uint32_t v) {
@@ -893,13 +938,13 @@ void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
         uint8_t *all = n >= FFS_SBREAD && n <= FFS_SBMAX
                            ? filsys_alloc(FILSYS_AL_SCRATCH, n, 0) : NULL;
         if (!all || ffs_bytes(fs, all, n, f->sbloc)) {
-            printf("superblock: check hash not verified: cannot read it\n");
+            if (!fs->quiet) printf("superblock: check hash not verified: cannot read it\n");
             rep->errors++;
         } else {
             uint32_t was = bo->get32(all + SB_CKHASH);
             bo->put32(all + SB_CKHASH, 0);
             if (was != ffs_crc32c(~(uint32_t)0, all, n)) {
-                printf("superblock: check hash wrong\n");
+                if (!fs->quiet) printf("superblock: check hash wrong\n");
                 rep->errors++;
                 if (ffs_may_mend(fs, mode, ask, "rewrite superblock %u", 0))
                     f->dirty = 1;       /* written with its hash */
@@ -1380,7 +1425,7 @@ static int ffs_set_clean(filsys_edition_t *fs, int clean) {
  * hears of the lock instead. */
 static int ffs_mark_dirty(filsys_edition_t *fs) {
     if (fs->fmod && !fs->desc.repair) {
-        printf("ufs: not writable: it was not unmounted cleanly: check it with "
+        if (!fs->quiet) printf("ufs: not writable: it was not unmounted cleanly: check it with "
                "fsck first\n");
         return -EROFS;
     }
@@ -1534,7 +1579,6 @@ typedef int (*ffs_reader)(void *ctx, uint8_t *buf, size_t n, uint64_t off);
 enum { WALK_DIRS = 64, WALK_INODES = 512, WALK_BLOCK = 4096, WALK_DIRECT = 4 };
 
 typedef struct {
-    uint32_t ino[WALK_DIRS], depth[WALK_DIRS];
     uint8_t  dir[FFS_DINODE], child[FFS_DINODE], block[WALK_BLOCK];
 } ffs_walkbuf;
 
@@ -1564,50 +1608,89 @@ static void walk_marks(const ffs_state *f, const byte_order_ops_t *bo, uint8_t *
     }
 }
 
+/* The address of block `lbn` of the directory inode `di`, 0 if it has none or
+ * it lies behind more than one indirect block.  `ib` holds WALK_BLOCK bytes. */
+static uint64_t walk_bmap(const ffs_state *f, const byte_order_ops_t *bo,
+                          const uint8_t *di, uint64_t lbn, uint64_t size,
+                          ffs_reader rd, void *ctx, uint8_t *ib) {
+    if (lbn < 12)
+        return f->ufs2 ? get64(bo, di + di2.db + 8 * lbn)
+                       : bo->get32(di + di1.db + 4 * lbn);
+    uint32_t width = f->ufs2 ? 8 : 4;
+    uint64_t at = (lbn - 12) * width;
+    uint64_t ind = f->ufs2 ? get64(bo, di + di2.db + 8 * 12)
+                           : bo->get32(di + di1.db + 4 * 12);
+    if (!ind || ind >= size || at >= (uint64_t)f->frag * f->fsize ||
+        rd(ctx, ib, WALK_BLOCK, ind * f->fsize + at / WALK_BLOCK * WALK_BLOCK))
+        return 0;
+    return f->ufs2 ? get64(bo, ib + at % WALK_BLOCK) : bo->get32(ib + at % WALK_BLOCK);
+}
+
+/* `whole`: every directory and every inode a name leads to.  Else a bounded
+ * number of them, as a mount may take no longer. */
 static void ffs_walk(const ffs_state *f, const byte_order_ops_t *bo, uint64_t size,
-                     ffs_reader rd, void *ctx, ffs_cgmarks *m) {
+                     ffs_reader rd, void *ctx, ffs_cgmarks *m, int whole) {
     /* the old inodes keep other things where these are */
     if (f->oldcg || !f->newfmt || !f->ipg || f->dinosize > FFS_DINODE)
         return;
+    uint32_t total = f->ncg * f->ipg;
+    uint32_t cap = whole && total > WALK_DIRS ? total : WALK_DIRS;
+    uint64_t limit = whole ? total : WALK_INODES;
     ffs_walkbuf *w = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *w, 0);
-    if (!w)
+    uint32_t *queue = w ? filsys_alloc(FILSYS_AL_SCRATCH, (size_t)cap * 2 * sizeof *queue, 0)
+                        : NULL;
+    if (!queue) {
+        if (w)
+            filsys_free(FILSYS_AL_SCRATCH, w, sizeof *w);
         return;
-    uint32_t n = 1, seen = 0, total = f->ncg * f->ipg;
-    w->ino[0] = FFS_ROOTINO;
-    w->depth[0] = 0;
-    for (uint32_t q = 0; q < n && seen < WALK_INODES; q++) {
-        if (walk_inode(f, w->ino[q], w->dir, rd, ctx) ||
+    }
+    uint32_t n = 1, seen = 0, fblock = f->frag * f->fsize;
+    queue[0] = FFS_ROOTINO;     /* (inode, depth) pairs */
+    queue[1] = 0;
+    for (uint32_t q = 0; q < n && seen < limit; q++) {
+        if (walk_inode(f, queue[2 * q], w->dir, rd, ctx) ||
             (bo->get16(w->dir + DI_MODE) & 0170000) != 0040000)
             continue;
         uint64_t left = get64(bo, w->dir + (f->ufs2 ? di2.size : di1.size));
-        for (int k = 0; k < WALK_DIRECT && left; k++) {
-            uint64_t at = f->ufs2 ? get64(bo, w->dir + di2.db + 8 * k)
-                                  : bo->get32(w->dir + di1.db + 4 * k);
-            uint32_t len = left < WALK_BLOCK ? (uint32_t)left : WALK_BLOCK;
-            left -= left < f->frag * f->fsize ? left : f->frag * f->fsize;
-            if (!at || at >= size || rd(ctx, w->block, len, at * f->fsize))
-                continue;
-            for (uint32_t p = 0; p + 8 <= len && seen < WALK_INODES; ) {
-                const uint8_t *e = w->block + p;
-                uint32_t ino = bo->get32(e), rl = bo->get16(e + 4), nl = e[7];
-                if (rl < 8 || rl > len - p)
+        for (uint64_t lbn = 0; left && (whole || lbn < WALK_DIRECT); lbn++) {
+            uint64_t at = walk_bmap(f, bo, w->dir, lbn, size, rd, ctx, w->block);
+            uint64_t inblock = left < fblock ? left : fblock;
+            left -= inblock;
+            /* a mount looks at the start of each block only */
+            uint64_t stop = whole || inblock < WALK_BLOCK ? inblock : WALK_BLOCK;
+            if (!at) {
+                if (lbn >= 12)
                     break;
-                p += rl;
-                if (ino <= FFS_ROOTINO || ino >= total || nl + 8u > rl ||
-                    (nl <= 2 && e[8] == '.' && (nl == 1 || e[9] == '.')))
-                    continue;
-                if (walk_inode(f, ino, w->child, rd, ctx))
-                    continue;
-                seen++;
-                int dir = (bo->get16(w->child + DI_MODE) & 0170000) == 0040000;
-                walk_marks(f, bo, w->child, w->depth[q] + 1, m);
-                if (dir && n < WALK_DIRS) {
-                    w->ino[n] = ino;
-                    w->depth[n++] = w->depth[q] + 1;
+                continue;
+            }
+            for (uint64_t off = 0; off < stop && at < size; off += WALK_BLOCK) {
+                uint32_t len = stop - off < WALK_BLOCK ? (uint32_t)(stop - off) : WALK_BLOCK;
+                if (rd(ctx, w->block, len, at * f->fsize + off))
+                    break;
+                for (uint32_t p = 0; p + 8 <= len && seen < limit; ) {
+                    const uint8_t *e = w->block + p;
+                    uint32_t ino = bo->get32(e), rl = bo->get16(e + 4), nl = e[7];
+                    if (rl < 8 || rl > len - p)
+                        break;
+                    p += rl;
+                    if (ino <= FFS_ROOTINO || ino >= total || nl + 8u > rl ||
+                        (nl <= 2 && e[8] == '.' && (nl == 1 || e[9] == '.')))
+                        continue;
+                    if (walk_inode(f, ino, w->child, rd, ctx))
+                        continue;
+                    seen++;
+                    int dir = (bo->get16(w->child + DI_MODE) & 0170000) == 0040000;
+                    walk_marks(f, bo, w->child, queue[2 * q + 1] + 1, m);
+                    if (dir && n < cap) {
+                        queue[2 * n] = ino;
+                        queue[2 * n + 1] = queue[2 * q + 1] + 1;
+                        n++;
+                    }
                 }
             }
         }
     }
+    filsys_free(FILSYS_AL_SCRATCH, queue, (size_t)cap * 2 * sizeof *queue);
     filsys_free(FILSYS_AL_SCRATCH, w, sizeof *w);
 }
 
@@ -1621,7 +1704,7 @@ static int ffs_load(filsys_edition_t *fs, const uint8_t *sb) {
         fs->desc.nocheck = 1;
         if (fs->readonly && !fs->desc.repair)
             return 0;
-        printf("ufs: not %s: %s\n", fs->readonly ? "checkable" : "writable", why);
+        if (!fs->quiet) printf("ufs: not %s: %s\n", fs->readonly ? "checkable" : "writable", why);
         return -EROFS;
     }
     f->sb = filsys_alloc(FILSYS_AL_MOUNT, FFS_SBREAD, 0);
@@ -1735,7 +1818,7 @@ static int ffs_bind_with(filsys_edition_t *fs, const uint8_t *sb,
                 ffs_genmarks(f, fs->desc.bo, tab, ffs_gen_span(f), &m);
         if (tab)
             filsys_free(FILSYS_AL_SCRATCH, tab, GEN_PEEK);
-        ffs_walk(f, fs->desc.bo, size, walk_open, fs, &m);
+        ffs_walk(f, fs->desc.bo, size, walk_open, fs, &m, 0);
         f->depth_ok = m.depth_ok;
         f->depth_bad = m.depth_bad;
         f->born = m.born;
@@ -1745,7 +1828,8 @@ static int ffs_bind_with(filsys_edition_t *fs, const uint8_t *sb,
         f->root_marks = m.root;
         f->last_ncyl = m.last_ncyl;
         f->cg0_clusters = m.clusters;
-        f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, sb, &m, NULL, 0, &f->format);
+        f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, sb, &m, NULL, 0, &f->format,
+                                       NULL);
     }
     int rc = ffs_load(fs, sb);
     if (rc == 0)
@@ -1852,12 +1936,12 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
     int bad = 0;
     if (v.conflict) {
         ffs_verdict_text(&v, text, 352);
-        printf("note: the superblock carries the marks of more than one system: %s\n", text);
+        if (!fs->quiet) printf("note: the superblock carries the marks of more than one system: %s\n", text);
         bad++;
     }
     /* clusters: the summary's size says whether the groups keep cluster maps */
     if (m.clusters >= 0 && (f->contigsumsize != 0) != (m.clusters != 0)) {
-        printf("note: fs_contigsumsize is %u but group 0 counts %d cluster blocks\n",
+        if (!fs->quiet) printf("note: fs_contigsumsize is %u but group 0 counts %d cluster blocks\n",
                (unsigned)f->contigsumsize, m.clusters);
         bad++;
     }
@@ -1866,7 +1950,7 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
     if (one && f->flavor == FILSYS_FLAVOR_OPENBSD && f->ufs2 &&
         (bo->get32(f->sb + SB_CPG) != 1 || bo->get32(f->sb + SB_POSTBLFORMAT) != 1 ||
          bo->get32(f->sb + SB_NRPOS) != 1)) {
-        printf("note: OpenBSD's fsck wants fs_cpg, fs_postblformat and fs_nrpos 1 in "
+        if (!fs->quiet) printf("note: OpenBSD's fsck wants fs_cpg, fs_postblformat and fs_nrpos 1 in "
                "a UFS2 volume\n");
         bad++;
     }
@@ -1878,7 +1962,7 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
                    f->flavor == FILSYS_FLAVOR_NETBSD ?
                        (f->sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED ? 1 : 0) : -1;
         if (want >= 0 && m.last_ncyl != want)
-            printf("note: the last group counts %d cylinders where %s's fsck "
+            if (!fs->quiet) printf("note: the last group counts %d cylinders where %s's fsck "
                    "expects %d\n", m.last_ncyl, flavor_text(f->flavor), want);
     }
     return bad;
@@ -2031,9 +2115,10 @@ static int ffs_probe_with(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t
                 if (tab)
                     filsys_free(FILSYS_AL_SCRATCH, tab, GEN_PEEK);
                 walk_image wi = { io, fmt, base, nbytes };
-                ffs_walk(&f, bo, size, walk_probe, &wi, &m);
+                ffs_walk(&f, bo, size, walk_probe, &wi, &m, 0);
                 res->note = ffs_note(&f, ffs_judge(&f, bo, sb, &m, res->marks,
-                                                   sizeof res->marks, NULL));
+                                                   sizeof res->marks, NULL,
+                                                   &res->systems));
                 if (ffs_solaris(sb, bo, f.ufs2)) {
                     res->note = "Solaris form, read-only";
                     res->readonly = 1;
@@ -2180,3 +2265,22 @@ const struct filsys_ops ffs_ops = {
     .statfs      = ffs_statfs,
     .max_file    = ffs_max_file,
 };
+
+/* The systems that may have made the open volume, judged again after walking
+ * the whole of its tree: the marks an open reads are of a part only. */
+unsigned ffs_survey(filsys_edition_t *fs) {
+    ffs_state *f = &fs->ffs;
+    if (!f->sb)
+        return 0;
+    ffs_cgmarks m = { .last_ncyl = f->last_ncyl, .clusters = f->cg0_clusters,
+                      .root = f->root_marks, .gens = f->gens, .gens_high = f->gens_high };
+    ffs_walk(f, fs->desc.bo, fs->fsize, walk_open, fs, &m, 1);
+    uint8_t maybe = 0, format = 0;
+    f->depth_ok = m.depth_ok;
+    f->depth_bad = m.depth_bad;
+    f->born = m.born;
+    f->hash_ok = m.hash_ok;
+    f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, f->sb, &m, NULL, 0, &format, &maybe);
+    f->format = format;
+    return maybe;
+}

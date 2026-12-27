@@ -315,5 +315,6 @@ void test_ufs_last_ncyl(void);
 void test_ufs_full_tail(void);
 void test_ufs_next_mkfs(void);
 void test_ufs_socket_inode(void);
+void test_survey(void);
 
 #endif

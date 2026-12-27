@@ -39,6 +39,7 @@
  * version=7,offset=N` works.
  */
 #include <config.h>
+#include "ffs.h"
 #include "filsys.h"
 #include "filsys_ops.h"
 #include "fuse_core.h"
@@ -60,7 +61,7 @@
 static void usage(const char *p) {
     fprintf(stderr,
             "usage: %s -v <%s> [-o offset=N[,version=N][,packing=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
-            "                [-o slice=N][,label=KIND][,owners=disk][,noperm] [-r] [-f] [-d] [-F]\n"
+            "                [-o slice=N][,label=KIND][,owners=disk][,noperm][,system=NAME] [-r] [-f] [-d] [-F]\n"
             "                <image> <mountpoint>\n"
             "       %s -v <edition> [-o offset=N] -c <image>   # integrity check\n",
             p, filsys_editions_usage(), p);
@@ -98,6 +99,8 @@ int main(int argc, char *argv[]) {
     uint64_t offset = 0;
     int uid = -1, gid = -1;   /* -1 = report as the mounting user */
     int disk_owners = 0, noperm = 0;
+    const char *system_name = NULL;     /* -o system=: of the UFS systems, this one */
+    unsigned systems = 0;               /* those the volume could be from */
     char *packing = NULL; /* PDP-7 word container codec (rb09|packed18|rim); strdup'd, owned */
     char *label = NULL;   /* the disk-label kind named (label.c), or NULL: found; owned */
     char *arch = NULL;    /* CPU arch: overrides the edition's byte order (3b2/68k = BE); owned */
@@ -171,6 +174,8 @@ int main(int argc, char *argv[]) {
                     if (!strcmp(tok + 7, "disk"))         disk_owners = 1;
                     else if (!strcmp(tok + 7, "mounter")) disk_owners = 0;
                     else bad = 1;
+                } else if (!strncmp(tok, "system=", 7)) {
+                    system_name = strdup(tok + 7);   /* copy: opts is freed below */
                 } else if (!strcmp(tok, "noperm")) {
                     noperm = 1;
                 } else if (!strncmp(tok, "packing=", 8)) {
@@ -265,8 +270,14 @@ int main(int argc, char *argv[]) {
         if (drc != 0) {
             fprintf(stderr, "%s: cannot determine filesystem edition for %s: %s\n",
                     argv[0], image, why ? why : "no match");
+            if (debug && filsys_detect_near_misses()[0])
+                fprintf(stderr, "%s: %s\n", argv[0], filsys_detect_near_misses());
             return 1;
         }
+        if (ver == FILSYS_UNIX)
+            (void)filsys_survey(&det, image, offset, slice, label);
+        systems = det.systems;
+        filsys_tell_alike(&det, argv[0], image, system_name ? NULL : "-o system=");
         det_ver = det.edition;
         if (det.blocksize && !geom.blocksize)   geom.blocksize = det.blocksize;
         if (det.freemap >= 0 && geom.freemap < 0) geom.freemap = det.freemap;
@@ -301,6 +312,14 @@ int main(int argc, char *argv[]) {
                 fprintf(stderr, "filsys: %s: %s\n", image,
                         why ? why : "no filesystem recognised");
                 return 1;
+            }
+        } else if (det.systems & (det.systems - 1)) {
+            const int chosen = det.edition;
+            (void)filsys_survey(&det, image, offset, slice, label);
+            if (det.edition == chosen) {
+                systems = det.systems;
+                det.neditions = 0;
+                filsys_tell_alike(&det, argv[0], image, system_name ? NULL : "-o system=");
             }
         }
     }
@@ -342,6 +361,22 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "filsys: cannot open %s: %s\n", image,
                 errmsg ? errmsg : strerror(-rc));
         return 1;
+    }
+
+    /* the system asked for, or the only one the whole walk left */
+    if (system_name) {
+        int src = filsys_choose_system(k, system_name);
+        if (src) {
+            fprintf(stderr, "%s: %s: system=%s: %s\n", argv[0], image, system_name,
+                    src == -EPERM ? "the volume's format rules it out"
+                                  : "no such system, or not a UFS volume");
+            (void)filsys_close(k);
+            return 1;
+        }
+    } else if (systems && !(systems & (systems - 1))) {
+        char one[16];
+        ffs_systems_text(systems, one, sizeof one);
+        (void)filsys_choose_system(k, one);
     }
 
     if (check) {

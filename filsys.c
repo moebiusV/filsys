@@ -13,6 +13,7 @@
 #define _XOPEN_SOURCE 700   /* POSIX 2008 and the S_IF* names, which the BSDs keep for X/Open */
 #endif
 
+#include "ffs.h"
 #include "filsys.h"
 #include "filsys_ops.h"
 #include "v1fs.h"
@@ -494,6 +495,50 @@ int filsys_open_arch(filsys_t **out, int edition, const char *path, int readonly
 int filsys_open(filsys_t **out, int edition, const char *path, int readonly,
                 uint64_t offset, uid_t uid, gid_t gid, const char *packing) {
     return filsys_open_arch(out, edition, path, readonly, offset, uid, gid, packing, NULL, 0, NULL, 0, NULL);
+}
+
+/* Whether an edition of the free-list family writes inodes of type `t`. */
+static int type_written(const filsys_desc_t *d, int ver, uint32_t t) {
+    if (t == d->ifdir || t == d->ifreg || t == d->ifchr || t == d->ifblk)
+        return 1;
+    if (d->ifmpc && (t == d->ifmpc || t == d->ifmpb))
+        return ver != FILSYS_SYSIII;   /* System III dropped the multiplexed files */
+    return (d->ififo && t == d->ififo) || (d->iflnk && t == d->iflnk) ||
+           (d->ifsock && t == d->ifsock);
+}
+
+int filsys_faults(filsys_t *k, uint64_t *impossible, uint64_t *faults) {
+    filsys_edition_t *fs = k->fs;
+    *impossible = *faults = 0;
+    fs->quiet = 1;
+    if (k->ver != FILSYS_V1 && k->ver != FILSYS_PDP7 && fs->desc.ifmt) {
+        uint32_t max = fs->desc.ops->maxino(fs);
+        for (uint32_t ino = 1; ino <= max; ino++) {
+            filsys_inode_t ip;
+            if (k->inode->read_inode(fs, ino, &ip) == 0 && ip.mode &&
+                !type_written(&fs->desc, k->ver, ip.mode & fs->desc.ifmt))
+                ++*impossible;
+        }
+    }
+    filsys_check_t rep;
+    memset(&rep, 0, sizeof rep);
+    (void)filsys_check_common(&fs->desc, fs, &rep,
+                              FILSYS_CK_FORCE | FILSYS_CK_QUIET | FILSYS_CK_SILENT);
+    *faults = (uint64_t)rep.errors + rep.missing_blocks + rep.dup_blocks;
+    fs->quiet = 0;
+    return 0;
+}
+
+unsigned filsys_systems(filsys_t *k) {
+    if (k->ver != FILSYS_UFS1 && k->ver != FILSYS_UFS2)
+        return 0;
+    return ffs_survey(k->fs);
+}
+
+int filsys_choose_system(filsys_t *fs, const char *name) {
+    if (fs->ver != FILSYS_UFS1 && fs->ver != FILSYS_UFS2)
+        return -EINVAL;
+    return ffs_choose_system(fs->fs, name);
 }
 
 int filsys_close(filsys_t *fs) {

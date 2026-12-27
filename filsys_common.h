@@ -95,6 +95,7 @@ typedef struct {
     uint64_t    base;       /* matched fs-start byte (PDP-7 surface; 0 elsewhere) */
     filsys_probe_conf_t conf; /* how confident this match is (MAGIC/STRUCTURAL/...) */
     char        marks[352];   /* UFS: the tells that named the flavour, as text */
+    uint8_t     systems;      /* UFS: who may have made it, FLM bits */
     int         readonly;     /* 1 = it can be read, and is not written */
 } filsys_probe_t;
 
@@ -255,6 +256,7 @@ typedef struct filsys_edition {
     /* ---- runtime (filled by v7fs_open) ---- */
     int        fd;             /* open disk image */
     int        readonly;
+    uint8_t    quiet;        /* a survey: the check counts and prints nothing */
     const filsys_io_t *io;     /* raw byte-slice transport (default: filsys_io_file) */
     void      *io_state;       /* state of a stacked transport (a disk-label
                                 * slice, label.c), or NULL.  When set, io

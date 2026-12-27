@@ -119,7 +119,21 @@ typedef struct {
     const char *note;         /* what the probe knew besides: the form, and for
                                * UFS whose newfs it was; static, or NULL */
     char        marks[352];   /* UFS: the tells that named whose it was */
+    /* what it was narrowed down to, where more than one is left */
+    int         editions[3];  /* FILSYS_*, `edition` among them */
+    int         neditions;    /* 0 when a filter chose */
+    uint8_t     systems;      /* UFS: bits 1 << filsys_flavor_t */
 } filsys_detect_t;
+
+/* The editions `d` was narrowed down to, as "v7|sysiii"; returns how many. */
+struct filsys_io;
+int filsys_detect_editions(const filsys_detect_t *d, char *buf, size_t n);
+/* Why the last search turned down its near misses, or "": for verbose use. */
+const char *filsys_detect_near_misses(void);
+/* Every reading some probe accepts, up to `max`; returns how many. */
+int filsys_detect_all_via(filsys_detect_t *c, int max, const struct filsys_io *io,
+                          int fd, void *io_state, uint64_t imgsize,
+                          uint64_t offset, uint64_t size);
 
 /* One file's attributes as plain integers, the POSIX-free stand-in for struct
  * stat.  A frontend fills its own type from this (struct stat for FUSE, struct

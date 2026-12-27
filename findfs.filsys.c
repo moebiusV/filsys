@@ -42,6 +42,7 @@
 #include <skalibs/sgetopt.h>
 
 #include "byteorder.h"
+#include "ffs.h"
 #include "filsys_sandbox.h"
 #include "filsys.h"
 #include "filsys_ops.h"
@@ -209,6 +210,32 @@ static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char 
     }
 }
 
+/* Walk what lies at `byte`, or in `slice`, and say what could not be told
+ * apart.  Returns the edition it is, or NULL if nothing new was learnt. */
+static const char *survey_say(const char *image, uint64_t byte, int slice,
+                              const char *label) {
+    filsys_detect_t *det = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *det, 1);
+    const char *why = NULL, *is = NULL;
+    int fd = open(image, O_RDONLY);
+    uint64_t size = 0;
+    if (det && fd >= 0 && filsys_dev_size(fd, &size) == 0 &&
+        filsys_detect_slice(det, fd, byte, size, slice, label, FILSYS_UNIX, &why) == 0 &&
+        filsys_survey(det, image, byte, slice, label) == 0) {
+        char names[96];
+        is = filsys_getformat(det->edition).name;
+        if (filsys_detect_editions(det, names, sizeof names) > 1)
+            printf("  could be any of: %s (-v picks%s)\n", names,
+                   !strcmp(names, "v7|sysiii") ? ", sysiii with -o arch=pdp11" : "");
+        if (ffs_systems_text(det->systems, names, sizeof names) > 1)
+            printf("  could be from: %s (-o system= picks)\n", names);
+    }
+    if (fd >= 0)
+        close(fd);
+    if (det)
+        filsys_free(FILSYS_AL_SCRATCH, det, sizeof *det);
+    return is;
+}
+
 static void print_cand(const char *image, const struct cand *c) {
     printf("found a %s filesystem", c->class_desc);
     if (c->note[0])
@@ -224,8 +251,9 @@ static void print_cand(const char *image, const struct cand *c) {
     printf("\n");
     if (show_tells && c->marks[0])
         printf("  probably made by: %s\n", c->marks);
+    const char *is = survey_say(image, c->byte, FILSYS_SLICE_NONE, NULL);
     printf("  mount.filsys -v %s -o %soffset=%llu %s /mnt\n",
-           c->ed, c->readonly ? "ro," : "", (unsigned long long)c->byte, image);
+           is ? is : c->ed, c->readonly ? "ro," : "", (unsigned long long)c->byte, image);
 }
 
 static void print_miss(const struct cand *c) {
@@ -353,7 +381,8 @@ static int findfs_label_with(const char *image, const char *label, int only, int
         why = NULL;
         if (filsys_detect_slice(det, fd, 0, 0, s, label, filter, &why) != 0) {
             if (verbose)
-                printf("slice %d  REJECTED: %s\n", s, why ? why : "no filesystem");
+                printf("slice %d  REJECTED: %s %s\n", s, why ? why : "no filesystem",
+                       filsys_detect_near_misses());
             continue;
         }
         const char *name = filsys_getformat(det->edition).name;
@@ -364,7 +393,11 @@ static int findfs_label_with(const char *image, const char *label, int only, int
             printf(" [%s]", det->note);
         if (verbose && det->marks[0])
             printf("\n  probably made by: %s", det->marks);
-        printf("\n  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
+        printf("\n");
+        const char *is = survey_say(image, 0, s, label);
+        if (is)
+            name = is;
+        printf("  mount.filsys -v %s -o slice=%d%s%s %s /mnt\n", name, s,
                label ? ",label=" : "", label ? label : "", image);
         found++;
     }

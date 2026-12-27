@@ -244,6 +244,15 @@ in-superblock bitmap, and the 4 KB out-of-superblock ("bigmap") bitmap — and
 errors if none matches; a wrong `-v` for a named edition is likewise an error,
 not a fallback.  `mkfs.filsys` has nothing to detect and still requires `-v`.
 
+Where no edition is named, a superblock that fits several is not the end of it:
+each is checked through, inodes, block maps and directories, and one that would
+need a file type it never wrote, or that checks worse than the best, is dropped.
+What is left is used without a word if it is one.  If it is several they are
+listed, for `-v` to pick: `v7` or `sysiii` until a FIFO or a multiplexed file
+shows which, `vax32` or `sysiii`, and `v8`, `v10` or `v9`.  A UFS volume is
+walked whole to tell which system made it; when more than one could have, they
+are listed, for `-o system=` of `mount.filsys` or `-T` of `fsck.filsys`.
+
 | option | meaning                          |
 |--------|----------------------------------|
 | `-v pdp7` | PDP-7 format, word-addressed |

@@ -167,6 +167,12 @@ or
 .B owners=mounter
 is the default.
 .TP
+.BI "\-o system=" name
+For a UFS volume that several systems could have made, follow the ways of
+this one:
+.BR 44bsd ", " openbsd ", " netbsd ", " freebsd ", " freebsd22 " or " freebsd45 .
+One that the volume's format rules out is refused.
+.TP
 .B \-o noperm
 No permission checks: every file can be read, whatever its mode.  The mount
 is read-only.  With
@@ -283,6 +289,8 @@ which then fixes the byte order to use.
 .B \-d
 Enable FUSE debug output (implies
 .BR \-f ).
+Where no filesystem is recognised, also say why each near miss was turned
+down.
 .TP
 .B \-c
 Run the integrity check instead of mounting (see
@@ -297,6 +305,17 @@ mount.filsys -v v6 v6root.dsk /mnt/v6        # V4/V5/V6 (identical on disk)
 mount.filsys -v vax32 32v-root.disk /mnt/32v
 mount.filsys -v v7 -c rp06-0.disk            # check instead of mounting
 .fi
+.SH WHEN IT CANNOT BE TOLD
+Where no edition is named, every one whose superblock fits is checked
+through, inodes, block maps and directories.  One that would need a file type
+it never wrote, or that checks worse than the best, is dropped.  If one is
+left it is used, and nothing is said.  If several are left they are listed,
+and
+.B \-v
+picks: a PDP-11 volume of the Seventh Edition and one of System III look
+alike until a FIFO or a multiplexed file shows which, and so do V8, V10 and
+the VAX's V9.  A UFS volume is walked whole to tell which system made it; if
+more than one could have, they are listed.
 .SH SEE ALSO
 .BR disklabel.filsys (1),
 .BR findfs.filsys (1),

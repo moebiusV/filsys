@@ -1047,6 +1047,93 @@ void test_ufs_socket_inode(void) {
     }
 }
 
+/* A new image of `blocks` 512-byte blocks; the descriptor, or -1. */
+static int survey_image(const char *img, int edition, int blocks, int flavor) {
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = blocks;
+    opts.flavor = flavor;
+    uint64_t written = 0;
+    const char *err = NULL;
+    if (fd >= 0 && (ftruncate(fd, (off_t)blocks * 512) ||
+                    filsys_mkfs(edition, &filsys_io_file, fd, 0, &opts, &written, &err))) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* Detect and survey `img`; "v7|sysiii" and the UFS systems left. */
+static int surveyed(const char *img, int fd, char *editions, size_t n, unsigned *systems) {
+    filsys_detect_t d;
+    const char *why = NULL;
+    off_t size = lseek(fd, 0, SEEK_END);
+    if (filsys_detect(&d, fd, 0, (uint64_t)size, FILSYS_UNIX, &why) ||
+        filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL))
+        return 0;
+    filsys_detect_editions(&d, editions, n);
+    if (systems)
+        *systems = d.systems;
+    return 1;
+}
+
+/* The whole volume decides among the editions a superblock fits, and what
+ * cannot be told apart is listed. */
+void test_survey(void) {
+    const char *img = "test_matrix_survey.img";
+    char names[64];
+    int fd = survey_image(img, FILSYS_V7, 4000, 0);
+    ok("survey: a V7 volume with nothing to tell it apart is v7 or sysiii",
+       fd >= 0 && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v7|sysiii"));
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    int made = fd >= 0 && filsys_open(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL) == 0;
+    if (made) {
+        made = filsys_create(fs, "/f", 0644, 0, 0, &ino) == 0;
+        filsys_close(fs);
+    }
+    /* di_mode leads the 64-byte inode; the i-list starts at block 2 */
+    static const uint8_t fifo[2] = { 0xa4, 0x11 }, mpx[2] = { 0xa4, 0x31 };
+    off_t at = 1024 + (off_t)(ino ? ino - 1 : 0) * 64;
+    made = made && pwrite(fd, fifo, 2, at) == 2;
+    ok("survey: a FIFO rules V7 out",
+       made && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "sysiii"));
+    made = made && pwrite(fd, mpx, 2, at) == 2;
+    ok("survey: a multiplexed file rules System III out",
+       made && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v7"));
+    if (fd >= 0)
+        close(fd);
+
+    fd = survey_image(img, FILSYS_V8, 4000, 0);
+    ok("survey: V8, V10 and the VAX V9 read alike",
+       fd >= 0 && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v8|v10|v9"));
+    if (fd >= 0)
+        close(fd);
+
+    unsigned systems = 0;
+    fd = survey_image(img, FILSYS_UFS1, 8000, FILSYS_FLAVOR_NETBSD);
+    ok("survey: a new NetBSD UFS1 volume could be NetBSD's or FreeBSD's",
+       fd >= 0 && surveyed(img, fd, names, sizeof names, &systems) &&
+       (systems & (1u << FILSYS_FLAVOR_NETBSD)) && (systems & (1u << FILSYS_FLAVOR_FREEBSD)));
+    made = fd >= 0 && filsys_open(&fs, FILSYS_UFS1, img, 1, 0, 0, 0, NULL) == 0;
+    ok("survey: one of them can be chosen, and no stranger",
+       made && filsys_choose_system(fs, "netbsd") == 0 &&
+       filsys_choose_system(fs, "plan9") == -EINVAL);
+    if (made)
+        filsys_close(fs);
+    if (fd >= 0)
+        close(fd);
+    fd = survey_image(img, FILSYS_UFS2, 8000, FILSYS_FLAVOR_NETBSD);
+    made = fd >= 0 && filsys_open(&fs, FILSYS_UFS2, img, 1, 0, 0, 0, NULL) == 0;
+    ok("survey: a system the format rules out is refused",
+       made && filsys_choose_system(fs, "44bsd") == -EPERM);
+    if (made)
+        filsys_close(fs);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 void test_ufs_last_ncyl(void) {
     static const struct { int flavor; const char *name; uint16_t ncyl; } fl[] = {
         { FILSYS_FLAVOR_44BSD,   "44bsd",   0 },

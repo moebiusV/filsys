@@ -32,6 +32,7 @@ enum {
     FILSYS_CK_YES     = 8,  /* assume yes: auto-apply each repair (-y) */
     FILSYS_CK_ASK     = 16, /* interactive: prompt on stdin before a repair (-i) */
     FILSYS_CK_QUIET   = 32, /* suppress the always-on "clean"/summary lines */
+    FILSYS_CK_SILENT  = 64, /* ask nothing and say nothing of a repair */
     FILSYS_MAXBADOK   = 10  /* bad blocks tolerated before a check aborts */
 };
 
@@ -82,6 +83,12 @@ void filsys_set_io(filsys_t *fs, const filsys_io_t *io);
  * read-only open.  Internal, like filsys_set_io -- the test driver calls it
  * after each crash-prefix / property step. */
 int filsys_invariants(filsys_t *fs, filsys_check_t *rep);
+/* Walk the whole of an open volume, saying nothing.  *impossible counts the
+ * inodes of a type this edition never wrote, *faults what fsck would find. */
+int filsys_faults(filsys_t *fs, uint64_t *impossible, uint64_t *faults);
+/* The systems that may have made an open UFS volume (bits 1 <<
+ * filsys_flavor_t), after walking all of it. */
+unsigned filsys_systems(filsys_t *fs);
 
 /* Right-size the free-list caches (fl.free / fl.inode) from a descriptor's
  * nicfree/nicinod instead of the fixed 946-entry worst case every mount used to
@@ -213,6 +220,16 @@ int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why);
  * named and a label present, every slice is probed for a filesystem of
  * `filter` (FILSYS_UNIX = any): exactly one found is chosen; none or several
  * is an error, and *why lists them.  No label leaves *slice NONE.  0 or -errno. */
+/* Which edition is the volume really?  Every one whose probe accepts it is
+ * walked in full; those that would need inodes they never wrote, or that
+ * check worse than the best, are dropped.  *det (from filsys_detect_slice)
+ * gets the winner, and in editions[] the ones that cannot be told apart. */
+int filsys_survey(filsys_detect_t *det, const char *path, uint64_t offset,
+                  int slice, const char *label);
+/* What the survey could not tell apart, on stderr: nothing when it could.
+ * `how` says how to pick a system, NULL where one already was. */
+void filsys_tell_alike(const filsys_detect_t *det, const char *prog,
+                       const char *image, const char *how);
 int filsys_label_pick(int fd, const char *label, int filter, int *slice,
                       const char **why);
 
