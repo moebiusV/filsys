@@ -1,5 +1,11 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_inode_state): a socket is a known type; fsck called
+	one unknown, and -y could remove it.
+	* test_ufs.c (test_ufs_socket_inode): new.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c, v1fs.c, v7fs.c, pdp7fs.c, unixpc.c, dir_bsd211.c, check.c,
 	filsys.c: sector, inode and block buffers, and rename's inodes, come
 	from the allocator, not the stack.

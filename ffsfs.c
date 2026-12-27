@@ -1261,6 +1261,7 @@ static uint8_t ffs_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode
     if (t == fs->desc.ifchr) return FILSYS_IN_ICHR;
     if (t == fs->desc.ifblk) return FILSYS_IN_IBLK;
     if (t == fs->desc.ififo) return FILSYS_IN_IPIPE;
+    if (t == fs->desc.ifsock) return FILSYS_IN_ICHR;   /* no blocks, as 2.11 */
     return t == fs->desc.ifreg || t == fs->desc.iflnk ? FILSYS_IN_IREG
                                                      : FILSYS_IN_UNKNOWN;
 }

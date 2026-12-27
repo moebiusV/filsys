@@ -1446,6 +1446,7 @@ int main(void) {
     test_v6_bad_chain_count();
     test_ufs_full_tail();
     test_ufs_next_mkfs();
+    test_ufs_socket_inode();
     test_open_io_detects();
     test_div_32();
 

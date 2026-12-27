@@ -1006,6 +1006,47 @@ void test_ufs_next_mkfs(void) {
     unlink(img);
 }
 
+/* A Unix-domain socket is an inode BSD leaves on the disk: fsck knows it and
+ * -y leaves it alone. */
+void test_ufs_socket_inode(void) {
+    static const int ed[] = { FILSYS_UFS1, FILSYS_UFS2 };
+    static const char *const name[] = { "ufs1", "ufs2" };
+    for (int k = 0; k < 2; k++) {
+        const char *img = "test_matrix_sock.img";
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 8000;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, 8000L * 512) == 0 &&
+                   filsys_mkfs(ed[k], &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        filsys_t *fs = NULL;
+        uint32_t ino = 0;
+        if (made && filsys_open(&fs, ed[k], img, 0, 0, 0, 0, NULL) == 0) {
+            made = filsys_create(fs, "/s", 0666, 0, 0, &ino) == 0;
+            filsys_close(fs);
+        }
+        /* the first group\x27s inode table: di_mode leads the inode */
+        uint8_t sb[1376], mode[2];
+        const byte_order_ops_t *bo = filsys_getformat(ed[k]).bo;
+        off_t sbat = ed[k] == FILSYS_UFS2 ? 65536 : 8192;
+        made = made && ino && pread(fd, sb, sizeof sb, sbat) == (ssize_t)sizeof sb;
+        bo->put16(mode, 0140666);
+        made = made && pwrite(fd, mode, sizeof mode,
+                              (off_t)bo->get32(sb + 16) * bo->get32(sb + 52) +
+                                  (off_t)ino * (ed[k] == FILSYS_UFS2 ? 256 : 128)) ==
+                           (ssize_t)sizeof mode;
+        char out[1024], what[96];
+        const char *const check[] = { "./fsck.filsys", "-y", "-f", img, NULL };
+        snprintf(what, sizeof what, "%s: fsck knows a socket and leaves it", name[k]);
+        ok(what, made && run_argv(check, out, sizeof out) == 0 &&
+           strstr(out, "errors=0") != NULL && strstr(out, "unknown type") == NULL);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 void test_ufs_last_ncyl(void) {
     static const struct { int flavor; const char *name; uint16_t ncyl; } fl[] = {
         { FILSYS_FLAVOR_44BSD,   "44bsd",   0 },
