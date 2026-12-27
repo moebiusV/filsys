@@ -105,7 +105,12 @@ changes() {
     if ln -s ../a "$w/d/s" 2>/dev/null; then check "through the link" cmp "$w/a" "$w/d/s"; fi
     check "device" mknod "$w/cdev" c 4 2
     if mkfifo "$w/pipe" 2>/dev/null; then check "a pipe" test -p "$w/pipe"; fi
-    refused "a device number too large" mknod "$w/toobig" c 4 300
+    case $ed in
+    ufs*)   # mkfs.filsys makes OpenBSD's form, whose minor has 24 bits
+        check "a minor past a byte" mknod "$w/wide" c 4 300
+        check "it reads back" sh -c "[ \"\$(stat -c %t:%T $w/wide)\" = 4:12c ]" ;;
+    *)  refused "a device number too large" mknod "$w/toobig" c 4 300 ;;
+    esac
     check "mode" chmod 604 "$w/a"
     check "owner" chown 7:3 "$w/a"
     check "times" touch -d @1000000 "$w/a"
