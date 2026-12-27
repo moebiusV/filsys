@@ -988,6 +988,10 @@ static void label_next_test(void) {
     ok("next: dlV3 at byte 0, the second copy at block 15 and naming it",
        rc == 0 && pread(fd, b, 4, 0) == 4 && !memcmp(b, "dlV3", 4) &&
        pread(fd, n, 4, 15 * 512 + 4) == 4 && bo_get32be(n) == 15);
+    uint8_t g[12];
+    ok("next: a new label has a geometry, 4 heads of 32 sectors",
+       rc == 0 && pread(fd, g, sizeof g, 0x2c + 0x34) == sizeof g && bo_get32be(g) == 4 &&
+       bo_get32be(g + 4) == 32 && bo_get32be(g + 8) == 8192 / 2 / 128);
     ok("next label reads back: a 320+4000, b to the end",
        rc == 0 && filsys_label_read(fd, NULL, rd, &why) == 0 && !strcmp(rd->kind, "next") &&
        rd->mask == 3 && rd->start[0] == 320 && rd->size[0] == 4000 && rd->start[1] == 4320 &&

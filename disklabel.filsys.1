@@ -247,6 +247,13 @@ partition, as NeXT's
 uses there), past the four copies of the label.  Over a NeXT label its
 version, sector size, names, boot places, bad-block table and each partition's
 file system fields are kept.
+A label with no geometry gets the one given with
+.BR \-g ,
+and else 4 heads of 32 sectors, as NeXT's
+.IR disk (8)
+takes a hard disk to have; NeXT's
+.IR newfs (8)
+will not work without one.
 .IP
 .B \-b
 writes the boot code to each place the label names: in a new label, 32 and

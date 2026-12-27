@@ -1,5 +1,13 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* label.c (write_next): a label with no geometry gets NeXT disk(8)'s
+	for a hard disk; newfs on NeXTSTEP 3.3 rejected ntracks 0.
+	* test_label.c (label_next_test): check it.
+	* alloc_freelist.c (v6_count_free): the free cache from the allocator.
+	* README.md: NeXTSTEP 3.3 reads a volume of ours.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_inode_state): a socket is a known type; fsck called
 	one unknown, and -y could remove it.
 	* test_ufs.c (test_ufs_socket_inode): new.

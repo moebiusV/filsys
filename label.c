@@ -550,6 +550,7 @@ enum {
     NX_RPM = NX_DT + 0x40, NX_FRONT = NX_DT + 0x44, NX_NGROUPS = NX_DT + 0x48,
     NX_AGSIZE = NX_DT + 0x4a, NX_AGALTS = NX_DT + 0x4c, NX_AGOFF = NX_DT + 0x4e,
     NX_BOOT0 = NX_DT + 0x50, NX_BAD = 0x22e, NX_NBAD = 1670, NX_NBOOT = 2,
+    NX_HD_HEADS = 4, NX_HD_SECTS = 32,
     NX_OD_BLOCK = 1024, NX_OD_COPY1 = 246880, NX_OD_BBT = 4, NX_OD_NBAD = 3072,
     NX_OD_BITMAP = 16,
     NX_ROOT = NX_DT + 0x90, NX_SWAP = NX_DT + 0x91, NX_PART = NX_DT + 0x92,
@@ -2957,6 +2958,11 @@ static int write_next(int fd, filsys_label_t *t, uint64_t disk, const char **why
         bo_put32be(l + NX_CYLS, t->cyls);
         bo_put32be(l + NX_HEADS, t->heads);
         bo_put32be(l + NX_SECTS, t->sects);
+    } else if (!have || !bo_get32be(l + NX_HEADS)) {
+        /* NeXT\x27s newfs wants a geometry: its disk(8)\x27s for a hard disk */
+        bo_put32be(l + NX_HEADS, NX_HD_HEADS);
+        bo_put32be(l + NX_SECTS, NX_HD_SECTS);
+        bo_put32be(l + NX_CYLS, (uint32_t)(disk / unit / (NX_HD_HEADS * NX_HD_SECTS)));
     }
     bo_put16be(l + NX_FRONT, (uint16_t)front);
     for (int i = 0; i < NX_NPART; i++) {

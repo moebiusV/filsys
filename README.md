@@ -74,8 +74,11 @@ The NeXT forms are checked against a NeXTSTEP 3.3 CD, against NeXT's label
 code from the Darwin 0.3 sources, and by NetBSD 11.0, which reads a volume of
 that CD's that filsys has written to: every file, checksum and link as written.
 (NetBSD needs the volume to carry an Apple UFS label, and refuses the CD's own
-superblock, written or not, for the -1 NeXT leaves in `fs_flags`.)  No NeXT
-system has been given one yet.
+superblock, written or not, for the -1 NeXT leaves in `fs_flags`.)
+NeXTSTEP 3.3 itself, under the Previous emulator, reads a disk that
+`disklabel.filsys` labelled and `mkfs.filsys -T nextstep` made and that was
+then filled: its `fsck` finds it clean, and its kernel mounts it and gets the
+checksums right.
 
 ## Platform support
 
