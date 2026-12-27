@@ -224,6 +224,9 @@ int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why);
  * walked in full; those that would need inodes they never wrote, or that
  * check worse than the best, are dropped.  *det (from filsys_detect_slice)
  * gets the winner, and in editions[] the ones that cannot be told apart. */
+int filsys_survey_as(filsys_detect_t *det, const char *path, uint64_t offset,
+                     int slice, const char *label, int filter);
+/* filsys_survey_as for any edition. */
 int filsys_survey(filsys_detect_t *det, const char *path, uint64_t offset,
                   int slice, const char *label);
 /* What the survey could not tell apart, on stderr: nothing when it could.
@@ -278,6 +281,20 @@ int filsys_tie_shows(filsys_t *fs, int tie);
  * use, to write (`writing`) or at all; the reason goes to stderr. */
 int filsys_refuse_tie(const filsys_detect_t *det, int writing, const char *prog,
                       const char *image);
+enum { FILSYS_CANDIDATES = 24 };    /* more readings than any volume has */
+/* Open candidate `c` of a volume read-only.  0 or -errno. */
+typedef int (*filsys_opener_t)(void *ctx, filsys_t **out, const filsys_detect_t *c);
+/* Which of the candidates c[0..n) (filsys_detect_all_via; reordered) of edition
+ * `filter`, or any with FILSYS_UNIX, the volume is: *det, with what is still
+ * tied.  0; -ENOENT for no candidate; or -ENOMEM. */
+int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
+                    filsys_opener_t opener, void *ctx);
+/* Whether what filsys_identify left is not safe to take. */
+int filsys_unsafe_tie(const filsys_detect_t *det, int writing);
+/* A candidate of an image of the host's, opened read-only and unlocked. */
+int filsys_open_found(filsys_t **out, const filsys_detect_t *c, const char *path,
+                      uint64_t offset, int slice, const char *label, uid_t uid,
+                      gid_t gid);
 int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
                    void *io_state, uint64_t size, int readonly, uid_t uid,
                    gid_t gid, const char *arch, int force, const char **errmsg);

@@ -321,7 +321,8 @@ void filsys_host_probe_geom(filsys_geom_t *g, int edition, const char *path,
     const char *why = NULL;
     if (filsys_dev_size(fd, &size) == 0 &&
         filsys_detect_slice(&det, fd, offset, size, slice, label, edition, &why) == 0 &&
-        det.edition == edition) {
+        det.edition == edition &&
+        !filsys_survey_as(&det, path, offset, slice, label, edition)) {
         filsys_geom_t found = { det.blocksize, det.freemap, (char *)det.byteorder };
         filsys_geom_fill(g, &found);
     }

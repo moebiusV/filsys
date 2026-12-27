@@ -1,5 +1,21 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.c (filsys_identify, filsys_unsafe_tie, filsys_open_found): new,
+	the one judgement of which edition a volume is.
+	(sole_edition, candidate_faults, reading_faults): removed.
+	(filsys_open_io): use filsys_identify.
+	(filsys_faults): a check that did not run is not a clean one.
+	* filsys_detect.c (detect_keep): gather every reading; a magic word no
+	longer ends the search.
+	* label.c (filsys_survey_as): new; filsys_survey calls it.
+	* mount.filsys.c, fsck.filsys.c, extract.filsys.c, filsys_dev.c: judge a
+	named edition's geometry the same way.
+	* check.c: a volume too large to check is -EFBIG.
+	* test_matrix.c: a FIFO or a multiplexed file decides v7|sysiii.
+	* src/linux/unixfs.5, NEWS: say so.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* MANIFEST.kernel: check.c, the checker, is engine code.
 	* check.c: no stdio, qsort or strerror; a heapsort, and the host names
 	errors.  A silent check keeps no owner of each block.

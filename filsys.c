@@ -357,10 +357,11 @@ static int open_dirty(filsys_t *fs, const filsys_desc_t *fmt) {
     return rc;
 }
 
-int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
+static int open_disk(filsys_t **out, int edition, const char *path, int readonly,
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
-                     int no_lock, const char **errmsg, int slice, const char *label) {
+                     int no_lock, const char **errmsg, int slice, const char *label,
+                     int probe) {
     int sliced = slice != FILSYS_SLICE_NONE;
     if (sliced && offset != 0) {
         if (errmsg)
@@ -380,7 +381,7 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
         filsys_geom_t g = { 0, -1, NULL };
         if (geom)
             g = *geom;
-        if (!force)
+        if (!force && probe)
             filsys_host_probe_geom(&g, edition, path, offset, slice, label);
         int rc = filsys_apply_geom(&fmt, edition, &g, errmsg);
         if (rc)
@@ -428,10 +429,18 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
     return 0;
 }
 
+int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly,
+                     uint64_t offset, uid_t uid, gid_t gid, const char *packing,
+                     const char *arch, int force, const filsys_geom_t *geom,
+                     int no_lock, const char **errmsg, int slice, const char *label) {
+    return open_disk(out, edition, path, readonly, offset, uid, gid, packing, arch,
+                     force, geom, no_lock, errmsg, slice, label, 1);
+}
+
 /* "could be v7|sysiii" and what follows from it, kept for the caller */
 static const char *tie_say(const char *which, const char *then) {
     static char buf[192];
-    snprintf(buf, sizeof buf, "%s%s", which, then);
+    snprintf(buf, sizeof buf, "could be %s%s", which, then);
     return buf;
 }
 
@@ -459,157 +468,123 @@ int filsys_only_readonly(const filsys_t *fs) {
     return fs->only_readonly;
 }
 
-/* icheck alone, saying and writing nothing: the blocks the files hold and
- * those on the free list must be the data area, each once.  Returns how far
- * the volume is from that when read as `k` reads it.  fsck's check, with the
- * directories and repairs, is not in a kernel; its walkers are. */
-static uint64_t reading_faults(filsys_t *k) {
-    filsys_edition_t *fs = k->fs;
-    const struct filsys_ops *o = fs->desc.ops;
-    uint32_t maxino = o->maxino(fs);
-    filsys_bno_t first = o->data_start(fs), end = o->data_end(fs);
-    if (first >= end || end - first >= SIZE_MAX / 8)
-        return UINT64_MAX;
-    filsys_chkctx_t cx;
-    filsys_check_t rep;
-    memset(&cx, 0, sizeof cx);
-    memset(&rep, 0, sizeof rep);
-    cx.nblk = end - first;
-    size_t mapsize = (size_t)((cx.nblk + 7) / 8);
-    cx.bmap = filsys_alloc(FILSYS_AL_SCRATCH, mapsize, 1);
-    if (!cx.bmap)
-        return UINT64_MAX;
-    fs->quiet = 1;
-    if (o->claim_meta)
-        o->claim_meta(fs, &cx);
-    for (uint32_t ino = 1; ino <= maxino && cx.bad_blocks <= FILSYS_MAXBADOK; ino++) {
-        filsys_inode_t ip;
-        if (o->inode->read_inode(fs, ino, &ip)) {
-            rep.errors++;
+/* ---- which edition a volume is -----------------------------------------
+ * The one judgement, for the drivers and the tools alike.  The probes only
+ * name candidates.  Where there is more than one, each is opened read-only and
+ * walked whole: a reading with inodes its edition never writes, or with more
+ * faults, gives way to a better one. */
+
+int filsys_unsafe_tie(const filsys_detect_t *det, int writing) {
+    return det->tie != FILSYS_TIE_NONE && det->neditions > 1 &&
+           (det->tie < 0 || det->differs || (det->tie == FILSYS_TIE_SUPER && writing));
+}
+
+typedef struct {
+    uint64_t impossible[FILSYS_CANDIDATES], faults[FILSYS_CANDIDATES];
+    uint8_t ok[FILSYS_CANDIDATES];
+} walked_t;
+
+/* Walk c[0..n) and keep, in place, those nothing better is among.  Returns how
+ * many stand.  One that could not be walked for want of means rules nothing
+ * out, so then all that open stand. */
+static int eliminate(filsys_detect_t *c, int n, filsys_opener_t opener, void *ctx,
+                     walked_t *w) {
+    int unwalked = 0, best = -1;
+    for (int i = 0; i < n; i++) {
+        filsys_t *k = NULL;
+        int rc = opener(ctx, &k, &c[i]);
+        w->ok[i] = !rc;
+        if (rc == -ENOMEM)
+            unwalked = 1;
+        if (rc)
             continue;
+        if (filsys_faults(k, &w->impossible[i], &w->faults[i]))
+            unwalked = 1;
+        (void)filsys_close(k);
+        if (best < 0 || w->impossible[i] < w->impossible[best] ||
+            (w->impossible[i] == w->impossible[best] && w->faults[i] < w->faults[best]))
+            best = i;
+    }
+    int kept = 0, magic = 0;
+    for (int i = 0; i < n; i++)     /* kept <= i: in place */
+        if (best < 0 ||
+            (w->ok[i] && (unwalked || (w->impossible[i] == w->impossible[best] &&
+                                       w->faults[i] == w->faults[best])))) {
+            magic |= c[i].conf == FILSYS_PROBE_MAGIC;
+            c[kept++] = c[i];
         }
-        uint8_t st = o->inode->inode_state(fs, ino, ip.mode);
-        if (st == FILSYS_IN_UNKNOWN)
-            rep.errors++;
-        if (st == FILSYS_IN_UNALLOC || st == FILSYS_IN_UNKNOWN ||
-            st == FILSYS_IN_ICHR || st == FILSYS_IN_IBLK)
-            continue;
-        cx.ino = ino;
-        filsys_mark_blocks(fs, &ip, ino, &cx);
-    }
-    uint64_t faults = UINT64_MAX;
-    if (cx.bad_blocks <= FILSYS_MAXBADOK) {
-        o->walk_free(fs, &cx, &rep);
-        faults = (uint64_t)cx.errors + rep.errors;
-        for (filsys_bno_t at = 0; at < cx.nblk; at++)
-            faults += !(cx.bmap[at >> 3] & (uint8_t)(1u << (at & 7)));
-    }
-    filsys_free(FILSYS_AL_SCRATCH, cx.bmap, mapsize);
-    fs->quiet = 0;
-    return faults;
+    if (!magic)
+        return kept;
+    int left = 0;       /* a magic word outweighs what merely fits as well */
+    for (int i = 0; i < kept; i++)
+        if (c[i].conf == FILSYS_PROBE_MAGIC)
+            c[left++] = c[i];
+    return left;
 }
 
-/* How reading `c` of the volume on a transport adds up, opened read-only. */
-static uint64_t candidate_faults(const filsys_io_t *io, void *io_state, uint64_t size,
-                                 const filsys_detect_t *c) {
-    filsys_t *k = NULL;
-    if (filsys_open_io(&k, c->edition, io, io_state, size, 1, 0, 0, c->arch, 0, NULL))
-        return UINT64_MAX;
-    uint64_t faults = reading_faults(k);
-    (void)filsys_close(k);
-    return faults;
-}
-
-enum { SOLE_MAX = 8 };
-
-/* The edition of a volume a mount was given none for: a FILSYS_TIE_* and *out,
- * or -1 and *why.  Readings whose blocks do not add up give way to one whose
- * do; if none does, all stand. */
-static int sole_edition(filsys_detect_t *out, const filsys_io_t *io, void *io_state,
-                        uint64_t size, const char **why) {
-    filsys_detect_t *c = filsys_alloc(FILSYS_AL_SCRATCH, SOLE_MAX * sizeof *c, 1);
-    if (!c) {
-        *why = "out of memory";
-        return -1;
-    }
-    int tie = -1;
-    int n = filsys_detect_all_via(c, SOLE_MAX, io, -1, io_state, size, 0, size);
-    if (!n) {
-        *why = "no filesystem recognised at this offset";
-    } else if (c[n - 1].conf == FILSYS_PROBE_MAGIC) {
-        *out = c[n - 1];    /* a magic word outweighs what merely fits */
-        tie = FILSYS_TIE_NONE;
-    } else {
-        tie = filsys_detect_tie(c, n, why);
-        if (tie != FILSYS_TIE_NONE) {
-            filsys_io_t keep = *io;
-            keep.release = NULL;    /* the transport stays the mount's */
-            int kept = 0;
-            for (int i = 0; i < n; i++)     /* kept <= i: in place */
-                if (!candidate_faults(&keep, io_state, size, &c[i]))
-                    c[kept++] = c[i];
-            if (kept) {
-                n = kept;
-                tie = filsys_detect_tie(c, n, why);
+int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
+                    filsys_opener_t opener, void *ctx) {
+    if (filter != FILSYS_UNIX) {
+        int kept = 0;
+        for (int i = 0; i < n; i++)
+            if (c[i].edition == filter) {
+                c[kept] = c[i];
+                c[kept++].neditions = 0;
             }
-        }
-        *out = c[0];
+        n = kept;
     }
-    filsys_free(FILSYS_AL_SCRATCH, c, SOLE_MAX * sizeof *c);
-    return tie;
+    if (!n)
+        return -ENOENT;
+    if (n > 1) {
+        walked_t *w = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *w, 1);
+        if (!w)
+            return -ENOMEM;
+        n = eliminate(c, n, opener, ctx, w);
+        filsys_free(FILSYS_AL_SCRATCH, w, sizeof *w);
+        *det = c[0];
+        det->neditions = 0;
+        for (int i = 0; i < n && det->neditions < 3; i++) {
+            int seen = 0;
+            for (int k = 0; k < det->neditions; k++)
+                seen |= det->editions[k] == c[i].edition;
+            if (!seen)
+                det->editions[det->neditions++] = c[i].edition;
+        }
+        det->tie = filsys_detect_tie(c, n, NULL);
+    } else {
+        *det = c[0];
+        det->tie = FILSYS_TIE_NONE;
+    }
+    det->differs = det->tie != FILSYS_TIE_NONE;
+    /* several systems could have made a UFS volume, and a tie may be one that
+     * no file on it shows: open it to see */
+    if (det->tie > FILSYS_TIE_NONE || (det->systems & (det->systems - 1))) {
+        filsys_t *k = NULL;
+        if (!opener(ctx, &k, det)) {
+            if (det->tie > FILSYS_TIE_NONE)
+                det->differs = filsys_tie_shows(k, det->tie);
+            unsigned left = filsys_systems(k);
+            if (left)
+                det->systems = (uint8_t)left;
+            (void)filsys_close(k);
+        }
+    }
+    return 0;
 }
 
-int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
-                   void *io_state, uint64_t size, int readonly, uid_t uid,
-                   gid_t gid, const char *arch, int force, const char **errmsg) {
-    if (!io || !io->read || !io_state)
-        return -EINVAL;
-    /* "unix": look at the volume.  Where several editions fit it, it is taken
-     * only if taking the wrong one could neither damage it nor misread it.  For
-     * the V8 family, whose block size, free space form and byte order the
-     * edition does not fix, look in any case. */
-    filsys_geom_t found = { 0, -1, NULL };
-    int tie = FILSYS_TIE_NONE;
-    const char *alike = NULL;
-    int v8fam = edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10;
-    if (edition == FILSYS_UNIX || (v8fam && !force)) {
-        filsys_detect_t det;
-        const char *why = NULL;
-        int any = edition == FILSYS_UNIX;
-        if (any)
-            tie = sole_edition(&det, io, io_state, size, &why);
-        if (tie == FILSYS_TIE_SUPER && !readonly) {
-            if (errmsg)
-                *errmsg = tie_say(why, ", which write the superblock differently: "
-                                       "name the edition, or mount read-only");
-            return -EINVAL;
-        }
-        if (any ? tie >= 0
-                : filsys_detect_via(&det, io, -1, io_state, size, 0, size, edition,
-                                    NULL) == 0) {
-            edition = det.edition;
-            v8fam = edition == FILSYS_V8 || edition == FILSYS_V9 ||
-                    edition == FILSYS_V10;
-            found.blocksize = det.blocksize;
-            found.freemap = det.freemap;
-            found.byteorder = (char *)det.byteorder;
-            alike = why;
-            if (any && !arch)
-                arch = det.arch;
-        } else if (any) {
-            if (errmsg)
-                *errmsg = why;
-            return -EINVAL;
-        }
-    }
+/* Open `edition` on a transport, with the geometry `found`. */
+static int open_io_as(filsys_t **out, int edition, const filsys_geom_t *found,
+                      const filsys_io_t *io, void *io_state, uint64_t size,
+                      int readonly, uid_t uid, gid_t gid, const char *arch,
+                      int force, const char **errmsg) {
     filsys_desc_t fmt = filsys_getformat(edition);
     if (!fmt.ops || !fmt.ops->transport) {
         if (errmsg)
             *errmsg = "this edition cannot be mounted on a transport";
         return -EINVAL;
     }
-    if (v8fam) {
-        int grc = filsys_apply_geom(&fmt, edition, &found, errmsg);
+    if (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) {
+        int grc = filsys_apply_geom(&fmt, edition, found, errmsg);
         if (grc)
             return grc;
     }
@@ -626,23 +601,99 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
                       fs->fs);
     if (rc)
         return rc;
-    /* before anything is written */
-    if (tie != FILSYS_TIE_NONE && filsys_tie_shows(fs, tie)) {
-        if (errmsg)
-            *errmsg = tie_say(alike, ", and files on it read differently: "
-                                     "name the edition");
-        fs->ops->close(fs->fs);
-        filsys_fl_free(fs->fs);
-        filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt.state_size);
-        filsys_free(FILSYS_AL_MOUNT, fs, sizeof(*fs));
-        return -EINVAL;
-    }
-    fs->only_readonly = tie == FILSYS_TIE_SUPER;
     rc = open_dirty(fs, &fmt);
     if (rc)
         return rc;
     *out = fs;
     return 0;
+}
+
+typedef struct {
+    filsys_io_t io;
+    void *io_state;
+    uint64_t size;
+} transport_t;
+
+static int open_candidate(void *ctx, filsys_t **out, const filsys_detect_t *c) {
+    const transport_t *t = ctx;
+    filsys_geom_t geom = { c->blocksize, c->freemap, (char *)c->byteorder };
+    return open_io_as(out, c->edition, &geom, &t->io, t->io_state, t->size, 1, 0, 0,
+                      c->arch, 0, NULL);
+}
+
+/* What a mount needs to judge a volume, too large for a kernel's stack. */
+typedef struct {
+    filsys_detect_t c[FILSYS_CANDIDATES], det;
+    transport_t t;
+} judge_t;
+
+int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
+                   void *io_state, uint64_t size, int readonly, uid_t uid,
+                   gid_t gid, const char *arch, int force, const char **errmsg) {
+    if (!io || !io->read || !io_state)
+        return -EINVAL;
+    /* "unix": look at the volume.  Where several editions fit it, it is taken
+     * only if taking the wrong one could neither damage it nor misread it.  For
+     * the V8 family, whose block size, free space form and byte order the
+     * edition does not fix, look in any case. */
+    filsys_geom_t found = { 0, -1, NULL };
+    int any = edition == FILSYS_UNIX, only_readonly = 0;
+    if (any || (!force && (edition == FILSYS_V8 || edition == FILSYS_V9 ||
+                           edition == FILSYS_V10))) {
+        judge_t *j = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *j, 1);
+        if (!j)
+            return -ENOMEM;
+        j->t.io = *io;
+        j->t.io.release = NULL;     /* the transport stays the mount's */
+        j->t.io_state = io_state;
+        j->t.size = size;
+        int n = filsys_detect_all_via(j->c, FILSYS_CANDIDATES, io, -1, io_state,
+                                      size, 0, size);
+        int rc = filsys_identify(&j->det, j->c, n, edition, open_candidate, &j->t);
+        const char *why = NULL;
+        if (rc) {
+            if (any)
+                why = rc == -ENOMEM ? "out of memory"
+                                    : "no filesystem recognised at this offset";
+        } else if (any && filsys_unsafe_tie(&j->det, !readonly)) {
+            char names[96];
+            (void)filsys_detect_editions(&j->det, names, sizeof names);
+            why = tie_say(names,
+                          j->det.tie < 0 ? ""
+                          : j->det.differs ? ", and files on it read differently: "
+                                             "name the edition"
+                                           : ", which write the superblock differently: "
+                                             "name the edition, or mount read-only");
+        } else {
+            only_readonly = j->det.tie == FILSYS_TIE_SUPER;
+            edition = j->det.edition;
+            found.blocksize = j->det.blocksize;
+            found.freemap = j->det.freemap;
+            found.byteorder = (char *)j->det.byteorder;
+            if (any && !arch)
+                arch = j->det.arch;
+        }
+        filsys_free(FILSYS_AL_SCRATCH, j, sizeof *j);
+        if (why) {
+            if (errmsg)
+                *errmsg = why;
+            return -EINVAL;
+        }
+    }
+    int rc = open_io_as(out, edition, &found, io, io_state, size, readonly, uid,
+                        gid, arch, force, errmsg);
+    if (!rc)
+        (*out)->only_readonly = only_readonly;
+    return rc;
+}
+
+int filsys_open_found(filsys_t **out, const filsys_detect_t *c, const char *path,
+                      uint64_t offset, int slice, const char *label, uid_t uid,
+                      gid_t gid) {
+    filsys_geom_t geom = { c->blocksize, c->freemap, (char *)c->byteorder };
+    const char *err = NULL;
+    return open_disk(out, c->edition, path, 1, offset, uid, gid, c->packing,
+                     c->arch, 0, &geom, 1, &err, slice, label, 0);
 }
 
 int filsys_open_arch(filsys_t **out, int edition, const char *path, int readonly,
@@ -671,6 +722,8 @@ static int type_written(const filsys_desc_t *d, int ver, uint32_t t) {
 int filsys_faults(filsys_t *k, uint64_t *impossible, uint64_t *faults) {
     filsys_edition_t *fs = k->fs;
     *impossible = *faults = 0;
+    if (fs->desc.nocheck)
+        return -ENOTSUP;
     fs->quiet = 1;
     if (k->ver != FILSYS_V1 && k->ver != FILSYS_PDP7 && fs->desc.ifmt) {
         uint32_t max = fs->desc.ops->maxino(fs);
@@ -683,11 +736,11 @@ int filsys_faults(filsys_t *k, uint64_t *impossible, uint64_t *faults) {
     }
     filsys_check_t rep;
     memset(&rep, 0, sizeof rep);
-    (void)filsys_check_common(&fs->desc, fs, &rep,
+    int rc = filsys_check_common(&fs->desc, fs, &rep,
                               FILSYS_CK_FORCE | FILSYS_CK_QUIET | FILSYS_CK_SILENT);
     *faults = (uint64_t)rep.errors + rep.missing_blocks + rep.dup_blocks;
     fs->quiet = 0;
-    return 0;
+    return rc == -ENOMEM || rc == -EFBIG ? rc : 0;
 }
 
 unsigned filsys_systems(filsys_t *k) {

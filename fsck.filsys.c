@@ -291,8 +291,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
                     path, why ? why : "no match");
             return 1;
         }
-        if (edition == FILSYS_UNIX)
-            (void)filsys_survey(&det, path, offblock * 512, slice, label);
+        (void)filsys_survey_as(&det, path, offblock * 512, slice, label, edition);
         /* a tie is repaired only where the wrong choice could do no harm */
         if (edition == FILSYS_UNIX &&
             filsys_refuse_tie(&det, salvage || resolve || clri || preen || yes || ask ||
@@ -322,7 +321,9 @@ int fsck_filsys(const char *prog, int argc, char **argv)
                 if (drc != 0)
                     fprintf(stderr, "fsck.filsys: warning: %s: %s\n", path,
                             why ? why : "no filesystem recognised");
-                else if (det.edition == edition) {
+                else if (det.edition == edition &&
+                         !filsys_survey_as(&det, path, offblock * 512, slice, label,
+                                           edition)) {
                     det_geom.blocksize = det.blocksize;
                     det_geom.freemap = det.freemap;
                     det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;

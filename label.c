@@ -3092,32 +3092,30 @@ int filsys_label_active(int fd, int entry, const char **why) {
     return rc;
 }
 
-enum { SURVEY_MAX = 12 };
-
 typedef struct {
-    filsys_detect_t c[SURVEY_MAX];
-    uint64_t impossible[SURVEY_MAX], faults[SURVEY_MAX];
-    int ok[SURVEY_MAX];
+    filsys_detect_t c[FILSYS_CANDIDATES];
     filsys_edition_t ed;
+    const char *path, *label;
+    uint64_t offset;
+    int slice;
 } survey_t;
 
-static int survey_gather(survey_t *v, const char *path, uint64_t offset, int slice,
-                         const char *label) {
-    int fd = open(path, O_RDONLY), n = 0;
+static int survey_gather(survey_t *v) {
+    int fd = open(v->path, O_RDONLY), n = 0;
     uint64_t size = 0;
     const char *why = NULL;
     if (fd < 0)
         return 0;
-    if (slice == FILSYS_SLICE_NONE) {
+    if (v->slice == FILSYS_SLICE_NONE) {
         if (filsys_dev_size(fd, &size) == 0)
-            n = filsys_detect_all_via(v->c, SURVEY_MAX, &filsys_io_file, fd, NULL,
-                                      size, offset, size);
+            n = filsys_detect_all_via(v->c, FILSYS_CANDIDATES, &filsys_io_file, fd,
+                                      NULL, size, v->offset, size);
     } else {
         v->ed.fd = fd;
         v->ed.io = &filsys_io_file;
-        v->ed.label = label;
-        if (filsys_label_bind(&v->ed, slice, &why) == 0) {
-            n = filsys_detect_all_via(v->c, SURVEY_MAX, v->ed.io, fd,
+        v->ed.label = v->label;
+        if (filsys_label_bind(&v->ed, v->slice, &why) == 0) {
+            n = filsys_detect_all_via(v->c, FILSYS_CANDIDATES, v->ed.io, fd,
                                       v->ed.io_state, v->ed.imgsize, 0, v->ed.imgsize);
             filsys_io_release(&v->ed);
         }
@@ -3126,96 +3124,29 @@ static int survey_gather(survey_t *v, const char *path, uint64_t offset, int sli
     return n;
 }
 
-/* Open candidate `i` read-only as a tool would, and count what is wrong. */
-static void survey_walk(survey_t *v, int i, const char *path, uint64_t offset,
-                        int slice, const char *label) {
-    const filsys_detect_t *c = &v->c[i];
-    filsys_geom_t geom = {c->blocksize, c->freemap, (char *)c->byteorder};
-    filsys_t *k = NULL;
-    const char *err = NULL;
-    if (filsys_open_disk(&k, c->edition, path, 1, offset, getuid(), getgid(),
-                         c->packing, c->arch, 0,
-                         &geom, 1, &err, slice, label))
-        return;
-    v->ok[i] = filsys_faults(k, &v->impossible[i], &v->faults[i]) == 0;
-    (void)filsys_close(k);
+static int survey_open(void *ctx, filsys_t **out, const filsys_detect_t *c) {
+    const survey_t *v = ctx;
+    return filsys_open_found(out, c, v->path, v->offset, v->slice, v->label,
+                             getuid(), getgid());
 }
 
-static void survey_with(survey_t *v, filsys_detect_t *det, const char *path,
-                        uint64_t offset, int slice, const char *label) {
-    int n = survey_gather(v, path, offset, slice, label);
-    det->tie = det->differs = 0;
-    /* several systems could have made a UFS volume: walk all of it */
-    if (det->systems & (det->systems - 1)) {
-        filsys_t *k = NULL;
-        const char *err = NULL;
-        filsys_geom_t geom = {det->blocksize, det->freemap, (char *)det->byteorder};
-        if (!filsys_open_disk(&k, det->edition, path, 1, offset, getuid(), getgid(), NULL,
-                              NULL, 0, &geom, 1, &err, slice, label)) {
-            unsigned left = filsys_systems(k);
-            if (left)
-                det->systems = (uint8_t)left;
-            (void)filsys_close(k);
-        }
-    }
-    if (n < 2)
-        return;
-    uint64_t best_i = UINT64_MAX, best_f = UINT64_MAX;
-    for (int i = 0; i < n; i++) {
-        survey_walk(v, i, path, offset, slice, label);
-        if (!v->ok[i])
-            continue;
-        if (v->impossible[i] < best_i ||
-            (v->impossible[i] == best_i && v->faults[i] < best_f)) {
-            best_i = v->impossible[i];
-            best_f = v->faults[i];
-        }
-    }
-    int left = 0, editions[3], first = -1;
-    for (int i = 0; i < n; i++)
-        if (v->ok[i] && v->impossible[i] == best_i && v->faults[i] == best_f) {
-            if (first < 0)
-                first = i;
-            if (left < 3)
-                editions[left++] = v->c[i].edition;
-        }
-    if (first < 0) {    /* none would open: all stand */
-        det->tie = filsys_detect_tie(v->c, n, NULL);
-        return;
-    }
-    uint8_t systems = det->edition == v->c[first].edition ? det->systems : v->c[first].systems;
-    *det = v->c[first];
-    det->systems = systems;
-    det->neditions = left;
-    memcpy(det->editions, editions, sizeof det->editions);
-    if (det->conf == FILSYS_PROBE_MAGIC)
-        return;
-    int kept = 0;
-    for (int i = 0; i < n; i++)     /* kept <= i: in place, after first's use */
-        if (v->ok[i] && v->impossible[i] == best_i && v->faults[i] == best_f)
-            v->c[kept++] = v->c[i];
-    det->tie = filsys_detect_tie(v->c, kept, NULL);
-    if (det->tie > FILSYS_TIE_NONE) {
-        filsys_t *k = NULL;
-        const char *err = NULL;
-        filsys_geom_t geom = {det->blocksize, det->freemap, (char *)det->byteorder};
-        det->differs = 1;
-        if (!filsys_open_disk(&k, det->edition, path, 1, offset, getuid(), getgid(),
-                              det->packing, det->arch, 0, &geom, 1, &err, slice, label)) {
-            det->differs = filsys_tie_shows(k, det->tie);
-            (void)filsys_close(k);
-        }
-    }
+int filsys_survey_as(filsys_detect_t *det, const char *path, uint64_t offset,
+                     int slice, const char *label, int filter) {
+    survey_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
+    if (!v)
+        return -ENOMEM;
+    v->path = path;
+    v->offset = offset;
+    v->slice = slice;
+    v->label = label;
+    int rc = filsys_identify(det, v->c, survey_gather(v), filter, survey_open, v);
+    filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+    return rc == -ENOENT ? 0 : rc;
 }
 
 int filsys_survey(filsys_detect_t *det, const char *path, uint64_t offset,
                   int slice, const char *label) {
-    survey_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
-    if (!v)
-        return -ENOMEM;
-    survey_with(v, det, path, offset, slice, label);
-    filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
-    return 0;
+    return filsys_survey_as(det, path, offset, slice, label, FILSYS_UNIX);
 }
 
 void filsys_tell_alike(const filsys_detect_t *det, const char *prog,
@@ -3232,8 +3163,7 @@ void filsys_tell_alike(const filsys_detect_t *det, const char *prog,
 int filsys_refuse_tie(const filsys_detect_t *det, int writing, const char *prog,
                       const char *image) {
     char names[96];
-    if (det->tie == FILSYS_TIE_NONE ||
-        !(det->tie < 0 || det->differs || (det->tie == FILSYS_TIE_SUPER && writing)) ||
+    if (!filsys_unsafe_tie(det, writing) ||
         filsys_detect_editions(det, names, sizeof names) < 2)
         return 0;
     fprintf(stderr, "%s: %s: could be %s, %s: name the edition with -v%s\n", prog, image,

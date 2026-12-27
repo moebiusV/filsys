@@ -276,8 +276,7 @@ int main(int argc, char *argv[]) {
                 fprintf(stderr, "%s: %s\n", argv[0], filsys_detect_near_misses());
             return 1;
         }
-        if (ver == FILSYS_UNIX)
-            (void)filsys_survey(&det, image, offset, slice, label);
+        (void)filsys_survey_as(&det, image, offset, slice, label, ver);
         systems = det.systems;
         if (ver == FILSYS_UNIX)
             tied = det;

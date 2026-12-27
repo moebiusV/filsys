@@ -56,8 +56,10 @@ or
 .Cm vax32
 and
 .Cm sysiii
-write their superblocks differently: such a disk is mounted read-only, and
-only if it has no FIFO and no multiplexed file.
+write their superblocks differently: such a disk is mounted read-only, unless
+a file on it shows which it is.
+A FIFO is System III's alone and a multiplexed file V7's and 32V's,
+and a disk with one of them is mounted as that edition, read-write too.
 Any other disk that fits several is refused.
 The refusal names them; give one as
 .Cm edition .

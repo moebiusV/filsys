@@ -144,13 +144,13 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
 /* One edition's probe needs a filsys_edition_t: desc, a scratch one, too large
  * for a kernel's stack. */
 /* The hits of an exhaustive search: every (edition, geometry) some probe
- * accepts.  A magic word settles it at once. */
+ * accepts, for filsys_identify to judge. */
 typedef struct {
     filsys_detect_t *c;
     int max, n;
 } detect_set;
 
-static int detect_keep(detect_set *set, const filsys_detect_t *d) {
+static void detect_keep(detect_set *set, const filsys_detect_t *d) {
     for (int k = 0; k < (d->neditions ? d->neditions : 1); k++) {
         int e = d->neditions ? d->editions[k] : d->edition, seen = 0;
         for (int i = 0; i < set->n; i++)
@@ -164,7 +164,6 @@ static int detect_keep(detect_set *set, const filsys_detect_t *d) {
                 set->c[set->n].arch = "pdp11";
         set->c[set->n++].edition = e;
     }
-    return d->conf == FILSYS_PROBE_MAGIC;
 }
 
 static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
@@ -206,8 +205,8 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                     int rc = resolve_class(res.class, &res, filter, out, why);
                     if (!set)
                         return rc;
-                    if (rc == 0 && detect_keep(set, out))
-                        return 0;
+                    if (rc == 0)
+                        detect_keep(set, out);
                 }
                 continue;
             }
@@ -229,8 +228,8 @@ static int detect_with(filsys_edition_t *desc, filsys_detect_t *out,
                     int rc = resolve_class(res.class, &res, filter, out, why);
                     if (!set)
                         return rc;
-                    if (rc == 0 && detect_keep(set, out))
-                        return 0;
+                    if (rc == 0)
+                        detect_keep(set, out);
                 }
                 if (hit == 2 && res.class)
                     near_add(res.class, res.why);

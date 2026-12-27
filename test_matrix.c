@@ -1355,15 +1355,17 @@ static void test_div_32(void) {
     ok("64-by-32-bit division without the hardware's", !bad);
 }
 
-/* A file whose mode the tied editions read differently settles that neither
- * may be guessed: di_mode, little-endian, of inode 3. */
+/* A file of a type one of the tied editions never writes settles which it is;
+ * a mode they read differently settles that neither may be guessed.  The mode
+ * is di_mode, little-endian, of inode 3.  is: the edition it opens as, or 0. */
 static void test_open_io_ties(void) {
     static const struct {
-        int edition; off_t at; uint16_t mode; int opens; const char *what;
+        int edition; off_t at; uint16_t mode; int is; const char *what;
     } t[] = {
-        { FILSYS_V7, 1024 + 128, 0010644, 0, "a tie: a FIFO where V7 fits too" },
-        { FILSYS_V7, 1024 + 128, 0030644, 0, "a tie: a multiplexed file where System III fits too" },
-        { FILSYS_V8, 2048 + 128, 0101755, 1, "a tie: V8 or V10 with a sticky file opens" },
+        { FILSYS_V7, 1024 + 128, 0010644, FILSYS_SYSIII, "a tie: a FIFO rules V7 out" },
+        { FILSYS_V7, 1024 + 128, 0030644, FILSYS_V7,
+          "a tie: a multiplexed file rules System III out" },
+        { FILSYS_V8, 2048 + 128, 0101755, FILSYS_V8, "a tie: V8 or V10 with a sticky file opens" },
         { FILSYS_V8, 2048 + 128, 0105755, 0, "a tie: V8 or V10 with setuid and bit 01000 does not" },
     };
     const char *img = "test_matrix_tie.img";
@@ -1377,7 +1379,15 @@ static void test_open_io_ties(void) {
         const char *why = NULL;
         int rc = made ? filsys_open_io(&fs, FILSYS_UNIX, &tio, &fd, size, 1, 0, 0, NULL, 0,
                                        &why) : -1;
-        ok(t[i].what, made && (t[i].opens ? rc == 0 : rc == -EINVAL && why != NULL));
+        ok(t[i].what, made && (t[i].is ? rc == 0 && filsys_edition(fs) == t[i].is
+                                       : rc == -EINVAL && why != NULL));
+        /* the tools judge it by the same walk, and so say the same */
+        filsys_detect_t d;
+        memset(&d, 0, sizeof d);
+        ok("the tools say what the drivers do",
+           made && filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL) == 0 &&
+           (t[i].is ? d.edition == t[i].is && !filsys_unsafe_tie(&d, 1)
+                    : filsys_unsafe_tie(&d, 0)));
         if (rc == 0)
             filsys_close(fs);
         if (fd >= 0)

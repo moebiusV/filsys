@@ -15,7 +15,11 @@ filsys 4.4.2
   cannot be told apart is listed, for -v, mount's -o system= or fsck's -T to pick.
 - The unixfs drivers, given no edition, refuse a disk that fits several when the wrong
   one could damage or misread it: V7 or 32V against System III is mounted read-only
-  at most.  They tell a V8 disk from 2.9BSD's reading of it by adding up its blocks.
+  at most.
+- The drivers and the tools judge a volume by the same walk: every edition that fits
+  is read whole, inodes, block maps and directories.  A System III disk with a FIFO
+  and a V7 disk with a multiplexed file are now mounted as what they are; the drivers
+  refused them.
 - mount.filsys and fsck.filsys, given no -v, likewise refuse to write a disk that fits
   editions which would write it differently.  At boot, fsck_unixfs will not repair a
   V7 disk: give it pass number 0 in fstab.

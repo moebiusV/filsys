@@ -353,8 +353,7 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
             close(fd);
             return NULL;
         }
-        if (edition == FILSYS_UNIX)
-            (void)filsys_survey(&det, image, offset, slice, label);
+        (void)filsys_survey_as(&det, image, offset, slice, label, edition);
         filsys_tell_alike(&det, "extract.filsys", image, NULL);
         edition = det.edition;
         if (!arch)
