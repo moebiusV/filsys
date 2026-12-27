@@ -101,7 +101,7 @@ void filsys_fl_free(filsys_edition_t *fs);
 enum {
     FILSYS_NSLICE     = 22,   /* most slices any known label has (NetBSD's) */
     FILSYS_SLICE_NONE = -1,   /* no slice: the flat image (or offset=) */
-    FILSYS_NREMAP     = 506   /* most bad-sector replacements: SVR4's 253 + 253 */
+    FILSYS_NREMAP     = 1670  /* most bad-sector replacements: NeXT's table */
 };
 
 /* A disk label as a table: the kind, the geometry it records (0 where it

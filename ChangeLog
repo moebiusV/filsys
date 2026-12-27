@@ -1,5 +1,12 @@
 2026-12-26  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_ops.h (FILSYS_NREMAP): 1670, so that a NeXT label's whole
+	bad-block table is taken.
+	* filsys_getopt.c (filsys_badopt): word the errors as getopt did.
+	* filsys.5: fix the UNIX PC home block table's continued rows.
+
+2026-12-26  David Walther  <david@clearbrookdistillery.com>
+
 	* .github/workflows/linux.yml: retry the download of the V7 disk,
 	and fail on an HTTP error rather than unpacking the reply.
 

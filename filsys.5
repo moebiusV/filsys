@@ -870,13 +870,17 @@ offset	size	field
 16	2	heads
 18	2	sectors per track (physical)
 20	2	sectors per cylinder (= heads \(mu sectors per track)
-22	1	flags: 0x01 double density, 0x02 cylinder 0
-		single density (both floppies only), 0x04 HiTech
-		drive, 0x08 new-style partition table
+22	1	T{
+flags: 0x01 double density, 0x02 cylinder 0
+single density (both floppies only), 0x04 HiTech
+drive, 0x08 new-style partition table
+T}
 23	1	step rate
 24	2	sector size (512)
-26	64	16 partition starts: 32-bit track numbers (new style),
-		or a 16-bit track and a 16-bit block count (old style)
+26	64	T{
+16 partition starts: 32-bit track numbers (new style),
+or a 16-bit track and a 16-bit block count (old style)
+T}
 90	6	loader: 32-bit block, 16-bit length in blocks
 96	6	bad-block table: 32-bit block, 16-bit length (0 = none)
 .TE

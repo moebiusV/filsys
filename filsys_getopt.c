@@ -30,6 +30,6 @@ int filsys_getopt(int argc, char const *const *argv, char const *opts,
 
 void filsys_badopt(const char *prog, int c, const subgetopt *l)
 {
-    fprintf(stderr, c == ':' ? "%s: option -%c needs an argument\n"
-                             : "%s: unknown option -%c\n", prog, l->problem);
+    fprintf(stderr, c == ':' ? "%s: option requires an argument -- '%c'\n"
+                             : "%s: invalid option -- '%c'\n", prog, l->problem);
 }

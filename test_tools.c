@@ -691,9 +691,9 @@ void mkfs_number_tests(void) {
         {"./mkfs.filsys -vv7 -- test_matrix_num.img 2000", "filesystem written", 0},
         {"./fsck.filsys test_matrix_num.img -n -v v7", "errors=0", 0},
         {"./fsck.filsys -nf -- test_matrix_num.img", "errors=0", 0},
-        {"./fsck.filsys -Z test_matrix_num.img", "unknown option -Z", 2},
-        {"./mkfs.filsys test_matrix_num.img -v", "option -v needs an argument", 1},
-        {"./disklabel.filsys -Z test_matrix_num.img", "unknown option -Z", 1},
+        {"./fsck.filsys -Z test_matrix_num.img", "invalid option -- 'Z'", 2},
+        {"./mkfs.filsys test_matrix_num.img -v", "option requires an argument -- 'v'", 1},
+        {"./disklabel.filsys -Z test_matrix_num.img", "invalid option -- 'Z'", 1},
     };
     for (size_t k = 0; k < sizeof opt / sizeof opt[0]; k++) {
         char rc[16];
