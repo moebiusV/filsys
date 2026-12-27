@@ -244,6 +244,21 @@ for ed in v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix
         fi
         losetup -d "$dev" ;;
     esac
+    # a FIFO is System III alone: the disk is no longer a tie, and is written
+    if [ $ed = sysiii ]; then
+        cp "$work/img" "$work/fifo"
+        if mount -t unixfs -o loop,edition=sysiii "$work/fifo" "$m" 2>"$work/err" &&
+           mkfifo "$m/pipe" && umount "$m"; then
+            if mount -t unixfs -o loop "$work/fifo" "$m" 2>"$work/err"; then
+                check "a FIFO shows System III" grep -q "$m unixfs .*edition=sysiii" /proc/mounts
+                check "umount" umount "$m"
+            else
+                bad "a disk with a FIFO: $(cat "$work/err"; dmesg | tail -2)"
+            fi
+        else
+            bad "making a FIFO: $(cat "$work/err"; dmesg | tail -2)"
+        fi
+    fi
 
     if ! mount -t unixfs -o loop,edition=$ed "$work/img" "$m" 2>"$work/err"; then
         bad "mount read-write: $(cat "$work/err"; dmesg | tail -2)"; continue

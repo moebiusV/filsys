@@ -234,6 +234,15 @@ for ed in $editions; do
     v7|vax32|sysiii)
         refuse "a tie is not mounted to write" mount_unixfs "/dev/${vnd}c" "$mnt" ;;
     esac
+    # a FIFO is System III alone: the disk is no longer a tie, and is written
+    if [ "$ed" = sysiii ]; then
+        mnt_rw
+        check "make a FIFO" mkfifo "$mnt/pipe"
+        umount "$mnt"
+        check "a FIFO shows System III" mount_unixfs "/dev/${vnd}c" "$mnt"
+        check "and it is written" rm "$mnt/pipe"
+        umount "$mnt"
+    fi
 
     # fill the disk, free it all, and count what comes back
     mnt_rw

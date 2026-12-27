@@ -336,7 +336,9 @@ static int set_incore_with(const char *path, const char *label, const filsys_lab
         int rc = nslices
             ? filsys_detect(&d, fd, t->start[s] * 512, size, FILSYS_UNIX, &w)
             : filsys_detect_slice(&d, fd, 0, size, s, t->kind, FILSYS_UNIX, &w);
-        if (rc == 0)
+        if (rc == 0 && !(nslices
+                ? filsys_survey(&d, path, t->start[s] * 512, FILSYS_SLICE_NONE, NULL)
+                : filsys_survey(&d, path, 0, s, t->kind)))
             ed[s] = d.edition;
         if (t->nremap && (t->remap_mask & (1 << s)))
             fprintf(stderr, "%s: warning: slice %d has bad sectors its "

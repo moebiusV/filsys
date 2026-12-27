@@ -13,6 +13,8 @@
 	* check.c: a volume too large to check is -EFBIG.
 	* test_matrix.c: a FIFO or a multiplexed file decides v7|sysiii.
 	* src/linux/unixfs.5, NEWS: say so.
+	* disklabel.filsys.c: judge each slice the same way.
+	* src/linux/test.sh, src/openbsd/test.sh: a FIFO ends the tie.
 
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
