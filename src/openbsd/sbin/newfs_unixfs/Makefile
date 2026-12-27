@@ -15,7 +15,7 @@ FILSYS_SRCS=	mkfs.filsys.c \
 		filsys_path.c \
 		filsys_mkfs.c \
 		ffs_mkfs.c \
-		check.c \
+		check_query.c \
 		instrument.c \
 		filsys_alloc_user.c \
 		label.c \

@@ -20,6 +20,8 @@ filsys 4.4.2
   is read whole, inodes, block maps and directories.  A System III disk with a FIFO
   and a V7 disk with a multiplexed file are now mounted as what they are; the drivers
   refused them.
+- An OpenBSD source tree with 4.4.1's unixfs dropped into it: put back the files
+  that registration.diff names before running openbsd-drop.sh again.
 - mount.filsys and fsck.filsys, given no -v, likewise refuse to write a disk that fits
   editions which would write it differently.  At boot, fsck_unixfs will not repair a
   V7 disk: give it pass number 0 in fstab.
