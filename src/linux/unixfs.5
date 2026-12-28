@@ -8,7 +8,7 @@
 .Sh SYNOPSIS
 .Nm mount
 .Fl t Cm unixfs
-.Op Fl o Cm edition Ns = Ns Ar edition Ns Op Cm ,arch Ns = Ns Ar name
+.Op Fl o Cm edition Ns = Ns Ar edition Ns Oo Cm ,arch Ns = Ns Ar name Oc Ns Op Cm ,system Ns = Ns Ar system
 .Ar device directory
 .Sh DESCRIPTION
 The
@@ -69,6 +69,13 @@ disk in either case.
 The processor whose byte order the disk has, where the superblock does not
 say, as for
 .Xr mount.filsys 1 .
+.It Cm system Ns = Ns Ar system
+For a UFS volume that several systems could have made, follow the ways of
+this one, as
+.Cm system=
+of
+.Xr mount.filsys 1 .
+It decides before the volume is read through or written.
 .El
 .Sh CAVEATS
 A file can be mapped into memory and a program on the disk run.

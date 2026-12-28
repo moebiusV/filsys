@@ -352,6 +352,14 @@ for o in 1 2; do
         same "read by ffs" "$bigsum" "$(sha256 -q "$mnt/l")"
         same "names read by ffs" 89 "$(ls "$mnt/e" | grep -c '^n')"
         umount "$mnt"
+        refuse "no such system" mount_unixfs -o rdonly,system=plan9 -v "ufs$o" \
+            "/dev/${vnd}c" "$mnt"
+        [ $o = 1 ] || refuse "a system the volume rules out" \
+            mount_unixfs -o rdonly,system=44bsd -v ufs2 "/dev/${vnd}c" "$mnt"
+        check "mount -o system=" mount_unixfs -o rdonly,system=openbsd -v "ufs$o" \
+            "/dev/${vnd}c" "$mnt"
+        check "it is mounted as named" sh -c "mount | grep -q ' on $mnt '"
+        umount "$mnt"
         vnconfig -u "$vnd"
         vnd=
         ;;

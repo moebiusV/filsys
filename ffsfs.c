@@ -1886,16 +1886,28 @@ static int walk_open(void *ctx, uint8_t *buf, size_t n, uint64_t off) {
 
 /* Judge whose volume this is from the superblock `sb` and the marks `m` of the
  * groups and root; where that leaves more than one system, or `all` is given,
- * read every group and the whole tree and judge again.  Kept in fs->ffs. */
-static void ffs_whose(filsys_edition_t *fs, const uint8_t *sb, uint64_t size,
+ * read every group and the whole tree and judge again.  A system named before
+ * the open is taken instead, unless the format rules it out (-EPERM); then the
+ * volume is read through only where its directory block size needs it (the
+ * old groups of NeXT).  Kept in fs->ffs. */
+static int ffs_whose(filsys_edition_t *fs, const uint8_t *sb, uint64_t size,
                       ffs_cgmarks *m, int all) {
     ffs_state *f = &fs->ffs;
     uint8_t maybe = 0;
     f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, sb, m, NULL, 0, &f->format, &maybe);
-    if (all || (maybe & (maybe - 1))) {
+    const unsigned named = fs->desc.system;
+    if (all || ((maybe & (maybe - 1)) && (!named || f->oldcg))) {
         ffs_deep(f, fs->desc.bo, size, sb, walk_open, fs, m, &f->dirblk);
         f->flavor = (uint8_t)ffs_judge(f, fs->desc.bo, sb, m, NULL, 0, &f->format,
                                        &maybe);
+    }
+    if (named) {
+        if (!(f->format & (1u << named))) {
+            f->ruled_out = 1;
+            return -EPERM;
+        }
+        f->flavor = (uint8_t)named;
+        f->format = maybe = (uint8_t)(1u << named);
     }
     f->maybe = maybe;
     f->depth_ok = m->depth_ok;
@@ -1908,6 +1920,7 @@ static void ffs_whose(filsys_edition_t *fs, const uint8_t *sb, uint64_t size,
     f->root_marks = m->root;
     f->last_ncyl = m->last_ncyl;
     f->cg0_clusters = m->clusters;
+    return 0;
 }
 
 /* Read all of an open volume for its marks, settled or not: what findfs -V
@@ -1918,7 +1931,7 @@ void ffs_examine(filsys_edition_t *fs) {
         return;
     ffs_cgmarks m = { .last_ncyl = f->last_ncyl, .clusters = f->cg0_clusters,
                       .root = f->root_marks };
-    ffs_whose(fs, f->sb, fs->fsize, &m, 1);
+    (void)ffs_whose(fs, f->sb, fs->fsize, &m, 1);
 }
 
 /* Take on the superblock `sb`: the sizes, and what writing and checking keep.
@@ -1937,6 +1950,7 @@ static int ffs_bind_with(filsys_edition_t *fs, const uint8_t *sb,
     fs->maxino = fs->ffs.ncg * fs->ffs.ipg - 1;
     fs->time = fs->ffs.time;
     fs->fmod = sb[SB_CLEAN] != 1;
+    int whose;
     {   /* whose volume it is, which decides how it is read and written */
         ffs_state *f = &fs->ffs;
         int ok0 = ffs_bytes(fs, h0, CG_PEEK, (uint64_t)f->cblkno * f->fsize) == 0;
@@ -1961,8 +1975,10 @@ static int ffs_bind_with(filsys_edition_t *fs, const uint8_t *sb,
         }
         if (ino)
             filsys_free(FILSYS_AL_SCRATCH, ino, ROOT_BUF);
-        ffs_whose(fs, sb, size, &m, 0);
+        whose = ffs_whose(fs, sb, size, &m, 0);
     }
+    if (whose)
+        return whose;
     int rc = ffs_load(fs, sb);
     if (rc == 0)
         ffs_find_journal(fs, sb);

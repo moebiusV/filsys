@@ -22,6 +22,7 @@ struct unixfs_mount {
 	struct vnode	*um_devvp;	/* the disk */
 	int		 um_writable;	/* the transport may write */
 	char		 um_arch[16];	/* byte order asked for, or empty */
+	char		 um_system[16];	/* UFS system named, or empty */
 	/* Counts changes made through the engine; a node's cached attributes
 	 * are current while its un_gen matches.  Under um_lock. */
 	uint64_t	 um_gen;

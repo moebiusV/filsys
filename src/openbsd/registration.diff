@@ -75,7 +75,7 @@ diff -ru a/sys/kern/vfs_init.c b/sys/kern/vfs_init.c
 diff -ru a/sys/sys/mount.h b/sys/sys/mount.h
 --- a/sys/sys/mount.h
 +++ b/sys/sys/mount.h
-@@ -222,6 +222,13 @@
+@@ -222,6 +222,14 @@
  	u_int32_t lastblock; /* Special device last block */
  };
  
@@ -84,12 +84,13 @@ diff -ru a/sys/sys/mount.h b/sys/sys/mount.h
 +	char *fspec;	/* block special device to mount */
 +	char *edition;	/* the on-disk format: "v7", "v6", ... */
 +	char *arch;	/* byte order, as mount.filsys's arch=, or NULL */
++	char *system;	/* UFS system, as mount.filsys's system=, or NULL */
 +};
 +
  /*
   * Arguments to mount tmpfs file systems
   */
-@@ -325,6 +332,7 @@
+@@ -325,6 +333,7 @@
  #define	MOUNT_UDF	"udf"		/* UDF */
  #define	MOUNT_TMPFS	"tmpfs"		/* tmpfs */
  #define	MOUNT_FUSEFS	"fuse"		/* FUSE */
@@ -97,7 +98,7 @@ diff -ru a/sys/sys/mount.h b/sys/sys/mount.h
  
  /*
   * Structure per mounted file system.  Each mounted file system has an
-@@ -551,6 +558,7 @@
+@@ -551,6 +559,7 @@
  extern	const struct vfsops udf_vfsops;
  extern	const struct vfsops fusefs_vfsops;
  extern	const struct vfsops tmpfs_vfsops;

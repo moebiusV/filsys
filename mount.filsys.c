@@ -276,7 +276,10 @@ int main(int argc, char *argv[]) {
                 fprintf(stderr, "%s: %s\n", argv[0], filsys_detect_near_misses());
             return 1;
         }
-        (void)filsys_survey_as(&det, image, offset, slice, label, ver);
+        /* with its system named, a UFS volume needs no survey of systems */
+        if (!(system_name && det.conf == FILSYS_PROBE_MAGIC &&
+              (det.edition == FILSYS_UFS1 || det.edition == FILSYS_UFS2)))
+            (void)filsys_survey_as(&det, image, offset, slice, label, ver);
         systems = det.systems;
         if (ver == FILSYS_UNIX)
             tied = det;
@@ -317,7 +320,7 @@ int main(int argc, char *argv[]) {
                         why ? why : "no filesystem recognised");
                 return 1;
             }
-        } else if (det.systems & (det.systems - 1)) {
+        } else if (!system_name && (det.systems & (det.systems - 1))) {
             const int chosen = det.edition;
             (void)filsys_survey(&det, image, offset, slice, label);
             if (det.edition == chosen) {
@@ -357,10 +360,18 @@ int main(int argc, char *argv[]) {
     if (filsys_refuse_tie(&tied, !readonly && !check, argv[0], image))
         return 1;
     filsys_tell_alike(&tied, argv[0], image, system_name ? NULL : "-o system=");
-    int rc = filsys_open_disk(&k, det_ver, image, readonly || check, offset,
-                              uid >= 0 ? (uid_t)uid : getuid(),
-                              gid >= 0 ? (gid_t)gid : getgid(), packing, arch,
-                              force, &geom, no_lock, &errmsg, slice, label);
+    /* the system asked for, or the only one the whole walk left */
+    char one[16];
+    const char *named = system_name;
+    if (!named && systems && !(systems & (systems - 1))) {
+        ffs_systems_text(systems, one, sizeof one);
+        named = one;
+    }
+    int rc = filsys_open_disk_system(&k, det_ver, image, readonly || check, offset,
+                                     uid >= 0 ? (uid_t)uid : getuid(),
+                                     gid >= 0 ? (gid_t)gid : getgid(), packing, arch,
+                                     force, &geom, no_lock, &errmsg, slice, label,
+                                     named);
     free(packing);
     free(label);
     free(arch);
@@ -369,22 +380,6 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "filsys: cannot open %s: %s\n", image,
                 errmsg ? errmsg : strerror(-rc));
         return 1;
-    }
-
-    /* the system asked for, or the only one the whole walk left */
-    if (system_name) {
-        int src = filsys_choose_system(k, system_name);
-        if (src) {
-            fprintf(stderr, "%s: %s: system=%s: %s\n", argv[0], image, system_name,
-                    src == -EPERM ? "the volume's format rules it out"
-                                  : "no such system, or not a UFS volume");
-            (void)filsys_close(k);
-            return 1;
-        }
-    } else if (systems && !(systems & (systems - 1))) {
-        char one[16];
-        ffs_systems_text(systems, one, sizeof one);
-        (void)filsys_choose_system(k, one);
     }
 
     if (check) {

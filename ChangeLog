@@ -1,3 +1,14 @@
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
+	* filsys_common.h (filsys_desc_t): system, the UFS system named.
+	* ffsfs.c (ffs_whose): take it instead of the judged one, -EPERM
+	where the format rules it out, before the volume is loaded.
+	* filsys.c, filsys_ops.h (filsys_open_disk_system)
+	(filsys_open_io_system): new.
+	* mount.filsys.c, fsck.filsys.c: name the system to the open.
+	* test_ufs.c (test_ufs_system_named): new.
+	* src/linux/unixfs_super.c, src/openbsd/: the mount option system=.
+
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
 	* Makefile.am (TAR_OPTIONS): names in order, fixed permissions, numeric

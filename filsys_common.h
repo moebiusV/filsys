@@ -170,6 +170,7 @@ typedef struct {
     int32_t  depth_ok, depth_bad;   /* directory depths that are, are not, right */
     int32_t  born, hash_ok;     /* creation times with nanoseconds; hashes verified */
     uint8_t  maybe;             /* the systems that may have made it (FLM_*) */
+    uint8_t  ruled_out;         /* the system named cannot have made it */
     uint8_t  backup_allow;      /* those the backup superblocks allow; 0: not read */
 } ffs_state;
 
@@ -198,6 +199,8 @@ typedef struct filsys_desc {
                                      * volume was closed clean and 0 while it is
                                      * being written (Xenix s_clean, 644); 0 = none */
     uint8_t     repair;             /* fsck: open a volume not closed cleanly */
+    uint8_t     system;             /* UFS: the system named, whose ways are
+                                     * followed (filsys_flavor_t; 0: none) */
     uint8_t     ignore_magic;       /* -F: open despite a magic that matches neither order */
     uint8_t     fmod_back;          /* s_fmod sits N bytes before s_time (V7 2, 2.11BSD 3) */
     uint8_t     has_fmod;           /* s_fmod is a reliable clean flag (V6/V7 family; not V1/PDP-7/2.11BSD) */

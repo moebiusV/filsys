@@ -29,6 +29,7 @@ static const struct mntopt opts[] = {
 	MOPT_STDOPTS,
 	MOPT_UPDATE,
 	{ "arch", 0, MFLAG_STRVAL },
+	{ "system", 0, MFLAG_STRVAL },
 	{ "version", 0, MFLAG_STRVAL },
 	{ NULL, 0, 0 },
 };
@@ -50,8 +51,8 @@ main(int argc, char **argv)
 	struct unixfs_args args;
 	union mntval val;
 	char node[PATH_MAX];
-	char *edition = NULL, *arch = NULL, *optp, *list;
-	int ch, isarch, flags = 0;
+	char *edition = NULL, *arch = NULL, *system = NULL, *optp, *list;
+	int ch, isarch, issystem, flags = 0;
 
 	while ((ch = getopt(argc, argv, "a:o:v:")) != -1)
 		switch (ch) {
@@ -67,10 +68,14 @@ main(int argc, char **argv)
 				memset(&val, 0, sizeof(val));
 				/* before getmntopt cuts the word */
 				isarch = strncmp(optp, "arch=", 5) == 0;
+				issystem = strncmp(optp, "system=", 7) == 0;
 				getmntopt(&optp, &val, opts, &flags);
-				/* Only arch= and version= carry a string. */
+				/* arch=, system= and version= carry a string. */
 				if (val.strval != NULL && isarch) {
 					if ((arch = strdup(val.strval)) == NULL)
+						err(1, NULL);
+				} else if (val.strval != NULL && issystem) {
+					if ((system = strdup(val.strval)) == NULL)
 						err(1, NULL);
 				} else if (val.strval != NULL &&
 				    (edition = strdup(val.strval)) == NULL)
@@ -97,6 +102,7 @@ main(int argc, char **argv)
 	args.fspec = argv[0];
 	args.edition = edition;
 	args.arch = arch;
+	args.system = system;
 	if (mount(MOUNT_UNIXFS, node, flags, &args) == -1) {
 		if (errno == EINVAL && edition != NULL &&
 		    strcmp(edition, "unix") == 0)

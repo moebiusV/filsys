@@ -330,6 +330,8 @@ static int open_edition(filsys_t *fs, filsys_desc_t *fmt, const char *path,
     }
     rc = fs->ops->open(fs->fs, path, readonly, fmt, offset);
     if (rc) {
+        if (fmt->system && fs->fs->ffs.ruled_out && errmsg)
+            *errmsg = "the volume's format rules out the system named";
         /* v7fs_open closes the fd and releases the transport on failure. */
         filsys_fl_free(fs->fs);
         filsys_free(FILSYS_AL_MOUNT, fs->fs, fmt->state_size);
@@ -357,11 +359,32 @@ static int open_dirty(filsys_t *fs, const filsys_desc_t *fmt) {
     return rc;
 }
 
+/* The system named for a UFS volume, put in the descriptor before the open, so
+ * that nothing is judged, written or refused without it. */
+static int name_system(filsys_desc_t *fmt, int edition, const char *system,
+                       const char **errmsg) {
+    if (!system)
+        return 0;
+    const char *why = NULL;
+    int fl = ffs_system_by_name(system);
+    if (fl < 0)
+        why = "no such system";
+    else if (edition != FILSYS_UFS1 && edition != FILSYS_UFS2)
+        why = "a system is named for a UFS volume alone";
+    if (why) {
+        if (errmsg)
+            *errmsg = why;
+        return -EINVAL;
+    }
+    fmt->system = (uint8_t)fl;
+    return 0;
+}
+
 static int open_disk(filsys_t **out, int edition, const char *path, int readonly,
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg, int slice, const char *label,
-                     int probe) {
+                     int probe, const char *system) {
     int sliced = slice != FILSYS_SLICE_NONE;
     if (sliced && offset != 0) {
         if (errmsg)
@@ -371,6 +394,9 @@ static int open_disk(filsys_t **out, int edition, const char *path, int readonly
     filsys_desc_t fmt = filsys_getformat(edition);
     if (!fmt.ops)
         return -EINVAL;
+    int named = name_system(&fmt, edition, system, errmsg);
+    if (named)
+        return named;
     /* V1 and the PDP-7 open their own file, not a bound transport. */
     if (sliced && !fmt.ops->transport) {
         if (errmsg)
@@ -434,7 +460,17 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg, int slice, const char *label) {
     return open_disk(out, edition, path, readonly, offset, uid, gid, packing, arch,
-                     force, geom, no_lock, errmsg, slice, label, 1);
+                     force, geom, no_lock, errmsg, slice, label, 1, NULL);
+}
+
+int filsys_open_disk_system(filsys_t **out, int edition, const char *path,
+                            int readonly, uint64_t offset, uid_t uid, gid_t gid,
+                            const char *packing, const char *arch, int force,
+                            const filsys_geom_t *geom, int no_lock,
+                            const char **errmsg, int slice, const char *label,
+                            const char *system) {
+    return open_disk(out, edition, path, readonly, offset, uid, gid, packing, arch,
+                     force, geom, no_lock, errmsg, slice, label, 1, system);
 }
 
 /* "could be v7|sysiii" and what follows from it, kept for the caller */
@@ -576,13 +612,16 @@ int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
 static int open_io_as(filsys_t **out, int edition, const filsys_geom_t *found,
                       const filsys_io_t *io, void *io_state, uint64_t size,
                       int readonly, uid_t uid, gid_t gid, const char *arch,
-                      int force, const char **errmsg) {
+                      int force, const char **errmsg, const char *system) {
     filsys_desc_t fmt = filsys_getformat(edition);
     if (!fmt.ops || !fmt.ops->transport) {
         if (errmsg)
             *errmsg = "this edition cannot be mounted on a transport";
         return -EINVAL;
     }
+    int named = name_system(&fmt, edition, system, errmsg);
+    if (named)
+        return named;
     if (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) {
         int grc = filsys_apply_geom(&fmt, edition, found, errmsg);
         if (grc)
@@ -612,13 +651,22 @@ typedef struct {
     filsys_io_t io;
     void *io_state;
     uint64_t size;
+    const char *system;         /* the system named, or NULL */
 } transport_t;
 
 static int open_candidate(void *ctx, filsys_t **out, const filsys_detect_t *c) {
     const transport_t *t = ctx;
     filsys_geom_t geom = { c->blocksize, c->freemap, (char *)c->byteorder };
+    /* The system named spares a UFS candidate the walk for its system.  One it
+     * cannot be is still judged as a volume: the last open refuses it. */
+    if (t->system && (c->edition == FILSYS_UFS1 || c->edition == FILSYS_UFS2)) {
+        int rc = open_io_as(out, c->edition, &geom, &t->io, t->io_state, t->size,
+                            1, 0, 0, c->arch, 0, NULL, t->system);
+        if (rc != -EPERM)
+            return rc;
+    }
     return open_io_as(out, c->edition, &geom, &t->io, t->io_state, t->size, 1, 0, 0,
-                      c->arch, 0, NULL);
+                      c->arch, 0, NULL, NULL);
 }
 
 /* What a mount needs to judge a volume, too large for a kernel's stack. */
@@ -630,6 +678,14 @@ typedef struct {
 int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
                    void *io_state, uint64_t size, int readonly, uid_t uid,
                    gid_t gid, const char *arch, int force, const char **errmsg) {
+    return filsys_open_io_system(out, edition, io, io_state, size, readonly, uid,
+                                 gid, arch, force, errmsg, NULL);
+}
+
+int filsys_open_io_system(filsys_t **out, int edition, const filsys_io_t *io,
+                          void *io_state, uint64_t size, int readonly, uid_t uid,
+                          gid_t gid, const char *arch, int force,
+                          const char **errmsg, const char *system) {
     if (!io || !io->read || !io_state)
         return -EINVAL;
     /* "unix": look at the volume.  Where several editions fit it, it is taken
@@ -647,6 +703,7 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
         j->t.io.release = NULL;     /* the transport stays the mount's */
         j->t.io_state = io_state;
         j->t.size = size;
+        j->t.system = system && ffs_system_by_name(system) >= 0 ? system : NULL;
         int n = filsys_detect_all_via(j->c, FILSYS_CANDIDATES, io, -1, io_state,
                                       size, 0, size);
         int rc = filsys_identify(&j->det, j->c, n, edition, open_candidate, &j->t);
@@ -681,7 +738,7 @@ int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
         }
     }
     int rc = open_io_as(out, edition, &found, io, io_state, size, readonly, uid,
-                        gid, arch, force, errmsg);
+                        gid, arch, force, errmsg, system);
     if (!rc)
         (*out)->only_readonly = only_readonly;
     return rc;
@@ -693,7 +750,7 @@ int filsys_open_found(filsys_t **out, const filsys_detect_t *c, const char *path
     filsys_geom_t geom = { c->blocksize, c->freemap, (char *)c->byteorder };
     const char *err = NULL;
     return open_disk(out, c->edition, path, 1, offset, uid, gid, c->packing,
-                     c->arch, 0, &geom, 1, &err, slice, label, 0);
+                     c->arch, 0, &geom, 1, &err, slice, label, 0, NULL);
 }
 
 int filsys_open_arch(filsys_t **out, int edition, const char *path, int readonly,

@@ -82,6 +82,7 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 	char fspec[MNAMELEN];
 	char edname[16];
 	char arch[16] = "";
+	char system[16] = "";
 	int edition, error;
 
 	if (mp->mnt_flag & MNT_ROOTFS)
@@ -111,6 +112,11 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 		if (error)
 			return error;
 	}
+	if (args->system != NULL) {
+		error = copyinstr(args->system, system, sizeof(system), NULL);
+		if (error)
+			return error;
+	}
 
 	error = copyinstr(args->fspec, fspec, sizeof(fspec), NULL);
 	if (error)
@@ -127,7 +133,7 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 		vrele(devvp);
 		return ENXIO;
 	}
-	if ((error = unixfs_mountfs(devvp, mp, edition, arch, p)) != 0) {
+	if ((error = unixfs_mountfs(devvp, mp, edition, arch, system, p)) != 0) {
 		vrele(devvp);
 		return error;
 	}
@@ -148,9 +154,9 @@ unixfs_engine_open(struct unixfs_mount *ump, int edition, filsys_t **fsp)
 	const char *why = NULL;
 	int rc;
 
-	rc = filsys_open_io(fsp, edition, &unixfs_io, ump, ump->um_size,
+	rc = filsys_open_io_system(fsp, edition, &unixfs_io, ump, ump->um_size,
 	    !ump->um_writable, 0, 0, ump->um_arch[0] ? ump->um_arch : NULL, 0,
-	    &why);
+	    &why, ump->um_system[0] ? ump->um_system : NULL);
 	if (rc != 0) {
 		if (why != NULL)
 			printf("unixfs: %s\n", why);
@@ -163,7 +169,7 @@ unixfs_engine_open(struct unixfs_mount *ump, int edition, filsys_t **fsp)
 
 static int
 unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
-    const char *arch, struct proc *p)
+    const char *arch, const char *system, struct proc *p)
 {
 	struct unixfs_mount *ump;
 	int error, mode;
@@ -189,6 +195,7 @@ unixfs_mountfs(struct vnode *devvp, struct mount *mp, int edition,
 	ump->um_dev = devvp->v_rdev;
 	ump->um_writable = (mode & FWRITE) != 0;
 	strlcpy(ump->um_arch, arch, sizeof(ump->um_arch));
+	strlcpy(ump->um_system, system, sizeof(ump->um_system));
 	rw_init(&ump->um_lock, "unixfs");
 	mtx_init(&ump->um_hashmtx, IPL_NONE);
 

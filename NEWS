@@ -4,6 +4,10 @@ filsys 4.4.3 (unreleased)
 - make dist gives the same tarball on any machine with GNU tar and gzip, whatever
   its umask and file system.  make release-check checks the packaging's
   checksums against the tarball of the release's tag.
+- A system named for a UFS volume (mount's -o system=, fsck's -T) decides before the
+  volume is opened.  Before, a volume refused for another system's flags could not be
+  opened by naming its own, and a name that was refused came after the superblock had
+  been written.  Both unixfs drivers take -o system= too.
 
 filsys 4.4.2
 ============

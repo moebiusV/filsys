@@ -18,13 +18,15 @@ enum { UNIXFS_SUPER_MAGIC = 0x756e6978 };	/* "unix" */
 struct unixfs_opts {
 	int edition;		/* FILSYS_*, or -1 while none is given */
 	char *arch;
+	char *system;
 };
 
-enum { Opt_edition, Opt_arch };
+enum { Opt_edition, Opt_arch, Opt_system };
 
 static const struct fs_parameter_spec unixfs_params[] = {
 	fsparam_string("edition", Opt_edition),
 	fsparam_string("arch", Opt_arch),
+	fsparam_string("system", Opt_system),
 	{}
 };
 
@@ -47,6 +49,11 @@ static int unixfs_parse_param(struct fs_context *fc, struct fs_parameter *param)
 	case Opt_arch:
 		kfree(o->arch);
 		o->arch = param->string;
+		param->string = NULL;
+		break;
+	case Opt_system:
+		kfree(o->system);
+		o->system = param->string;
 		param->string = NULL;
 		break;
 	}
@@ -88,6 +95,7 @@ static void unixfs_put_super(struct super_block *sb)
 	unixfs_unlock(u, nofs);
 	mutex_destroy(&u->lock);
 	kfree(u->arch);
+	kfree(u->system);
 	kfree(u);
 	sb->s_fs_info = NULL;
 }
@@ -119,6 +127,8 @@ static int unixfs_show_options(struct seq_file *m, struct dentry *root)
 			seq_printf(m, ",edition=%s", f->name);
 			break;
 		}
+	if (u->system)
+		seq_show_option(m, "system", u->system);
 	return 0;
 }
 
@@ -138,9 +148,9 @@ static int unixfs_engine_open(struct super_block *sb, int edition,
 	struct unixfs_sb *u = unixfs_sb(sb);
 	int rc;
 
-	rc = filsys_open_io(fs, edition, &unixfs_io, sb,
-			    bdev_nr_bytes(sb->s_bdev), !u->writable, 0, 0,
-			    u->arch, 0, why);
+	rc = filsys_open_io_system(fs, edition, &unixfs_io, sb,
+				   bdev_nr_bytes(sb->s_bdev), !u->writable,
+				   0, 0, u->arch, 0, why, u->system);
 	/* A kernel mount shows the owners on the disk. */
 	if (rc == 0)
 		filsys_set_disk_owners(*fs, 1);
@@ -177,6 +187,13 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 	if (o->arch) {
 		u->arch = kstrdup(o->arch, GFP_KERNEL);
 		if (!u->arch) {
+			rc = -ENOMEM;
+			goto fail;
+		}
+	}
+	if (o->system) {
+		u->system = kstrdup(o->system, GFP_KERNEL);
+		if (!u->system) {
 			rc = -ENOMEM;
 			goto fail;
 		}
@@ -218,6 +235,7 @@ fail_close:
 fail:
 	mutex_destroy(&u->lock);
 	kfree(u->arch);
+	kfree(u->system);
 	kfree(u);
 	sb->s_fs_info = NULL;
 	return rc;
@@ -279,6 +297,7 @@ static void unixfs_free_fc(struct fs_context *fc)
 
 	if (o) {
 		kfree(o->arch);
+		kfree(o->system);
 		kfree(o);
 	}
 }

@@ -120,6 +120,74 @@ void test_ufs_flags_by_system(void) {
     }
 }
 
+/* A new image of `blocks` 512-byte blocks; the descriptor, or -1. */
+static int survey_image(const char *img, int edition, int blocks, int flavor) {
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    filsys_mkfs_opts_t opts = {0};
+    opts.blocks = blocks;
+    opts.flavor = flavor;
+    uint64_t written = 0;
+    const char *err = NULL;
+    if (fd >= 0 && (ftruncate(fd, (off_t)blocks * 512) ||
+                    filsys_mkfs(edition, &filsys_io_file, fd, 0, &opts, &written, &err))) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* Whether `img` holds the bytes of `was`, of `n` bytes. */
+static int image_still(const char *img, const uint8_t *was, size_t n) {
+    uint8_t *now = malloc(n);
+    int fd = open(img, O_RDONLY);
+    int same = now && fd >= 0 && pread(fd, now, n, 0) == (ssize_t)n &&
+               !memcmp(now, was, n);
+    if (fd >= 0)
+        close(fd);
+    free(now);
+    return same;
+}
+
+/* The errno of a read-write open of `img` with `system` named. */
+static int open_named(filsys_t **fs, int ed, const char *img, const char *system) {
+    const char *err = NULL;
+    return filsys_open_disk_system(fs, ed, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 0,
+                                   &err, FILSYS_SLICE_NONE, NULL, system);
+}
+
+/* A system named before the open decides how the volume is written: the flags
+ * of the others do not stand against it, and a name that cannot be is refused
+ * with nothing written. */
+void test_ufs_system_named(void) {
+    const char *img = "test_matrix_named.img";
+    const size_t n = 8000 * 512;
+    int fd = survey_image(img, FILSYS_UFS1, 8000, FILSYS_FLAVOR_NETBSD);
+    uint8_t *was = malloc(n);
+    /* 1308: nothing to NetBSD, another system's flags to whoever else it may be */
+    uint8_t w[4];
+    filsys_getformat(FILSYS_UFS1).bo->put32(w, 0x8);
+    int made = fd >= 0 && was && pwrite(fd, w, 4, 8192 + 1308) == 4 &&
+               pread(fd, was, n, 0) == (ssize_t)n;
+    if (fd >= 0)
+        close(fd);
+    filsys_t *fs = NULL;
+    ok("system named: an unknown name is refused, nothing written",
+       made && open_named(&fs, FILSYS_UFS1, img, "plan9") == -EINVAL &&
+       image_still(img, was, n));
+    ok("system named: one the format rules out is refused, nothing written",
+       made && open_named(&fs, FILSYS_UFS1, img, "44bsd") == -EPERM &&
+       image_still(img, was, n));
+    ok("system named: another system's flags keep it from being written",
+       made && open_named(&fs, FILSYS_UFS1, img, NULL) == -EROFS);
+    int open_as = made && open_named(&fs, FILSYS_UFS1, img, "netbsd") == 0;
+    ok("system named: naming NetBSD opens it for writing, as NetBSD's",
+       open_as && filsys_systems(fs) == 1u << FILSYS_FLAVOR_NETBSD);
+    if (open_as)
+        filsys_close(fs);
+    free(was);
+    unlink(img);
+}
+
 /* OpenBSD's UFS2 flags are where FreeBSD says which check hashes it keeps:
  * whatever flags are set, the volume is OpenBSD's, and writing or repairing
  * it leaves the places of FreeBSD's hashes (superblock 1304, group 132, inode
@@ -1061,22 +1129,6 @@ void test_ufs_socket_inode(void) {
             close(fd);
         unlink(img);
     }
-}
-
-/* A new image of `blocks` 512-byte blocks; the descriptor, or -1. */
-static int survey_image(const char *img, int edition, int blocks, int flavor) {
-    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
-    filsys_mkfs_opts_t opts = {0};
-    opts.blocks = blocks;
-    opts.flavor = flavor;
-    uint64_t written = 0;
-    const char *err = NULL;
-    if (fd >= 0 && (ftruncate(fd, (off_t)blocks * 512) ||
-                    filsys_mkfs(edition, &filsys_io_file, fd, 0, &opts, &written, &err))) {
-        close(fd);
-        return -1;
-    }
-    return fd;
 }
 
 /* Detect and survey `img`; "v7|sysiii" and the UFS systems left. */

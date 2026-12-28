@@ -22,6 +22,7 @@ struct unixfs_sb {
 	uint32_t rootino;
 	bool writable;		/* the transport may write */
 	char *arch;		/* byte order asked for, or NULL */
+	char *system;		/* UFS: the system named, or NULL */
 	/* The engine is not reentrant: every call into it holds this.  Data is
 	 * copied out of the engine under the lock and moved to the user after
 	 * it is dropped. */

@@ -262,6 +262,16 @@ int filsys_open_disk(filsys_t **out, int edition, const char *path, int readonly
                      uint64_t offset, uid_t uid, gid_t gid, const char *packing,
                      const char *arch, int force, const filsys_geom_t *geom,
                      int no_lock, const char **errmsg, int slice, const char *label);
+/* filsys_open_disk on a UFS volume whose system is named (NULL: none).  The
+ * name decides before the volume is judged, so that nothing is read through or
+ * written without it.  -EINVAL: no such system, or not UFS; -EPERM: the
+ * volume's format rules it out.  Nothing is written when it is refused. */
+int filsys_open_disk_system(filsys_t **out, int edition, const char *path,
+                            int readonly, uint64_t offset, uid_t uid, gid_t gid,
+                            const char *packing, const char *arch, int force,
+                            const filsys_geom_t *geom, int no_lock,
+                            const char **errmsg, int slice, const char *label,
+                            const char *system);
 
 /* Mount on a transport the caller supplies, with no file: `io` reads and
  * writes byte offsets of the filesystem (0 is its first byte), `io_state`
@@ -302,6 +312,11 @@ int filsys_open_found(filsys_t **out, const filsys_detect_t *c, const char *path
 int filsys_open_io(filsys_t **out, int edition, const filsys_io_t *io,
                    void *io_state, uint64_t size, int readonly, uid_t uid,
                    gid_t gid, const char *arch, int force, const char **errmsg);
+/* filsys_open_io with a UFS system named, as filsys_open_disk_system(). */
+int filsys_open_io_system(filsys_t **out, int edition, const filsys_io_t *io,
+                          void *io_state, uint64_t size, int readonly, uid_t uid,
+                          gid_t gid, const char *arch, int force,
+                          const char **errmsg, const char *system);
 
 /* ---- image creation ------------------------------------------------------ */
 

@@ -572,19 +572,24 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             fs.desc.sbat = sbsector * 512;
             mode |= FILSYS_CK_FORCE;    /* a copy says what it did when made */
         }
+        /* the system named goes in before the open, which judges by it */
+        int fl = system_name ? ffs_system_by_name(system_name) : 0;
+        if (fl < 0) {
+            fprintf(stderr, "fsck.filsys: %s: -T %s: no such system\n", path, system_name);
+            filsys_fl_free(&fs);
+            return 2;
+        }
+        fs.desc.system = (uint8_t)fl;
         rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
         if (rc < 0) {
             filsys_fl_free(&fs);
+            if (rc == -EPERM && fs.ffs.ruled_out) {
+                fprintf(stderr, "fsck.filsys: %s: -T %s: the volume's format rules it out\n",
+                        path, system_name);
+                return 2;
+            }
             fprintf(stderr, "%s: %s\n", path, strerror(-rc));
             return 1;
-        }
-        int src = system_name ? ffs_choose_system(&fs, system_name) : 0;
-        if (src) {
-            fprintf(stderr, "fsck.filsys: %s: -T %s: %s\n", path, system_name,
-                    src == -EPERM ? "the volume's format rules it out" : "no such system");
-            (void)fs.desc.ops->close(&fs);
-            filsys_fl_free(&fs);
-            return 2;
         }
         int err;
         if (ncheck) {

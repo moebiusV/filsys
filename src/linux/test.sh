@@ -362,6 +362,27 @@ else
     bad "mount ufs1 rw: $(cat "$work/err")"
 fi
 
+# A system named: netbsd's volume with a word another system would read as its
+# flags (1308 of the superblock, at 8192)
+echo "== ufs1, the system named"
+rm -f "$work/img"; truncate -s 20M "$work/img"
+"$tools/mkfs.filsys" -v ufs1 -T netbsd "$work/img" 8000 >"$work/mkfs.log" 2>&1 || bad "mkfs ufs1 netbsd"
+check "write the other's flags" python3 -c 'import sys
+with open(sys.argv[1], "r+b") as f:
+    f.seek(8192 + 1308)
+    f.write(bytes((8, 0, 0, 0)))' "$work/img"
+refused "another system's flags" mount -w -t unixfs -o loop,edition=ufs1 "$work/img" "$m"
+if mount -w -t unixfs -o loop,edition=ufs1,system=netbsd "$work/img" "$m" 2>"$work/err"; then
+    ok
+    check "shows the system named" grep -q "$m unixfs rw.*system=netbsd" /proc/mounts
+    check "and writes" touch "$m/named"
+    check "umount" umount "$m"
+else
+    bad "mount system=netbsd: $(cat "$work/err"; dmesg | tail -2)"
+fi
+refused "a system the volume rules out" mount -t unixfs -o loop,ro,edition=ufs1,system=44bsd "$work/img" "$m"
+refused "no such system" mount -t unixfs -o loop,ro,edition=ufs1,system=plan9 "$work/img" "$m"
+
 echo "== refusals"
 refused "unknown edition" mount -t unixfs -o loop,ro,edition=v99 "$work/img" "$m"
 refused "an edition with no kernel mount" mount -t unixfs -o loop,ro,edition=pdp7 "$work/img" "$m"
