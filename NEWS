@@ -24,7 +24,7 @@ filsys 4.4.2
   large: every group, backup superblock, directory and inode.  Mounting such a
   volume takes as long as reading it; -o system= or -v does not shorten that.
 - The Linux driver makes devices with large numbers on a UFS volume known to be
-  OpenBSDs, NetBSDs or FreeBSDs, as far as that systems device word holds them.
+  OpenBSD's, NetBSD's or FreeBSD's, as far as that system's device word holds them.
 - An OpenBSD source tree with 4.4.1's unixfs dropped into it: put back the files
   that registration.diff names before running openbsd-drop.sh again.
 - mount.filsys and fsck.filsys, given no -v, likewise refuse to write a disk that fits

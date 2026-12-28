@@ -1,5 +1,10 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* packaging/: 4.4.2's checksums; openbsd/distinfo is new.
+	* NEWS: apostrophes.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* Release 4.4.2.  configure.ac, NEWS, the manual pages and packaging/
 	to match.
 
