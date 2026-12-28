@@ -695,11 +695,11 @@ unixfs_getattr(void *v)
 	vap->va_size = st->size;
 	vap->va_blocksize = st->blksize;
 	vap->va_atime.tv_sec = st->atime;
-	vap->va_atime.tv_nsec = 0;
+	vap->va_atime.tv_nsec = st->atime_nsec;
 	vap->va_mtime.tv_sec = st->mtime;
-	vap->va_mtime.tv_nsec = 0;
+	vap->va_mtime.tv_nsec = st->mtime_nsec;
 	vap->va_ctime.tv_sec = st->ctime;
-	vap->va_ctime.tv_nsec = 0;
+	vap->va_ctime.tv_nsec = st->ctime_nsec;
 	vap->va_gen = 0;
 	vap->va_flags = st->flags;
 	if (vp->v_type == VCHR || vp->v_type == VBLK)
@@ -816,19 +816,21 @@ unixfs_setattr(void *v)
 	}
 	if (times) {
 		int64_t tv[2];
+		uint32_t ns[2];
 
 		if (cred->cr_uid != st->uid && !vnoperm(vp) &&
 		    (error = suser_ucred(cred)) &&
 		    ((vap->va_vaflags & VA_UTIMES_NULL) == 0 ||
 		    (error = VOP_ACCESS(vp, VWRITE, cred, ap->a_p))))
 			return error;
-		/* The disk's times are unsigned: nothing before 1970. */
-		tv[0] = vap->va_atime.tv_nsec == VNOVAL ? FILSYS_UTIME_OMIT :
-		    vap->va_atime.tv_sec < 0 ? 0 : vap->va_atime.tv_sec;
-		tv[1] = vap->va_mtime.tv_nsec == VNOVAL ? FILSYS_UTIME_OMIT :
-		    vap->va_mtime.tv_sec < 0 ? 0 : vap->va_mtime.tv_sec;
+		tv[0] = vap->va_atime.tv_sec;
+		tv[1] = vap->va_mtime.tv_sec;
+		ns[0] = vap->va_atime.tv_nsec == VNOVAL ? FILSYS_NSEC_OMIT :
+		    vap->va_atime.tv_nsec;
+		ns[1] = vap->va_mtime.tv_nsec == VNOVAL ? FILSYS_NSEC_OMIT :
+		    vap->va_mtime.tv_nsec;
 		rw_enter_write(&ump->um_lock);
-		rc = filsys_utimens_ino(ump->um_fs, np->un_ino, tv);
+		rc = filsys_utimens_nsec_ino(ump->um_fs, np->un_ino, tv, ns);
 		ump->um_gen++;
 		rw_exit_write(&ump->um_lock);
 	}

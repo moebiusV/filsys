@@ -102,6 +102,8 @@ static void times_of(const filsys_stat_t *st, struct timespec t[2]) {
     memset(t, 0, 2 * sizeof *t);
     t[0].tv_sec = (time_t)st->atime;
     t[1].tv_sec = (time_t)st->mtime;
+    t[0].tv_nsec = (long)st->atime_nsec;
+    t[1].tv_nsec = (long)st->mtime_nsec;
 }
 
 /* Owner and mode of the open file or directory fd.  Without -p the owner can

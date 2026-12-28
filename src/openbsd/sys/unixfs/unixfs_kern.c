@@ -153,6 +153,16 @@ filsys_now(void)
 	return gettime();
 }
 
+int64_t
+filsys_clock(uint32_t *nsec)
+{
+	struct timespec t;
+
+	nanotime(&t);
+	*nsec = t.tv_nsec;
+	return t.tv_sec;
+}
+
 uint32_t
 filsys_random(void)
 {

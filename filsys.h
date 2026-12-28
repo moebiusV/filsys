@@ -204,6 +204,18 @@ enum {
  * is atime and tv[1] is mtime, each a second count since the epoch, or
  * FILSYS_UTIME_NOW / FILSYS_UTIME_OMIT.  ctime is always set to now. */
 int filsys_utimens(filsys_t *fs, const char *path, const int64_t tv[2]);
+
+/* The same with nanoseconds, and with every second count a time: what is to be
+ * done with one is said in its nsec.  sec may be NULL (set both to now). */
+enum {
+    FILSYS_NSEC_NOW  = 1000000001,
+    FILSYS_NSEC_OMIT = 1000000002,
+};
+int filsys_utimens_nsec(filsys_t *fs, const char *path, const int64_t sec[2],
+                        const uint32_t nsec[2]);
+/* The times the open volume holds, and their grain in nanoseconds. */
+void filsys_time_limits(filsys_t *fs, int64_t *min, int64_t *max,
+                        uint32_t *gran);
 int filsys_statfs(filsys_t *fs, filsys_statfs_t *st);
 
 /* ---- node-anchored mutation primitives ------------------------------------
@@ -217,6 +229,8 @@ int filsys_statfs(filsys_t *fs, filsys_statfs_t *st);
 int filsys_chmod_ino(filsys_t *fs, uint32_t ino, mode_t mode);
 int filsys_chown_ino(filsys_t *fs, uint32_t ino, uid_t uid, gid_t gid);
 int filsys_utimens_ino(filsys_t *fs, uint32_t ino, const int64_t tv[2]);
+int filsys_utimens_nsec_ino(filsys_t *fs, uint32_t ino, const int64_t sec[2],
+                            const uint32_t nsec[2]);
 ssize_t filsys_readlink_ino(filsys_t *fs, uint32_t ino, char *buf, size_t size);
 /* Free an orphaned inode left behind by a deferred unlink/rename (hard_remove):
  * re-reads it and tears down its blocks and inode. */

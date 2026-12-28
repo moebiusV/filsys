@@ -68,10 +68,12 @@ typedef struct {
     int32_t  nlink;
     uint32_t uid;
     uint32_t gid;
+    uint32_t flags;             /* BSD's chflags bits (UFS); 0 elsewhere */
     uint64_t size;               /* bytes */
     filsys_bno_t addr[FILSYS_NADDR]; /* block numbers (device number in addr[0]) */
     int64_t atime, mtime, ctime;     /* seconds since 1970 */
-    uint32_t flags;             /* BSD's chflags bits (UFS); 0 elsewhere */
+    int64_t birthtime;               /* UFS2's creation time; 0 elsewhere */
+    uint32_t atime_nsec, mtime_nsec, ctime_nsec, birthtime_nsec; /* UFS */
 } filsys_inode_t;
 
 /* Directory iterator handle.  Stack-allocate and pass to filsys_dir_seek; the
@@ -167,6 +169,8 @@ typedef struct {
     uint64_t size;
     uint64_t rdev;      /* raw device word, 0 if not a device */
     int64_t atime, mtime, ctime;
+    int64_t birthtime;  /* 0 where the format keeps none */
+    uint32_t atime_nsec, mtime_nsec, ctime_nsec, birthtime_nsec;
     uint32_t blksize;
     uint64_t bytes;     /* allocated bytes (holes not counted) */
     uint32_t rdev_major, rdev_minor;    /* rdev, taken apart */
@@ -210,6 +214,10 @@ void  filsys_free(filsys_alloc_kind_t kind, void *p, size_t n);
  * 1970.  Supplied, like the allocator, by the build: time(3) in userspace
  * (filsys_alloc_user.c), the kernel's clock in a kernel. */
 int64_t filsys_now(void);
+
+/* The same clock with the nanoseconds past the second, for the formats that
+ * keep them. */
+int64_t filsys_clock(uint32_t *nsec);
 
 /* A time as an unsigned 32-bit field holds it: the nearest end of its range
  * for one it cannot, never the low bits of the number. */

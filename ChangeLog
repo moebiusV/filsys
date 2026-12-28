@@ -1,5 +1,20 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h (filsys_inode_t, filsys_stat_t): nanoseconds and
+	the creation time.
+	(filsys_clock): new seam, supplied by filsys_alloc_user.c and both
+	drivers.
+	* ffsfs.c (get_time, put_time, get_nsec, ffs_time_limits): UFS2's full
+	fields, UFS1's signed seconds.
+	* filsys.c, filsys_path.c (filsys_utimens_nsec, filsys_time_limits):
+	new.
+	* fuse_core.c, fuseops_ll.c, extract.filsys.c, src/linux/unixfs_inode.c,
+	src/linux/unixfs_super.c, src/openbsd/sys/unixfs/unixfs_vnops.c: pass
+	them through.
+	* test_ufs.c (test_stamp_ranges): new.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h (filsys_inode_t, filsys_stat_t): times are int64_t.
 	(filsys_time32): new.
 	* v7fs.c, v1fs.c, ffsfs.c: clamp to the width on disk.

@@ -173,9 +173,6 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 	sb->s_magic = UNIXFS_SUPER_MAGIC;
 	sb->s_op = &unixfs_sops;
 	sb->s_maxbytes = MAX_LFS_FILESIZE;
-	sb->s_time_min = 0;
-	sb->s_time_max = U32_MAX;
-	sb->s_time_gran = NSEC_PER_SEC;
 
 	u = kzalloc(sizeof(*u), GFP_KERNEL);
 	if (!u)
@@ -201,8 +198,18 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 
 	nofs = unixfs_lock(u);
 	rc = unixfs_engine_open(sb, o->edition, &u->fs, &why);
-	if (rc == 0)
+	if (rc == 0) {
+		int64_t min, max;
+		u32 gran;
+
 		u->rootino = filsys_rootino(u->fs);
+		/* the times the volume holds, so that the VFS keeps in memory
+		 * what a later mount will read */
+		filsys_time_limits(u->fs, &min, &max, &gran);
+		sb->s_time_min = min;
+		sb->s_time_max = max;
+		sb->s_time_gran = gran;
+	}
 	unixfs_unlock(u, nofs);
 	if (rc) {
 		if (why)

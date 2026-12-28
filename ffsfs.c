@@ -144,22 +144,50 @@ static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
 
 /* A time as the engine holds it, 32 bits: one UFS2 has outside them reads as
  * the nearest it can show, and is left as it is unless it is changed. */
+/* UFS2 keeps 64 bits of seconds, UFS1 32 signed ones, and each its
+ * nanoseconds beside them; Solaris counts microseconds there, and the forms
+ * before 4.4BSD have only spare room. */
 static int64_t get_time(const filsys_edition_t *fs, const uint8_t *di, int at) {
     if (!fs->ffs.ufs2)
-        return fs->desc.bo->get32(di + at);
-    return filsys_time32((int64_t)get64(fs->desc.bo, di + at));
+        return (int32_t)fs->desc.bo->get32(di + at);
+    return (int64_t)get64(fs->desc.bo, di + at);
+}
+
+static uint32_t get_nsec(const filsys_edition_t *fs, const uint8_t *di, int at) {
+    if (fs->ffs.oldcg)
+        return 0;
+    uint32_t v = fs->desc.bo->get32(di + at);
+    if (fs->ffs.solaris)
+        return v < 1000000u ? v * 1000u : 0;
+    return v < 1000000000u ? v : 0;
 }
 
 static void put_time(const filsys_edition_t *fs, uint8_t *di, int at, int nsat,
-                     int64_t t) {
-    t = filsys_time32(t);
-    if (get_time(fs, di, at) == t)
+                     int64_t t, uint32_t nsec) {
+    if (!fs->ffs.ufs2)
+        t = t < INT32_MIN ? INT32_MIN : t > INT32_MAX ? INT32_MAX : t;
+    if (fs->ffs.oldcg)
+        nsec = 0;
+    else if (fs->ffs.solaris)
+        nsec -= nsec % 1000u;
+    if (get_time(fs, di, at) == t && get_nsec(fs, di, nsat) == nsec)
         return;
     if (fs->ffs.ufs2)
         put64(fs->desc.bo, di + at, (uint64_t)t);
     else
         fs->desc.bo->put32(di + at, (uint32_t)t);
-    fs->desc.bo->put32(di + nsat, 0);
+    fs->desc.bo->put32(di + nsat, fs->ffs.solaris ? nsec / 1000u : nsec);
+}
+
+uint32_t ffs_time_grain(const filsys_edition_t *fs) {
+    return fs->ffs.oldcg ? 1000000000u : fs->ffs.solaris ? 1000u : 1u;
+}
+
+void ffs_time_limits(const filsys_edition_t *fs, int64_t *min, int64_t *max,
+                     uint32_t *gran) {
+    *min = fs->ffs.ufs2 ? INT64_MIN : INT32_MIN;
+    *max = fs->ffs.ufs2 ? INT64_MAX : INT32_MAX;
+    *gran = ffs_time_grain(fs);
 }
 
 /* Is `w` the volume's magic, or its extended-attribute twin? */
@@ -1046,6 +1074,13 @@ static int ffs_read_inode_with(filsys_edition_t *fs, uint32_t ino, filsys_inode_
     ip->atime = get_time(fs, di, d->atime);
     ip->mtime = get_time(fs, di, d->mtime);
     ip->ctime = get_time(fs, di, d->ctime);
+    ip->atime_nsec = get_nsec(fs, di, d->atimens);
+    ip->mtime_nsec = get_nsec(fs, di, d->mtimens);
+    ip->ctime_nsec = get_nsec(fs, di, d->ctimens);
+    if (fs->ffs.ufs2) {
+        ip->birthtime = (int64_t)get64(fs->desc.bo, di + DI2_BTIME);
+        ip->birthtime_nsec = get_nsec(fs, di, DI2_BIRTHNS);
+    }
     /* 4.2BSD has nothing there, and Solaris something else */
     if (!fs->ffs.oldcg && !fs->ffs.solaris)
         ip->flags = get32(di + d->flags);
@@ -1190,15 +1225,19 @@ static int ffs_write_inode_with(filsys_edition_t *fs, uint32_t ino, const filsys
             bo->put16(di + DI_GID16, (uint16_t)ip->gid);
         }
         put64(bo, di + d->size, ip->size);
-        put_time(fs, di, d->atime, d->atimens, ip->atime);
-        put_time(fs, di, d->mtime, d->mtimens, ip->mtime);
-        put_time(fs, di, d->ctime, d->ctimens, ip->ctime);
+        put_time(fs, di, d->atime, d->atimens, ip->atime, ip->atime_nsec);
+        put_time(fs, di, d->mtime, d->mtimens, ip->mtime, ip->mtime_nsec);
+        put_time(fs, di, d->ctime, d->ctimens, ip->ctime, ip->ctime_nsec);
         if (u2) {
             put64(bo, di + d->blocks, sectors >> fs->ffs.devshift);
             if (!bo->get32(di + DI2_BLKSIZE))
                 bo->put32(di + DI2_BLKSIZE, fs->desc.bsize);
-            if (!get64(bo, di + DI2_BTIME))
-                put64(bo, di + DI2_BTIME, ip->ctime);   /* created now */
+            if (ip->birthtime || ip->birthtime_nsec)
+                put_time(fs, di, DI2_BTIME, DI2_BIRTHNS, ip->birthtime,
+                         ip->birthtime_nsec);
+            else if (!get64(bo, di + DI2_BTIME))   /* created now */
+                put_time(fs, di, DI2_BTIME, DI2_BIRTHNS, ip->ctime,
+                         ip->ctime_nsec);
         } else {
             bo->put32(di + d->blocks, (uint32_t)(sectors >> fs->ffs.devshift));
         }
@@ -2068,14 +2107,14 @@ static int ffs_put_root_with(filsys_edition_t *fs, const filsys_inode_t *ip,
     bo->put16(di + DI_MODE, (uint16_t)ip->mode);
     bo->put16(di + DI_NLINK, (uint16_t)ip->nlink);
     put64(bo, di + d->size, ip->size);
-    put_time(fs, di, d->atime, d->atimens, ip->atime);
-    put_time(fs, di, d->mtime, d->mtimens, ip->mtime);
-    put_time(fs, di, d->ctime, d->ctimens, ip->ctime);
+    put_time(fs, di, d->atime, d->atimens, ip->atime, ip->atime_nsec);
+    put_time(fs, di, d->mtime, d->mtimens, ip->mtime, ip->mtime_nsec);
+    put_time(fs, di, d->ctime, d->ctimens, ip->ctime, ip->ctime_nsec);
     if (fs->ffs.ufs2) {
         put64(bo, di + d->db, ip->addr[0]);
         put64(bo, di + d->blocks, (fs->ffs.fsize / FFS_SECTOR) >> fs->ffs.devshift);
         bo->put32(di + DI2_BLKSIZE, fs->desc.bsize);
-        put64(bo, di + DI2_BTIME, ip->ctime);
+        put_time(fs, di, DI2_BTIME, DI2_BIRTHNS, ip->ctime, ip->ctime_nsec);
     } else {
         bo->put32(di + d->db, (uint32_t)ip->addr[0]);
         bo->put32(di + d->blocks, (fs->ffs.fsize / FFS_SECTOR) >> fs->ffs.devshift);

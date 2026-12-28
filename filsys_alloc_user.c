@@ -34,6 +34,17 @@ int64_t filsys_now(void)
     return (int64_t)time(NULL);
 }
 
+int64_t filsys_clock(uint32_t *nsec)
+{
+    struct timespec t;
+    if (timespec_get(&t, TIME_UTC) != TIME_UTC) {
+        *nsec = 0;
+        return filsys_now();
+    }
+    *nsec = (uint32_t)t.tv_nsec;
+    return (int64_t)t.tv_sec;
+}
+
 uint32_t filsys_random(void)
 {
     /* the OpenBSD tools are built without a configure */

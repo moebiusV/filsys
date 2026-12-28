@@ -147,9 +147,9 @@ static void unixfs_set_attrs(struct inode *inode, const filsys_stat_t *st)
 	i_gid_write(inode, st->gid);
 	i_size_write(inode, st->size);
 	inode->i_blocks = DIV_ROUND_UP_ULL(st->bytes, 512);
-	inode_set_atime(inode, st->atime, 0);
-	inode_set_mtime(inode, st->mtime, 0);
-	inode_set_ctime(inode, st->ctime, 0);
+	inode_set_atime(inode, st->atime, st->atime_nsec);
+	inode_set_mtime(inode, st->mtime, st->mtime_nsec);
+	inode_set_ctime(inode, st->ctime, st->ctime_nsec);
 	/* chflags: the VFS then refuses what the engine would, and a shared
 	 * writable mapping besides */
 	inode_set_flags(inode,
@@ -350,16 +350,14 @@ static int unixfs_setattr(struct mnt_idmap *idmap, struct dentry *dentry,
 		rc = filsys_chmod_ino(u->fs, inode->i_ino,
 				      attr->ia_mode & 07777);
 	if (!rc && (valid & (ATTR_ATIME | ATTR_MTIME))) {
-		int64_t tv[2];
+		int64_t tv[2] = { attr->ia_atime.tv_sec, attr->ia_mtime.tv_sec };
+		uint32_t ns[2];
 
-		/* The disk's times are unsigned: nothing before 1970. */
-		tv[0] = valid & ATTR_ATIME ?
-			max_t(int64_t, attr->ia_atime.tv_sec, 0) :
-			FILSYS_UTIME_OMIT;
-		tv[1] = valid & ATTR_MTIME ?
-			max_t(int64_t, attr->ia_mtime.tv_sec, 0) :
-			FILSYS_UTIME_OMIT;
-		rc = filsys_utimens_ino(u->fs, inode->i_ino, tv);
+		ns[0] = valid & ATTR_ATIME ? attr->ia_atime.tv_nsec :
+			FILSYS_NSEC_OMIT;
+		ns[1] = valid & ATTR_MTIME ? attr->ia_mtime.tv_nsec :
+			FILSYS_NSEC_OMIT;
+		rc = filsys_utimens_nsec_ino(u->fs, inode->i_ino, tv, ns);
 	}
 	unixfs_refresh(inode);
 out:

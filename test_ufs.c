@@ -1067,6 +1067,50 @@ void test_ufs_generations(void) {
     unlink(img);
 }
 
+/* Put `sec`.`nsec` on the mtime of a new file and read it back from the disk. */
+static void stamp_case(int ed, const char *n, const char *what, int64_t sec,
+                       uint32_t nsec, int64_t want_sec, uint32_t want_nsec) {
+    const char *img = "test_matrix_stamp.img";
+    int fd = survey_image(img, ed, 70000, FILSYS_FLAVOR_NONE);
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    const int64_t s[2] = { sec, sec };
+    const uint32_t ns[2] = { nsec, nsec };
+    filsys_stat_t st;
+    memset(&st, 0, sizeof st);
+    int bad = fd < 0 || filsys_open(&fs, ed, img, 0, 0, 0, 0, NULL) != 0 ||
+              filsys_create(fs, "/f", 0644, 0, 0, &ino) != 0 ||
+              filsys_utimens_nsec_ino(fs, ino, s, ns) != 0;
+    if (fs)
+        filsys_close(fs);
+    fs = NULL;
+    bad = bad || filsys_open(&fs, ed, img, 0, 0, 0, 0, NULL) != 0 ||
+          filsys_stat_ino(fs, ino, &st) != 0;
+    if (fs)
+        filsys_close(fs);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+    char label[128];
+    snprintf(label, sizeof label, "%s stamps: %s", n, what);
+    ok(label, !bad && st.mtime == want_sec && st.mtime_nsec == want_nsec &&
+       (ed == FILSYS_UFS2 ? st.birthtime != 0 : st.birthtime == 0));
+}
+
+void test_stamp_ranges(void) {
+    const int64_t late = 5000000000ll;          /* past 2106 */
+    stamp_case(FILSYS_UFS2, "ufs2", "nanoseconds", 1234567, 987654321, 1234567, 987654321);
+    stamp_case(FILSYS_UFS2, "ufs2", "before 1970", -100000, 5, -100000, 5);
+    stamp_case(FILSYS_UFS2, "ufs2", "a second before 1970", -1, 0, -1, 0);
+    stamp_case(FILSYS_UFS2, "ufs2", "past 2106", late, 0, late, 0);
+    stamp_case(FILSYS_UFS1, "ufs1", "nanoseconds", 1234567, 987654321, 1234567, 987654321);
+    stamp_case(FILSYS_UFS1, "ufs1", "before 1970", -100000, 5, -100000, 5);
+    stamp_case(FILSYS_UFS1, "ufs1", "past 2038 stops there", late, 0, INT32_MAX, 0);
+    stamp_case(FILSYS_V7, "v7", "no nanoseconds", 1234567, 987654321, 1234567, 0);
+    stamp_case(FILSYS_V7, "v7", "before 1970 is 1970", -100000, 0, 0, 0);
+    stamp_case(FILSYS_V7, "v7", "past 2106 stops there", late, 0, 0xffffffffll, 0);
+}
+
 /* Is the modify time (which 0) or the change time (which 1) of `ino` still the
  * old one put there? */
 static int times_old(filsys_t *fs, uint32_t ino, int which) {

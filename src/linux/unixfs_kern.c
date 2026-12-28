@@ -108,6 +108,15 @@ int64_t filsys_now(void)
 	return ktime_get_real_seconds();
 }
 
+int64_t filsys_clock(uint32_t *nsec)
+{
+	struct timespec64 t;
+
+	ktime_get_real_ts64(&t);
+	*nsec = t.tv_nsec;
+	return t.tv_sec;
+}
+
 uint32_t filsys_random(void)
 {
 	return get_random_u32();

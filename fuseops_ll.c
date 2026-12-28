@@ -234,16 +234,23 @@ static void ll_setattr(fuse_req_t req, fuse_ino_t node, struct stat *attr,
         rc = fuse_op_truncate_ino(&c, ino, attr->st_size);
     if (!rc && (to_set & (FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_MTIME |
                           FUSE_SET_ATTR_ATIME_NOW | FUSE_SET_ATTR_MTIME_NOW))) {
-        /* Whole seconds, which is all the editions store, read through
-         * st_atime and st_mtime: those name the seconds on every system
-         * (macOS has st_atimespec, not st_atim). */
+        /* the seconds through st_atime and st_mtime, which name them on
+         * every system; the nanoseconds as this one names them */
         struct timespec tv[2];
+        long ans = 0, mns = 0;
+#ifdef HAVE_STRUCT_STAT_ST_ATIM
+        ans = attr->st_atim.tv_nsec;
+        mns = attr->st_mtim.tv_nsec;
+#elif defined(HAVE_STRUCT_STAT_ST_ATIMESPEC)
+        ans = attr->st_atimespec.tv_nsec;
+        mns = attr->st_mtimespec.tv_nsec;
+#endif
         tv[0].tv_sec = to_set & FUSE_SET_ATTR_ATIME ? attr->st_atime : 0;
         tv[1].tv_sec = to_set & FUSE_SET_ATTR_MTIME ? attr->st_mtime : 0;
         tv[0].tv_nsec = to_set & FUSE_SET_ATTR_ATIME_NOW ? UTIME_NOW
-                      : to_set & FUSE_SET_ATTR_ATIME ? 0 : UTIME_OMIT;
+                      : to_set & FUSE_SET_ATTR_ATIME ? ans : UTIME_OMIT;
         tv[1].tv_nsec = to_set & FUSE_SET_ATTR_MTIME_NOW ? UTIME_NOW
-                      : to_set & FUSE_SET_ATTR_MTIME ? 0 : UTIME_OMIT;
+                      : to_set & FUSE_SET_ATTR_MTIME ? mns : UTIME_OMIT;
         rc = fuse_op_utimens_ino(&c, ino, tv);
     }
     if (rc)

@@ -203,5 +203,29 @@ else
 fi
 fs_umount "$MNT"; sleep 1
 
+echo "== UFS times =="
+# nanoseconds and a time before 1970, set through the mount and read back after
+# another mount
+rm -f times.img
+dd if=/dev/zero of=times.img bs=512 count=0 seek=70000 2>/dev/null
+./mkfs.filsys -v ufs2 times.img 70000 >mount.log 2>&1
+./mount.filsys -v ufs2 -f times.img "$MNT" >mount.log 2>&1 &
+sleep 2
+touch "$MNT/t"
+TZ=UTC0 touch -d "1960-05-05T05:05:05.123456789Z" "$MNT/t" 2>/dev/null ||
+    TZ=UTC0 touch -t 196005050505.05 "$MNT/t"
+set_as=$(TZ=UTC0 ls -l --time-style=full-iso "$MNT/t" 2>/dev/null || TZ=UTC0 ls -lT "$MNT/t" 2>/dev/null || TZ=UTC0 ls -l "$MNT/t")
+fs_umount "$MNT"; sleep 1
+./mount.filsys -v ufs2 -r -f times.img "$MNT" >mount.log 2>&1 &
+sleep 2
+read_back=$(TZ=UTC0 ls -l --time-style=full-iso "$MNT/t" 2>/dev/null || TZ=UTC0 ls -lT "$MNT/t" 2>/dev/null || TZ=UTC0 ls -l "$MNT/t")
+if [ -n "$set_as" ] && [ "$set_as" = "$read_back" ] && echo "$read_back" | grep -q 1960; then
+    echo "  ok: a time before 1970 and its fraction survive a remount"
+else
+    echo "  FAIL: set '$set_as', read back '$read_back'"; cat mount.log; exit 1
+fi
+fs_umount "$MNT"; sleep 1
+rm -f times.img
+
 rm -f ./ls-off
 echo "PASS"

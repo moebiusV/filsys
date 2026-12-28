@@ -109,17 +109,34 @@ void fuse_gen_bump(fuse_mount_t *m, uint32_t ino) {
     m->gen[ino]++;
 }
 
-static void set_times(core_attr_t *st, int64_t atime, int64_t mtime, int64_t ctime)
+static void set_times(core_attr_t *st, const filsys_stat_t *s)
 {
-#ifdef _WIN32
-    st->st_atim.tv_sec = atime;
-    st->st_mtim.tv_sec = mtime;
-    st->st_ctim.tv_sec = ctime;
-    st->st_birthtim.tv_sec = mtime;   /* the disks record no creation time */
+#if defined(_WIN32) || defined(HAVE_STRUCT_STAT_ST_ATIM)
+    st->st_atim.tv_sec = s->atime;
+    st->st_mtim.tv_sec = s->mtime;
+    st->st_ctim.tv_sec = s->ctime;
+    st->st_atim.tv_nsec = s->atime_nsec;
+    st->st_mtim.tv_nsec = s->mtime_nsec;
+    st->st_ctim.tv_nsec = s->ctime_nsec;
 #else
-    st->st_atime = atime;
-    st->st_mtime = mtime;
-    st->st_ctime = ctime;
+    st->st_atime = s->atime;
+    st->st_mtime = s->mtime;
+    st->st_ctime = s->ctime;
+#ifdef HAVE_STRUCT_STAT_ST_ATIMESPEC
+    st->st_atimespec.tv_nsec = s->atime_nsec;
+    st->st_mtimespec.tv_nsec = s->mtime_nsec;
+    st->st_ctimespec.tv_nsec = s->ctime_nsec;
+#endif
+#endif
+#ifdef _WIN32
+    /* most formats record no creation time */
+    st->st_birthtim = st->st_mtim;
+    if (s->birthtime) {
+        st->st_birthtim.tv_sec = s->birthtime;
+        st->st_birthtim.tv_nsec = s->birthtime_nsec;
+    }
+#elif defined(HAVE_STRUCT_STAT_ST_BIRTHTIME)
+    st->st_birthtime = s->birthtime ? s->birthtime : s->mtime;
 #endif
 }
 
@@ -139,7 +156,7 @@ static int fill_stat(filsys_t *fs, const filsys_inode_t *ip, core_attr_t *st)
     st->st_size  = s.size;
     if (s.rdev)
         st->st_rdev = makedev(s.rdev_major, s.rdev_minor);
-    set_times(st, s.atime, s.mtime, s.ctime);
+    set_times(st, &s);
     st->st_blksize = s.blksize;
     st->st_blocks  = (s.bytes + 511) / 512;
     return 0;
@@ -336,17 +353,19 @@ int fuse_op_truncate_ino(fuse_ctx_t *c, uint64_t fh, off_t size)
     return filsys_truncate_ino(c->fs, (uint32_t)fh, size);
 }
 
-static const int64_t *utimes_of(const struct timespec tv[2], int64_t t[2])
+static const int64_t *utimes_of(const struct timespec tv[2], int64_t t[2],
+                                uint32_t ns[2])
 {
     if (!tv)
         return NULL;
     for (int i = 0; i < 2; i++) {
+        t[i] = (int64_t)tv[i].tv_sec;
         if (tv[i].tv_nsec == UTIME_NOW)
-            t[i] = FILSYS_UTIME_NOW;
+            ns[i] = FILSYS_NSEC_NOW;
         else if (tv[i].tv_nsec == UTIME_OMIT)
-            t[i] = FILSYS_UTIME_OMIT;
+            ns[i] = FILSYS_NSEC_OMIT;
         else
-            t[i] = (int64_t)tv[i].tv_sec;
+            ns[i] = (uint32_t)tv[i].tv_nsec;
     }
     return t;
 }
@@ -355,7 +374,9 @@ int fuse_op_utimens(fuse_ctx_t *c, const char *path,
                       const struct timespec tv[2])
 {
     int64_t t[2];
-    return filsys_utimens(c->fs, path, utimes_of(tv, t));
+    uint32_t ns[2] = { 0, 0 };
+    const int64_t *sec = utimes_of(tv, t, ns);
+    return filsys_utimens_nsec(c->fs, path, sec, ns);
 }
 
 /* The same three through an open file's handle: an unlinked open file has no
@@ -373,7 +394,9 @@ int fuse_op_chown_ino(fuse_ctx_t *c, uint64_t fh, uid_t uid, gid_t gid)
 int fuse_op_utimens_ino(fuse_ctx_t *c, uint64_t fh, const struct timespec tv[2])
 {
     int64_t t[2];
-    return filsys_utimens_ino(c->fs, (uint32_t)fh, utimes_of(tv, t));
+    uint32_t ns[2] = { 0, 0 };
+    const int64_t *sec = utimes_of(tv, t, ns);
+    return filsys_utimens_nsec_ino(c->fs, (uint32_t)fh, sec, ns);
 }
 
 int fuse_op_statfs(fuse_ctx_t *c, core_vfs_t *st)

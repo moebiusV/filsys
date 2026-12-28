@@ -112,4 +112,10 @@ extern const struct filsys_ops ffs_ops;
 extern const alloc_ops_t ffs_alloc_ops;
 extern const struct filsys_dir_ops dir_ffs;
 
+uint32_t ffs_time_grain(const filsys_edition_t *fs);
+/* The range of times an inode of this volume holds, and their grain in
+ * nanoseconds. */
+void ffs_time_limits(const filsys_edition_t *fs, int64_t *min, int64_t *max,
+                     uint32_t *gran);
+
 #endif /* FFS_H */

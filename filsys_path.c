@@ -244,6 +244,15 @@ int filsys_utimens(filsys_t *fs, const char *path, const int64_t tv[2]) {
     return filsys_utimens_ino(fs, ino, tv);
 }
 
+int filsys_utimens_nsec(filsys_t *fs, const char *path, const int64_t sec[2],
+                        const uint32_t nsec[2]) {
+    uint32_t ino;
+    int rc = path_lookup(fs, path, &ino, NULL);
+    if (rc)
+        return rc;
+    return filsys_utimens_nsec_ino(fs, ino, sec, nsec);
+}
+
 ssize_t filsys_readlink(filsys_t *fs, const char *path, char *buf, size_t size) {
     uint32_t ino;
     int rc = path_lookup(fs, path, &ino, NULL);
