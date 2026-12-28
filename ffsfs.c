@@ -144,21 +144,21 @@ static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
 
 /* A time as the engine holds it, 32 bits: one UFS2 has outside them reads as
  * the nearest it can show, and is left as it is unless it is changed. */
-static uint32_t get_time(const filsys_edition_t *fs, const uint8_t *di, int at) {
+static int64_t get_time(const filsys_edition_t *fs, const uint8_t *di, int at) {
     if (!fs->ffs.ufs2)
         return fs->desc.bo->get32(di + at);
-    int64_t t = (int64_t)get64(fs->desc.bo, di + at);
-    return t < 0 ? 0 : t > 0xffffffffll ? 0xffffffffu : (uint32_t)t;
+    return filsys_time32((int64_t)get64(fs->desc.bo, di + at));
 }
 
 static void put_time(const filsys_edition_t *fs, uint8_t *di, int at, int nsat,
-                     uint32_t t) {
+                     int64_t t) {
+    t = filsys_time32(t);
     if (get_time(fs, di, at) == t)
         return;
     if (fs->ffs.ufs2)
-        put64(fs->desc.bo, di + at, t);
+        put64(fs->desc.bo, di + at, (uint64_t)t);
     else
-        fs->desc.bo->put32(di + at, t);
+        fs->desc.bo->put32(di + at, (uint32_t)t);
     fs->desc.bo->put32(di + nsat, 0);
 }
 

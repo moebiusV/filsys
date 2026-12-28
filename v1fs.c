@@ -14,6 +14,11 @@
 
 #include "filsys_sys.h"
 
+/* V1 counts in sixtieths of a second, so its 32 bits end sooner. */
+static uint32_t sixtieths(int64_t t) {
+    return t < 0 ? 0 : t > 0xffffffffll / 60 ? 0xffffffffu : (uint32_t)t * 60u;
+}
+
 static int super_write(v1fs_t *fs);
 
 /* ---- lifecycle --------------------------------------------------------- */
@@ -219,8 +224,8 @@ static int v1fs_write_inode_with(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip,
     bo_put16le(d + 4, (uint16_t)ip->size);
     for (int i = 0; i < V1_NIADDR; i++)
         bo_put16le(d + 6 + 2 * i, (uint16_t)ip->addr[i]);
-    bo_put32me(d + 22, ip->ctime * 60u);   /* seconds -> 60ths of a second */
-    bo_put32me(d + 26, ip->mtime * 60u);
+    bo_put32me(d + 22, sixtieths(ip->ctime));
+    bo_put32me(d + 26, sixtieths(ip->mtime));
     return v1fs_write_block(fs, bno, raw);
 }
 

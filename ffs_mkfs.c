@@ -639,7 +639,7 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
         root.mode = fs->desc.ifdir | 0755;
         root.nlink = 2;
         root.size = dirblk;
-        root.atime = root.mtime = root.ctime = (uint32_t)filsys_now();
+        root.atime = root.mtime = root.ctime = filsys_now();
         root.addr[0] = rootfrag;
         rc = ffs_clear_inode(fs, FFS_ROOTINO);
         /* not through write_inode: the groups that count it are not made */

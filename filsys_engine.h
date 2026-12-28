@@ -70,7 +70,7 @@ typedef struct {
     uint32_t gid;
     uint64_t size;               /* bytes */
     filsys_bno_t addr[FILSYS_NADDR]; /* block numbers (device number in addr[0]) */
-    uint32_t atime, mtime, ctime;
+    int64_t atime, mtime, ctime;     /* seconds since 1970 */
     uint32_t flags;             /* BSD's chflags bits (UFS); 0 elsewhere */
 } filsys_inode_t;
 
@@ -166,7 +166,7 @@ typedef struct {
     uint32_t uid, gid;  /* the mounting user */
     uint64_t size;
     uint64_t rdev;      /* raw device word, 0 if not a device */
-    uint64_t atime, mtime, ctime;
+    int64_t atime, mtime, ctime;
     uint32_t blksize;
     uint64_t bytes;     /* allocated bytes (holes not counted) */
     uint32_t rdev_major, rdev_minor;    /* rdev, taken apart */
@@ -210,6 +210,12 @@ void  filsys_free(filsys_alloc_kind_t kind, void *p, size_t n);
  * 1970.  Supplied, like the allocator, by the build: time(3) in userspace
  * (filsys_alloc_user.c), the kernel's clock in a kernel. */
 int64_t filsys_now(void);
+
+/* A time as an unsigned 32-bit field holds it: the nearest end of its range
+ * for one it cannot, never the low bits of the number. */
+static inline uint32_t filsys_time32(int64_t t) {
+    return t < 0 ? 0 : t > 0xffffffffll ? 0xffffffffu : (uint32_t)t;
+}
 /* A random number for an inode's first generation, or 0 where the host has
  * none to give; supplied beside the clock. */
 uint32_t filsys_random(void);

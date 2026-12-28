@@ -477,9 +477,9 @@ static int v7fs_write_inode_buf(filsys_edition_t *fs, uint32_t ino, const v7_ino
         else
             put24(d + 12 + 3 * i, (uint32_t)ip->addr[i]);
     }
-    put32(d + 52, ip->atime);
-    put32(d + 56, ip->mtime);
-    put32(d + 60, ip->ctime);
+    put32(d + 52, filsys_time32(ip->atime));
+    put32(d + 56, filsys_time32(ip->mtime));
+    put32(d + 60, filsys_time32(ip->ctime));
     return v7fs_write_block(fs, bno, raw);
 }
 
@@ -1707,8 +1707,8 @@ static int v6_write_inode_with(filsys_edition_t *fs, uint32_t ino, const v7_inod
     fs->desc.bo->put16(d + 6, (uint16_t)(ip->size & 0xffff));
     for (int i = 0; i < fs->desc.niaddr; i++)
         fs->desc.bo->put16(d + 8 + 2 * i, (uint16_t)ip->addr[i]);
-    fs->desc.bo->put32(d + 24, ip->atime);
-    fs->desc.bo->put32(d + 28, ip->mtime);
+    fs->desc.bo->put32(d + 24, filsys_time32(ip->atime));
+    fs->desc.bo->put32(d + 28, filsys_time32(ip->mtime));
     return v7fs_write_block(fs, bno, raw);
 }
 

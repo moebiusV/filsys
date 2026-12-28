@@ -10,6 +10,8 @@ filsys 4.4.3 (unreleased)
   been written.  Both unixfs drivers take -o system= too.  The OpenBSD driver's
   mount arguments grew: a source tree that has 4.4.2's registration.diff needs it
   reversed (patch -R) before tools/openbsd-drop.sh.
+- A time set outside what a format can hold is stored as the nearest end of its
+  range.  Before, its low 32 bits were kept.
 - Writing and truncating a file, and adding or removing a name in a directory,
   move the modify and change times, on every format.  Before, only creating a
   file and chmod, chown and utimes set them.

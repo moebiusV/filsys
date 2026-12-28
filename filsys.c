@@ -175,7 +175,7 @@ static int touch(filsys_t *fs, uint32_t ino, int modified) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
-    uint32_t now = (uint32_t)filsys_now();
+    int64_t now = filsys_now();
     if (ip.ctime == now && (!modified || ip.mtime == now))
         return 0;
     ip.ctime = now;
@@ -1184,7 +1184,7 @@ static int inode_create(filsys_t *fs, mode_t mode, uid_t uid, gid_t gid,
     ip->nlink = (type == FILSYS_FT_DIR) ? 2 : 1;
     ip->uid = (uint32_t)uid;
     ip->gid = (uint32_t)gid;
-    ip->atime = ip->mtime = ip->ctime = (uint32_t)filsys_now();
+    ip->atime = ip->mtime = ip->ctime = filsys_now();
     if (rdev)
         ip->addr[0] = rdev;
     rc = write_inode(fs, *ino, ip);
@@ -1437,7 +1437,7 @@ static int unlink_name(filsys_t *fs, uint32_t dir, const char *name, int defer,
         return inode_destroy(fs, ino, &ip);   /* last name gone, not open */
     /* Still linked, or deferred (hard_remove): persist the decremented link
      * count and leave the orphaned inode for a later filsys_free_ino. */
-    ip.ctime = (uint32_t)filsys_now();
+    ip.ctime = filsys_now();
     return write_inode(fs, ino, &ip);
 }
 
@@ -1567,7 +1567,7 @@ static int link_name(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *n
      * high, a leak fsck repairs; the other order left two names on a count of
      * one, and unlinking either freed an inode the other still named. */
     ip.nlink++;
-    ip.ctime = (uint32_t)filsys_now();
+    ip.ctime = filsys_now();
     filsys_instr_link(src_ino, ip.nlink - 1, ip.nlink);
     rc = write_inode(fs, src_ino, &ip);
     if (rc)
@@ -2035,7 +2035,7 @@ int filsys_chmod_ino(filsys_t *fs, uint32_t ino, mode_t mode) {
     if (flagged(&ip))
         return -EPERM;
     ip.mode = mode_chmod(fs->fs, ip.mode, mode);
-    ip.ctime = (uint32_t)filsys_now();
+    ip.ctime = filsys_now();
     return write_inode(fs, ino, &ip);
 }
 
@@ -2049,7 +2049,7 @@ int filsys_chown_ino(filsys_t *fs, uint32_t ino, uid_t uid, gid_t gid) {
         return -EPERM;
     if (uid != (uid_t)-1) ip.uid = (uint32_t)uid;
     if (gid != (gid_t)-1) ip.gid = (uint32_t)gid;
-    ip.ctime = (uint32_t)filsys_now();
+    ip.ctime = filsys_now();
     return write_inode(fs, ino, &ip);
 }
 
@@ -2059,14 +2059,14 @@ int filsys_utimens_ino(filsys_t *fs, uint32_t ino, const int64_t tv[2]) {
     if (rc) return rc;
     if (flagged(&ip))
         return -EPERM;
-    uint32_t now = (uint32_t)filsys_now();
+    int64_t now = filsys_now();
     if (!tv) {
         ip.atime = ip.mtime = now;
     } else {
         if (tv[0] != FILSYS_UTIME_OMIT)
-            ip.atime = (tv[0] == FILSYS_UTIME_NOW) ? now : (uint32_t)tv[0];
+            ip.atime = (tv[0] == FILSYS_UTIME_NOW) ? now : tv[0];
         if (tv[1] != FILSYS_UTIME_OMIT)
-            ip.mtime = (tv[1] == FILSYS_UTIME_NOW) ? now : (uint32_t)tv[1];
+            ip.mtime = (tv[1] == FILSYS_UTIME_NOW) ? now : tv[1];
     }
     ip.ctime = now;
     return write_inode(fs, ino, &ip);

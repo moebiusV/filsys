@@ -1,5 +1,12 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h (filsys_inode_t, filsys_stat_t): times are int64_t.
+	(filsys_time32): new.
+	* v7fs.c, v1fs.c, ffsfs.c: clamp to the width on disk.
+	* filsys.c, ffs_mkfs.c: no casts to 32 bits.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys.c (touch): new.
 	(link_name): filsys_link_in's work, for rename too.
 	(filsys_write_ino, filsys_truncate_ino, filsys_create_in,
