@@ -17,8 +17,25 @@ big-, little- and middle-endian byte order.
 
 **filsys 4.4.2 mounts through FUSE.**  Native filesystem drivers are filsys 5,
 designed in `docs/openbsd-native-fs/`; details are pending for NetBSD, FreeBSD,
-Haiku, plan9, QNX and macOS.  Two are in the tree: an OpenBSD kernel driver (`src/openbsd/`) and a Linux one
-(`src/linux/`), both of which read, write, and run programs from the disks.
+Haiku, plan9, QNX and macOS.  The two drivers already in the tree are listed
+below.
+
+## Status
+
+- **18 filesystem editions**: pdp7, v1/v2/v3, v4/v5/v6/usgpg3, v7/sysvr1,
+  vax32, coherent, xenix, bsd41, bsd29, bsd211, sysiii, sysvr2/sysvr3, sysvr4,
+  v8, v9, v10, ufs1, ufs2; each with mount, fsck, mkfs, findfs and extract;
+  16-, 18-, 32- and 64-bit; little-, big- and middle-endian.
+- **13 disk label formats** read and written: unixpc, 3b2, smi, bsd211, next,
+  vtoc, solaris, freebsd, dragonfly, openbsd, netbsd, bsd, mbr; with boot
+  blocks and bad-block remapping.
+- **11 systems tested through FUSE**: Linux, Windows (WinFsp), macOS, FreeBSD,
+  NetBSD, OpenBSD, illumos, HardenedBSD, MidnightBSD, GhostBSD, DragonFly
+  (read-only before 6.6); plus 4 host word-size and byte-order targets in CI (amd64,
+  s390x, m68k, armhf).
+- **2 native kernel drivers** in the tree, `src/linux/` and `src/openbsd/`:
+  read, write, remount and exec; both compile the same 29-file libc-free
+  engine listed in `MANIFEST.kernel`, no stack frame over 512 bytes.
 
 One binary, every edition we care about: the on-disk format is understood
 (middle-endian, little-endian, and big-endian byte orders, and the kernel's own
