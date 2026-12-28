@@ -1,3 +1,10 @@
+filsys 4.4.3 (unreleased)
+=========================
+
+- make dist gives the same tarball on any machine with GNU tar and gzip, whatever
+  its umask and file system.  make release-check checks the packaging's
+  checksums against the tarball of the release's tag.
+
 filsys 4.4.2
 ============
 

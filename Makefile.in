@@ -801,11 +801,12 @@ top_build_prefix = @top_build_prefix@
 top_builddir = @top_builddir@
 top_srcdir = @top_srcdir@
 
-# Reproducible `make dist`: a byte-identical tarball no matter when or where it
-# is built.  `-n` drops the gzip header timestamp; the dist-hook pins every file
-# and directory mtime to a fixed epoch (set SOURCE_DATE_EPOCH to the commit
-# time for a release, or leave it unset to fall back to 0); TAR_OPTIONS forces
-# uid/gid to root so the archive doesn't depend on who ran `make dist`.
+# Reproducible `make dist`: a byte-identical tarball no matter when, where or by
+# whom it is built, with GNU tar and gzip.  `-n` drops the gzip header
+# timestamp; the dist-hook pins every file and directory mtime to a fixed epoch
+# (SOURCE_DATE_EPOCH, or 0); TAR_OPTIONS takes the files in name order (not the
+# order the file system gives them), the permissions 755 or 644 (not the
+# builder's umask) and no user or group but 0.
 GZIP_ENV = --best -n
 @WINDOWS_FALSE@AM_CPPFLAGS = $(am__append_1)
 
@@ -3156,7 +3157,7 @@ uninstall-man: uninstall-man1 uninstall-man3 uninstall-man5
 
 .PRECIOUS: Makefile
 
-export TAR_OPTIONS = --owner=0 --group=0
+export TAR_OPTIONS = --owner=0 --group=0 --numeric-owner --sort=name --mode=u+rw,go=rX
 dist-hook:
 	@find $(distdir) -exec touch -h -d @$${SOURCE_DATE_EPOCH:-0} {} +
 	@find $(distdir) -exec chmod a-s {} +
@@ -3194,32 +3195,35 @@ check-local: check-TESTS
 fuzz: filsys-fuzz
 	./filsys-fuzz -max_total_time=60 -print_final_stats=1
 
-# Rebuild the dist tarball and check every checksum the packaging pins (sha256,
-# sha512, blake2s, size) against it.  This is the mechanical guard against the
-# tag/checksum drift that bit us twice: `make dist` is reproducible (see
-# GZIP_ENV / TAR_OPTIONS / dist-hook above), so a clean build must reproduce the
-# committed hashes exactly.
-#
-# NOTE: run this from `main`, not from `git checkout <tag>`.  The checksums live
-# in packaging/, which is outside the tarball, and the checksum commit lands
-# *after* the tag -- so a tag checkout always holds a stale distinfo and always
-# fails here.  That is expected and correct.
+# Check every checksum the packaging pins (sha256, sha512, blake2s, size)
+# against the release's tarball, made again here: from the tag v$(VERSION) if
+# there is one, since the checksums are committed after it, else from this tree.
+# This is the guard against the tag/checksum drift that bit us twice.
 .PHONY: release-check
-release-check: dist
-	@t=$(distdir).tar.gz; fail=0; \
+release-check:
+	@set -e; d='$(abs_builddir)/tmp/release-check'; rm -rf "$$d"; mkdir -p "$$d"; \
+	if git -C '$(srcdir)' rev-parse -q --verify 'refs/tags/v$(VERSION)' >/dev/null 2>&1; then \
+	  echo "release-check: the tarball of tag v$(VERSION)"; \
+	  git -C '$(srcdir)' archive 'v$(VERSION)' | tar -xf - -C "$$d"; \
+	  (cd "$$d" && ./configure >configure.out && $(MAKE) dist >dist.out 2>&1); \
+	else \
+	  echo "release-check: no tag v$(VERSION): the tarball of this tree"; \
+	  $(MAKE) dist >"$$d/dist.out" 2>&1; cp '$(distdir).tar.gz' "$$d/"; \
+	fi
+	@t=tmp/release-check/$(distdir).tar.gz; fail=0; \
 	sha256=$$(sha256sum $$t | awk '{print $$1}'); \
 	sha512=$$(sha512sum $$t | awk '{print $$1}'); \
 	blake2s=$$(openssl dgst -blake2s256 $$t 2>/dev/null | sed 's/.*= //'); \
 	size=$$(stat -c %s $$t); \
-	fb_sha=$$(awk '/^SHA256 \(/{print $$4}' packaging/freebsd/distinfo); \
-	fb_sz=$$(awk '/^SIZE \(/{print $$4}' packaging/freebsd/distinfo); \
-	nb_sha=$$(awk '/^SHA512 \(/{print $$4}' packaging/netbsd/distinfo); \
-	nb_b2=$$(awk '/^BLAKE2s \(/{print $$4}' packaging/netbsd/distinfo); \
-	nb_sz=$$(awk '/^Size \(/{print $$4}' packaging/netbsd/distinfo); \
-	al_sha=$$(sed -n 's/.*sha512sums="\([0-9a-f]*\).*/\1/p' packaging/alpine/APKBUILD); \
-	pk_sha=$$(sed -n "s/.*sha256sums=('\([0-9a-f]*\)'.*/\1/p" packaging/PKGBUILD); \
-	gh_sha=$$(awk '/^SHA256 \(/{print $$4}' packaging/ghostbsd/distinfo); \
-	gh_sz=$$(awk '/^SIZE \(/{print $$4}' packaging/ghostbsd/distinfo); \
+	fb_sha=$$(awk '/^SHA256 \(/{print $$4}' '$(srcdir)'/packaging/freebsd/distinfo); \
+	fb_sz=$$(awk '/^SIZE \(/{print $$4}' '$(srcdir)'/packaging/freebsd/distinfo); \
+	nb_sha=$$(awk '/^SHA512 \(/{print $$4}' '$(srcdir)'/packaging/netbsd/distinfo); \
+	nb_b2=$$(awk '/^BLAKE2s \(/{print $$4}' '$(srcdir)'/packaging/netbsd/distinfo); \
+	nb_sz=$$(awk '/^Size \(/{print $$4}' '$(srcdir)'/packaging/netbsd/distinfo); \
+	al_sha=$$(sed -n 's/.*sha512sums="\([0-9a-f]*\).*/\1/p' '$(srcdir)'/packaging/alpine/APKBUILD); \
+	pk_sha=$$(sed -n "s/.*sha256sums=('\([0-9a-f]*\)'.*/\1/p" '$(srcdir)'/packaging/PKGBUILD); \
+	gh_sha=$$(awk '/^SHA256 \(/{print $$4}' '$(srcdir)'/packaging/ghostbsd/distinfo); \
+	gh_sz=$$(awk '/^SIZE \(/{print $$4}' '$(srcdir)'/packaging/ghostbsd/distinfo); \
 	for pair in \
 	  "$$sha256:$$fb_sha:sha256/freebsd" "$$sha256:$$gh_sha:sha256/ghostbsd" \
 	  "$$sha256:$$pk_sha:sha256/arch" \

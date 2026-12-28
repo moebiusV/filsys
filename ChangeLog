@@ -1,5 +1,11 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* Makefile.am (TAR_OPTIONS): names in order, fixed permissions, numeric
+	owners, so that any machine makes the same tarball.
+	(release-check): build from the release's tag.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* packaging/: 4.4.2's checksums; openbsd/distinfo is new.
 	* NEWS: apostrophes.
 
