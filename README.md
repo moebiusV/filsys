@@ -15,7 +15,7 @@ and runs on modern 32- and 64-bit hosts, big- and little-endian alike, and reads
 filesystems that are 16-, 18-, 32- and 64-bit (word- and block-addressed) in
 big-, little- and middle-endian byte order.
 
-**filsys 4.4.1 mounts through FUSE.**  Native filesystem drivers are filsys 5,
+**filsys 4.4.2 mounts through FUSE.**  Native filesystem drivers are filsys 5,
 designed in `docs/openbsd-native-fs/`; details are pending for NetBSD, FreeBSD,
 Haiku, plan9, QNX and macOS.  Two are in the tree: an OpenBSD kernel driver (`src/openbsd/`) and a Linux one
 (`src/linux/`), both of which read, write, and run programs from the disks.

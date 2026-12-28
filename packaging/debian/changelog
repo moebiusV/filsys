@@ -1,3 +1,10 @@
+filsys (4.4.2-1) unstable; urgency=medium
+
+  * New upstream release: the Linux driver mounts read-write, NeXT disk labels
+    and volumes, and detection that reads the whole of a volume.
+
+ -- David Walther <david@clearbrookdistillery.com>  Sun, 27 Dec 2026 00:00:00 +0000
+
 filsys (4.4.1-1) unstable; urgency=medium
 
   * New upstream release: fsck finds and repairs damaged UFS1 inodes and

@@ -1,5 +1,10 @@
 2026-12-27  David Walther  <david@clearbrookdistillery.com>
 
+	* Release 4.4.2.  configure.ac, NEWS, the manual pages and packaging/
+	to match.
+
+2026-12-27  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_probe, ffs_check_marks, ffs_judge), check.c
 	(filsys_check_common, filsys_preen, ncheck), filsys.c (filsys_rmdir_in),
 	filsys_detect.c (detect_with): keep large objects off the stack.
