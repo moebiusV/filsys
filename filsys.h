@@ -174,9 +174,9 @@ int filsys_mkdir(filsys_t *fs, const char *path, mode_t mode, uid_t uid,
                  gid_t gid);
 /* The device word filsys_mknod() takes for a major and minor number on this
  * volume.  0, or -EINVAL where the disk cannot hold them. */
-int filsys_devword(filsys_t *fs, uint32_t major, uint32_t minor, uint32_t *rdev);
+int filsys_devword(filsys_t *fs, uint32_t major, uint32_t minor, uint64_t *rdev);
 /* rdev is the disk's device word, as filsys_stat_t reports. */
-int filsys_mknod(filsys_t *fs, const char *path, mode_t mode, uint32_t rdev,
+int filsys_mknod(filsys_t *fs, const char *path, mode_t mode, uint64_t rdev,
                  uid_t uid, gid_t gid);
 /* Unlink `path`.  When the inode reaches nlink 0 it is freed, unless `defer` is
  * set, in which case it is left orphaned (mode preserved, so ialloc won't hand
@@ -227,7 +227,7 @@ int filsys_create_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
 int filsys_mkdir_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
                     uid_t uid, gid_t gid);
 int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
-                    uint32_t rdev, uid_t uid, gid_t gid);
+                    uint64_t rdev, uid_t uid, gid_t gid);
 int filsys_symlink_in(filsys_t *fs, const char *target, uint32_t dir,
                       const char *name);
 int filsys_unlink_in(filsys_t *fs, uint32_t dir, const char *name, int defer);

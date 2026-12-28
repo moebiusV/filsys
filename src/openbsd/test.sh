@@ -345,11 +345,13 @@ for o in 1 2; do
         while [ $i -lt 200 ]; do echo $i >"$mnt/e/n$i"; i=$((i + 1)); done
         rm "$mnt"/e/n1*
         check "link" ln "$mnt/e/big" "$mnt/l"
+        check "a wide device number" mknod "$mnt/wide" c 4 4660
         check "umount" umount "$mnt"
         check "fsck_ffs" fsck_ffs -fn "/dev/r${vnd}c"
         check "fsck_unixfs" fsck_unixfs -n "/dev/r${vnd}c"
         check "native mount" mount -r "/dev/${vnd}c" "$mnt"
         same "read by ffs" "$bigsum" "$(sha256 -q "$mnt/l")"
+        same "device read by ffs" 4,4660 "$(stat -f %Hr,%Lr "$mnt/wide")"
         same "names read by ffs" 89 "$(ls "$mnt/e" | grep -c '^n')"
         umount "$mnt"
         refuse "no such system" mount_unixfs -o rdonly,system=plan9 -v "ufs$o" \

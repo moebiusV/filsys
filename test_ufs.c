@@ -559,11 +559,13 @@ void test_ufs_solaris(void) {
  * `major` and `minor`.  With `solaris` set the volume is then stamped as
  * Solaris's, which keeps the word in di_db[1] on a little-endian machine. */
 static int devnum_reads(const char *flavor, const char *arch, int solaris,
-                        uint32_t word, uint32_t major, uint32_t minor) {
+                        uint64_t word, uint32_t major, uint32_t minor) {
     const char *img = "test_matrix_devnum.img";
     /* A new NetBSD UFS1 volume is FreeBSD's too, as far as anything in it
      * tells; a UFS2 one is NetBSD's. */
-    int u2 = !solaris && !strcmp(flavor, "netbsd") && word > 0xffff;
+    /* a word past 32 bits is FreeBSD's UFS2 alone */
+    int wide = word > 0xffffffffu;
+    int u2 = wide || (!solaris && !strcmp(flavor, "netbsd") && word > 0xffff);
     int edition = u2 ? FILSYS_UFS2 : FILSYS_UFS1;
     const char *mk[] = { "./mkfs.filsys", "-v", u2 ? "ufs2" : "ufs1", "-T", flavor,
                          "-a", arch, img, "8000", NULL };
@@ -584,7 +586,7 @@ static int devnum_reads(const char *flavor, const char *arch, int solaris,
         made = fd >= 0 && pread(fd, sb, 2048, 8192) == 2048;
         off_t at = made ? (off_t)bo->get32(sb + 16) * bo->get32(sb + 52) +
                           (off_t)ino * 128 + 40 : 0;
-        bo->put32(w + (bo == &bo_le ? 4 : 0), word);
+        bo->put32(w + (bo == &bo_le ? 4 : 0), (uint32_t)word);
         made = made && pwrite(fd, w, 8, at) == 8;
         bo->put32(w, 0x7c269d38u - bo->get32(sb + 32));
         made = made && pwrite(fd, w, 4, 8192 + (bo == &bo_le ? 132 : 1336)) == 4;
@@ -600,7 +602,8 @@ static int devnum_reads(const char *flavor, const char *arch, int solaris,
     made = made && st.rdev_major == major && st.rdev_minor == minor;
     /* and the other way: the word the library gives for these numbers.  A
      * Solaris volume is never written. */
-    uint32_t back = 0, ino2 = 0;
+    uint64_t back = 0;
+    uint32_t ino2 = 0;
     filsys_stat_t st2 = {0};
     fs = NULL;
     made = made && (solaris ||
@@ -610,7 +613,7 @@ static int devnum_reads(const char *flavor, const char *arch, int solaris,
            filsys_lookup(fs, "/m", &ino2, NULL) == 0 &&
            filsys_stat_ino(fs, ino2, &st2) == 0 &&
            st2.rdev_major == major && st2.rdev_minor == minor &&
-           filsys_devword(fs, 0x10000, 0, &back) == -EINVAL));
+           (wide || filsys_devword(fs, 0x10000, 0, &back) == -EINVAL)));
     if (fs)
         filsys_close(fs);
     free(said);
@@ -634,6 +637,8 @@ void test_devnum(void) {
        devnum_reads("freebsd", "x86", 0, 0x00120334, 3, 0x120034));
     ok("device word 0x00120334, NetBSD: 515,0x134",
        devnum_reads("netbsd", "x86", 0, 0x00120334, 0x203, 0x134));
+    ok("device word 0x00001256123434ab, FreeBSD's UFS2: 0x1234,0x123456ab",
+       devnum_reads("freebsd", "x86", 0, 0x00001256123434abull, 0x1234, 0x123456ab));
     ok("device word 0x01210334, NetBSD: 259,0x1234",
        devnum_reads("netbsd", "sparc", 0, 0x01210334, 259, 0x1234));
     for (int be = 0; be <= 1; be++) {

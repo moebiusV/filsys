@@ -295,7 +295,8 @@ unixfs_makenode_with(char *name, struct vnode *dvp, struct vnode **vpp,
 	struct unixfs_mount *ump = dp->un_ump;
 	uid_t uid = cnp->cn_cred->cr_uid;
 	mode_t mode = vap->va_mode & ALLPERMS;
-	uint32_t ino = 0, rdev = 0;
+	uint32_t ino = 0;
+	uint64_t rdev = 0;
 	gid_t gid;
 	int error, rc;
 
@@ -309,12 +310,13 @@ unixfs_makenode_with(char *name, struct vnode *dvp, struct vnode **vpp,
 	}
 	gid = dp->un_st.gid;		/* the directory's group, as BSD does */
 	if (vap->va_type == VCHR || vap->va_type == VBLK) {
-		/* The disk's device word has a byte for each. */
-		if (major(vap->va_rdev) > 0xff || minor(vap->va_rdev) > 0xff) {
-			error = EINVAL;
+		/* The volume's own device word; it takes no lock to make. */
+		rc = filsys_devword(ump->um_fs, major(vap->va_rdev),
+		    minor(vap->va_rdev), &rdev);
+		if (rc) {
+			error = unixfs_errno(rc);
 			goto out;
 		}
-		rdev = major(vap->va_rdev) << 8 | minor(vap->va_rdev);
 	}
 
 	rw_enter_write(&ump->um_lock);

@@ -383,6 +383,23 @@ fi
 refused "a system the volume rules out" mount -t unixfs -o loop,ro,edition=ufs1,system=44bsd "$work/img" "$m"
 refused "no such system" mount -t unixfs -o loop,ro,edition=ufs1,system=plan9 "$work/img" "$m"
 
+# FreeBSD's UFS2 keeps a minor past a byte in the upper 32 bits of the word
+echo "== ufs2, a FreeBSD device word past 32 bits"
+rm -f "$work/img"; truncate -s 20M "$work/img"
+"$tools/mkfs.filsys" -v ufs2 -T freebsd "$work/img" 8000 >"$work/mkfs.log" 2>&1 || bad "mkfs ufs2 freebsd"
+if mount -t unixfs -o loop,rw,edition=ufs2 "$work/img" "$m" 2>"$work/err"; then
+    check "mknod 4,0x1234" mknod "$m/wide" c 4 4660
+    umount "$m"
+    if mount -t unixfs -o loop,ro,edition=ufs2 "$work/img" "$m" 2>"$work/err"; then
+        check "and it reads back" sh -c "[ \"\$(stat -c %t:%T $m/wide)\" = 4:1234 ]"
+        umount "$m"
+    else
+        bad "remount ufs2: $(cat "$work/err")"
+    fi
+else
+    bad "mount ufs2 rw: $(cat "$work/err")"
+fi
+
 echo "== refusals"
 refused "unknown edition" mount -t unixfs -o loop,ro,edition=v99 "$work/img" "$m"
 refused "an edition with no kernel mount" mount -t unixfs -o loop,ro,edition=pdp7 "$work/img" "$m"

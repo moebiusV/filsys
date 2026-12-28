@@ -1,5 +1,14 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.h, filsys_engine.h, filsys_ops.h, filsys.c, filsys_path.c:
+	device words are 64 bits.
+	* ffsfs.c (ffs_devword): FreeBSD 12's form, on its UFS2 alone.
+	* fuse_core.c, src/openbsd/sys/unixfs/unixfs_vnops.c: make the word
+	with filsys_devword(), as the Linux driver does.
+	* src/linux/unixfs_inode.c, test_ufs.c: to match.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_common.h (filsys_desc_t): system, the UFS system named.
 	* ffsfs.c (ffs_whose): take it instead of the judged one, -EPERM
 	where the format rules it out, before the volume is loaded.

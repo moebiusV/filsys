@@ -160,7 +160,7 @@ typedef struct {
     uint32_t nlink;
     uint32_t uid, gid;  /* the mounting user */
     uint64_t size;
-    uint32_t rdev;      /* raw device word, 0 if not a device */
+    uint64_t rdev;      /* raw device word, 0 if not a device */
     uint64_t atime, mtime, ctime;
     uint32_t blksize;
     uint64_t bytes;     /* allocated bytes (holes not counted) */

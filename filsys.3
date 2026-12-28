@@ -182,6 +182,7 @@ takes the disk\(aqs own device word;
 gives it for a major and minor number, or
 .B \-EINVAL
 where the volume cannot hold them.
+The word is 64 bits wide; only FreeBSD's UFS2 keeps more than 32 of them.
 The calls above  Those ending in
 .B _in
 take a directory's inode number and a name, and those ending in

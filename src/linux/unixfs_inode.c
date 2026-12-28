@@ -381,7 +381,8 @@ static int unixfs_make(struct inode *dir, struct dentry *dentry, umode_t mode,
 	uid_t uid = from_kuid(&init_user_ns, current_fsuid());
 	gid_t gid = from_kgid(&init_user_ns, dir->i_mode & S_ISGID ?
 					     dir->i_gid : current_fsgid());
-	uint32_t ino = 0, rdev = 0;
+	uint32_t ino = 0;
+	uint64_t rdev = 0;
 	struct inode *inode;
 	unsigned int nofs;
 	int rc;

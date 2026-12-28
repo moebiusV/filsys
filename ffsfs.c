@@ -2345,21 +2345,26 @@ static void ffs_devnum(const filsys_edition_t *fs, uint64_t w,
     }
 }
 
-/* The 32-bit word for a device: ffs_devnum() the other way.  A number past a
- * byte of each is written only on a volume known to be one system's; below
- * that all of them write the same.  (Solaris's volumes are never written.) */
+/* The word for a device: ffs_devnum() the other way.  A number past a byte of
+ * each is written only on a volume known to be one system's; below that all of
+ * them write the same.  Past 32 bits only FreeBSD's UFS2 holds it, FreeBSD
+ * 12's dev_t being 64.  (Solaris's volumes are never written.) */
 static int ffs_devword(const filsys_edition_t *fs, uint32_t major,
-                       uint32_t minor, uint32_t *word) {
+                       uint32_t minor, uint64_t *word) {
     if ((major > 0xff || minor > 0xff) && fs->ffs.flavor == FILSYS_FLAVOR_NONE)
         return -EINVAL;
-    uint32_t w;
+    uint64_t w;
     if (fs->ffs.flavor == FILSYS_FLAVOR_OPENBSD)
         w = (major & 0xff) << 8 | (minor & 0xff) | (minor & 0xffff00) << 8;
     else if (fs->ffs.flavor == FILSYS_FLAVOR_NETBSD)
         w = (major << 8 & 0x000fff00u) | (minor << 12 & 0xfff00000u) |
             (minor & 0xff);
     else
-        w = (major & 0xff) << 8 | (minor & 0xffff00ffu);
+        w = (uint64_t)(major & 0xffffff00u) << 32 | (major & 0xff) << 8 |
+            (uint64_t)(minor & 0xff00u) << 24 | (minor & 0xffff00ffu);
+    if (w > 0xffffffffu &&
+        !(fs->ffs.ufs2 && fs->ffs.flavor == FILSYS_FLAVOR_FREEBSD))
+        return -EINVAL;
     uint32_t a, b;
     ffs_devnum(fs, w, &a, &b);          /* does the word say what was asked? */
     if (a != major || b != minor)

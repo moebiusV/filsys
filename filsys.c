@@ -941,12 +941,12 @@ int filsys_stat_inode(filsys_t *fs, const filsys_inode_t *ip, filsys_stat_t *st)
     if (mode_is_device(fs->fs, ip)) {
         /* V7 packs 8-bit major + 8-bit minor into one word; a later format
          * says for itself. */
-        st->rdev = (uint32_t)ip->addr[0];
+        st->rdev = ip->addr[0];
         if (fs->ops->devnum) {
             fs->ops->devnum(fs->fs, ip->addr[0], &st->rdev_major, &st->rdev_minor);
         } else {
-            st->rdev_major = (st->rdev >> 8) & 0xff;
-            st->rdev_minor = st->rdev & 0xff;
+            st->rdev_major = (uint32_t)(st->rdev >> 8) & 0xff;
+            st->rdev_minor = (uint32_t)st->rdev & 0xff;
         }
     }
     st->atime = ip->atime;
@@ -1141,7 +1141,7 @@ static int withdraw_name(filsys_t *fs, uint32_t dino, const char *name, uint32_t
  * On success `ino`/`ip` hold the number and the written state; the caller links
  * it into the namespace and, if that fails, tears it down with inode_destroy. */
 static int inode_create(filsys_t *fs, mode_t mode, uid_t uid, gid_t gid,
-                        int type, uint32_t rdev, uint32_t *ino, filsys_inode_t *ip) {
+                        int type, uint64_t rdev, uint32_t *ino, filsys_inode_t *ip) {
     int rc = ialloc(fs, ino);
     if (rc) return rc;
     memset(ip, 0, sizeof *ip);
@@ -1310,7 +1310,7 @@ fail:
 }
 
 int filsys_devword(filsys_t *fs, uint32_t major, uint32_t minor,
-                   uint32_t *rdev) {
+                   uint64_t *rdev) {
     if (fs->ops->devword)
         return fs->ops->devword(fs->fs, major, minor, rdev);
     if (major > 0xff || minor > 0xff)
@@ -1320,7 +1320,7 @@ int filsys_devword(filsys_t *fs, uint32_t major, uint32_t minor,
 }
 
 int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
-                    uint32_t rdev, uid_t uid, gid_t gid) {
+                    uint64_t rdev, uid_t uid, gid_t gid) {
     if (uidgid_fit(fs, uid, gid))
         return -EINVAL;
     /* A FIFO is made only where the edition has a type for it (IFIFO 010000:

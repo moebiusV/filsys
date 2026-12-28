@@ -259,12 +259,11 @@ int fuse_op_mkdir(fuse_ctx_t *c, const char *path, mode_t mode)
 
 int fuse_op_mknod(fuse_ctx_t *c, const char *path, mode_t mode, dev_t rdev)
 {
-    /* Pack the host dev_t into V7's (major<<8 | minor) word.  Reject rather
-     * than mask: a modern major like 300 would otherwise silently become 44. */
-    if (major(rdev) > 255 || minor(rdev) > 255)
-        return -EINVAL;
-    uint32_t packed = (uint32_t)((major(rdev) << 8) | minor(rdev));
-    return filsys_mknod(c->fs, path, mode, packed, c->uid, c->gid);
+    /* The volume's own device word.  A number it cannot hold is refused, not
+     * masked: a major of 300 would otherwise silently become 44. */
+    uint64_t word;
+    int rc = filsys_devword(c->fs, major(rdev), minor(rdev), &word);
+    return rc ? rc : filsys_mknod(c->fs, path, mode, word, c->uid, c->gid);
 }
 
 int fuse_op_symlink(fuse_ctx_t *c, const char *target, const char *linkpath)
@@ -557,10 +556,10 @@ int fuse_op_mkdir_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
 int fuse_op_mknod_in(fuse_ctx_t *c, uint32_t dir, const char *name, mode_t mode,
                      dev_t rdev, core_attr_t *st)
 {
-    if (major(rdev) > 255 || minor(rdev) > 255)   /* as fuse_op_mknod */
-        return -EINVAL;
-    uint32_t packed = (uint32_t)((major(rdev) << 8) | minor(rdev));
-    int rc = filsys_mknod_in(c->fs, dir, name, mode, packed, c->uid, c->gid);
+    uint64_t word;                              /* as fuse_op_mknod */
+    int rc = filsys_devword(c->fs, major(rdev), minor(rdev), &word);
+    if (!rc)
+        rc = filsys_mknod_in(c->fs, dir, name, mode, word, c->uid, c->gid);
     return rc ? rc : entry_of(c, dir, name, st);
 }
 

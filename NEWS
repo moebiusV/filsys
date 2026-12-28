@@ -8,6 +8,10 @@ filsys 4.4.3 (unreleased)
   volume is opened.  Before, a volume refused for another system's flags could not be
   opened by naming its own, and a name that was refused came after the superblock had
   been written.  Both unixfs drivers take -o system= too.
+- A device node made through mount.filsys or the OpenBSD driver gets the word its
+  volume's system reads: large numbers were refused there.  FreeBSD's UFS2 holds 64
+  bit device numbers, so filsys_mknod(), filsys_devword() and filsys_stat_t's rdev
+  are 64 bits wide.
 
 filsys 4.4.2
 ============
