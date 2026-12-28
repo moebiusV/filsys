@@ -10,9 +10,10 @@ filsys 4.4.3 (unreleased)
   been written.  Both unixfs drivers take -o system= too.  The OpenBSD driver's
   mount arguments grew: a source tree that has 4.4.2's registration.diff needs it
   reversed (patch -R) before tools/openbsd-drop.sh.
-- UFS times keep their nanoseconds, UFS2 ones their full 64 bits and the
-  creation time, and UFS1 ones are signed, as the BSDs have them: a time before
-  1970 stays one, and one past 2038 stops there.  filsys_utimens_nsec and
+- UFS times keep their nanoseconds, and UFS2 ones their full 64 bits and the
+  creation time.  A UFS1 volume that only NetBSD, OpenBSD, Solaris or an older
+  system can have made has signed seconds, as they read them; others stay
+  unsigned, as FreeBSD and DragonFly read them.  filsys_utimens_nsec and
   filsys_time_limits are new.
 - A time set outside what a format can hold is stored as the nearest end of its
   range.  Before, its low 32 bits were kept.

@@ -191,8 +191,11 @@ there.
 gives the range and grain of the times the open volume holds; a time outside it
 is stored as the nearest end.
 UFS keeps nanoseconds (microseconds on a volume Solaris wrote, none before
-4.4BSD), UFS2 64 bits of seconds and a creation time, UFS1 32 signed bits; the
-other formats keep whole seconds from 1970 in 32 bits.
+4.4BSD), UFS2 64 bits of seconds and a creation time.
+UFS1 has 32 bits of seconds, signed on a volume that only NetBSD, OpenBSD,
+Solaris or an older system can have made and unsigned on the others, as FreeBSD
+and DragonFly read them;
+the other formats keep whole seconds from 1970 in 32 bits.
 .BR filsys_mknod ()
 takes the disk\(aqs own device word;
 .BR filsys_devword ()

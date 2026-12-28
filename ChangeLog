@@ -1,5 +1,10 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ufs1_signed): new; UFS1 seconds follow the volume's system.
+	* test_ufs.c (test_stamp_ranges): both readings.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys.5, ROADMAP.md: UFS2 extended attributes are kept, not shown.
 	* test_ufs.c (test_ufs2_extattr_blocks): new.
 

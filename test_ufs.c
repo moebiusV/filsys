@@ -1171,10 +1171,10 @@ void test_ufs2_extattr_blocks(void) {
 }
 
 /* Put `sec`.`nsec` on the mtime of a new file and read it back from the disk. */
-static void stamp_case(int ed, const char *n, const char *what, int64_t sec,
-                       uint32_t nsec, int64_t want_sec, uint32_t want_nsec) {
+static void stamp_case(int ed, int flavor, const char *n, const char *what,
+                       int64_t sec, uint32_t nsec, int64_t want_sec, uint32_t want_nsec) {
     const char *img = "test_matrix_stamp.img";
-    int fd = survey_image(img, ed, 70000, FILSYS_FLAVOR_NONE);
+    int fd = survey_image(img, ed, 70000, flavor);
     filsys_t *fs = NULL;
     uint32_t ino = 0;
     const int64_t s[2] = { sec, sec };
@@ -1202,16 +1202,22 @@ static void stamp_case(int ed, const char *n, const char *what, int64_t sec,
 
 void test_stamp_ranges(void) {
     const int64_t late = 5000000000ll;          /* past 2106 */
-    stamp_case(FILSYS_UFS2, "ufs2", "nanoseconds", 1234567, 987654321, 1234567, 987654321);
-    stamp_case(FILSYS_UFS2, "ufs2", "before 1970", -100000, 5, -100000, 5);
-    stamp_case(FILSYS_UFS2, "ufs2", "a second before 1970", -1, 0, -1, 0);
-    stamp_case(FILSYS_UFS2, "ufs2", "past 2106", late, 0, late, 0);
-    stamp_case(FILSYS_UFS1, "ufs1", "nanoseconds", 1234567, 987654321, 1234567, 987654321);
-    stamp_case(FILSYS_UFS1, "ufs1", "before 1970", -100000, 5, -100000, 5);
-    stamp_case(FILSYS_UFS1, "ufs1", "past 2038 stops there", late, 0, INT32_MAX, 0);
-    stamp_case(FILSYS_V7, "v7", "no nanoseconds", 1234567, 987654321, 1234567, 0);
-    stamp_case(FILSYS_V7, "v7", "before 1970 is 1970", -100000, 0, 0, 0);
-    stamp_case(FILSYS_V7, "v7", "past 2106 stops there", late, 0, 0xffffffffll, 0);
+    const int u2 = FILSYS_UFS2, u1 = FILSYS_UFS1, v7 = FILSYS_V7;
+    const int none = FILSYS_FLAVOR_NONE;
+    const int nb = FILSYS_FLAVOR_OPENBSD, fb = FILSYS_FLAVOR_FREEBSD;
+    stamp_case(u2, none, "ufs2", "nanoseconds", 1234567, 987654321, 1234567, 987654321);
+    stamp_case(u2, none, "ufs2", "before 1970", -100000, 5, -100000, 5);
+    stamp_case(u2, none, "ufs2", "a second before 1970", -1, 0, -1, 0);
+    stamp_case(u2, none, "ufs2", "past 2106", late, 0, late, 0);
+    stamp_case(u1, nb, "ufs1 openbsd", "nanoseconds", 1234567, 987654321, 1234567, 987654321);
+    stamp_case(u1, nb, "ufs1 openbsd", "before 1970", -100000, 5, -100000, 5);
+    stamp_case(u1, nb, "ufs1 openbsd", "past 2038 stops there", late, 0, INT32_MAX, 0);
+    stamp_case(u1, fb, "ufs1 freebsd", "past 2038", 3000000000ll, 7, 3000000000ll, 7);
+    stamp_case(u1, fb, "ufs1 freebsd", "before 1970 is 1970", -100000, 0, 0, 0);
+    stamp_case(u1, fb, "ufs1 freebsd", "past 2106 stops there", late, 0, 0xffffffffll, 0);
+    stamp_case(v7, none, "v7", "no nanoseconds", 1234567, 987654321, 1234567, 0);
+    stamp_case(v7, none, "v7", "before 1970 is 1970", -100000, 0, 0, 0);
+    stamp_case(v7, none, "v7", "past 2106 stops there", late, 0, 0xffffffffll, 0);
 }
 
 /* Is the modify time (which 0) or the change time (which 1) of `ino` still the

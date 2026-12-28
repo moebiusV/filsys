@@ -144,13 +144,24 @@ static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
 
 /* A time as the engine holds it, 32 bits: one UFS2 has outside them reads as
  * the nearest it can show, and is left as it is unless it is changed. */
-/* UFS2 keeps 64 bits of seconds, UFS1 32 signed ones, and each its
- * nanoseconds beside them; Solaris counts microseconds there, and the forms
- * before 4.4BSD have only spare room. */
+/* UFS2 keeps 64 bits of signed seconds, UFS1 32 bits.  FreeBSD (since 13.5 and
+ * 14.3) and DragonFly read UFS1's as unsigned, NetBSD, OpenBSD, Solaris and the
+ * older systems as signed: signed only where no system that reads them
+ * unsigned may have made the volume. */
+static int ufs1_signed(const filsys_edition_t *fs) {
+    const unsigned sgn = 1u << FILSYS_FLAVOR_OPENBSD | 1u << FILSYS_FLAVOR_NETBSD |
+                         1u << FILSYS_FLAVOR_FREEBSD22 | 1u << FILSYS_FLAVOR_FREEBSD45;
+    return fs->ffs.oldcg || fs->ffs.solaris ||
+           (fs->ffs.maybe && !(fs->ffs.maybe & ~sgn));
+}
+
+/* Each keeps its nanoseconds beside the seconds; Solaris counts microseconds
+ * there, and the forms before 4.4BSD have only spare room. */
 static int64_t get_time(const filsys_edition_t *fs, const uint8_t *di, int at) {
-    if (!fs->ffs.ufs2)
-        return (int32_t)fs->desc.bo->get32(di + at);
-    return (int64_t)get64(fs->desc.bo, di + at);
+    if (fs->ffs.ufs2)
+        return (int64_t)get64(fs->desc.bo, di + at);
+    uint32_t v = fs->desc.bo->get32(di + at);
+    return ufs1_signed(fs) ? (int64_t)(int32_t)v : (int64_t)v;
 }
 
 static uint32_t get_nsec(const filsys_edition_t *fs, const uint8_t *di, int at) {
@@ -164,8 +175,10 @@ static uint32_t get_nsec(const filsys_edition_t *fs, const uint8_t *di, int at) 
 
 static void put_time(const filsys_edition_t *fs, uint8_t *di, int at, int nsat,
                      int64_t t, uint32_t nsec) {
-    if (!fs->ffs.ufs2)
+    if (!fs->ffs.ufs2 && ufs1_signed(fs))
         t = t < INT32_MIN ? INT32_MIN : t > INT32_MAX ? INT32_MAX : t;
+    else if (!fs->ffs.ufs2)
+        t = filsys_time32(t);
     if (fs->ffs.oldcg)
         nsec = 0;
     else if (fs->ffs.solaris)
@@ -185,8 +198,9 @@ uint32_t ffs_time_grain(const filsys_edition_t *fs) {
 
 void ffs_time_limits(const filsys_edition_t *fs, int64_t *min, int64_t *max,
                      uint32_t *gran) {
-    *min = fs->ffs.ufs2 ? INT64_MIN : INT32_MIN;
-    *max = fs->ffs.ufs2 ? INT64_MAX : INT32_MAX;
+    const int sgn = !fs->ffs.ufs2 && ufs1_signed(fs);
+    *min = fs->ffs.ufs2 ? INT64_MIN : sgn ? INT32_MIN : 0;
+    *max = fs->ffs.ufs2 ? INT64_MAX : sgn ? INT32_MAX : 0xffffffffll;
     *gran = ffs_time_grain(fs);
 }
 
