@@ -34,7 +34,10 @@
 #include <linux/string.h>
 #include <linux/types.h>    /* the fixed-width types, uid_t, off_t, NULL */
 /* libc's names for limits Linux calls by others. */
-enum { INT16_MAX = S16_MAX, INT32_MAX = S32_MAX, ENOTSUP = EOPNOTSUPP };
+enum { INT16_MAX = S16_MAX, INT32_MAX = S32_MAX, INT32_MIN = S32_MIN,
+       ENOTSUP = EOPNOTSUPP };
+static const int64_t INT64_MIN = S64_MIN;
+static const int64_t INT64_MAX = S64_MAX;
 static const uint32_t UINT32_MAX = U32_MAX;
 static const uint64_t UINT64_MAX = U64_MAX;
 /* The Linux frontend's: fsck's messages, to the kernel's log. */
