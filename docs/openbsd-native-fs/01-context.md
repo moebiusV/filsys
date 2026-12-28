@@ -81,13 +81,11 @@ libfilsys. It is a **second frontend** for the same backend, beside FUSE.
 ## 1.4 The other ports, and their order
 
 The backend serves five native kernel drivers (the OpenBSD driver, this plan's
-subject §5-§6, plus NetBSD, FreeBSD, Linux, Haiku), one native userspace
-extension (macOS FSKit, §8.7), and two userspace servers
+subject §5-§6, plus NetBSD, FreeBSD, Linux, Haiku) and two userspace servers
 (plan9, QNX), plus one FUSE frontend (`filsys`), which also runs on Haiku's
-FUSE 2.9.9 and is macOS's shipping path today. The eight are not eight of the
+FUSE 2.9.9 and is macOS's shipping path today. The seven are not seven of the
 same thing, and the order is deliberate: OpenBSD first, NetBSD second, FreeBSD
-third, Haiku fourth, the message family (plan9 then QNX), Linux, and macOS
-FSKit last. The per-platform "how to implement" is §8.
+third, Haiku fourth, the message family (plan9 then QNX), and Linux last. The per-platform "how to implement" is §8.
 
 - **NetBSD**, the close cousin; `struct vnodeopv_entry_desc` arrays rather than
   a flat `vops`, and **rump kernels** as the cheap test loop.
@@ -105,8 +103,7 @@ FSKit last. The per-platform "how to implement" is §8.
   driver for these formats was removed as unused-and-unsafe, and the "boring"
   standard (§8.3) is how the replacement answers that. Out-of-tree first, then
   `fs/unixfs/`, default off.
-- **macOS**, FUSE first (macFUSE/FUSE-T, both FSKit-backed), then a native
-  FSKit driver on macOS 27+ (§8.7).
+- **macOS** stays on FUSE (macFUSE or FUSE-T, §8.7); no native driver.
 
 `unixfs` is the filesystem name on every frontend, native and FUSE alike, and
 `filsys` is the project, engine and library name. IPFS's "UnixFS" is an internal

@@ -1,5 +1,10 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* ROADMAP.md, docs/openbsd-native-fs/: no native macOS driver is
+	planned; macOS stays on FUSE.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ufs1_signed): new; UFS1 seconds follow the volume's system.
 	* test_ufs.c (test_stamp_ranges): both readings.
 

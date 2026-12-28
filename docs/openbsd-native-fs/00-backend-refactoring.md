@@ -1,4 +1,4 @@
-# 0. Backend refactoring (first): one backend, nine frontends
+# 0. Backend refactoring (first): one backend, eight frontends
 
 This section describes a refactor of libfilsys itself that **happens first**,
 before the drivers in §4-§6. It is a prerequisite: it reshapes the "as-is"
@@ -7,14 +7,14 @@ boundary (§4), resolves the plan's risks 1, 2, and 6, and supersedes §4.3 and
 
 ## TL;DR
 
-libfilsys is the **backend** for nine **frontends**, FUSE (FUSE3, FUSE2,
+libfilsys is the **backend** for eight **frontends**, FUSE (FUSE3, FUSE2,
 macFUSE, Haiku 2.9.9), native `unixfs` drivers on OpenBSD,
-NetBSD, FreeBSD, Linux and Haiku, a native FSKit extension on macOS, a QNX
+NetBSD, FreeBSD, Linux and Haiku, a QNX
 resource manager, and plan9, but its
 core is today shaped like a *single* frontend (FUSE): the public API is
 path-based, POSIX-typed, whole-directory, and it carries the open-handle table
-that only FUSE needs. The nine fall into two families, **callback** (FUSE,
-OpenBSD, NetBSD, FreeBSD, Linux, Haiku, macOS FSKit: the host calls you with
+that only FUSE needs. The eight fall into two families, **callback** (FUSE,
+OpenBSD, NetBSD, FreeBSD, Linux, Haiku: the host calls you with
 resolved nodes) and **message** (plan9, QNX: you answer a request stream with
 your own handle table), and each family demands a different shape for the same
 backend capabilities. The
@@ -424,14 +424,14 @@ is the same walk `filsys_check` drives, not a transport concern.)
 
 A third seam with the same shape. `check.c` reports its findings through
 `printf`, and `filsys_query` owns the tty for the five repair decisions; both are
-frontend concerns, not format knowledge. The kernel wants `printf(9)`, FSKit
-wants reply handlers (§8.7), and userspace wants stdout. So the reporting and
+frontend concerns, not format knowledge. The kernel wants `printf(9)` and
+userspace wants stdout. So the reporting and
 decision channel is build-selected exactly like the allocator and the transport:
 the engine calls a `filsys_log`/`filsys_decide` pair (or `filsys_query` made a
 callback) without knowing which sink answers. This is one more row in the seam
 table, not a new capability: `filsys_check`, `filsys_invariants`, and
 `filsys_mkfs` are already library functions, and `filsys_invariants` under
-`FILSYS_CK_QUIET` is the read-only walk both the fuzzer and FSKit's check call.
+`FILSYS_CK_QUIET` is the read-only walk the fuzzer calls.
 
 ## Testing: keep it in userspace
 
@@ -506,7 +506,6 @@ src/
   beos/            Haiku native + UserlandFS entry
   plan9/
   qnx/
-  macos/           FSKit appex later; FUSE stays fuse2/fuse3
 ```
 
 The split is "what the public library must contain" versus "what is a program,"
@@ -549,7 +548,7 @@ does it have libc. So there are two manifests, not seven:
 
 | | targets | contents |
 |---|---|---|
-| `MANIFEST.lib` | FUSE3, FUSE2, Haiku-FUSE, plan9, QNX, macOS/FSKit, the tools | everything: libc present, the full public API including check/detect/mkfs |
+| `MANIFEST.lib` | FUSE3, FUSE2, Haiku-FUSE, plan9, QNX, macOS (FUSE), the tools | everything: libc present, the full public API including check/detect/mkfs |
 | `MANIFEST.kernel` | OpenBSD, NetBSD, FreeBSD, Linux, Haiku native | the runtime codecs only |
 
 `MANIFEST.kernel` is the codecs (`v7fs.c`, `v1fs.c`, `pdp7fs.c`), the allocators

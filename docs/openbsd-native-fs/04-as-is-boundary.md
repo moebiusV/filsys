@@ -54,7 +54,7 @@ entry point carries the device size in via `DIOCGDINFO` instead (§4.2).
    small `unixfs_kern.h` with wrappers over `#define malloc …` (§5.4).
 3. **Logging shim**, `printf`/`fprintf`/`snprintf`/`vsnprintf` → kernel
    `printf`/`snprintf`. This is the kernel arm of the §0 log/decision sink, the
-   same seam that carries FSKit's reply handlers and userspace stdout. The
+   same seam that carries userspace stdout. The
    interactive `filsys_query()` (a `static inline` in `filsys_ops.h`, `getchar`
    on stdin) becomes a callback in that seam; the kernel arm never asks, so
    `check.c` stays out of the kernel build (§4.1).

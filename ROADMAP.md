@@ -27,9 +27,8 @@ the design is in `docs/openbsd-native-fs/`.
 
 - **OpenBSD** (`src/openbsd/`) and **Linux** (`src/linux/`) read and write,
   and programs run from the disks.
-- **FreeBSD, NetBSD, Haiku** (native and FUSE), **macOS 27 and later**
-  (FSKit), **Plan 9** (a server) and **QNX** (a resource manager); details
-  pending.
+- **FreeBSD, NetBSD, Haiku** (native and FUSE), **Plan 9** (a server) and
+  **QNX** (a resource manager); details pending.  macOS stays on FUSE.
 - **UFS2 extended attributes**, read and written through the native drivers.
   Until then they are not shown: the engine only keeps, counts and frees their
   blocks.
