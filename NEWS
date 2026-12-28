@@ -10,6 +10,9 @@ filsys 4.4.3 (unreleased)
   been written.  Both unixfs drivers take -o system= too.  The OpenBSD driver's
   mount arguments grew: a source tree that has 4.4.2's registration.diff needs it
   reversed (patch -R) before tools/openbsd-drop.sh.
+- A UFS volume mounted or repaired here has FS_UNCLEAN cleared, as the BSDs' own
+  mount and fsck do, so their fsck -p no longer checks it again for that.  A
+  volume that is FreeBSD's alone gets fs_mtime, the time of its last mount.
 - A device node made through mount.filsys or the OpenBSD driver gets the word its
   volume's system reads: large numbers were refused there.  FreeBSD's UFS2 holds 64
   bit device numbers, so filsys_mknod(), filsys_devword() and filsys_stat_t's rdev

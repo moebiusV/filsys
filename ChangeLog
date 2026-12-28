@@ -1,5 +1,12 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_set_clean): clear FS_UNCLEAN; stamp fs_mtime on
+	FreeBSD's volumes at a mount; leave 1308 alone where it holds
+	FreeBSD's check-hash flags.
+	* test_ufs.c (test_ufs_mount_marks): new.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys.h, filsys_engine.h, filsys_ops.h, filsys.c, filsys_path.c:
 	device words are 64 bits.
 	* ffsfs.c (ffs_devword): FreeBSD 12's form, on its UFS2 alone.

@@ -1416,18 +1416,32 @@ static int ffs_flags_at(int flavor);
 static int ffs_set_clean(filsys_edition_t *fs, int clean) {
     if (fs->readonly || !fs->ffs.sb)
         return 0;
-    fs->ffs.sb[SB_CLEAN] = (uint8_t)clean;
-    fs->ffs.sb[SB_FMOD] = 0;
-    /* the "needs fsck" flag, where the format's systems keep flags; only where
-     * the updated bit says they are there (1308 is otherwise a count) */
-    if (clean && sb_has_new(&fs->ffs, fs->ffs.sb) &&
-        (fs->ffs.sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED))
+    uint8_t *sb = fs->ffs.sb;
+    const byte_order_ops_t *bo = fs->desc.bo;
+    sb[SB_CLEAN] = (uint8_t)clean;
+    sb[SB_FMOD] = 0;
+    /* FS_UNCLEAN says the volume was not clean when mounted, which none
+     * written here was: the systems' mounts and fsck clear it too.  The
+     * "needs fsck" flag goes when the volume is clean.  Both where the
+     * format's systems keep flags; the newer place only where the updated bit
+     * says they are there (1308 is otherwise a count) */
+    sb[SB_OLDFLAGS] &= (uint8_t)~FLAGS_UNCLEAN;
+    const uint32_t drop = FLAGS_UNCLEAN | (clean ? (uint32_t)FLAGS_NEEDSFSCK : 0);
+    if (sb_has_new(&fs->ffs, sb) && (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED))
         for (int fl = FILSYS_FLAVOR_OPENBSD; fl <= FILSYS_FLAVOR_FREEBSD; fl++) {
             int at = ffs_flags_at(fl);
+            /* where FreeBSD says it keeps check hashes, 1308 says which */
+            if (at == SB_FLAGS_OBSD &&
+                (bo->get32(sb + SB_FLAGS_BSD) & FLAGS_METACKHASH))
+                continue;
             if (at && (fs->ffs.format & (1u << fl)))
-                fs->desc.bo->put32(fs->ffs.sb + at, fs->desc.bo->get32(fs->ffs.sb + at) &
-                                                        ~(uint32_t)FLAGS_NEEDSFSCK);
+                bo->put32(sb + at, bo->get32(sb + at) & ~drop);
         }
+    /* FreeBSD's time of the last read-write mount; on a volume that may be
+     * another's it would pass for FreeBSD's mark */
+    if (!clean && fs->ffs.maybe == 1u << FILSYS_FLAVOR_FREEBSD &&
+        sb_has_new(&fs->ffs, sb))
+        put64(bo, sb + SB_FBSD_MTIME, (uint64_t)filsys_now());
     fs->fmod = !clean;
     fs->ffs.dirty = 1;
     return ffs_flush(fs);

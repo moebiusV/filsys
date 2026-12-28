@@ -188,6 +188,46 @@ void test_ufs_system_named(void) {
     unlink(img);
 }
 
+/* A read-write open and close of a volume made for `flavor`, with FS_UNCLEAN
+ * left set; then whether that is cleared, and fs_mtime written. */
+static int mount_marks(int flavor, int *unclean, uint64_t *mtime) {
+    const char *img = "test_matrix_mtime.img";
+    const off_t sbat = 65536;
+    int fd = survey_image(img, FILSYS_UFS2, 70000, flavor);
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS2).bo;
+    uint8_t w[8] = {0}, old = 0;
+    int made = fd >= 0 && pread(fd, w, 4, sbat + 1312) == 4 &&
+               pread(fd, &old, 1, sbat + 211) == 1;
+    bo->put32(w, bo->get32(w) | 1);
+    old |= 1;
+    made = made && pwrite(fd, w, 4, sbat + 1312) == 4 &&
+           pwrite(fd, &old, 1, sbat + 211) == 1;
+    memset(w, 0, sizeof w);
+    made = made && pwrite(fd, w, 8, sbat + 1208) == 8;
+    filsys_t *fs = NULL;
+    made = made && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_close(fs) == 0;
+    uint8_t after[4];
+    made = made && pread(fd, after, 4, sbat + 1312) == 4 &&
+           pread(fd, &old, 1, sbat + 211) == 1 && pread(fd, w, 8, sbat + 1208) == 8;
+    *unclean = made ? (int)((bo->get32(after) | old) & 1) : -1;
+    *mtime = made ? (uint64_t)bo->get32(w) | bo->get32(w + 4) : 0;
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+    return made;
+}
+
+/* Mounting leaves what the system's own mount would. */
+void test_ufs_mount_marks(void) {
+    int unclean = -1;
+    uint64_t mtime = 0;
+    ok("mount marks: FreeBSD's volume loses FS_UNCLEAN and gets fs_mtime",
+       mount_marks(FILSYS_FLAVOR_FREEBSD, &unclean, &mtime) && !unclean && mtime);
+    ok("mount marks: NetBSD's gets no fs_mtime",
+       mount_marks(FILSYS_FLAVOR_NETBSD, &unclean, &mtime) && !unclean && !mtime);
+}
+
 /* OpenBSD's UFS2 flags are where FreeBSD says which check hashes it keeps:
  * whatever flags are set, the volume is OpenBSD's, and writing or repairing
  * it leaves the places of FreeBSD's hashes (superblock 1304, group 132, inode

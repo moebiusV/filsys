@@ -1504,6 +1504,7 @@ int main(void) {
     test_ufs_socket_inode();
     test_survey();
     test_ufs_system_named();
+    test_ufs_mount_marks();
     test_open_io_detects();
     test_open_io_ties();
     test_div_32();
