@@ -1147,7 +1147,7 @@ void test_ufs2_extattr_blocks(void) {
     ok("ufs2 attributes: a volume with a file's attribute block checks clean",
        good && attrs_kept(img, f, blk, bsize));
     good = good && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0 &&
-           filsys_write_ino(fs, f, blk, 100000, 0) == 100000;
+           filsys_write_ino(fs, f, blk, sizeof blk, 0) == (ssize_t)sizeof blk;
     if (fs)
         filsys_close(fs);
     fs = NULL;
