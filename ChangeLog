@@ -13,6 +13,8 @@
 	fields, UFS1's signed seconds.
 	* filsys.c, filsys_path.c (filsys_utimens_nsec, filsys_time_limits):
 	new.
+	* fuse_core.c (utimes_of): a nanosecond count out of range is no
+	error: librefuse leaves -1 in a time it does not set.
 	* fuse_core.c, fuseops_ll.c, extract.filsys.c, src/linux/unixfs_inode.c,
 	src/linux/unixfs_super.c, src/openbsd/sys/unixfs/unixfs_vnops.c: pass
 	them through.

@@ -364,8 +364,10 @@ static const int64_t *utimes_of(const struct timespec tv[2], int64_t t[2],
             ns[i] = FILSYS_NSEC_NOW;
         else if (tv[i].tv_nsec == UTIME_OMIT)
             ns[i] = FILSYS_NSEC_OMIT;
-        else
+        else if (tv[i].tv_nsec >= 0 && tv[i].tv_nsec <= 999999999)
             ns[i] = (uint32_t)tv[i].tv_nsec;
+        else    /* NetBSD's librefuse has -1 for a time that is not set */
+            ns[i] = t[i] == -1 ? FILSYS_NSEC_OMIT : 0;
     }
     return t;
 }
