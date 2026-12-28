@@ -10,6 +10,9 @@ filsys 4.4.3 (unreleased)
   been written.  Both unixfs drivers take -o system= too.  The OpenBSD driver's
   mount arguments grew: a source tree that has 4.4.2's registration.diff needs it
   reversed (patch -R) before tools/openbsd-drop.sh.
+- The immutable and append-only flags of UFS files and directories (chflags) are
+  enforced, by the tools and both drivers.  Before, such files could be changed
+  and removed.
 - A UFS volume mounted or repaired here has FS_UNCLEAN cleared, as the BSDs' own
   mount and fsck do, so their fsck -p no longer checks it again for that.  A
   volume that is FreeBSD's alone gets fs_mtime, the time of its last mount.

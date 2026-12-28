@@ -701,7 +701,7 @@ unixfs_getattr(void *v)
 	vap->va_ctime.tv_sec = st->ctime;
 	vap->va_ctime.tv_nsec = 0;
 	vap->va_gen = 0;
-	vap->va_flags = 0;
+	vap->va_flags = st->flags;
 	if (vp->v_type == VCHR || vp->v_type == VBLK)
 		/* Numbers OpenBSD cannot hold make NODEV, which opens
 		 * nothing, not some other device's. */

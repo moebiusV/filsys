@@ -362,6 +362,21 @@ for o in 1 2; do
             "/dev/${vnd}c" "$mnt"
         check "it is mounted as named" sh -c "mount | grep -q ' on $mnt '"
         umount "$mnt"
+        # flags set by OpenBSD's own chflags, on its own file system
+        check "native mount rw" mount "/dev/${vnd}c" "$mnt"
+        echo a >"$mnt/imm"; echo a >"$mnt/app"; mkdir "$mnt/idir"
+        check "chflags" sh -c "chflags uchg $mnt/imm $mnt/idir && chflags sappnd $mnt/app"
+        umount "$mnt"
+        check "mount with flags set" mount_unixfs -v "ufs$o" "/dev/${vnd}c" "$mnt"
+        same "flags shown" uchg "$(stat -f %Sf "$mnt/imm")"
+        refuse "write an immutable file" sh -c "echo b >>$mnt/imm"
+        refuse "remove it" rm -f "$mnt/imm"
+        refuse "add to an immutable directory" touch "$mnt/idir/new"
+        check "append to an append-only file" sh -c "echo b >>$mnt/app"
+        refuse "overwrite it" sh -c ": >$mnt/app"
+        refuse "rename it" mv "$mnt/app" "$mnt/app2"
+        umount "$mnt"
+        check "fsck_ffs after flags" fsck_ffs -fn "/dev/r${vnd}c"
         vnconfig -u "$vnd"
         vnd=
         ;;

@@ -938,6 +938,7 @@ int filsys_stat_inode(filsys_t *fs, const filsys_inode_t *ip, filsys_stat_t *st)
     st->uid   = fs->disk_owners ? ip->uid : (uint32_t)fs->uid;
     st->gid   = fs->disk_owners ? ip->gid : (uint32_t)fs->gid;
     st->size  = ip->size;
+    st->flags = ip->flags;
     if (mode_is_device(fs->fs, ip)) {
         /* V7 packs 8-bit major + 8-bit minor into one word; a later format
          * says for itself. */
@@ -1040,6 +1041,9 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
      * it would be read back as entries naming arbitrary inodes. */
     if (mode_is_dir(fs->fs, &ip))
         return -EISDIR;
+    if ((ip.flags & FILSYS_FL_IMMUTABLE) ||
+        ((ip.flags & FILSYS_FL_APPEND) && (uint64_t)off != ip.size))
+        return -EPERM;
     /* A write past the per-format file-size ceiling can never succeed; reject
      * it before the first block is allocated so there is nothing to unwind.
      * Compared without the sum, which a size near SIZE_MAX wraps on a 64-bit
@@ -1093,6 +1097,14 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
  * later fsck pass reports).  Read-only: nothing here writes, so a failure
  * leaves the image untouched.  Lookup errors other than -ENOENT are preserved
  * -- an -EIO reading the parent must not be mistaken for "the name is free". */
+/* chflags, as the BSDs' ufs_vnops.c keeps it.  A flagged file is not changed,
+ * cut, linked, renamed or removed (but an append-only one is added to at its
+ * end); an immutable directory gains and loses no entry, an append-only one
+ * loses none. */
+static int flagged(const filsys_inode_t *ip) {
+    return (ip->flags & (FILSYS_FL_IMMUTABLE | FILSYS_FL_APPEND)) != 0;
+}
+
 static int preflight_create(filsys_t *fs, filsys_inode_t *ddir, const char *name) {
     if (!mode_is_dir(fs->fs, ddir))
         return -ENOTDIR;
@@ -1102,7 +1114,9 @@ static int preflight_create(filsys_t *fs, filsys_inode_t *ddir, const char *name
     int rc = dir_lookup(fs, ddir, name, &present);
     if (rc == 0)
         return -EEXIST;
-    return rc == -ENOENT ? 0 : rc;
+    if (rc != -ENOENT)
+        return rc;
+    return ddir->flags & FILSYS_FL_IMMUTABLE ? -EPERM : 0;
 }
 
 /* Undo a name that a *failed* dir_add may nonetheless have left on disk.
@@ -1392,6 +1406,8 @@ static int unlink_name(filsys_t *fs, uint32_t dir, const char *name, int defer,
     if (read_inode(fs, ino, &ip)) return -EIO;
     if (!dirs_ok && mode_is_dir(fs->fs, &ip))
         return -EISDIR;
+    if (flagged(&ddir) || flagged(&ip))
+        return -EPERM;
     /* ---- validation/mutation line: no persistent write above ---- */
     rm_desc_t d;
     rc = remove_name(fs, &ddir, name, ino, &ip, defer, &d);
@@ -1423,6 +1439,8 @@ static int rmdir_with(filsys_t *fs, uint32_t dir, const char *name,
     if (rc) return rc;
     if (read_inode(fs, ino, tip)) return -EIO;
     if (!mode_is_dir(fs->fs, tip)) return -ENOTDIR;
+    if (flagged(ddir) || flagged(tip))
+        return -EPERM;
     int e = dir_is_empty(fs, ino);
     if (e < 0) return e;
     if (!e) return -ENOTEMPTY;
@@ -1504,6 +1522,8 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
     if (rc) return rc;
     filsys_inode_t ip;
     if (read_inode(fs, src_ino, &ip)) return -EIO;
+    if (flagged(&ip))
+        return -EPERM;
     /* A directory may be hard-linked (V7 lets the superuser do it), but never
      * into its own subtree -- that would form a cycle. */
     if (mode_is_dir(fs->fs, &ip)) {
@@ -1570,6 +1590,8 @@ static int rename_on(filsys_t *fs, uint32_t sdir, const char *sname,
     int isdir = mode_is_dir(fs->fs, sip);
     if (read_inode(fs, tdir, tdirip)) return -EIO;
     if (!mode_is_dir(fs->fs, tdirip)) return -ENOTDIR;
+    if (flagged(sip) || flagged(sdirip) || (tdirip->flags & FILSYS_FL_IMMUTABLE))
+        return -EPERM;
 
     /* Every check that can fail without mutating goes here, before the first
      * persistent change: a directory must not be renamed into its own subtree
@@ -1605,6 +1627,8 @@ static int rename_on(filsys_t *fs, uint32_t sdir, const char *sname,
         if (flags & FS_RENAME_NOREPLACE) return -EEXIST;   /* don't clobber */
         if (tino == sino) return 0;   /* already there */
         if (read_inode(fs, tino, tip)) return -EIO;
+        if (flagged(tip) || flagged(tdirip))
+            return -EPERM;
         tisdir = mode_is_dir(fs->fs, tip);
         if (isdir && !tisdir) return -ENOTDIR;   /* directory over a file */
         if (!isdir && tisdir) return -EISDIR;    /* file over a directory */
@@ -1857,6 +1881,8 @@ int filsys_truncate_ino(filsys_t *fs, uint32_t ino, off_t size) {
     if (rc) return rc;
     if (mode_is_dir(fs->fs, &ip))
         return -EISDIR;   /* cutting a directory loses its entries' inodes */
+    if (flagged(&ip))
+        return -EPERM;
     return truncate_inode(fs, ino, &ip, size);
 }
 
@@ -1968,6 +1994,8 @@ int filsys_chmod_ino(filsys_t *fs, uint32_t ino, mode_t mode) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
+    if (flagged(&ip))
+        return -EPERM;
     ip.mode = mode_chmod(fs->fs, ip.mode, mode);
     ip.ctime = (uint32_t)filsys_now();
     return write_inode(fs, ino, &ip);
@@ -1979,6 +2007,8 @@ int filsys_chown_ino(filsys_t *fs, uint32_t ino, uid_t uid, gid_t gid) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
+    if (flagged(&ip))
+        return -EPERM;
     if (uid != (uid_t)-1) ip.uid = (uint32_t)uid;
     if (gid != (gid_t)-1) ip.gid = (uint32_t)gid;
     ip.ctime = (uint32_t)filsys_now();
@@ -1989,6 +2019,8 @@ int filsys_utimens_ino(filsys_t *fs, uint32_t ino, const int64_t tv[2]) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
+    if (flagged(&ip))
+        return -EPERM;
     uint32_t now = (uint32_t)filsys_now();
     if (!tv) {
         ip.atime = ip.mtime = now;

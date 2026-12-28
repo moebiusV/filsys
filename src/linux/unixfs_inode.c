@@ -150,6 +150,12 @@ static void unixfs_set_attrs(struct inode *inode, const filsys_stat_t *st)
 	inode_set_atime(inode, st->atime, 0);
 	inode_set_mtime(inode, st->mtime, 0);
 	inode_set_ctime(inode, st->ctime, 0);
+	/* chflags: the VFS then refuses what the engine would, and a shared
+	 * writable mapping besides */
+	inode_set_flags(inode,
+		(st->flags & FILSYS_FL_IMMUTABLE ? S_IMMUTABLE : 0) |
+		(st->flags & FILSYS_FL_APPEND ? S_APPEND : 0),
+		S_IMMUTABLE | S_APPEND);
 }
 
 /* The attributes of inode `ino` if it is in use: 1, or 0 if it is free, or an

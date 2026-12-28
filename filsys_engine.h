@@ -71,6 +71,7 @@ typedef struct {
     uint64_t size;               /* bytes */
     filsys_bno_t addr[FILSYS_NADDR]; /* block numbers (device number in addr[0]) */
     uint32_t atime, mtime, ctime;
+    uint32_t flags;             /* BSD's chflags bits (UFS); 0 elsewhere */
 } filsys_inode_t;
 
 /* Directory iterator handle.  Stack-allocate and pass to filsys_dir_seek; the
@@ -149,6 +150,10 @@ enum {
  * there is a tie, or -1 when no one of them may stand for the rest. */
 int filsys_detect_tie(const filsys_detect_t *c, int n, const char **why);
 
+/* The chflags bits that are enforced, the owner's and the superuser's
+ * (sys/stat.h: UF_IMMUTABLE and SF_IMMUTABLE, UF_APPEND and SF_APPEND). */
+enum { FILSYS_FL_IMMUTABLE = 0x00020002, FILSYS_FL_APPEND = 0x00040004 };
+
 /* One file's attributes as plain integers, the POSIX-free stand-in for struct
  * stat.  A frontend fills its own type from this (struct stat for FUSE, struct
  * vattr for a kernel).  rdev is the raw on-disk device word, and rdev_major and
@@ -165,6 +170,7 @@ typedef struct {
     uint32_t blksize;
     uint64_t bytes;     /* allocated bytes (holes not counted) */
     uint32_t rdev_major, rdev_minor;    /* rdev, taken apart */
+    uint32_t flags;     /* BSD's chflags bits, FILSYS_FL_*; 0 elsewhere */
 } filsys_stat_t;
 
 /* Plain-integer filesystem totals, the POSIX-free stand-in for struct statvfs.

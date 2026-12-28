@@ -83,16 +83,17 @@ enum {
 struct diform {
     uint8_t size, atime, mtime, ctime, atimens, mtimens, ctimens, blocks, gen;
     uint8_t db, uid, gid;
+    uint8_t flags;      /* chflags (4.4BSD on) */
 };
 static const struct diform di1 = {
     .size = 8, .atime = 16, .mtime = 24, .ctime = 32, .atimens = 20,
     .mtimens = 28, .ctimens = 36, .blocks = 104, .gen = 108, .db = 40,
-    .uid = 112, .gid = 116,
+    .uid = 112, .gid = 116, .flags = 100,
 };
 static const struct diform di2 = {
     .size = 16, .atime = 32, .mtime = 40, .ctime = 48, .atimens = 68,
     .mtimens = 64, .ctimens = 72, .blocks = 24, .gen = 80, .db = 112,
-    .uid = 4, .gid = 8,
+    .uid = 4, .gid = 8, .flags = 88,
 };
 static const struct diform *dif(const filsys_edition_t *fs) {
     return fs->ffs.ufs2 ? &di2 : &di1;
@@ -1036,6 +1037,9 @@ static int ffs_read_inode_with(filsys_edition_t *fs, uint32_t ino, filsys_inode_
     ip->atime = get_time(fs, di, d->atime);
     ip->mtime = get_time(fs, di, d->mtime);
     ip->ctime = get_time(fs, di, d->ctime);
+    /* 4.2BSD has nothing there, and Solaris something else */
+    if (!fs->ffs.oldcg && !fs->ffs.solaris)
+        ip->flags = get32(di + d->flags);
     uint32_t t = ip->mode & fs->desc.ifmt;
     int w = fs->ffs.ufs2 ? 8 : 4;
     if (t == fs->desc.ifchr || t == fs->desc.ifblk)

@@ -400,6 +400,40 @@ else
     bad "mount ufs2 rw: $(cat "$work/err")"
 fi
 
+# chflags: the word is put into the inodes directly (UFS1: 100 bytes in), and
+# the driver and the VFS keep it
+echo "== ufs1, chflags"
+rm -f "$work/img"; truncate -s 20M "$work/img"
+"$tools/mkfs.filsys" -v ufs1 -T netbsd "$work/img" 8000 >"$work/mkfs.log" 2>&1 || bad "mkfs ufs1 netbsd"
+if mount -t unixfs -o loop,rw,edition=ufs1 "$work/img" "$m" 2>"$work/err"; then
+    echo a >"$m/imm"; echo a >"$m/app"; mkdir "$m/idir"
+    imm=$(stat -c %i "$m/imm") app=$(stat -c %i "$m/app") idir=$(stat -c %i "$m/idir")
+    umount "$m"
+    check "set the flags" python3 -c 'import struct, sys
+img = sys.argv[1]
+with open(img, "r+b") as f:
+    f.seek(8192)
+    sb = f.read(1376)
+    iblkno, fsize = (struct.unpack_from("<I", sb, at)[0] for at in (16, 52))
+    for ino, fl in zip(sys.argv[2:], (2, 0x40000, 2)):
+        f.seek(iblkno * fsize + int(ino) * 128 + 100)
+        f.write(struct.pack("<I", fl))' "$work/img" "$imm" "$app" "$idir"
+    if mount -t unixfs -o loop,rw,edition=ufs1 "$work/img" "$m" 2>"$work/err"; then
+        refused "write an immutable file" sh -c "echo b >>$m/imm"
+        refused "remove it" rm -f "$m/imm"
+        refused "add to an immutable directory" touch "$m/idir/new"
+        check "append to an append-only file" sh -c "echo b >>$m/app"
+        refused "overwrite it" sh -c ": >$m/app"
+        refused "rename it" mv "$m/app" "$m/app2"
+        check "both lines are there" sh -c "[ \"\$(wc -l <$m/app)\" = 2 ]"
+        umount "$m"
+    else
+        bad "mount with flags: $(cat "$work/err")"
+    fi
+else
+    bad "mount ufs1 rw: $(cat "$work/err")"
+fi
+
 echo "== refusals"
 refused "unknown edition" mount -t unixfs -o loop,ro,edition=v99 "$work/img" "$m"
 refused "an edition with no kernel mount" mount -t unixfs -o loop,ro,edition=pdp7 "$work/img" "$m"

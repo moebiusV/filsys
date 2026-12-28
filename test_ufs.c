@@ -228,6 +228,97 @@ void test_ufs_mount_marks(void) {
        mount_marks(FILSYS_FLAVOR_NETBSD, &unclean, &mtime) && !unclean && !mtime);
 }
 
+/* Set inode `ino`'s chflags word on disk, in the first group of a little-endian
+ * volume. */
+static int set_flags(int fd, int ed, uint32_t ino, uint32_t flags) {
+    const off_t sbat = ed == FILSYS_UFS2 ? 65536 : 8192;
+    const byte_order_ops_t *bo = &bo_le;
+    uint8_t a[4], b[4], w[4];
+    if (pread(fd, a, 4, sbat + 16) != 4 || pread(fd, b, 4, sbat + 52) != 4)
+        return 0;
+    off_t at = (off_t)bo->get32(a) * bo->get32(b) +
+               (off_t)ino * (ed == FILSYS_UFS2 ? 256 : 128) +
+               (ed == FILSYS_UFS2 ? 88 : 100);
+    bo->put32(w, flags);
+    return pwrite(fd, w, 4, at) == 4;
+}
+
+/* What chflags marks is refused as the BSDs' own kernels refuse it. */
+static void chflags_on(int ed) {
+    const char *img = "test_matrix_chflags.img";
+    const char *v = ed == FILSYS_UFS2 ? "ufs2" : "ufs1";
+    int fd = survey_image(img, ed, ed == FILSYS_UFS2 ? 70000 : 8000,
+                          FILSYS_FLAVOR_NETBSD);
+    filsys_t *fs = NULL;
+    uint32_t imm = 0, app = 0, idir = 0, adir = 0, plain = 0, x = 0;
+    int made = fd >= 0 && filsys_open(&fs, ed, img, 0, 0, 0, 0, NULL) == 0;
+    made = made && filsys_create(fs, "/imm", 0644, 0, 0, &imm) == 0 &&
+           filsys_create(fs, "/app", 0644, 0, 0, &app) == 0 &&
+           filsys_create(fs, "/plain", 0644, 0, 0, &plain) == 0 &&
+           filsys_mkdir(fs, "/idir", 0755, 0, 0) == 0 &&
+           filsys_mkdir(fs, "/adir", 0755, 0, 0) == 0 &&
+           filsys_create(fs, "/idir/x", 0644, 0, 0, &x) == 0 &&
+           filsys_create(fs, "/adir/x", 0644, 0, 0, &x) == 0 &&
+           filsys_lookup(fs, "/idir", &idir, NULL) == 0 &&
+           filsys_lookup(fs, "/adir", &adir, NULL) == 0 &&
+           filsys_write_ino(fs, app, "a", 1, 0) == 1;
+    if (fs)
+        filsys_close(fs);
+    /* UF_IMMUTABLE, SF_APPEND, SF_IMMUTABLE, UF_APPEND */
+    made = made && set_flags(fd, ed, imm, 0x2) && set_flags(fd, ed, app, 0x40000) &&
+           set_flags(fd, ed, idir, 0x20000) && set_flags(fd, ed, adir, 0x4);
+    fs = NULL;
+    made = made && filsys_open(&fs, ed, img, 0, 0, 0, 0, NULL) == 0;
+    static const int64_t now[2] = { 1, 1 };
+    filsys_stat_t st = {0};
+    char what[96];
+    snprintf(what, sizeof what, "chflags %s: an immutable file is not changed", v);
+    ok(what, made && filsys_stat_ino(fs, imm, &st) == 0 && st.flags == 0x2 &&
+       filsys_write_ino(fs, imm, "b", 1, 0) == -EPERM &&
+       filsys_truncate_ino(fs, imm, 0) == -EPERM &&
+       filsys_chmod_ino(fs, imm, 0600) == -EPERM &&
+       filsys_chown_ino(fs, imm, 1, 1) == -EPERM &&
+       filsys_utimens_ino(fs, imm, now) == -EPERM);
+    snprintf(what, sizeof what, "chflags %s: nor linked, renamed or removed", v);
+    ok(what, made && filsys_link(fs, "/imm", "/imm2") == -EPERM &&
+       filsys_rename(fs, "/imm", "/imm2", 0, 0) == -EPERM &&
+       filsys_rename(fs, "/plain", "/imm", 0, 0) == -EPERM &&
+       filsys_unlink(fs, "/imm", 0) == -EPERM);
+    snprintf(what, sizeof what, "chflags %s: an append-only file grows at its end only", v);
+    ok(what, made && filsys_write_ino(fs, app, "b", 1, 0) == -EPERM &&
+       filsys_write_ino(fs, app, "b", 1, 1) == 1 &&
+       filsys_truncate_ino(fs, app, 0) == -EPERM &&
+       filsys_chmod_ino(fs, app, 0600) == -EPERM &&
+       filsys_rename(fs, "/app", "/app2", 0, 0) == -EPERM &&
+       filsys_unlink(fs, "/app", 0) == -EPERM);
+    snprintf(what, sizeof what, "chflags %s: an immutable directory keeps its entries", v);
+    ok(what, made && filsys_create(fs, "/idir/new", 0644, 0, 0, &x) == -EPERM &&
+       filsys_mkdir(fs, "/idir/d", 0755, 0, 0) == -EPERM &&
+       filsys_symlink(fs, "t", "/idir/s") == -EPERM &&
+       filsys_link(fs, "/plain", "/idir/l") == -EPERM &&
+       filsys_rename(fs, "/plain", "/idir/p", 0, 0) == -EPERM &&
+       filsys_unlink(fs, "/idir/x", 0) == -EPERM &&
+       filsys_rmdir(fs, "/idir") == -EPERM);
+    snprintf(what, sizeof what, "chflags %s: an append-only directory only gains them", v);
+    ok(what, made && filsys_create(fs, "/adir/new", 0644, 0, 0, &x) == 0 &&
+       filsys_unlink(fs, "/adir/x", 0) == -EPERM &&
+       filsys_rename(fs, "/adir/x", "/x", 0, 0) == -EPERM &&
+       filsys_rename(fs, "/plain", "/adir/x", 0, 0) == -EPERM &&
+       filsys_rename(fs, "/plain", "/adir/p", 0, 0) == 0);
+    snprintf(what, sizeof what, "chflags %s: and the volume checks clean", v);
+    ok(what, made && filsys_check(fs) == 0);
+    if (fs)
+        filsys_close(fs);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
+void test_ufs_chflags(void) {
+    chflags_on(FILSYS_UFS1);
+    chflags_on(FILSYS_UFS2);
+}
+
 /* OpenBSD's UFS2 flags are where FreeBSD says which check hashes it keeps:
  * whatever flags are set, the volume is OpenBSD's, and writing or repairing
  * it leaves the places of FreeBSD's hashes (superblock 1304, group 132, inode

@@ -1,5 +1,15 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h (filsys_inode_t, filsys_stat_t): flags.
+	* ffsfs.c (ffs_read_inode_with): read di_flags, 4.4BSD on.
+	* filsys.c: refuse what an immutable or append-only flag forbids.
+	* src/linux/unixfs_inode.c: S_IMMUTABLE and S_APPEND.
+	* src/openbsd/sys/unixfs/unixfs_vnops.c: va_flags.
+	* test_ufs.c (test_ufs_chflags), src/linux/test.sh,
+	src/openbsd/test.sh: tests.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_set_clean): clear FS_UNCLEAN; stamp fs_mtime on
 	FreeBSD's volumes at a mount; leave 1308 alone where it holds
 	FreeBSD's check-hash flags.

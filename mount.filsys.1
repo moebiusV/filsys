@@ -174,6 +174,11 @@ this one:
 The name decides before the volume is read through or written: the flags of
 the other systems then do not stand against writing it.
 One that the volume's format rules out is refused, with nothing written.
+.sp
+Files and directories of a UFS volume that carry the BSDs' immutable or
+append-only flags (chflags) are kept as those systems keep them.
+The flags are cleared with the system's own
+.BR chflags .
 .TP
 .B \-o noperm
 No permission checks: every file can be read, whatever its mode.  The mount
