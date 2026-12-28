@@ -7,7 +7,9 @@ filsys 4.4.3 (unreleased)
 - A system named for a UFS volume (mount's -o system=, fsck's -T) decides before the
   volume is opened.  Before, a volume refused for another system's flags could not be
   opened by naming its own, and a name that was refused came after the superblock had
-  been written.  Both unixfs drivers take -o system= too.
+  been written.  Both unixfs drivers take -o system= too.  The OpenBSD driver's
+  mount arguments grew: a source tree that has 4.4.2's registration.diff needs it
+  reversed (patch -R) before tools/openbsd-drop.sh.
 - A device node made through mount.filsys or the OpenBSD driver gets the word its
   volume's system reads: large numbers were refused there.  FreeBSD's UFS2 holds 64
   bit device numbers, so filsys_mknod(), filsys_devword() and filsys_stat_t's rdev

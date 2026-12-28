@@ -41,7 +41,7 @@ int	unixfs_init(struct vfsconf *);
 int	unixfs_checkexp(struct mount *, struct mbuf *, int *, struct ucred **);
 
 static int unixfs_mountfs(struct vnode *, struct mount *, int, const char *,
-    struct proc *);
+    const char *, struct proc *);
 static int unixfs_engine_open(struct unixfs_mount *, int, filsys_t **);
 static int unixfs_remount(struct mount *, int, struct proc *);
 
