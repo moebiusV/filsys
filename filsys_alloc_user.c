@@ -8,6 +8,9 @@
  *
  * SPDX-License-Identifier: ISC
  */
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
 #include "filsys_engine.h"
 
 #include <stdlib.h>
@@ -29,4 +32,14 @@ void filsys_free(filsys_alloc_kind_t kind, void *p, size_t n)
 int64_t filsys_now(void)
 {
     return (int64_t)time(NULL);
+}
+
+uint32_t filsys_random(void)
+{
+    /* the OpenBSD tools are built without a configure */
+#if defined(HAVE_ARC4RANDOM) || defined(__OpenBSD__)
+    return arc4random();
+#else
+    return 0;
+#endif
 }

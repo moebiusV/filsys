@@ -210,5 +210,8 @@ void  filsys_free(filsys_alloc_kind_t kind, void *p, size_t n);
  * 1970.  Supplied, like the allocator, by the build: time(3) in userspace
  * (filsys_alloc_user.c), the kernel's clock in a kernel. */
 int64_t filsys_now(void);
+/* A random number for an inode's first generation, or 0 where the host has
+ * none to give; supplied beside the clock. */
+uint32_t filsys_random(void);
 
 #endif /* FILSYS_ENGINE_H */

@@ -15,6 +15,7 @@
  *
  * SPDX-License-Identifier: ISC */
 #include <linux/blkdev.h>
+#include <linux/random.h>
 #include <linux/buffer_head.h>
 #include <linux/mm.h>
 #include <linux/printk.h>
@@ -105,6 +106,11 @@ void filsys_free(filsys_alloc_kind_t kind, void *p, size_t n)
 int64_t filsys_now(void)
 {
 	return ktime_get_real_seconds();
+}
+
+uint32_t filsys_random(void)
+{
+	return get_random_u32();
 }
 
 int printf(const char *fmt, ...)

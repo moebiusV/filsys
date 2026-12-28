@@ -3,6 +3,9 @@
 /* Block-ownership table and mutation trace */
 #undef FILSYS_INSTRUMENT
 
+/* Define to 1 if you have the 'arc4random' function. */
+#undef HAVE_ARC4RANDOM
+
 /* Define to 1 if you have the declaration of 'F_OFD_SETLK', and to 0 if you
    don't. */
 #undef HAVE_DECL_F_OFD_SETLK

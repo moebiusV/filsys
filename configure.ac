@@ -323,6 +323,9 @@ AC_SUBST([FUSE_CPPFLAGS])
 # <sys/sysmacros.h>; the BSDs and macOS still declare them in <sys/types.h>.
 AC_CHECK_HEADERS([sys/sysmacros.h])
 
+# random inode generation numbers, where libc has them (musl and Windows do not)
+AC_CHECK_FUNCS([arc4random])
+
 # OFD locks (F_OFD_SETLK/F_OFD_GETLK) are Linux-only; the BSDs and macOS have
 # only POSIX record locks (F_SETLK/F_GETLK).  lock_image() picks the commands.
 AC_CHECK_DECLS([F_OFD_SETLK], [], [], [[#include <fcntl.h>]])

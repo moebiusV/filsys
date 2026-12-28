@@ -153,6 +153,12 @@ filsys_now(void)
 	return gettime();
 }
 
+uint32_t
+filsys_random(void)
+{
+	return arc4random();
+}
+
 int
 filsys_host_attach(struct filsys_edition *fs, const char *path, int readonly)
 {

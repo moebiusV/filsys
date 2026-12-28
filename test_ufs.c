@@ -1067,6 +1067,51 @@ void test_ufs_generations(void) {
     unlink(img);
 }
 
+/* The generation number a new file gets in a removed file's inode, on a UFS1
+ * volume of `flavor` whose inode had `was`; 0 if it could not be done. */
+static uint32_t gen_after(int flavor, uint32_t was) {
+    const char *img = "test_matrix_gen.img";
+    int fd = survey_image(img, FILSYS_UFS1, 8000, flavor);
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS1).bo;
+    uint8_t a[4], b[4], w[4] = {0};
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    int made = fd >= 0 && filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) == 0 &&
+               filsys_create(fs, "/f", 0644, 0, 0, &ino) == 0;
+    if (fs)
+        filsys_close(fs);
+    made = made && pread(fd, a, 4, 8192 + 16) == 4 && pread(fd, b, 4, 8192 + 52) == 4;
+    off_t at = made ? (off_t)bo->get32(a) * bo->get32(b) + (off_t)ino * 128 + 108 : 0;
+    bo->put32(w, was);
+    made = made && pwrite(fd, w, 4, at) == 4;
+    fs = NULL;
+    uint32_t again = 0;
+    made = made && filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_unlink(fs, "/f", 0) == 0 &&
+           filsys_create(fs, "/g", 0644, 0, 0, &again) == 0 && again == ino;
+    if (fs)
+        filsys_close(fs);
+    made = made && pread(fd, w, 4, at) == 4;
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+    return made ? bo->get32(w) : 0;
+}
+
+void test_ufs_new_generations(void) {
+    ok("generations: the next one counts up", gen_after(FILSYS_FLAVOR_NETBSD, 7) == 8);
+    ok("generations: NetBSD's do not reach the top bit",
+       gen_after(FILSYS_FLAVOR_NETBSD, 0x7fffffffu) == 1);
+    ok("generations: OpenBSD's do",
+       gen_after(FILSYS_FLAVOR_OPENBSD, 0x7fffffffu) == 0x80000000u);
+    /* twice, as one number at random may be any */
+    uint32_t one = gen_after(FILSYS_FLAVOR_NETBSD, 0);
+    uint32_t two = gen_after(FILSYS_FLAVOR_NETBSD, 0);
+    ok("generations: an inode with none gets one of 31 bits, at random where libc can",
+       one && two && one < 0x80000000u && two < 0x80000000u &&
+       (one != two || (one == 1 && two == 1)));
+}
+
 /* FreeBSD keeps each directory's depth below the root in its inode, one more
  * than its parent's, and its fsck asks to start tracking depths when a
  * directory below the root has 0; the other systems have no such field. */

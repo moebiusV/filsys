@@ -1,5 +1,14 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* ffsfs.c (ffs_clear_inode_with): the next generation number as the
+	BSDs choose it.
+	* filsys_engine.h (filsys_random): new seam; filsys_alloc_user.c,
+	src/linux/unixfs_kern.c, src/openbsd/sys/unixfs/unixfs_kern.c.
+	* configure.ac: check for arc4random.
+	* test_ufs.c (test_ufs_new_generations): new.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h (filsys_inode_t, filsys_stat_t): flags.
 	* ffsfs.c (ffs_read_inode_with): read di_flags, 4.4BSD on.
 	* filsys.c: refuse what an immutable or append-only flag forbids.

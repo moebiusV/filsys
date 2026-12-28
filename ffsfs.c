@@ -977,9 +977,18 @@ static int ffs_clear_inode_with(filsys_edition_t *fs, uint32_t ino,
     if (rc)
         return rc;
     const struct diform *d = dif(fs);
-    uint32_t gen = fs->desc.bo->get32(di + d->gen) + 1;
+    /* A generation number for the inode's next file.  The BSDs take one at
+     * random for an inode that has none and count up from there; only FreeBSD
+     * and OpenBSD use the top bit, so it is reached only where the volume can
+     * be no one else's. */
+    const uint32_t was = fs->desc.bo->get32(di + d->gen);
+    uint32_t gen = was ? was + 1 : filsys_random() >> 1;
+    const unsigned top = 1u << FILSYS_FLAVOR_FREEBSD | 1u << FILSYS_FLAVOR_OPENBSD;
+    const int wide = fs->ffs.maybe && !(fs->ffs.maybe & ~top);
+    if (!gen || (!wide && was < 0x80000000u && gen >= 0x80000000u))
+        gen = 1;
     memset(di, 0, FFS_DINODE);
-    fs->desc.bo->put32(di + d->gen, gen ? gen : 1);
+    fs->desc.bo->put32(di + d->gen, gen);
     return ffs_dinode_put(fs, ino, di);
 }
 

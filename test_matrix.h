@@ -319,5 +319,6 @@ void test_survey(void);
 void test_ufs_system_named(void);
 void test_ufs_mount_marks(void);
 void test_ufs_chflags(void);
+void test_ufs_new_generations(void);
 
 #endif
