@@ -368,7 +368,7 @@ for o in 1 2; do
         check "chflags" sh -c "chflags uchg $mnt/imm $mnt/idir && chflags sappnd $mnt/app"
         umount "$mnt"
         check "mount with flags set" mount_unixfs -v "ufs$o" "/dev/${vnd}c" "$mnt"
-        same "flags shown" uchg "$(stat -f %Sf "$mnt/imm")"
+        same "flags shown" 2 "$(stat -f %f "$mnt/imm")"
         refuse "write an immutable file" sh -c "echo b >>$mnt/imm"
         refuse "remove it" rm -f "$mnt/imm"
         refuse "add to an immutable directory" touch "$mnt/idir/new"
