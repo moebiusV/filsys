@@ -169,6 +169,21 @@ static int bmap(filsys_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create, 
     return fs->inode->bmap(fs->fs, ip, lbn, create, bno);
 }
 
+/* A change to what a file holds, or to what a directory lists, moves the
+ * inode's modify and change times; one to its links only, the change time. */
+static int touch(filsys_t *fs, uint32_t ino, int modified) {
+    filsys_inode_t ip;
+    int rc = read_inode(fs, ino, &ip);
+    if (rc) return rc;
+    uint32_t now = (uint32_t)filsys_now();
+    if (ip.ctime == now && (!modified || ip.mtime == now))
+        return 0;
+    ip.ctime = now;
+    if (modified)
+        ip.mtime = now;
+    return write_inode(fs, ino, &ip);
+}
+
 /* Largest file the selected edition can address, in bytes. */
 /* May this inode not be given another link?  The limit is what the on-disk
  * count can hold, or for the byte formats V6's own refusal at 127. */
@@ -1077,6 +1092,11 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
         if (rc)
             return rc;
     }
+    if (n > 0) {
+        rc = touch(fs, ino, 1);
+        if (rc)
+            return rc;
+    }
     return n;
 }
 
@@ -1249,7 +1269,7 @@ int filsys_create_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
     }
     if (ino)
         *ino = nino;
-    return 0;
+    return touch(fs, dir, 1);
 }
 
 int filsys_mkdir_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
@@ -1293,7 +1313,7 @@ int filsys_mkdir_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
             goto fail;   /* the parent stays one high (C) */
         goto unbump;
     }
-    return 0;
+    return touch(fs, dir, 1);
 unbump:
     /* rollback: the new ".." (and name) are not in place, so lower the
      * parent's count again; failing, it stays one high (C) */
@@ -1374,8 +1394,9 @@ int filsys_mknod_in(filsys_t *fs, uint32_t dir, const char *name, mode_t mode,
          * never state returned live to the free list (D). */
         if (withdraw_name(fs, dir, name, nino) == 0)
             (void)inode_destroy(fs, nino, &nip);
+        return rc;
     }
-    return rc;
+    return touch(fs, dir, 1);
 }
 
 /* Drop one name.  The public unlink refuses a directory (rmdir keeps ".." and
@@ -1416,11 +1437,13 @@ static int unlink_name(filsys_t *fs, uint32_t dir, const char *name, int defer,
         return inode_destroy(fs, ino, &ip);   /* last name gone, not open */
     /* Still linked, or deferred (hard_remove): persist the decremented link
      * count and leave the orphaned inode for a later filsys_free_ino. */
+    ip.ctime = (uint32_t)filsys_now();
     return write_inode(fs, ino, &ip);
 }
 
 int filsys_unlink_in(filsys_t *fs, uint32_t dir, const char *name, int defer) {
-    return unlink_name(fs, dir, name, defer, 0);
+    int rc = unlink_name(fs, dir, name, defer, 0);
+    return rc ? rc : touch(fs, dir, 1);
 }
 
 static int rmdir_with(filsys_t *fs, uint32_t dir, const char *name,
@@ -1481,6 +1504,8 @@ int filsys_rmdir_in(filsys_t *fs, uint32_t dir, const char *name) {
         return -ENOMEM;
     int rc = rmdir_with(fs, dir, name, &ip[0], &ip[1], &ip[2]);
     filsys_free(FILSYS_AL_SCRATCH, ip, 3 * sizeof *ip);
+    if (!rc)
+        rc = touch(fs, dir, 1);
     return rc;
 }
 
@@ -1512,7 +1537,10 @@ static int dir_ancestor(filsys_t *fs, uint32_t anc_ino, uint32_t dir_ino) {
     return 0;
 }
 
-int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *name) {
+/* The new name and the link count it adds: rename's first half, too, which is
+ * why it leaves the directory's times to its caller.  A caller told of an error
+ * here undoes nothing that was done. */
+static int link_name(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *name) {
     filsys_inode_t ddir;
     int rc = read_inode(fs, dir, &ddir);
     if (rc) return rc;
@@ -1539,6 +1567,7 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
      * high, a leak fsck repairs; the other order left two names on a count of
      * one, and unlinking either freed an inode the other still named. */
     ip.nlink++;
+    ip.ctime = (uint32_t)filsys_now();
     filsys_instr_link(src_ino, ip.nlink - 1, ip.nlink);
     rc = write_inode(fs, src_ino, &ip);
     if (rc)
@@ -1554,6 +1583,11 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
         }
     }
     return rc;
+}
+
+int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *name) {
+    int rc = link_name(fs, src_ino, dir, name);
+    return rc ? rc : touch(fs, dir, 1);
 }
 
 /* rename(2) flags (the Linux renameat2 ABI; frozen values).  FUSE3 passes them
@@ -1680,7 +1714,7 @@ static int rename_on(filsys_t *fs, uint32_t sdir, const char *sname,
      * deliberately unchecked: each failure is unrepresentable -- there is no
      * recovery cheaper than the recoverable state it leaves, and a full unwind
      * is the deferred transaction object. */
-    rc = filsys_link_in(fs, sino, tdir, tname);
+    rc = link_name(fs, sino, tdir, tname);
     if (rc) {
         if (had_target) {
             /* rollback: re-add the removed target's name and inode (B/C at
@@ -1764,7 +1798,9 @@ static int rename_on(filsys_t *fs, uint32_t sdir, const char *sname,
         rc = write_inode(fs, tup, other);
         if (rc) return rc;
     }
-    return 0;
+    rc = touch(fs, sdir, 1);
+    if (rc) return rc;
+    return sdir == tdir ? 0 : touch(fs, tdir, 1);
 }
 
 static int rename_with(filsys_t *fs, uint32_t sdir, const char *sname,
@@ -1883,7 +1919,8 @@ int filsys_truncate_ino(filsys_t *fs, uint32_t ino, off_t size) {
         return -EISDIR;   /* cutting a directory loses its entries' inodes */
     if (flagged(&ip))
         return -EPERM;
-    return truncate_inode(fs, ino, &ip, size);
+    rc = truncate_inode(fs, ino, &ip, size);
+    return rc ? rc : touch(fs, ino, 1);
 }
 
 int filsys_stat_ino(filsys_t *fs, uint32_t ino, filsys_stat_t *st) {
@@ -1986,8 +2023,9 @@ int filsys_symlink_in(filsys_t *fs, const char *target, uint32_t dir,
          * before freeing the inode, and keep the inode live if it isn't. */
         if (withdraw_name(fs, dir, name, nino) == 0)
             (void)inode_destroy(fs, nino, &nip);
+        return rc;
     }
-    return rc;
+    return touch(fs, dir, 1);
 }
 
 int filsys_chmod_ino(filsys_t *fs, uint32_t ino, mode_t mode) {

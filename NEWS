@@ -10,6 +10,9 @@ filsys 4.4.3 (unreleased)
   been written.  Both unixfs drivers take -o system= too.  The OpenBSD driver's
   mount arguments grew: a source tree that has 4.4.2's registration.diff needs it
   reversed (patch -R) before tools/openbsd-drop.sh.
+- Writing and truncating a file, and adding or removing a name in a directory,
+  move the modify and change times, on every format.  Before, only creating a
+  file and chmod, chown and utimes set them.
 - A UFS inode that had no generation number gets one at random where libc has
   arc4random, as the BSDs give it, and a NetBSD volume's never reach the top bit.
 - The immutable and append-only flags of UFS files and directories (chflags) are

@@ -1067,6 +1067,63 @@ void test_ufs_generations(void) {
     unlink(img);
 }
 
+/* Is the modify time (which 0) or the change time (which 1) of `ino` still the
+ * old one put there? */
+static int times_old(filsys_t *fs, uint32_t ino, int which) {
+    filsys_stat_t st;
+    if (filsys_stat_ino(fs, ino, &st))
+        return -1;
+    return which ? st.ctime == 1000 : st.mtime == 1000;
+}
+
+static int age(filsys_t *fs, uint32_t ino) {
+    const int64_t tv[2] = { 1000, 1000 };
+    return filsys_utimens_ino(fs, ino, tv);
+}
+
+void test_write_times(void) {
+    static const int eds[] = { FILSYS_V7, FILSYS_UFS2 };
+    for (size_t k = 0; k < sizeof eds / sizeof eds[0]; k++) {
+        const char *img = "test_matrix_times.img";
+        int fd = survey_image(img, eds[k], 70000, FILSYS_FLAVOR_NONE);
+        filsys_t *fs = NULL;
+        int bad = fd < 0 || filsys_open(&fs, eds[k], img, 0, 0, 0, 0, NULL) != 0;
+        uint32_t ino = 0, d = 0;
+        if (!bad) {
+            bad |= filsys_mkdir(fs, "/d", 0755, 0, 0) != 0;
+            bad |= filsys_create(fs, "/f", 0644, 0, 0, &ino) != 0;
+            bad |= filsys_walk(fs, 2, "d", &d) != 0;
+        }
+        const char *n = eds[k] == FILSYS_V7 ? "v7" : "ufs2";
+        char what[96];
+        snprintf(what, sizeof what, "%s times: a write moves mtime", n);
+        ok(what, !bad && !age(fs, ino) && filsys_write_ino(fs, ino, "abc", 3, 0) == 3 &&
+           times_old(fs, ino, 0) == 0);
+        snprintf(what, sizeof what, "%s times: a truncate moves mtime", n);
+        ok(what, !bad && !age(fs, ino) && !filsys_truncate(fs, "/f", 1) &&
+           times_old(fs, ino, 0) == 0);
+        snprintf(what, sizeof what, "%s times: a new name moves the directory's", n);
+        ok(what, !bad && !age(fs, d) &&
+           !filsys_create(fs, "/d/a", 0644, 0, 0, NULL) && times_old(fs, d, 0) == 0);
+        snprintf(what, sizeof what, "%s times: a link moves the file's ctime", n);
+        ok(what, !bad && !age(fs, ino) && !age(fs, d) && !filsys_link(fs, "/f", "/d/l") &&
+           times_old(fs, d, 0) == 0 && times_old(fs, ino, 1) == 0 &&
+           times_old(fs, ino, 0) == 1);
+        snprintf(what, sizeof what, "%s times: a rename moves both directories'", n);
+        ok(what, !bad && !age(fs, 2) && !age(fs, d) &&
+           !filsys_rename(fs, "/d/a", "/b", 0, 0) &&
+           times_old(fs, d, 0) == 0 && times_old(fs, 2, 0) == 0);
+        snprintf(what, sizeof what, "%s times: a removed name moves the directory's", n);
+        ok(what, !bad && !age(fs, d) && !filsys_unlink(fs, "/d/l", 0) &&
+           times_old(fs, d, 0) == 0);
+        if (fs)
+            filsys_close(fs);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 /* The generation number a new file gets in a removed file's inode, on a UFS1
  * volume of `flavor` whose inode had `was`; 0 if it could not be done. */
 static uint32_t gen_after(int flavor, uint32_t was) {

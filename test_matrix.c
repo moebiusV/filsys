@@ -1507,6 +1507,7 @@ int main(void) {
     test_ufs_mount_marks();
     test_ufs_chflags();
     test_ufs_new_generations();
+    test_write_times();
     test_open_io_detects();
     test_open_io_ties();
     test_div_32();

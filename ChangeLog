@@ -1,5 +1,14 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.c (touch): new.
+	(link_name): filsys_link_in's work, for rename too.
+	(filsys_write_ino, filsys_truncate_ino, filsys_create_in,
+	filsys_mkdir_in, filsys_mknod_in, filsys_symlink_in, unlink_name,
+	filsys_rmdir_in, filsys_link_in): stamp the times.
+	* test_ufs.c (test_write_times): new.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* ffsfs.c (ffs_clear_inode_with): the next generation number as the
 	BSDs choose it.
 	* filsys_engine.h (filsys_random): new seam; filsys_alloc_user.c,
