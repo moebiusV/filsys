@@ -1509,6 +1509,7 @@ int main(void) {
     test_ufs_new_generations();
     test_write_times();
     test_stamp_ranges();
+    test_ufs2_extattr_blocks();
     test_open_io_detects();
     test_open_io_ties();
     test_div_32();

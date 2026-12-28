@@ -120,6 +120,10 @@ makes it; it is mounted, written, extracted and found, and
 .BR fsck.filsys (1)
 checks and repairs it.  A volume with a journal, check hashes of directories or
 indirect blocks, or snapshots is mounted read-only.
+A file's extended attributes are kept in blocks of their own
+.RI ( di_extb ):
+filsys does not show or set them, but keeps them through changes to the file,
+counts them in its size on disk, and frees them when it is removed.
 .PP
 A UFS volume carries marks of the BSD that last wrote it, the tells:
 the updated-flags bit,

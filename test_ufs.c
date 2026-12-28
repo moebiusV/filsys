@@ -1067,6 +1067,109 @@ void test_ufs_generations(void) {
     unlink(img);
 }
 
+/* The byte where UFS2 keeps inode `ino` of the volume open at `fd`, or 0. */
+static off_t ufs2_inode_at(int fd, const byte_order_ops_t *bo, uint32_t ino) {
+    uint8_t sb[1536];
+    if (pread(fd, sb, sizeof sb, 65536) != (ssize_t)sizeof sb)
+        return 0;
+    uint32_t ipg = bo->get32(sb + 184), fpg = bo->get32(sb + 188);
+    uint32_t inopb = bo->get32(sb + 120), frag = bo->get32(sb + 56);
+    off_t fsba = (off_t)(ino / ipg) * fpg + bo->get32(sb + 16) +
+                 (off_t)((ino % ipg) / inopb) * frag;
+    return fsba * bo->get32(sb + 52) + (off_t)(ino % inopb) * 256;
+}
+
+/* Does inode `ino` still name `blk` for its attributes, `blk` still hold what
+ * was put there, and the volume check clean? */
+static int attrs_kept(const char *img, uint32_t ino, const uint8_t *blk, uint32_t n) {
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS2).bo;
+    static uint8_t now[65536];
+    uint8_t di[256], w[8];
+    int fd = open(img, O_RDONLY);
+    off_t at = fd >= 0 ? ufs2_inode_at(fd, bo, ino) : 0;
+    int good = at && pread(fd, di, sizeof di, at) == (ssize_t)sizeof di &&
+               bo->get32(di + 92) == n && pread(fd, w, 4, 65536 + 52) == 4;
+    if (good) {
+        uint32_t lo = bo->get32(di + 96), hi = bo->get32(di + 100);
+        uint64_t b = bo == &bo_le ? (uint64_t)hi << 32 | lo : (uint64_t)lo << 32 | hi;
+        good = b && pread(fd, now, n, (off_t)(b * bo->get32(w))) == (ssize_t)n &&
+               !memcmp(now, blk, n);
+    }
+    if (fd >= 0)
+        close(fd);
+    filsys_t *fs = NULL;
+    good = good && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 1, 0, NULL) == 0 &&
+           filsys_check(fs) == 0;
+    if (fs)
+        filsys_close(fs);
+    return good;
+}
+
+/* UFS2 keeps a file's extended attributes in blocks of their own.  filsys does
+ * not show them; it keeps them through changes to the file, counts them, and
+ * frees them with it.  The attributes here are a block that another file
+ * wrote, moved over to di_extb by hand. */
+void test_ufs2_extattr_blocks(void) {
+    const char *img = "test_matrix_ext.img";
+    const byte_order_ops_t *bo = filsys_getformat(FILSYS_UFS2).bo;
+    static uint8_t blk[65536];
+    for (size_t i = 0; i < sizeof blk; i++)
+        blk[i] = (uint8_t)(i * 31 + 7);
+    int fd = survey_image(img, FILSYS_UFS2, 70000, FILSYS_FLAVOR_NETBSD);
+    uint8_t w[4];
+    uint32_t bsize = fd >= 0 && pread(fd, w, 4, 65536 + 48) == 4 ? bo->get32(w) : 0;
+    filsys_t *fs = NULL;
+    filsys_statfs_t before = {0}, after = {0};
+    uint32_t f = 0, x = 0;
+    int good = bsize && bsize <= sizeof blk &&
+               filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0 &&
+               filsys_statfs(fs, &before) == 0 &&
+               filsys_create(fs, "/f", 0644, 0, 0, &f) == 0 &&
+               filsys_create(fs, "/x", 0644, 0, 0, &x) == 0 &&
+               filsys_write_ino(fs, x, blk, bsize, 0) == (ssize_t)bsize;
+    if (fs)
+        filsys_close(fs);
+    fs = NULL;
+    uint8_t di[256], dx[256];
+    off_t at = good ? ufs2_inode_at(fd, bo, f) : 0;
+    off_t xat = good ? ufs2_inode_at(fd, bo, x) : 0;
+    good = good && pread(fd, di, sizeof di, at) == (ssize_t)sizeof di &&
+           pread(fd, dx, sizeof dx, xat) == (ssize_t)sizeof dx;
+    if (good) {
+        bo->put32(di + 92, bsize);
+        memcpy(di + 96, dx + 112, 8);       /* di_extb[0] = x's di_db[0] */
+        memcpy(di + 24, dx + 24, 8);        /* and x's count of sectors */
+        memset(dx + 16, 0, 16);             /* x is left empty */
+        memset(dx + 112, 0, 8);
+        good = pwrite(fd, di, sizeof di, at) == (ssize_t)sizeof di &&
+               pwrite(fd, dx, sizeof dx, xat) == (ssize_t)sizeof dx;
+    }
+    ok("ufs2 attributes: a volume with a file's attribute block checks clean",
+       good && attrs_kept(img, f, blk, bsize));
+    good = good && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_write_ino(fs, f, blk, 100000, 0) == 100000;
+    if (fs)
+        filsys_close(fs);
+    fs = NULL;
+    ok("ufs2 attributes: kept through a write", good && attrs_kept(img, f, blk, bsize));
+    good = good && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_truncate(fs, "/f", 0) == 0 && filsys_rename(fs, "/f", "/g", 0, 0) == 0;
+    if (fs)
+        filsys_close(fs);
+    fs = NULL;
+    ok("ufs2 attributes: kept through a truncate and a rename",
+       good && attrs_kept(img, f, blk, bsize));
+    good = good && filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0 &&
+           filsys_unlink(fs, "/g", 0) == 0 && filsys_unlink(fs, "/x", 0) == 0 &&
+           filsys_statfs(fs, &after) == 0 && filsys_check(fs) == 0;
+    if (fs)
+        filsys_close(fs);
+    ok("ufs2 attributes: freed with their file", good && after.bfree == before.bfree);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 /* Put `sec`.`nsec` on the mtime of a new file and read it back from the disk. */
 static void stamp_case(int ed, const char *n, const char *what, int64_t sec,
                        uint32_t nsec, int64_t want_sec, uint32_t want_nsec) {

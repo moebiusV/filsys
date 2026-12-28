@@ -1,5 +1,10 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys.5, ROADMAP.md: UFS2 extended attributes are kept, not shown.
+	* test_ufs.c (test_ufs2_extattr_blocks): new.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h (filsys_inode_t, filsys_stat_t): nanoseconds and
 	the creation time.
 	(filsys_clock): new seam, supplied by filsys_alloc_user.c and both

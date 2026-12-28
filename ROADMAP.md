@@ -30,6 +30,9 @@ the design is in `docs/openbsd-native-fs/`.
 - **FreeBSD, NetBSD, Haiku** (native and FUSE), **macOS 27 and later**
   (FSKit), **Plan 9** (a server) and **QNX** (a resource manager); details
   pending.
+- **UFS2 extended attributes**, read and written through the native drivers.
+  Until then they are not shown: the engine only keeps, counts and frees their
+  blocks.
 - **The `unixfs` layout split**: the engine in `src/engine/`, with
   `MANIFEST.lib` for what FUSE, the servers and the tools build, and
   `MANIFEST.kernel` for what a kernel does.

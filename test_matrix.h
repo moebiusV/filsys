@@ -322,5 +322,6 @@ void test_ufs_chflags(void);
 void test_ufs_new_generations(void);
 void test_write_times(void);
 void test_stamp_ranges(void);
+void test_ufs2_extattr_blocks(void);
 
 #endif
