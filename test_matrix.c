@@ -1539,6 +1539,37 @@ static void test_identify_names_all(void) {
        !strcmp(names, "v8|v10|v9|bsd29"));
 }
 
+/* 2.9BSD and 2.11BSD share a superblock, and only the root directory tells
+ * them apart.  With it wiped the walk must still find whose the volume is:
+ * fsck in the other's format would wreck it. */
+static void test_bsd_root_wiped(void) {
+    static const struct { int edition; const char *hint; } t[] = {
+        { FILSYS_BSD29, "mount.filsys -v bsd29 " },
+        { FILSYS_BSD211, "mount.filsys -v bsd211 " },
+    };
+    const char *img = "test_matrix_bsdroot.img";
+    for (size_t i = 0; i < 2; i++) {
+        uint8_t di[4], zero[1024] = { 0 };
+        int made = mkfs_image(t[i].edition, img, 4000, NULL) == 0;
+        int fd = made ? open(img, O_RDWR) : -1;
+        /* inode 2, the second in block 2: its first block number, three
+         * bytes in 2.9BSD and four in 2.11BSD */
+        made = fd >= 0 && pread(fd, di, 4, 2 * 1024 + 64 + 12) == 4;
+        uint32_t blk = !made ? 0 : t[i].edition == FILSYS_BSD29 ? bo_me.get24(di)
+                                                           : bo_me.get32(di);
+        made = made && blk && blk < 4000 &&
+               pwrite(fd, zero, sizeof zero, (off_t)blk * 1024) == (ssize_t)sizeof zero;
+        if (fd >= 0)
+            close(fd);
+        ok("2.9/2.11BSD root wiped: made", made);
+        const char *argv[] = { "./findfs.filsys", img, NULL };
+        char out[1024];
+        ok("2.9/2.11BSD root wiped: still told apart",
+           made && run_argv(argv, out, sizeof out) == 0 && strstr(out, t[i].hint));
+        unlink(img);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -1553,6 +1584,7 @@ int main(void) {
     test_detect_devices();
     test_detect_threads();
     test_identify_names_all();
+    test_bsd_root_wiped();
     test_rename_over_dir_deferred();
     test_mkfs_used_disk();
     test_v9_layout();

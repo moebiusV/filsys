@@ -1066,6 +1066,33 @@ static int probe_bsd211_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
     return 0;
 }
 
+/* Whether inode 2 is a directory in 2.9BSD's form, V7's: a PDP-11 inode, and
+ * 16-byte entries beginning "." and "..". */
+static int probe_bsd29_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
+                                uint64_t base, int bsize)
+{
+    uint8_t di[3], e[32];
+    if (io->read(fmt, di, sizeof di, (off_t)(base + 2 * (uint64_t)bsize + 64 + 12)) != 0)
+        return 0;
+    uint64_t dir = base + (uint64_t)bo_me.get24(di) * bsize;
+    if (io->read(fmt, e, sizeof e, (off_t)dir) != 0)
+        return 0;
+    return bo_get16le(e) == 2 && e[2] == '.' && !e[3] &&
+           bo_get16le(e + 16) == 2 && e[18] == '.' && e[19] == '.' && !e[20];
+}
+
+/* The two share a superblock: only the root directory says which, and where
+ * it says neither, both stand and the walk of the whole volume decides. */
+static const char *probe_bsd29_or_211(filsys_edition_t *fmt, const filsys_io_t *io,
+                                      uint64_t base)
+{
+    if (probe_bsd211_root_dir(fmt, io, base, 1024))
+        return "2.11BSD";
+    if (probe_bsd29_root_dir(fmt, io, base, 1024))
+        return "2.9BSD";
+    return "2.9BSD or 2.11BSD";
+}
+
 /* R4 is told from R2/R3 by s_state, which R2/R3 leave as fill: clean is
  * s_state + s_time == FsOKAY, else FsACTIVE, FsBAD or FsBADBLK.  The literal
  * FsOKAY is accepted too, as filsys wrote it before it followed the kernel. */
@@ -1345,16 +1372,16 @@ static int probe_bsd29_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     const char *why = NULL;
     if (probe_walk_chain(fmt, io, bo_get32me(sb + 8), isz, fsz, base, 1024,
                          V7_NICFREE, 4, bo_get16le, bo_get32me, 2, &s, &why) < 0) {
-        res->class = "2.9BSD"; res->why = why;
+        res->class = probe_bsd29_or_211(fmt, io, base); res->why = why;
         res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
         return 2;
     }
     if (probe_root_ok(fmt, io, base, 1024, bo_get16le, bo_get32me, &why) < 0) {
-        res->class = "2.9BSD"; res->why = why;
+        res->class = probe_bsd29_or_211(fmt, io, base); res->why = why;
         res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
         return 2;
     }
-    res->class = probe_bsd211_root_dir(fmt, io, base, 1024) ? "2.11BSD" : "2.9BSD";
+    res->class = probe_bsd29_or_211(fmt, io, base);
     res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
     res->conf = FILSYS_PROBE_STRUCTURAL;
     return 1;
