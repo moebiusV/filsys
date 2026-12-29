@@ -1404,6 +1404,35 @@ static int tio_pwrite(struct filsys_edition *fs, const void *buf, size_t n, off_
 }
 static const filsys_io_t tio_rw = { tio_read, tio_pwrite, NULL, NULL };
 
+/* Solaris stamps fs_state so that it and fs_time add up to FSOKAY, or, on a
+ * volume it has marked bad, to its negative (illumos ufs_sbwrite).  Either
+ * way the volume is Solaris's and is not written. */
+static void test_ufs_solaris_states(void) {
+    static const struct { uint32_t state; int solaris; const char *what; } t[] = {
+        { 0x7c269d38u - 1000000000u, 1, "solaris: a volume in good standing is not written" },
+        { 1000000000u - 0x7c269d38u, 1, "solaris: one marked bad is not written either" },
+        { 12345u, 0, "solaris: neither stamp, and it is a BSD's to write" },
+    };
+    const char *img = "test_matrix_sunstate.img";
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        uint8_t w[4];
+        int made = mkfs_image(FILSYS_UFS1, img, 4000, NULL) == 0;
+        int fd = made ? open(img, O_RDWR) : -1;
+        bo_le.put32(w, 1000000000u);        /* fs_time */
+        made = fd >= 0 && pwrite(fd, w, 4, 8192 + 32) == 4;
+        bo_le.put32(w, t[i].state);         /* fs_state */
+        made = made && pwrite(fd, w, 4, 8192 + 132) == 4;
+        if (fd >= 0)
+            close(fd);
+        filsys_t *fs = NULL;
+        int rc = made ? filsys_open(&fs, FILSYS_UFS1, img, 0, 0, 0, 0, NULL) : -1;
+        ok(t[i].what, t[i].solaris ? rc == -EROFS : rc == 0);
+        if (!rc)
+            filsys_close(fs);
+        unlink(img);
+    }
+}
+
 static void test_open_io_writes(int edition, const char *name) {
     int blocks = edition == FILSYS_PDP7 ? 0 : 2000;   /* the drive's own */
     const char *img = "test_matrix_openio_rw.img";
@@ -1682,6 +1711,7 @@ int main(void) {
     test_ufs_group_layout();
     test_ufs_walk();
     test_ufs_generations();
+    test_ufs_solaris_states();
     test_ufs_43bsd();
     test_ufs_dirdepth();
     test_ufs_flags_by_system();

@@ -1626,10 +1626,13 @@ static const char *ffs_flags_refuse(int flavor, unsigned format,
 }
 
 /* A Solaris volume: its fs_state goes with fs_time, and no BSD keeps such a
- * pair there (one has its sectors per track). */
+ * pair there (one has its sectors per track).  The two add up to FSOKAY, or,
+ * on a volume marked bad, fs_state is the negative of what would (illumos
+ * ufs_sbwrite). */
 static int ffs_solaris(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2) {
     uint32_t state = bo->get32(sb + (bo == &bo_le ? SB_SUNSTATE_LE : SB_SUNSTATE_BE));
-    return !ufs2 && (uint32_t)(state + bo->get32(sb + SB_TIME)) == FFS_FSOKAY;
+    uint32_t good = (uint32_t)FFS_FSOKAY - bo->get32(sb + SB_TIME);
+    return !ufs2 && (state == good || state == 0 - good);
 }
 
 /* Why this volume may not be written, or NULL. */
