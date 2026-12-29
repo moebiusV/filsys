@@ -2480,7 +2480,6 @@ static const struct filsys_inode_ops inode_ffs = {
 
 const struct filsys_ops ffs_ops = {
     .name        = "ufs",
-    .transport   = 1,
     .dir         = &dir_ffs,
     .inode       = &inode_ffs,
     .blocksize   = ffs_blocksize,

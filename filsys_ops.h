@@ -437,7 +437,6 @@ typedef int filsys_ask_t(int mode, const char *fmt, ...);
 
 struct filsys_ops {
     const char *name;
-    uint8_t transport;   /* opens through a transport bound before it */
     const struct filsys_dir_ops   *dir;    /* fixed-16 | variable | v1-10byte */
     const struct filsys_inode_ops *inode;  /* 32-byte | 64-byte | 64+32bit-addr */
     uint32_t (*blocksize)(const filsys_desc_t *fs);  /* logical block size in bytes */

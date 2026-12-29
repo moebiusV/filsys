@@ -1405,9 +1405,10 @@ static int tio_pwrite(struct filsys_edition *fs, const void *buf, size_t n, off_
 static const filsys_io_t tio_rw = { tio_read, tio_pwrite, NULL, NULL };
 
 static void test_open_io_writes(int edition, const char *name) {
+    int blocks = edition == FILSYS_PDP7 ? 0 : 2000;   /* the drive's own */
     const char *img = "test_matrix_openio_rw.img";
     char what[96], got[8] = "";
-    int made = mkfs_image(edition, img, 2000, NULL) == 0;
+    int made = mkfs_image(edition, img, blocks, NULL) == 0;
     int fd = made ? open(img, O_RDWR) : -1;
     uint64_t size = fd >= 0 ? (uint64_t)lseek(fd, 0, SEEK_END) : 0;
     filsys_t *fs = NULL;
@@ -1429,6 +1430,52 @@ static void test_open_io_writes(int edition, const char *name) {
     if (fd >= 0)
         close(fd);
     unlink(img);
+}
+
+/* A PDP-7 volume's words may be packed three ways, and a two-surface dump has
+ * its filesystem on the second. */
+static void test_pdp7_places(void) {
+    static const char *const pack[] = { "rb09", "packed18", "rim" };
+    const char *img = "test_matrix_p7.img", *two = "test_matrix_p7two.img";
+    for (size_t i = 0; i < 3; i++) {
+        char what[96];
+        const char *argv[] = { "./mkfs.filsys", "-v", "pdp7", "-P", pack[i], img, NULL };
+        char out[512];
+        unlink(img);
+        int made = run_argv(argv, out, sizeof out) == 0;
+        int fd = made ? open(img, O_RDONLY) : -1;
+        uint64_t size = fd >= 0 ? (uint64_t)lseek(fd, 0, SEEK_END) : 0;
+        for (int named = 0; named < 2; named++) {
+            filsys_t *fs = NULL;
+            const char *why = NULL;
+            int rc = fd >= 0 ? filsys_open_io(&fs, named ? FILSYS_PDP7 : FILSYS_UNIX,
+                                              &tio, &fd, size, 1, 0, 0, NULL, 0, &why) : -1;
+            snprintf(what, sizeof what, "pdp7 %s through a transport, %s", pack[i],
+                     named ? "named" : "found");
+            ok(what, !rc && filsys_edition(fs) == FILSYS_PDP7 && filsys_check(fs) == 0);
+            if (!rc)
+                filsys_close(fs);
+        }
+        /* the same volume as surface 1 of a two-surface dump */
+        unlink(two);
+        int fd2 = open(two, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        uint8_t buf[4096];
+        ssize_t n;
+        int copied = fd >= 0 && fd2 >= 0 && ftruncate(fd2, (off_t)(2 * size)) == 0;
+        for (off_t at = 0; copied && (n = pread(fd, buf, sizeof buf, at)) > 0; at += n)
+            copied = pwrite(fd2, buf, (size_t)n, (off_t)size + at) == n;
+        filsys_detect_t det;
+        const char *why = NULL;
+        snprintf(what, sizeof what, "pdp7 %s on surface 1 is found at its offset", pack[i]);
+        ok(what, copied && filsys_detect(&det, fd2, size, 2 * size, FILSYS_UNIX, &why) == 0 &&
+                 det.edition == FILSYS_PDP7 && det.packing && !strcmp(det.packing, pack[i]));
+        if (fd2 >= 0)
+            close(fd2);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+        unlink(two);
+    }
 }
 
 static void test_open_io_detects(void) {
@@ -1658,6 +1705,8 @@ int main(void) {
     test_ufs2_extattr_blocks();
     test_open_io_detects();
     test_open_io_writes(FILSYS_V1, "v1");
+    test_open_io_writes(FILSYS_PDP7, "pdp7");
+    test_pdp7_places();
     test_open_io_ties();
     test_div_32();
 

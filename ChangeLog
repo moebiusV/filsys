@@ -1,5 +1,18 @@
 2026-12-29  David Walther  <david@clearbrookdistillery.com>
 
+	* pdp7fs.c (p7fs_open_with, p7fs_close): use a bound transport.
+	(p7_probe): probe at the offset asked about.
+	* filsys.c (open_io_as): take the word packing.  Look at a named
+	PDP-7 volume, to find it.
+	* filsys_detect.c (detect_with): try the PDP-7 at any offset.
+	* filsys_ops.h (struct filsys_ops): remove .transport, set in every
+	table.
+	* test_matrix.c (test_pdp7_places): new.
+	* src/linux/test.sh, src/openbsd/test.sh: mount V1 and the PDP-7.
+	* src/openbsd/README, mount_unixfs.8: they are mounted.
+
+2026-12-29  David Walther  <david@clearbrookdistillery.com>
+
 	* v1fs.c (v1fs_open, v1fs_close): use a bound transport.
 	(v1fs_ops): .transport.
 	* test_matrix.c (test_open_io_writes): new.  test_faults.c: V1 is no

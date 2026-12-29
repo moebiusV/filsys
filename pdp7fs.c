@@ -224,22 +224,27 @@ static int p7fs_open_with(p7fs_t *fs, const char *path, int readonly,
     if (&fs->desc != proto)
         fs->desc = *proto;   /* copy the static descriptor fields */
     fs->readonly = readonly;
-    fs->base = offset;
-    int rc = filsys_host_attach(fs, path, readonly);
-    if (rc)
+    /* A bound transport (a label's slice, a kernel's mount) speaks its own
+     * offsets and has its size; a file is opened here. */
+    int bound = fs->io_state != NULL;
+    fs->base = bound ? 0 : offset;
+    int rc = 0;
+    if (!bound && (rc = filsys_host_attach(fs, path, readonly)))
         return rc;
 
     uint32_t bb = fs->desc.word->block_bytes;
-    uint64_t imgsize;
-    if (filsys_dev_size(fs->fd, &imgsize) != 0 ||
+    uint64_t imgsize = fs->imgsize;
+    if ((!bound && filsys_dev_size(fs->fd, &imgsize) != 0) ||
         fs->base + bb > imgsize) {
         filsys_host_detach(fs);
+        filsys_io_release(fs);
         return -EINVAL;   /* image too small to hold the filesystem surface */
     }
     fs->imgsize = imgsize;
 
     if (read_words(fs, 0, sb)) {
         filsys_host_detach(fs);
+        filsys_io_release(fs);
         return -EIO;
     }
     fs->freelist = sb[0] & P7_MAXWORD;
@@ -264,8 +269,10 @@ int p7fs_open(p7fs_t *fs, const char *path, int readonly,
         uint32_t sb[P7_WSIZE];
         uint32_t fl[P7_WSIZE];
     } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+    if (!b) {
+        filsys_io_release(fs);
         return -ENOMEM;
+    }
     int rc = p7fs_open_with(fs, path, readonly, proto, offset, b->sb, b->fl);
     filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
     return rc;
@@ -273,11 +280,12 @@ int p7fs_open(p7fs_t *fs, const char *path, int readonly,
 
 int p7fs_close(p7fs_t *fs) {
     int rc = 0;
-    if (fs->fd >= 0) {
+    if (fs->fd >= 0 || fs->io_state) {   /* a file, or a bound transport */
         if (!fs->readonly)
             rc = super_write(fs);
         filsys_host_detach(fs);
     }
+    filsys_io_release(fs);
     return rc;
 }
 
@@ -1018,7 +1026,7 @@ static int p7_probe_surface(filsys_edition_t *fmt, const filsys_io_t *io,
 static int p7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
 {
-    (void)base; (void)bsize;
+    (void)bsize;
     static const struct { const word_codec_t *codec; const char *name; } containers[] = {
         { &word_rb09, "rb09" },
         { &word_packed18, "packed18" },
@@ -1027,7 +1035,8 @@ static int p7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
     for (size_t i = 0; i < sizeof containers / sizeof containers[0]; i++) {
         const word_codec_t *wc = containers[i].codec;
         uint64_t surf = (uint64_t)P7_NBLOCKS * wc->block_bytes;
-        uint64_t bases[2] = { 0, surf };
+        /* at the offset asked about, and as its surface 1 */
+        uint64_t bases[2] = { base, base + surf };
         for (int b = 0; b < 2; b++) {
             uint64_t bb = bases[b];
             if (nbytes < bb + (uint64_t)P7_KDATA * wc->block_bytes)

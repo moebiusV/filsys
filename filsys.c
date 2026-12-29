@@ -442,12 +442,6 @@ static int open_disk(filsys_t **out, int edition, const char *path, int readonly
     int named = name_system(&fmt, edition, system, errmsg);
     if (named)
         return named;
-    /* The PDP-7 opens its own file, not a bound transport. */
-    if (sliced && !fmt.ops->transport) {
-        if (errmsg)
-            *errmsg = "this edition cannot be opened in a slice";
-        return -EINVAL;
-    }
     if (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) {
         filsys_geom_t g = { 0, -1, NULL };
         if (geom)
@@ -657,11 +651,12 @@ int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
 static int open_io_as(filsys_t **out, int edition, const filsys_geom_t *found,
                       const filsys_io_t *io, void *io_state, uint64_t size,
                       int readonly, uid_t uid, gid_t gid, const char *arch,
-                      int force, const char **errmsg, const char *system) {
+                      int force, const char **errmsg, const char *system,
+                      const char *packing) {
     filsys_desc_t fmt = filsys_getformat(edition);
-    if (!fmt.ops || !fmt.ops->transport) {
+    if (!fmt.ops) {
         if (errmsg)
-            *errmsg = "this edition cannot be mounted on a transport";
+            *errmsg = "unknown edition";
         return -EINVAL;
     }
     int named = name_system(&fmt, edition, system, errmsg);
@@ -681,7 +676,7 @@ static int open_io_as(filsys_t **out, int edition, const filsys_geom_t *found,
     fs->fs->io = io;
     fs->fs->io_state = io_state;
     fs->fs->imgsize = size;
-    rc = open_edition(fs, &fmt, NULL, readonly, 0, NULL, arch, force, errmsg,
+    rc = open_edition(fs, &fmt, NULL, readonly, 0, packing, arch, force, errmsg,
                       fs->fs);
     if (rc)
         return rc;
@@ -706,12 +701,12 @@ static int open_candidate(void *ctx, filsys_t **out, const filsys_detect_t *c) {
      * cannot be is still judged as a volume: the last open refuses it. */
     if (t->system && (c->edition == FILSYS_UFS1 || c->edition == FILSYS_UFS2)) {
         int rc = open_io_as(out, c->edition, &geom, &t->io, t->io_state, t->size,
-                            1, 0, 0, c->arch, 0, NULL, t->system);
+                            1, 0, 0, c->arch, 0, NULL, t->system, c->packing);
         if (rc != -EPERM)
             return rc;
     }
     return open_io_as(out, c->edition, &geom, &t->io, t->io_state, t->size, 1, 0, 0,
-                      c->arch, 0, NULL, NULL);
+                      c->arch, 0, NULL, NULL, c->packing);
 }
 
 /* What a mount needs to judge a volume, too large for a kernel's stack. */
@@ -736,11 +731,13 @@ int filsys_open_io_system(filsys_t **out, int edition, const filsys_io_t *io,
     /* "unix": look at the volume.  Where several editions fit it, it is taken
      * only if taking the wrong one could neither damage it nor misread it.  For
      * the V8 family, whose block size, free space form and byte order the
-     * edition does not fix, look in any case. */
+     * edition does not fix, and the PDP-7, whose word packing it does not, look
+     * in any case. */
     filsys_geom_t found = { 0, -1, NULL };
     int any = edition == FILSYS_UNIX, only_readonly = 0;
+    const char *packing = NULL;
     if (any || (!force && (edition == FILSYS_V8 || edition == FILSYS_V9 ||
-                           edition == FILSYS_V10))) {
+                           edition == FILSYS_V10 || edition == FILSYS_PDP7))) {
         judge_t *j = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *j, 1);
         if (!j)
             return -ENOMEM;
@@ -772,6 +769,7 @@ int filsys_open_io_system(filsys_t **out, int edition, const filsys_io_t *io,
             found.blocksize = j->det.blocksize;
             found.freemap = j->det.freemap;
             found.byteorder = (char *)j->det.byteorder;
+            packing = j->det.packing;
             if (any && !arch)
                 arch = j->det.arch;
         }
@@ -783,7 +781,7 @@ int filsys_open_io_system(filsys_t **out, int edition, const filsys_io_t *io,
         }
     }
     int rc = open_io_as(out, edition, &found, io, io_state, size, readonly, uid,
-                        gid, arch, force, errmsg, system);
+                        gid, arch, force, errmsg, system, packing);
     if (!rc)
         (*out)->only_readonly = only_readonly;
     return rc;

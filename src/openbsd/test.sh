@@ -383,5 +383,34 @@ for o in 1 2; do
     esac
 done
 
+# V1 and the PDP-7 have no large files, or no links or devices: a smaller round
+for ed in v1 pdp7; do
+    case " $editions " in *" v7 "*) ;; *) continue ;; esac
+    echo "== $ed =="
+    rm -f "$img"
+    dd if=/dev/zero of="$img" bs=1m count=20 2>/dev/null
+    vnd=$(vnconfig "$img") || { bad "vnconfig"; break; }
+    n=4000
+    [ $ed = pdp7 ] && n=            # the drive's own size
+    check "newfs_unixfs" newfs_unixfs -v "$ed" "/dev/r${vnd}c" $n
+    fsck_clean "when new"
+    if ! mnt_rw; then
+        bad "mount"; vnconfig -u "$vnd"; vnd=; continue
+    fi
+    echo hello >"$mnt/f"
+    same "write and read" hello "$(cat "$mnt/f")"
+    check "mkdir" mkdir "$mnt/d"
+    echo x >"$mnt/d/x"
+    check "remove" rm "$mnt/d/x"
+    check "rmdir" rmdir "$mnt/d"
+    check "umount" umount "$mnt"
+    fsck_clean "after the changes"
+    check "mount again, the edition found" mount_unixfs -o rdonly "/dev/${vnd}c" "$mnt"
+    same "it survived" hello "$(cat "$mnt/f")"
+    check "umount" umount "$mnt"
+    vnconfig -u "$vnd"
+    vnd=
+done
+
 echo
 if [ $fails -eq 0 ]; then echo PASS; else echo "FAIL: $fails check(s)"; exit 1; fi

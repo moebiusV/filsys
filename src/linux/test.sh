@@ -434,9 +434,54 @@ else
     bad "mount ufs1 rw: $(cat "$work/err")"
 fi
 
+# V1 and the PDP-7 have no large files, or no links or devices: their own,
+# smaller round
+for ed in v1 pdp7; do
+    echo "== $ed"
+    rm -f "$work/img"
+    truncate -s 20M "$work/img"
+    n=4000
+    [ $ed = pdp7 ] && n=            # the drive's own size
+    if ! "$tools/mkfs.filsys" -v $ed "$work/img" $n >"$work/mkfs.log" 2>&1; then
+        bad "mkfs: $(tail -1 "$work/mkfs.log")"; continue
+    fi
+    if ! fuse_mount $ed; then bad "fuse mount: $(tail -1 "$work/fuse.log")"; continue; fi
+    echo "hello, world" >"$m/file"
+    mkdir "$m/dir"
+    head -c 3000 /dev/urandom >"$m/dir/data"
+    fuse_umount
+    fuse_mount $ed -r -o owners=disk || { bad "fuse remount: $(tail -3 "$work/fuse.log")"; continue; }
+    listing >"$work/fuse.list"
+    fuse_umount
+    for o in "ro,edition=$ed" ro; do    # named, and found
+        if mount -t unixfs -o loop,$o "$work/img" "$m" 2>"$work/err"; then
+            listing >"$work/kernel.list" 2>&1
+            if diff "$work/fuse.list" "$work/kernel.list" >"$work/diff"; then ok
+            else bad "listing differs ($o):"; head -10 "$work/diff"; fi
+            umount "$m"
+        else
+            bad "kernel mount ($o): $(cat "$work/err"; dmesg | tail -2)"
+        fi
+    done
+    if mount -t unixfs -o loop,rw,edition=$ed "$work/img" "$m" 2>"$work/err"; then
+        check "write" sh -c "echo from the kernel >$m/new"
+        check "mkdir" mkdir "$m/kdir"
+        check "remove" rm "$m/dir/data"
+        check "umount" umount "$m"
+        clean $ed "after the kernel's writes"
+        if fuse_mount $ed -r; then
+            check "FUSE reads it back" sh -c "[ \"\$(cat $m/new)\" = 'from the kernel' ] && [ -d $m/kdir ] && [ ! -e $m/dir/data ]"
+            fuse_umount
+        else
+            bad "fuse after the kernel: $(tail -3 "$work/fuse.log")"
+        fi
+    else
+        bad "mount rw: $(cat "$work/err")"
+    fi
+done
+
 echo "== refusals"
 refused "unknown edition" mount -t unixfs -o loop,ro,edition=v99 "$work/img" "$m"
-refused "an edition with no kernel mount" mount -t unixfs -o loop,ro,edition=pdp7 "$work/img" "$m"
 head -c 4M /dev/urandom >"$work/junk"
 refused "a disk of noise" mount -t unixfs -o loop,ro,edition=v7 "$work/junk" "$m"
 refused "noise, no edition given" mount -t unixfs -o loop,ro "$work/junk" "$m"

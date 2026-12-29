@@ -197,21 +197,16 @@ static int detect_with(probe_scratch *ps, filsys_detect_t *out,
                 continue;
             if ((pass == 0) != edition_is_strong(f))
                 continue;
-            /* Do not report an edition that cannot be opened in a slice. */
-            if (io_state && !desc->desc.ops->transport)
-                continue;
             if (f->edition == FILSYS_PDP7) {
-                /* word-addressed: only a surface-0 image is reachable here */
-                if (offset != 0)
-                    continue;
                 desc->fd = fd;
                 desc->io = io;
+                desc->io_state = io_state;
                 memset(res, 0, sizeof *res);
                 /* The probe also tries surface 1 (a two-surface RB09 dump),
                  * but a filesystem there is at its own offset, not this one:
                  * taking it here named a V7 disk PDP-7. */
                 if (desc->desc.ops->probe(desc, io, offset, 0, size, res) == 1 &&
-                    res->base == 0) {
+                    res->base == offset) {
                     int rc = resolve_class(res->class, res, filter, out, why);
                     if (!set)
                         return rc;

@@ -484,7 +484,6 @@ const struct filsys_ops v1fs_ops = {
     .inode       = &inode_v1,
     .blocksize   = v1fs_blocksize_op,
     .probe       = v1_probe,
-    .transport   = 1,
     .open        = v1fs_open,
     .close       = v1fs_close,
     .sync        = v1fs_sync,
