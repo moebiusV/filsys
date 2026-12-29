@@ -13,7 +13,7 @@ subpackages="$pkgname-static $pkgname-dev $pkgname-doc"
 options="!check"
 # recommended (optional): v7unix-toolchain prebsd
 source="https://github.com/moebiusV/filsys/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz"
-sha512sums="3ecf0b1ec0b1b23625f64481fdab1d3ad584d7f779f08699c4cebb64b841db719cb6a461ee8e8e05d0bbc45f99ab5ad60b7cc5ddd59743a658acfedb7f1c7cfa  filsys-4.5.0.tar.gz"
+sha512sums="352bc7e1c675518ca191aed3abbef17b79eb95b4dcf18000b52bb132ecf4bb0aad060565e09263624a3889059eb07001a3b96fd5e31696c59ef5a3311f4d20e4  filsys-4.5.0.tar.gz"
 
 build() {
 	./configure --prefix=/usr || return 1
