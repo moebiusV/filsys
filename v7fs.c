@@ -1107,75 +1107,97 @@ static filsys_class_t probe_sysv_class(const uint8_t *b, uint32_t (*g32)(const u
 
 /* ---- family probes ------------------------------------------------------- */
 
-/* V7/32V/Coherent/System III (no magic, no sb_decode, 512-byte blocks): the
+/* Where a free-list file system's superblock keeps what a probe checks.  The
+ * i-list size is the 16 bits at 0 in all of them. */
+typedef struct {
+    uint32_t bsize;                     /* of the file system's blocks */
+    uint16_t (*g16)(const uint8_t *);   /* the counts */
+    uint32_t (*g32)(const uint8_t *);   /* 32-bit block numbers */
+    uint16_t fsize_at, nfree_at, ninode_at, free_at;
+    uint16_t nicfree;
+    uint8_t wid;                        /* of a block number: 2 or 4 */
+    uint8_t fb_free;                    /* where a chain block's numbers start */
+    uint8_t min_isize;
+} fl_layout;
+
+/* V6's root is inode 1, the first of the 32-byte inodes of block 2: allocated,
+ * a directory, its first block (di_addr[0]) on the volume. */
+static int probe_v6_root_ok(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
+                            uint32_t isz, filsys_bno_t fsz, uint8_t *buf, const char **why)
+{
+    if (io->read(fmt, buf, 512, (off_t)(base + 1024)) != 0 ||
+        (bo_get16le(buf) & 0160000) != 0140000 ||
+        bo_get16le(buf + 8) < isz || bo_get16le(buf + 8) >= fsz) {
+        *why = "inode 1 is not a root directory";
+        return -1;
+    }
+    return 0;
+}
+
+/* The check they share, of the superblock in sb (which is then overwritten):
+ * the counts and sizes are possible, the free list leads where it may, and the
+ * root is a directory.  0: not this format; 1: it is; 2: nearly, res->why
+ * saying what is wrong. */
+static int probe_free_list(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
+                           uint64_t nbytes, const fl_layout *l, uint8_t *sb,
+                           filsys_probe_t *res)
+{
+    uint16_t isz = l->g16(sb);
+    uint16_t nfree = l->g16(sb + l->nfree_at), ninode = l->g16(sb + l->ninode_at);
+    if (isz < l->min_isize || nfree > l->nicfree || ninode > V7_NICINOD)
+        return 0;
+    filsys_bno_t fsz = l->wid == 2 ? l->g16(sb + l->fsize_at) : l->g32(sb + l->fsize_at);
+    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * l->bsize, nbytes))
+        return 0;
+    for (int i = 0; i < nfree; i++) {
+        const uint8_t *p = sb + l->free_at + l->wid * i;
+        uint32_t fb = l->wid == 2 ? l->g16(p) : l->g32(p);
+        if (fb != 0 && (fb < isz || fb >= fsz))
+            return 0;
+    }
+    filsys_bno_t head = l->wid == 2 ? l->g16(sb + l->free_at) : l->g32(sb + l->free_at);
+    uint32_t segs = 0;
+    const char *why = NULL;
+    int bad = probe_walk_chain(fmt, io, head, isz, fsz, base, (int)l->bsize, l->nicfree,
+                               l->wid, l->g16, l->g32, l->fb_free, &segs, &why) < 0;
+    if (!bad)
+        bad = (l->wid == 2 ? probe_v6_root_ok(fmt, io, base, isz, fsz, sb, &why)
+                           : probe_root_ok(fmt, io, base, (int)l->bsize, l->g16, l->g32,
+                                           &why)) < 0;
+    res->isize = isz; res->fsize = fsz; res->segs = segs;
+    res->why = bad ? why : NULL;
+    return bad ? 2 : 1;
+}
+
+/* V7/32V/Coherent/3BSD (no magic, no sb_decode, 512- or 1024-byte blocks): the
  * layout is entirely `fmt` -- pack4 shifts the 4-byte fields, nicfree names the
- * cache depth (50 vs Coherent's 64). */
+ * chain fan-out. */
 static filsys_class_t v7_class(const filsys_desc_t *d) {
     return d->nicfree == V7_COH_NICFREE ? FILSYS_CLASS_COHERENT
          : d->nicfree == V7_BSD41_NICFREE ? FILSYS_CLASS_BSD41
          : d->pack4 ? FILSYS_CLASS_32V : FILSYS_CLASS_V7;
 }
 
-static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io,
-                           uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
-
-static int probe_v7_family_buf(filsys_edition_t *fmt, const filsys_io_t *io,
-                           uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
+static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
+                           int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
     if (io->read(fmt, sb, bsize, (off_t)(base + (uint64_t)bsize)) != 0)
         return 0;
-    uint16_t isz = fmt->desc.bo->get16(sb);
-    if (isz < 3)
+    int pack4 = fmt->desc.pack4;
+    const fl_layout l = {
+        (uint32_t)bsize, fmt->desc.bo->get16, fmt->desc.bo->get32,
+        (uint16_t)sb_fsize_off(pack4), (uint16_t)sb_nfree_off(pack4),
+        (uint16_t)sb_ninode_off(pack4, fmt->desc.nicfree), (uint16_t)sb_free_off(pack4),
+        (uint16_t)fmt->desc.nicfree, 4, pack4 ? 4 : 2, 3,
+    };
+    int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
+    if (!r)
         return 0;
-    int nfree_off  = sb_nfree_off(fmt->desc.pack4);
-    int ninode_off = sb_ninode_off(fmt->desc.pack4, fmt->desc.nicfree);
-    int free_off   = sb_free_off(fmt->desc.pack4);
-    uint16_t nfree  = fmt->desc.bo->get16(sb + nfree_off);
-    uint16_t ninode = fmt->desc.bo->get16(sb + ninode_off);
-    if (nfree > fmt->desc.nicfree || ninode > V7_NICINOD)
-        return 0;
-    filsys_bno_t fsz = fmt->desc.bo->get32(sb + sb_fsize_off(fmt->desc.pack4));
-    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * bsize, nbytes))
-        return 0;
-    for (int i = 0; i < nfree; i++) {
-        uint32_t fb = fmt->desc.bo->get32(sb + free_off + 4 * i);
-        if (fb != 0 && (fb < isz || fb >= fsz))
-            return 0;
-    }
-    filsys_bno_t head = fmt->desc.bo->get32(sb + free_off);
-    int fb_free = fmt->desc.pack4 ? 4 : 2;
-    uint32_t s = 0;
-    const char *why = NULL;
-    if (probe_walk_chain(fmt, io, head, isz, fsz, base, bsize, fmt->desc.nicfree, 4,
-                         fmt->desc.bo->get16, fmt->desc.bo->get32, fb_free, &s, &why) < 0) {
-        res->why = why; res->isize = isz; res->fsize = fsz; res->segs = s;
-        filsys_probe_class(res, v7_class(&fmt->desc));
-        return 2;
-    }
-    if (probe_root_ok(fmt, io, base, bsize, fmt->desc.bo->get16, fmt->desc.bo->get32, &why) < 0) {
-        res->why = why; res->isize = isz; res->fsize = fsz; res->segs = s;
-        filsys_probe_class(res, v7_class(&fmt->desc));
-        return 2;
-    }
     filsys_probe_class(res, v7_class(&fmt->desc));
-    res->isize = isz; res->fsize = fsz; res->segs = s;
-    res->blocksize = bsize;
-    res->conf = FILSYS_PROBE_STRUCTURAL;
-    return 1;
-}
-
-/* probe_v7_family proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io,
-                           uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
-{
-    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!sb) {
-        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
-        return 0;
+    if (r == 1) {
+        res->blocksize = bsize;
+        res->conf = FILSYS_PROBE_STRUCTURAL;
     }
-    int r = probe_v7_family_buf(fmt, io, base, bsize, nbytes, res, sb);
-    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
     return r;
 }
 
@@ -1195,13 +1217,9 @@ int sysv_layout(const uint8_t *sb, int *le, int *pack4) {
 
 /* System V s5fs (magic 0xfd187e20): byte order from the magic, s_type names the
  * block size.  AFS signals itself with s_nfree == 0xffff. */
-static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
-                      uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
-
-static int probe_sysv_buf(filsys_edition_t *fmt, const filsys_io_t *io,
-                      uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
+static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
+                      uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
-    (void)bsize;
     if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
         return 0;
     /* The 32-bit ports align daddr_t/time_t to 4 bytes (magic at 504); the
@@ -1211,16 +1229,12 @@ static int probe_sysv_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     if (sysv_layout(sb, &le, &pack4))
         return 0;
     int mag = pack4 ? V7_SYSV_MAGIC_OFF : V7_SYSV_MAGIC_OFF2;
-    int fsize_off = sb_fsize_off(pack4);
-    int nfree_off = sb_nfree_off(pack4);
-    int free_off = sb_free_off(pack4);
-    int ninode_off = sb_ninode_off(pack4, fmt->desc.nicfree);
     res->conf = FILSYS_PROBE_MAGIC;   /* the magic word matched */
 
     uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
     uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
 
-    if (g16(sb + nfree_off) == 0xffff) {
+    if (g16(sb + sb_nfree_off(pack4)) == 0xffff) {
         filsys_probe_class(res, FILSYS_CLASS_AFS);
         return 1;
     }
@@ -1228,61 +1242,28 @@ static int probe_sysv_buf(filsys_edition_t *fmt, const filsys_io_t *io,
     int bsz = t == 1 ? 512 : t == 2 ? 1024 : t == 3 ? 2048 : 0;
     if (bsz == 0)
         return 0;
-    uint16_t isz = g16(sb + 0);
-    uint16_t nfree = g16(sb + nfree_off), ninode = g16(sb + ninode_off);
-    if (nfree > fmt->desc.nicfree || ninode > V7_NICINOD)
+    const fl_layout l = {
+        (uint32_t)bsz, g16, g32,
+        (uint16_t)sb_fsize_off(pack4), (uint16_t)sb_nfree_off(pack4),
+        (uint16_t)sb_ninode_off(pack4, fmt->desc.nicfree), (uint16_t)sb_free_off(pack4),
+        (uint16_t)fmt->desc.nicfree, 4, 4, 0,
+    };
+    int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
+    if (!r)
         return 0;
-    filsys_bno_t fsz = g32(sb + fsize_off);
-    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * bsz, nbytes))
-        return 0;
-    for (int i = 0; i < nfree; i++) {
-        uint32_t fb = g32(sb + free_off + 4 * i);
-        if (fb != 0 && (fb < isz || fb >= fsz))
-            return 0;
-    }
-    uint32_t s = 0;
-    const char *why = NULL;
-    if (probe_walk_chain(fmt, io, g32(sb + free_off), isz, fsz, base, bsz,
-                         fmt->desc.nicfree, 4, g16, g32, 4, &s, &why) < 0) {
-        filsys_probe_class(res, probe_sysv_class(sb, g32)); res->why = why;
-        res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = bsz;
-        return 2;
-    }
-    if (probe_root_ok(fmt, io, base, bsz, g16, g32, &why) < 0) {
-        filsys_probe_class(res, probe_sysv_class(sb, g32)); res->why = why;
-        res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = bsz;
-        return 2;
-    }
     filsys_probe_class(res, probe_sysv_class(sb, g32));
-    res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = bsz;
-    res->byteorder = le ? "le" : "be";
-    res->note = pack4 ? (le ? "LE" : "BE") : (le ? "LE, 2-byte aligned" : "BE, 2-byte aligned");
-    return 1;
-}
-
-/* probe_sysv proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io,
-                      uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
-{
-    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!sb) {
-        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
-        return 0;
+    res->blocksize = bsz;
+    if (r == 1) {
+        res->byteorder = le ? "le" : "be";
+        res->note = pack4 ? (le ? "LE" : "BE") : (le ? "LE, 2-byte aligned" : "BE, 2-byte aligned");
     }
-    int r = probe_sysv_buf(fmt, io, base, bsize, nbytes, res, sb);
-    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
     return r;
 }
 
 /* Xenix (magic 0x2b5544 at 1016, 1024-byte blocks). */
-static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
-
-static int probe_xenix_buf(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
+static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
+                       uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
-    (void)bsize;
     if (io->read(fmt, sb, 1024, (off_t)(base + 1024)) != 0)
         return 0;
     if (bo_get32le(sb + 0x3F8) != V7_XEN_MAGIC)
@@ -1294,111 +1275,37 @@ static int probe_xenix_buf(filsys_edition_t *fmt, const filsys_io_t *io,
         res->blocksize = 512;
         return 2;
     }
-    uint16_t isz = bo_get16le(sb + 0);
-    filsys_bno_t fsz = bo_get32le(sb + 2);
-    uint16_t nfree = bo_get16le(sb + 6);
-    uint16_t ninode = bo_get16le(sb + 0x198);
-    if (isz < 3 || fsz <= isz || nfree > V7_XEN_NICFREE || ninode > V7_NICINOD)
+    static const fl_layout l = {
+        1024, bo_get16le, bo_get32le, 2, 6, 0x198, 8, V7_XEN_NICFREE, 4, 2, 3,
+    };
+    int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
+    if (!r)
         return 0;
-    if (!filsys_fits_image(base + (uint64_t)fsz * 1024, nbytes))
-        return 0;
-    for (int i = 0; i < nfree; i++) {
-        uint32_t fb = bo_get32le(sb + 8 + 4 * i);
-        if (fb != 0 && (fb < isz || fb >= fsz))
-            return 0;
-    }
-    uint32_t s = 0;
-    const char *why = NULL;
-    if (probe_walk_chain(fmt, io, bo_get32le(sb + 8), isz, fsz, base, 1024,
-                         V7_XEN_NICFREE, 4, bo_get16le, bo_get32le, 2, &s, &why) < 0) {
-        filsys_probe_class(res, FILSYS_CLASS_XENIX); res->why = why;
-        res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
-        return 2;
-    }
-    if (probe_root_ok(fmt, io, base, 1024, bo_get16le, bo_get32le, &why) < 0) {
-        filsys_probe_class(res, FILSYS_CLASS_XENIX); res->why = why;
-        res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
-        return 2;
-    }
     filsys_probe_class(res, FILSYS_CLASS_XENIX);
-    res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
-    res->byteorder = "le";
-    return 1;
-}
-
-/* probe_xenix proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
-{
-    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!sb) {
-        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
-        return 0;
-    }
-    int r = probe_xenix_buf(fmt, io, base, bsize, nbytes, res, sb);
-    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    res->blocksize = 1024;
+    if (r == 1)
+        res->byteorder = "le";
     return r;
 }
 
 /* 2.9BSD / 2.11BSD (1024-byte blocks, V7-shaped, no magic): they share a
- * superblock and differ only in directory format, so probe_bsd211_root_dir
- * disambiguates. */
-static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
-
-static int probe_bsd29_buf(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
+ * superblock and differ only in directory format, so the root directory
+ * tells them apart. */
+static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
+                       uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
-    (void)bsize;
     if (io->read(fmt, sb, 1024, (off_t)(base + 1024)) != 0)
         return 0;
-    uint16_t isz = bo_get16le(sb);
-    if (isz < 3)
+    static const fl_layout l = {
+        1024, bo_get16le, bo_get32me, 2, 6, 208, 8, V7_NICFREE, 4, 2, 3,
+    };
+    int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
+    if (!r)
         return 0;
-    uint16_t nfree = bo_get16le(sb + 6);
-    uint16_t ninode = bo_get16le(sb + 208);
-    if (nfree > V7_NICFREE || ninode > V7_NICINOD)
-        return 0;
-    filsys_bno_t fsz = bo_get32me(sb + 2);
-    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * 1024, nbytes))
-        return 0;
-    for (int i = 0; i < nfree; i++) {
-        uint32_t fb = bo_get32me(sb + 8 + 4 * i);
-        if (fb != 0 && (fb < isz || fb >= fsz))
-            return 0;
-    }
-    uint32_t s = 0;
-    const char *why = NULL;
-    if (probe_walk_chain(fmt, io, bo_get32me(sb + 8), isz, fsz, base, 1024,
-                         V7_NICFREE, 4, bo_get16le, bo_get32me, 2, &s, &why) < 0) {
-        filsys_probe_class(res, probe_bsd29_or_211(fmt, io, base)); res->why = why;
-        res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
-        return 2;
-    }
-    if (probe_root_ok(fmt, io, base, 1024, bo_get16le, bo_get32me, &why) < 0) {
-        filsys_probe_class(res, probe_bsd29_or_211(fmt, io, base)); res->why = why;
-        res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
-        return 2;
-    }
     filsys_probe_class(res, probe_bsd29_or_211(fmt, io, base));
-    res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 1024;
-    res->conf = FILSYS_PROBE_STRUCTURAL;
-    return 1;
-}
-
-/* probe_bsd29 proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io,
-                       uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
-{
-    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!sb) {
-        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
-        return 0;
-    }
-    int r = probe_bsd29_buf(fmt, io, base, bsize, nbytes, res, sb);
-    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    res->blocksize = 1024;
+    if (r == 1)
+        res->conf = FILSYS_PROBE_STRUCTURAL;
     return r;
 }
 
@@ -1494,63 +1401,26 @@ static int probe_v8(filsys_edition_t *fmt, const filsys_io_t *io,
     return r;
 }
 
-/* V6 (16-bit fields; isize_count): the free-list chain, and the root, inode 1,
- * the first of the 32-byte inodes of block 2. */
-static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
-                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
-
-static int probe_v6_buf(filsys_edition_t *fmt, const filsys_io_t *io,
-                    uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
-{
-    (void)bsize;
-    if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
-        return 0;
-    uint16_t isz = bo_get16le(sb);
-    if (isz < 3)
-        return 0;
-    uint16_t fsz = bo_get16le(sb + 2);
-    uint16_t nfree = bo_get16le(sb + 4);
-    uint16_t ninode = bo_get16le(sb + 206);
-    if (fsz <= isz || nfree > V6_NICFREE || ninode > V6_NICINOD ||
-        !filsys_fits_image(base + (uint64_t)fsz * 512, nbytes))
-        return 0;
-    for (int i = 0; i < nfree; i++) {
-        uint16_t fb = bo_get16le(sb + 6 + 2 * i);
-        if (fb != 0 && (fb < isz || fb >= fsz))
-            return 0;
-    }
-    uint32_t s = 0;
-    const char *why = NULL;
-    if (probe_walk_chain(fmt, io, bo_get16le(sb + 6), isz, fsz, base, 512,
-                         V6_NICFREE, 2, bo_get16le, bo_get32le, 2, &s, &why) < 0) {
-        filsys_probe_class(res, FILSYS_CLASS_V6); res->why = why;
-        res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 512;
-        return 2;
-    }
-    filsys_probe_class(res, FILSYS_CLASS_V6);
-    res->isize = isz; res->fsize = fsz; res->segs = s; res->blocksize = 512;
-    /* allocated and a directory, its first block (di_addr[0]) on the volume */
-    if (io->read(fmt, sb, 512, (off_t)(base + 1024)) != 0 ||
-        (bo_get16le(sb) & 0160000) != 0140000 ||
-        bo_get16le(sb + 8) < isz || bo_get16le(sb + 8) >= fsz) {
-        res->why = "inode 1 is not a root directory";
-        return 2;
-    }
-    res->conf = FILSYS_PROBE_STRUCTURAL;
-    return 1;
-}
-
-/* probe_v6 proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+/* V6 (16-bit fields; isize_count). */
 static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
 {
+    (void)bsize;
+    static const fl_layout l = {
+        512, bo_get16le, bo_get32le, 2, 4, 206, 6, V6_NICFREE, 2, 2, 3,
+    };
     uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!sb) {
-        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    if (!sb)
         return 0;
+    int r = 0;
+    if (io->read(fmt, sb, 512, (off_t)(base + 512)) == 0)
+        r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
+    if (r) {
+        filsys_probe_class(res, FILSYS_CLASS_V6);
+        res->blocksize = 512;
+        if (r == 1)
+            res->conf = FILSYS_PROBE_STRUCTURAL;
     }
-    int r = probe_v6_buf(fmt, io, base, bsize, nbytes, res, sb);
     filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
     return r;
 }
@@ -1564,13 +1434,16 @@ static int v7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
     res->freemap = -1;
     if (fmt->desc.sb_decode)
         return probe_v8(fmt, io, base, bsize, nbytes, res);
-    if (fmt->desc.magic == V7_XEN_MAGIC)
-        return probe_xenix(fmt, io, base, bsize, nbytes, res);
-    if (fmt->desc.magic == V7_SYSV_MAGIC)
-        return probe_sysv(fmt, io, base, bsize, nbytes, res);
-    if (fmt->desc.bsize == 1024 && !fmt->desc.pack4)
-        return probe_bsd29(fmt, io, base, bsize, nbytes, res);
-    return probe_v7_family(fmt, io, base, bsize, nbytes, res);
+    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
+    if (!sb)
+        return 0;
+    int r = fmt->desc.magic == V7_XEN_MAGIC ? probe_xenix(fmt, io, base, nbytes, res, sb)
+          : fmt->desc.magic == V7_SYSV_MAGIC ? probe_sysv(fmt, io, base, nbytes, res, sb)
+          : fmt->desc.bsize == 1024 && !fmt->desc.pack4
+              ? probe_bsd29(fmt, io, base, nbytes, res, sb)
+              : probe_v7_family(fmt, io, base, bsize, nbytes, res, sb);
+    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
+    return r;
 }
 
 const struct filsys_dir_ops dir_fixed = {

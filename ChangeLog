@@ -4,6 +4,8 @@
 	probes name their class by it.
 	* filsys_detect.c (classes): one row for each class, in place of
 	resolve_class's chain of names.
+	* v7fs.c (probe_free_list, fl_layout): new; the V7, System V, Xenix,
+	2.9BSD and V6 probes are its layouts.
 
 2026-12-29  David Walther  <david@clearbrookdistillery.com>
 
