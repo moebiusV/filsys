@@ -9,7 +9,7 @@ set -eu
 # there or with the sources (make check gives $srcdir in an out-of-tree build).
 srcdir=${srcdir:-$(dirname "$0")}
 srcdir=$(cd "$srcdir" && pwd)
-HERE=$(pwd)
+HERE=$(pwd -P)
 
 IMG=rp06-0.disk
 [ -f "$IMG" ] || IMG=$srcdir/rp06-0.disk
@@ -34,12 +34,28 @@ fs_unmount_once() {
     fi
 }
 
+# Is $1 a mount point?  df names it by its real path, where the mount table's
+# form differs from system to system.
+fs_mounted() {
+    [ "$(df -P "$1" 2>/dev/null | awk 'NR == 2 { print $NF }')" = "$HERE/$1" ]
+}
+
+# Wait for the mount that was just started: a kernel can take seconds over it,
+# and the first since a boot may have to load the FUSE driver (macFUSE).  If
+# it never appears, the step that follows says what is wrong.
+fs_wait() {
+    for i in $(seq 1 30); do
+        fs_mounted "$1" && break
+        sleep 1
+    done
+}
+
 # Unmount, and do not go on while the mount is still there: a BSD can refuse
 # for a moment (NetBSD), and the next mount would be tested through the old one.
 fs_umount() {
     fs_unmount_once "$1"
     tries=0
-    while mount | grep -q " on $HERE/$1[ (]" && [ $tries -lt 20 ]; do
+    while fs_mounted "$1" && [ $tries -lt 20 ]; do
         sleep 1
         fs_unmount_once "$1"
         tries=$((tries + 1))
@@ -78,11 +94,7 @@ cp "$IMG" "$COPY"
 
 echo "== mount read-only on the pristine image =="
 ./mount.filsys -v v7 -r -f "$IMG" "$MNT" >mount.log 2>&1 &
-# The first mount since a boot may have to load the FUSE driver (macFUSE).
-for i in $(seq 1 30); do
-    [ -f "$MNT/etc/passwd" ] && break
-    sleep 1
-done
+fs_wait "$MNT"
 [ -f "$MNT/etc/passwd" ] || { echo "FAIL: cannot read /etc/passwd"; cat mount.log; exit 1; }
 grep -q '^root:' "$MNT/etc/passwd" && echo "  ok: read /etc/passwd"
 ls "$MNT/bin" >/dev/null && echo "  ok: list /bin"
@@ -96,7 +108,7 @@ fi
 
 echo "== mount read-write on a copy =="
 ./mount.filsys -v v7 -f "$COPY" "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 echo "hello v7" > "$MNT/tmp/hosttest.txt"
 [ "$(cat "$MNT/tmp/hosttest.txt")" = "hello v7" ] && echo "  ok: write + read"
 echo "persist me" > "$MNT/tmp/persist.txt"
@@ -155,7 +167,7 @@ fs_umount "$MNT"; sleep 1
 
 echo "== truncate must not produce duplicate block references =="
 ./mount.filsys -v v7 -f "$COPY" "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 dd if=/dev/urandom of="$MNT/tmp/trunctest" bs=1024 count=64 2>/dev/null
 for sz in 60000 30000 45000 1000 40000; do
     truncate_to "$MNT/tmp/trunctest" "$sz"
@@ -170,7 +182,7 @@ fi
 
 echo "== persistence across remount =="
 ./mount.filsys -v v7 -r -f "$COPY" "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 if [ "$(cat "$MNT/tmp/persist.txt")" = "persist me" ]; then
     echo "  ok: file survived remount"
 else
@@ -180,11 +192,11 @@ fs_umount "$MNT"; sleep 1
 
 echo "== owners=disk and noperm =="
 ./mount.filsys -v v7 -f "$COPY" "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 echo "secret" > "$MNT/tmp/locked" && chmod 000 "$MNT/tmp/locked"
 fs_umount "$MNT"; sleep 1
 ./mount.filsys -v v7 -r -o owners=disk -f "$COPY" "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 # /etc/init belongs to bin (3) on the V7 disk.  Not /etc/passwd: root's, and
 # these tests run as root on some hosts.
 owner=$(ls -ln "$MNT/etc/init" | awk '{print $3}')
@@ -195,7 +207,7 @@ else
 fi
 fs_umount "$MNT"; sleep 1
 ./mount.filsys -v v7 -o noperm -f "$COPY" "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 if [ "$(cat "$MNT/tmp/locked")" = "secret" ] && ! (: > "$MNT/tmp/new") 2>/dev/null; then
     echo "  ok: noperm reads a mode-000 file and refuses writes"
 else
@@ -210,14 +222,14 @@ rm -f times.img
 dd if=/dev/zero of=times.img bs=512 count=0 seek=70000 2>/dev/null
 ./mkfs.filsys -v ufs2 times.img 70000 >mount.log 2>&1
 ./mount.filsys -v ufs2 -f times.img "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 touch "$MNT/t"
 TZ=UTC0 touch -d "1960-05-05T05:05:05.123456789Z" "$MNT/t" 2>/dev/null ||
     TZ=UTC0 touch -t 196005050505.05 "$MNT/t"
 set_as=$(TZ=UTC0 ls -l --time-style=full-iso "$MNT/t" 2>/dev/null || TZ=UTC0 ls -lT "$MNT/t" 2>/dev/null || TZ=UTC0 ls -l "$MNT/t")
 fs_umount "$MNT"; sleep 1
 ./mount.filsys -v ufs2 -r -f times.img "$MNT" >mount.log 2>&1 &
-sleep 2
+fs_wait "$MNT"
 read_back=$(TZ=UTC0 ls -l --time-style=full-iso "$MNT/t" 2>/dev/null || TZ=UTC0 ls -lT "$MNT/t" 2>/dev/null || TZ=UTC0 ls -l "$MNT/t")
 if [ -n "$set_as" ] && [ "$set_as" = "$read_back" ] && echo "$read_back" | grep -q 1960; then
     echo "  ok: a time before 1970 and its fraction survive a remount"

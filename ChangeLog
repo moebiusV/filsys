@@ -1,5 +1,11 @@
 2026-12-29  David Walther  <david@clearbrookdistillery.com>
 
+	* test.sh (fs_mounted, fs_wait): wait for each mount to appear,
+	not two seconds, which macOS 15.8 overran; find it with df, by its
+	real path, so that the unmount is waited for under /var on macOS.
+
+2026-12-29  David Walther  <david@clearbrookdistillery.com>
+
 	* fuseops_macos.c: remove.
 	* configure.ac: refuse a macFUSE fuse3 build without the low-level
 	API, --with-fuse-api=path included.
