@@ -77,13 +77,28 @@ int filsys_host_fsync(int fd);
 void filsys_host_probe_geom(filsys_geom_t *g, int edition, const char *path,
                             uint64_t offset, int slice, const char *label);
 
+/* What a probe can tell a volume to be: editions it cannot tell apart share a
+ * class.  filsys_detect.c has a row for each, with its name and editions. */
+typedef enum {
+    FILSYS_CLASS_NONE,
+    FILSYS_CLASS_V1, FILSYS_CLASS_V6, FILSYS_CLASS_V7, FILSYS_CLASS_32V,
+    FILSYS_CLASS_COHERENT, FILSYS_CLASS_XENIX, FILSYS_CLASS_BSD41,
+    FILSYS_CLASS_BSD29, FILSYS_CLASS_BSD211, FILSYS_CLASS_BSD29_211,
+    FILSYS_CLASS_SVR2, FILSYS_CLASS_SVR4, FILSYS_CLASS_AFS,
+    FILSYS_CLASS_V8_1K, FILSYS_CLASS_V8_4K, FILSYS_CLASS_V9,
+    FILSYS_CLASS_V10_BIGMAP, FILSYS_CLASS_V8_DAMAGED,
+    FILSYS_CLASS_UFS1, FILSYS_CLASS_UFS2, FILSYS_CLASS_PDP7,
+    FILSYS_CLASSES
+} filsys_class_t;
+
 /* Result of a read-only superblock probe (the edition vtable's `probe` method).
- * `class` is the human-readable equivalence class the probe matched ("v7, sysiii
- * or sysvr1", "v8 or v10, bs=1024", ...); the resolver (filsys_detect) maps it
- * to a FILSYS_* edition + geometry.  isize/fsize/segs/why feed findfs's report:
+ * `id` is the class the probe matched and `class` its name ("v7, sysiii or
+ * sysvr1", "v8 or v10, bs=1024", ...), both set by filsys_probe_class(); the
+ * resolver (filsys_detect) maps the class to a FILSYS_* edition + geometry.  isize/fsize/segs/why feed findfs's report:
  * why is set on a near-miss, NULL on a validated hit. */
 typedef struct {
-    const char *class;      /* equivalence class, NULL = not this format */
+    filsys_class_t id;      /* the class, FILSYS_CLASS_NONE = not this format */
+    const char *class;      /* its name, or NULL */
     uint32_t    blocksize;  /* detected block size */
     int         freemap;    /* FILSYS_FREEMAP_* or -1 (V8-family only) */
     const char *byteorder;  /* "le"/"be", or NULL = edition default */
@@ -100,6 +115,8 @@ typedef struct {
     uint8_t     systems;      /* UFS: who may have made it, FLM bits */
     int         readonly;     /* 1 = it can be read, and is not written */
 } filsys_probe_t;
+
+void filsys_probe_class(filsys_probe_t *res, filsys_class_t id);
 
 /* The decoded inode is the public filsys type (no per-backend copy, so the ops
  * table needs no type-punning cast).  The "v7_" prefix is historical: every

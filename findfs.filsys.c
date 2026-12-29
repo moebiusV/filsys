@@ -586,7 +586,7 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
                     if (r == 1 && matches(edition_filter, res.class)) {
                         uint64_t de = base + (uint64_t)res.fsize * res.blocksize;
                         add_cand(base512, base, res.class, res.note, res.marks, res.isize, res.fsize, res.segs,
-                                 strcmp(res.class, "v4, v5, v6 or usgpg3") != 0,
+                                 res.id != FILSYS_CLASS_V6,
                                  res.bitmap, 1, de, NULL);
                         genalloc_s(struct cand, &cands_ga)[genalloc_len(struct cand, &cands_ga) - 1]
                             .readonly = res.readonly;

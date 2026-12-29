@@ -1044,7 +1044,7 @@ static int p7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
             uint32_t segs = 0;
             const char *why = NULL;
             if (p7_probe_surface(fmt, io, wc, bb, &segs, &why) == 1) {
-                res->class = "PDP-7";
+                filsys_probe_class(res, FILSYS_CLASS_PDP7);
                 res->packing = containers[i].name;
                 res->segs = segs;
                 res->base = bb;

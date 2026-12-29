@@ -2309,7 +2309,8 @@ static int ffs_probe_with(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t
         if (bo && magic == FFS_UFS2_MAGIC && get64(bo, sb + SB_SBLOCKLOC) != *p)
             continue;
         if (bo) {
-            res->class = magic == FFS_UFS2_MAGIC ? "UFS2" : "UFS1";
+            filsys_probe_class(res, magic == FFS_UFS2_MAGIC ? FILSYS_CLASS_UFS2
+                                                          : FILSYS_CLASS_UFS1);
             res->byteorder = bo == &bo_le ? "le" : "be";
             res->bitmap = 1;
             res->conf = FILSYS_PROBE_MAGIC;

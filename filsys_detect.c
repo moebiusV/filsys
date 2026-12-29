@@ -52,44 +52,71 @@ static void near_add(const char *class, const char *why) {
              class, why);
 }
 
-/* Map a probe's equivalence class to a FILSYS_* edition + geometry, honouring
- * `filter` (FILSYS_UNIX/-1 = the canonical, earliest member; else must be one
- * of the class's candidate editions).  Returns 0 or -1 with *why. */
-static int resolve_class(const char *class, const filsys_probe_t *res,
-                         int filter, filsys_detect_t *out, const char **why)
-{
-    int candidates[3] = { -1, -1, -1 };
-    uint32_t blocksize = res->blocksize;
-    int freemap = res->freemap;
-    const char *byteorder = res->byteorder;
-    /* little-endian 1K and 4K volumes are also what V9 on a VAX wrote */
-    int v9_vax = byteorder && !strcmp(byteorder, "le") ? FILSYS_V9 : -1;
+/* One row for each class: the editions it may be, the earliest first (-1 for
+ * none), and the geometry the class fixes. */
+enum {
+    CL_V9_IF_LE = 1,        /* little-endian, it is what V9 on a VAX wrote too */
+    CL_BYTEORDER = 2,       /* the edition's own byte order stands */
+};
+static const struct {
+    const char *name;
+    int edition[2];
+    uint32_t blocksize;
+    int freemap;            /* -1: as probed */
+    uint8_t how;
+} classes[FILSYS_CLASSES] = {
+    [FILSYS_CLASS_V1] = { "v1, v2 or v3", { FILSYS_V1, -1 }, 512, -1, 0 },
+    [FILSYS_CLASS_V6] = { "v4, v5, v6 or usgpg3", { FILSYS_V6, -1 }, 512, -1, 0 },
+    [FILSYS_CLASS_V7] = { "v7, sysiii or sysvr1", { FILSYS_V7, FILSYS_SYSIII }, 512, -1, 0 },
+    [FILSYS_CLASS_32V] = { "32V or sysiii", { FILSYS_32V, FILSYS_SYSIII }, 512, -1, 0 },
+    [FILSYS_CLASS_COHERENT] = { "Coherent", { FILSYS_COHERENT, -1 }, 512, -1, 0 },
+    [FILSYS_CLASS_XENIX] = { "Xenix", { FILSYS_XENIX, -1 }, 1024, -1, 0 },
+    [FILSYS_CLASS_BSD41] = { "3BSD to 4.1BSD", { FILSYS_BSD41, -1 }, 1024, -1, 0 },
+    [FILSYS_CLASS_BSD29] = { "2.9BSD", { FILSYS_BSD29, -1 }, 1024, -1, 0 },
+    [FILSYS_CLASS_BSD211] = { "2.11BSD", { FILSYS_BSD211, -1 }, 1024, -1, 0 },
+    [FILSYS_CLASS_BSD29_211] = { "2.9BSD or 2.11BSD", { FILSYS_BSD29, FILSYS_BSD211 },
+                                 1024, -1, 0 },
+    [FILSYS_CLASS_SVR2] = { "sysvr2 or sysvr3", { FILSYS_SVR2, -1 }, 0, -1, CL_BYTEORDER },
+    [FILSYS_CLASS_SVR4] = { "sysvr4", { FILSYS_SVR4, -1 }, 0, -1, CL_BYTEORDER },
+    [FILSYS_CLASS_AFS] = { "AFS", { -1, -1 }, 0, -1, 0 },
+    [FILSYS_CLASS_V8_1K] = { "v8 or v10, bs=1024", { FILSYS_V8, FILSYS_V10 }, 1024,
+                             FILSYS_FREEMAP_LIST, CL_V9_IF_LE },
+    [FILSYS_CLASS_V8_4K] = { "v8 or v10, bs=4096, bitmap", { FILSYS_V8, FILSYS_V10 }, 4096,
+                             FILSYS_FREEMAP_BITMAP, CL_V9_IF_LE },
+    [FILSYS_CLASS_V9] = { "v9", { FILSYS_V9, -1 }, 8192, -1, 0 },
+    [FILSYS_CLASS_V10_BIGMAP] = { "v10, bs=4096, bigmap", { FILSYS_V10, -1 }, 4096,
+                                  FILSYS_FREEMAP_BIGMAP, 0 },
+    [FILSYS_CLASS_V8_DAMAGED] = { "v8", { -1, -1 }, 0, -1, 0 },
+    [FILSYS_CLASS_UFS1] = { "UFS1", { FILSYS_UFS1, -1 }, 0, -1, 0 },
+    [FILSYS_CLASS_UFS2] = { "UFS2", { FILSYS_UFS2, -1 }, 0, -1, 0 },
+    [FILSYS_CLASS_PDP7] = { "PDP-7", { FILSYS_PDP7, -1 }, 0, -1, 0 },
+};
 
-    if (!strcmp(class, "v1, v2 or v3"))      { candidates[0] = FILSYS_V1; blocksize = 512; }
-    else if (!strcmp(class, "v4, v5, v6 or usgpg3")) { candidates[0] = FILSYS_V6; blocksize = 512; }
-    else if (!strcmp(class, "v7, sysiii or sysvr1")) { candidates[0] = FILSYS_V7; candidates[1] = FILSYS_SYSIII; blocksize = 512; }
-    else if (!strcmp(class, "32V or sysiii")) { candidates[0] = FILSYS_32V; candidates[1] = FILSYS_SYSIII; blocksize = 512; }
-    else if (!strcmp(class, "Coherent"))    { candidates[0] = FILSYS_COHERENT; blocksize = 512; }
-    else if (!strcmp(class, "Xenix"))       { candidates[0] = FILSYS_XENIX; blocksize = 1024; }
-    else if (!strcmp(class, "3BSD to 4.1BSD")) { candidates[0] = FILSYS_BSD41; blocksize = 1024; }
-    else if (!strcmp(class, "2.9BSD"))      { candidates[0] = FILSYS_BSD29; blocksize = 1024; }
-    else if (!strcmp(class, "2.11BSD"))     { candidates[0] = FILSYS_BSD211; blocksize = 1024; }
-    else if (!strcmp(class, "2.9BSD or 2.11BSD")) { candidates[0] = FILSYS_BSD29; candidates[1] = FILSYS_BSD211; blocksize = 1024; }
-    else if (!strcmp(class, "sysvr2 or sysvr3")) { candidates[0] = FILSYS_SVR2; blocksize = 0; byteorder = NULL; }
-    else if (!strcmp(class, "sysvr4"))      { candidates[0] = FILSYS_SVR4; blocksize = 0; byteorder = NULL; }
-    else if (!strcmp(class, "v9"))          { candidates[0] = FILSYS_V9; blocksize = 8192; }
-    else if (!strcmp(class, "v8 or v10, bs=1024")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; candidates[2] = v9_vax; blocksize = 1024; freemap = FILSYS_FREEMAP_LIST; }
-    else if (!strcmp(class, "v8 or v10, bs=4096, bitmap")) { candidates[0] = FILSYS_V8; candidates[1] = FILSYS_V10; candidates[2] = v9_vax; blocksize = 4096; freemap = FILSYS_FREEMAP_BITMAP; }
-    else if (!strcmp(class, "v10, bs=4096, bigmap")) { candidates[0] = FILSYS_V10; blocksize = 4096; freemap = FILSYS_FREEMAP_BIGMAP; }
-    else if (!strcmp(class, "UFS1"))        { candidates[0] = FILSYS_UFS1; blocksize = 0; }
-    else if (!strcmp(class, "UFS2"))        { candidates[0] = FILSYS_UFS2; blocksize = 0; }
-    else if (!strcmp(class, "PDP-7"))       { candidates[0] = FILSYS_PDP7; blocksize = 0; }
-    else {
+void filsys_probe_class(filsys_probe_t *res, filsys_class_t id) {
+    res->id = id;
+    res->class = classes[id].name;
+}
+
+/* Map a probe's class to a FILSYS_* edition + geometry, honouring `filter`
+ * (FILSYS_UNIX/-1 = the canonical, earliest member; else must be one of the
+ * class's candidate editions).  Returns 0 or -1 with *why. */
+static int resolve_class(const filsys_probe_t *res, int filter,
+                         filsys_detect_t *out, const char **why)
+{
+    filsys_class_t id = res->id;
+    if (id == FILSYS_CLASS_NONE || classes[id].edition[0] < 0) {
         if (why)
-            *why = !strcmp(class, "AFS") ? "AFS bitmap free list is not supported"
-                                         : "unrecognised filesystem";
+            *why = id == FILSYS_CLASS_AFS ? "AFS bitmap free list is not supported"
+                                          : "unrecognised filesystem";
         return -1;
     }
+    const char *class = classes[id].name;
+    int candidates[3] = { classes[id].edition[0], classes[id].edition[1], -1 };
+    uint32_t blocksize = classes[id].blocksize;
+    int freemap = classes[id].freemap < 0 ? res->freemap : classes[id].freemap;
+    const char *byteorder = classes[id].how & CL_BYTEORDER ? NULL : res->byteorder;
+    if ((classes[id].how & CL_V9_IF_LE) && byteorder && !strcmp(byteorder, "le"))
+        candidates[candidates[1] < 0 ? 1 : 2] = FILSYS_V9;
 
     int edition = candidates[0];
     out->neditions = 0;
@@ -207,7 +234,7 @@ static int detect_with(probe_scratch *ps, filsys_detect_t *out,
                  * taking it here named a V7 disk PDP-7. */
                 if (desc->desc.ops->probe(desc, io, offset, 0, size, res) == 1 &&
                     res->base == offset) {
-                    int rc = resolve_class(res->class, res, filter, out, why);
+                    int rc = resolve_class(res, filter, out, why);
                     if (!set)
                         return rc;
                     if (rc == 0)
@@ -229,7 +256,7 @@ static int detect_with(probe_scratch *ps, filsys_detect_t *out,
                 memset(res, 0, sizeof *res);
                 int hit = desc->desc.ops->probe(desc, io, offset, bsize, size, res);
                 if (hit == 1) {
-                    int rc = resolve_class(res->class, res, filter, out, why);
+                    int rc = resolve_class(res, filter, out, why);
                     if (!set)
                         return rc;
                     if (rc == 0)

@@ -457,7 +457,7 @@ static int v1_probe_with(filsys_edition_t *fmt, const filsys_io_t *io,
         res->why = "root directory block out of range";
         return 0;
     }
-    res->class = "v1, v2 or v3";
+    filsys_probe_class(res, FILSYS_CLASS_V1);
     res->isize = (uint16_t)dstart;
     res->fsize = fsz;
     res->blocksize = V1_BSIZE;
