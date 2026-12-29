@@ -1431,6 +1431,31 @@ static void test_ufs_solaris_states(void) {
             filsys_close(fs);
         unlink(img);
     }
+    /* a log not rolled into place (fs_rolled 2) is said */
+    for (uint32_t rolled = 1; rolled <= 2; rolled++) {
+        uint8_t w[4];
+        int made = mkfs_image(FILSYS_UFS1, img, 4000, NULL) == 0;
+        int fd = made ? open(img, O_RDWR) : -1;
+        const struct { off_t at; uint32_t v; } put[] = {
+            { 4, rolled }, { 32, 1000000000u }, { 132, 0x7c269d38u - 1000000000u },
+            { 1324, 64 },                       /* fs_logbno */
+        };
+        made = fd >= 0;
+        for (size_t i = 0; made && i < sizeof put / sizeof put[0]; i++) {
+            bo_le.put32(w, put[i].v);
+            made = pwrite(fd, w, 4, 8192 + put[i].at) == 4;
+        }
+        uint64_t size = made ? (uint64_t)lseek(fd, 0, SEEK_END) : 0;
+        filsys_detect_t det;
+        const char *why = NULL;
+        ok(rolled == 2 ? "solaris: a log not rolled is said"
+                       : "solaris: a rolled log is not remarked",
+           made && filsys_detect(&det, fd, 0, size, FILSYS_UNIX, &why) == 0 &&
+           det.note && !strstr(det.note, "not rolled") == (rolled == 1));
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
 }
 
 static void test_open_io_writes(int edition, const char *name) {

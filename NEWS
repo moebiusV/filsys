@@ -5,6 +5,8 @@ A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 
 - A Solaris volume that Solaris had marked bad was taken for a BSD one and
   could be written.  It is now read-only like any other.
+- A Solaris volume whose log was not rolled into place is said to be one:
+  the newest writes may be missing from what is read.
 - Where more than three editions fit a volume and nothing tells them apart, all
   are named.  The fourth and later ones were left out.
 - A 2.11BSD volume with a damaged root directory was taken for 2.9BSD, whose

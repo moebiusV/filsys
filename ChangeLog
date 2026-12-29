@@ -2,6 +2,7 @@
 
 	* ffsfs.c (ffs_solaris): know the stamp of a volume marked bad.
 	* test_matrix.c (test_ufs_solaris_states): new.
+	* ffsfs.c (ffs_unrolled): new; say a log not rolled.
 
 2026-12-29  David Walther  <david@clearbrookdistillery.com>
 

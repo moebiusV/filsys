@@ -23,7 +23,7 @@ enum {
     FFS_SBREAD = 1536,          /* sectors holding the fields used here */
     /* Solaris's fs_state, which its byte orders keep in different places, and
      * what it adds up to with fs_time (illumos ufs_fs.h, FSOKAY) */
-    SB_SUNSTATE_LE = 132, SB_SUNSTATE_BE = 1336, SB_SUNLOGBNO = 1324, FFS_FSOKAY = 0x7c269d38,
+    SB_SUNSTATE_LE = 132, SB_SUNSTATE_BE = 1336, SB_SUNLOGBNO = 1324, SB_SUNROLLED = 4, FFS_NEED_ROLL = 2, FFS_FSOKAY = 0x7c269d38,
     FFS_DINODE = 256,           /* room for the larger of the inode forms */
     FFS_SECTOR = 512,
 };
@@ -1635,6 +1635,13 @@ static int ffs_solaris(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2) 
     return !ufs2 && (state == good || state == 0 - good);
 }
 
+/* A Solaris volume with a log whose changes are not all in place (illumos
+ * fs_rolled): copied while mounted, or not unmounted.  The log is not read, so
+ * what was last written may not be seen. */
+static int ffs_unrolled(const uint8_t *sb, const byte_order_ops_t *bo) {
+    return bo->get32(sb + SB_SUNLOGBNO) && bo->get32(sb + SB_SUNROLLED) == FFS_NEED_ROLL;
+}
+
 /* Why this volume may not be written, or NULL. */
 static const char *ffs_unwritable(const filsys_edition_t *fs, const uint8_t *sb) {
     uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
@@ -1945,6 +1952,8 @@ static int ffs_load(filsys_edition_t *fs, const uint8_t *sb) {
         f->fsbtodb = (uint8_t)shift;
         f->sunlog = fs->desc.bo->get32(sb + SB_SUNLOGBNO) >> shift;
     }
+    if (f->solaris && ffs_unrolled(sb, fs->desc.bo) && !fs->quiet)
+        printf("ufs: the log is not rolled: what was last written may be missing\n");
     return ffs_bytes(fs, f->cs, f->cssize, (uint64_t)f->csaddr * f->fsize);
 }
 
@@ -2339,7 +2348,9 @@ static int ffs_probe_with(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t
                                                    sizeof res->marks, NULL,
                                                    &res->systems));
                 if (ffs_solaris(sb, bo, f->ufs2)) {
-                    res->note = "Solaris form, read-only";
+                    res->note = ffs_unrolled(sb, bo)
+                                    ? "Solaris form, read-only, log not rolled"
+                                    : "Solaris form, read-only";
                     res->readonly = 1;
                     memcpy(res->marks, "Solaris: fs_state goes with fs_time", 36);
                 }
