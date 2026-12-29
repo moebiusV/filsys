@@ -1,5 +1,12 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h (filsys_detect_t): editions holds every candidate.
+	FILSYS_CANDIDATES moves here from filsys_ops.h.
+	* filsys.c (filsys_identify): do not stop at three.
+	* test_matrix.c (test_identify_names_all): new.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_engine.h (filsys_text): new: text handed back by pointer is
 	per thread in userspace.  All users changed.
 	* label.c, filsys_mkfs.c: the statics are per thread.

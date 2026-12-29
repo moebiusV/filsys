@@ -111,6 +111,8 @@ typedef enum {
     FILSYS_PROBE_MAGIC,
 } filsys_probe_conf_t;
 
+enum { FILSYS_CANDIDATES = 24 };    /* more readings than any volume has */
+
 /* The result of filsys_detect(): a resolved edition and its geometry. */
 typedef struct {
     int         edition;      /* FILSYS_* selector (never FILSYS_UNIX) */
@@ -123,7 +125,7 @@ typedef struct {
                                * UFS whose newfs it was; static, or NULL */
     char        marks[352];   /* UFS: the tells that named whose it was */
     /* what it was narrowed down to, where more than one is left */
-    int         editions[3];  /* FILSYS_*, `edition` among them */
+    int         editions[FILSYS_CANDIDATES];  /* FILSYS_*, `edition` among them */
     int         neditions;    /* 0 when a filter chose */
     uint8_t     systems;      /* UFS: bits 1 << filsys_flavor_t */
     const char *arch;         /* the arch this reading is opened with, or NULL */

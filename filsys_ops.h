@@ -291,7 +291,6 @@ int filsys_tie_shows(filsys_t *fs, int tie);
  * use, to write (`writing`) or at all; the reason goes to stderr. */
 int filsys_refuse_tie(const filsys_detect_t *det, int writing, const char *prog,
                       const char *image);
-enum { FILSYS_CANDIDATES = 24 };    /* more readings than any volume has */
 /* Open candidate `c` of a volume read-only.  0 or -errno. */
 typedef int (*filsys_opener_t)(void *ctx, filsys_t **out, const filsys_detect_t *c);
 /* Which of the candidates c[0..n) (filsys_detect_all_via; reordered) of edition

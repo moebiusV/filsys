@@ -1517,6 +1517,28 @@ static void test_detect_threads(void) {
     }
 }
 
+/* Readings that nothing can tell apart are all named, however many. */
+static int cannot_open(void *ctx, filsys_t **out, const filsys_detect_t *c) {
+    (void)ctx;
+    (void)out;
+    (void)c;
+    return -EIO;
+}
+
+static void test_identify_names_all(void) {
+    static const int eds[4] = { FILSYS_V8, FILSYS_V10, FILSYS_V9, FILSYS_BSD29 };
+    filsys_detect_t c[4], det;
+    char names[64];
+    memset(c, 0, sizeof c);
+    for (int i = 0; i < 4; i++)
+        c[i].edition = eds[i];
+    int rc = filsys_identify(&det, c, 4, FILSYS_UNIX, cannot_open, NULL);
+    ok("identify: four readings, four names",
+       !rc && det.neditions == 4 &&
+       filsys_detect_editions(&det, names, sizeof names) == 4 &&
+       !strcmp(names, "v8|v10|v9|bsd29"));
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -1530,6 +1552,7 @@ int main(void) {
     test_zero_image();
     test_detect_devices();
     test_detect_threads();
+    test_identify_names_all();
     test_rename_over_dir_deferred();
     test_mkfs_used_disk();
     test_v9_layout();

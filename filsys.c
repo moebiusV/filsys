@@ -624,7 +624,7 @@ int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
         filsys_free(FILSYS_AL_SCRATCH, w, sizeof *w);
         *det = c[0];
         det->neditions = 0;
-        for (int i = 0; i < n && det->neditions < 3; i++) {
+        for (int i = 0; i < n; i++) {
             int seen = 0;
             for (int k = 0; k < det->neditions; k++)
                 seen |= det->editions[k] == c[i].edition;
