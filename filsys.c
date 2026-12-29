@@ -442,7 +442,7 @@ static int open_disk(filsys_t **out, int edition, const char *path, int readonly
     int named = name_system(&fmt, edition, system, errmsg);
     if (named)
         return named;
-    /* V1 and the PDP-7 open their own file, not a bound transport. */
+    /* The PDP-7 opens its own file, not a bound transport. */
     if (sliced && !fmt.ops->transport) {
         if (errmsg)
             *errmsg = "this edition cannot be opened in a slice";

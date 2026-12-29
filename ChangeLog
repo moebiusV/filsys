@@ -1,5 +1,12 @@
 2026-12-29  David Walther  <david@clearbrookdistillery.com>
 
+	* v1fs.c (v1fs_open, v1fs_close): use a bound transport.
+	(v1fs_ops): .transport.
+	* test_matrix.c (test_open_io_writes): new.  test_faults.c: V1 is no
+	longer refused a transport.
+
+2026-12-29  David Walther  <david@clearbrookdistillery.com>
+
 	* v7fs.c (probe_bsd29_root_dir, probe_bsd29_or_211): new.  Name
 	2.9BSD only where the root directory shows it.
 	* filsys_detect.c (resolve_class): "2.9BSD or 2.11BSD".

@@ -258,8 +258,11 @@ void transport_mount_tests(void) {
     m.released = 0;
     ok("open_io: no transport state -> EINVAL",
        filsys_open_io(&fs, FILSYS_V7, &mem_io, NULL, m.len, 1, 0, 0, NULL, 0, NULL) == -EINVAL);
-    ok("open_io: V1 opens its own file -> EINVAL",
-       filsys_open_io(&fs, FILSYS_V1, &mem_io, &m, m.len, 1, 0, 0, NULL, 0, NULL) == -EINVAL);
+    m.released = 0;
+    ok("open_io: a V7 volume is no V1 -> EINVAL, released",
+       filsys_open_io(&fs, FILSYS_V1, &mem_io, &m, m.len, 1, 0, 0, NULL, 0, NULL) == -EINVAL &&
+       m.released == 1);
+    m.released = 0;
     ok("open_io: a transport shorter than the filesystem -> EINVAL, released",
        filsys_open_io(&fs, FILSYS_V7, &mem_io, &m, m.len / 2, 1, 0, 0, NULL, 0, NULL) == -EINVAL &&
        m.released == 1);

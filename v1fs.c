@@ -28,15 +28,19 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
     if (&fs->desc != proto)
         fs->desc = *proto;   /* copy the static descriptor fields */
     fs->readonly = readonly;
-    fs->base = offset;
-    int rc = filsys_host_attach(fs, path, readonly);
-    if (rc)
+    /* A bound transport (a label's slice, a kernel's mount) speaks its own
+     * offsets and has its size; a file is opened here. */
+    int bound = fs->io_state != NULL;
+    fs->base = bound ? 0 : offset;
+    int rc = 0;
+    if (!bound && (rc = filsys_host_attach(fs, path, readonly)))
         return rc;
 
     /* two blocks: from the allocator, a kernel's stack being small */
     uint8_t *sb = filsys_alloc(FILSYS_AL_SCRATCH, V1_BSIZE * 2, 0);
     if (!sb) {
         filsys_host_detach(fs);
+        filsys_io_release(fs);
         return -ENOMEM;
     }
     if (v1fs_read_block(fs, 0, sb) || v1fs_read_block(fs, 1, sb + V1_BSIZE)) {
@@ -62,8 +66,8 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
 
     /* Reject a filesystem that claims more disk than the image holds, or one
      * with no data area (i-list must leave at least one data block). */
-    uint64_t imgsize;
-    if (filsys_dev_size(fs->fd, &imgsize) != 0 ||
+    uint64_t imgsize = fs->imgsize;
+    if ((!bound && filsys_dev_size(fs->fd, &imgsize) != 0) ||
         fs->base + (uint64_t)fs->fsize * V1_BSIZE > imgsize ||
         fs->fsize <= v1_data_start(fs->maxino)) {
         rc = -EINVAL;
@@ -96,16 +100,18 @@ int v1fs_open(v1fs_t *fs, const char *path, int readonly,
 fail:
     filsys_free(FILSYS_AL_SCRATCH, sb, V1_BSIZE * 2);
     filsys_host_detach(fs);
+    filsys_io_release(fs);
     return rc;
 }
 
 int v1fs_close(v1fs_t *fs) {
     int rc = 0;
-    if (fs->fd >= 0) {
+    if (fs->fd >= 0 || fs->io_state) {   /* a file, or a bound transport */
         if (!fs->readonly)
             rc = super_write(fs);
         filsys_host_detach(fs);
     }
+    filsys_io_release(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->bm.freemap, fs->bm.freemap_bytes);
     filsys_free(FILSYS_AL_MOUNT, fs->bm.inodemap, fs->bm.inodemap_bytes);
     fs->bm.freemap = NULL;
@@ -478,6 +484,7 @@ const struct filsys_ops v1fs_ops = {
     .inode       = &inode_v1,
     .blocksize   = v1fs_blocksize_op,
     .probe       = v1_probe,
+    .transport   = 1,
     .open        = v1fs_open,
     .close       = v1fs_close,
     .sync        = v1fs_sync,

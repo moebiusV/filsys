@@ -8,6 +8,7 @@ A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 - A 2.11BSD volume with a damaged root directory was taken for 2.9BSD, whose
   fsck would rewrite it in the wrong format.  Where the root shows neither, the
   walk of the whole volume now decides.
+- V1 volumes open in a disk label's slice and in the unixfs drivers.
 - A message handed back by pointer is the calling thread's own: two threads
   opening or detecting volumes no longer overwrite each other's.
 - findfs gave each V8, V9 and V10 candidate the last probe's note.

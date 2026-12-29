@@ -1397,10 +1397,45 @@ static void test_open_io_ties(void) {
     }
 }
 
+/* V1 keeps its own open and close: through a transport it must still write
+ * its maps back, and the file mount must see what was written. */
+static int tio_pwrite(struct filsys_edition *fs, const void *buf, size_t n, off_t off) {
+    return pwrite(*(int *)fs->io_state, buf, n, off) == (ssize_t)n ? 0 : -EIO;
+}
+static const filsys_io_t tio_rw = { tio_read, tio_pwrite, NULL, NULL };
+
+static void test_open_io_writes(int edition, const char *name) {
+    const char *img = "test_matrix_openio_rw.img";
+    char what[96], got[8] = "";
+    int made = mkfs_image(edition, img, 2000, NULL) == 0;
+    int fd = made ? open(img, O_RDWR) : -1;
+    uint64_t size = fd >= 0 ? (uint64_t)lseek(fd, 0, SEEK_END) : 0;
+    filsys_t *fs = NULL;
+    const char *why = NULL;
+    int rc = fd >= 0 ? filsys_open_io(&fs, edition, &tio_rw, &fd, size, 0, 0, 0, NULL, 0,
+                                      &why) : -1;
+    int wrote = !rc && filsys_create(fs, "/f", 0644, 0, 0, NULL) == 0 &&
+                filsys_write(fs, "/f", "hello", 5, 0) == 5;
+    if (!rc)
+        wrote &= filsys_close(fs) == 0;
+    snprintf(what, sizeof what, "%s: written through a transport", name);
+    ok(what, wrote);
+    rc = wrote ? filsys_open(&fs, edition, img, 1, 0, 0, 0, NULL) : -1;
+    snprintf(what, sizeof what, "%s: the file mount reads it, and it is clean", name);
+    ok(what, !rc && filsys_read(fs, "/f", got, 5, 0) == 5 && !memcmp(got, "hello", 5) &&
+             filsys_check(fs) == 0);
+    if (!rc)
+        filsys_close(fs);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 static void test_open_io_detects(void) {
     static char be[] = "be", le[] = "le";
     static const struct { int edition, blocks; filsys_geom_t geom; int given;
                           const char *tied; } t[] = {
+        { FILSYS_V1, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_V6, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_V7, 2000, {0, -1, NULL}, 0, "v7|sysiii" },
         { FILSYS_32V, 2000, {0, -1, NULL}, 0, "vax32|sysiii" },
@@ -1622,6 +1657,7 @@ int main(void) {
     test_stamp_ranges();
     test_ufs2_extattr_blocks();
     test_open_io_detects();
+    test_open_io_writes(FILSYS_V1, "v1");
     test_open_io_ties();
     test_div_32();
 
