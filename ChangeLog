@@ -1,5 +1,10 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* v7fs.c (v8_note): constant text, not one buffer for every probe,
+	so that each candidate keeps its own note.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* tools/judge/snapshot.sh, tools/judge/fixclock.c: record what the
 	tools say of every image and write into new volumes and labels, to
 	compare across a change that should change nothing.

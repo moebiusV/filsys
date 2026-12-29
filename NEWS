@@ -1,3 +1,8 @@
+filsys 4.5.1 (unreleased)
+=========================
+
+- findfs gave each V8, V9 and V10 candidate the last probe's note.
+
 filsys 4.5.0
 ============
 

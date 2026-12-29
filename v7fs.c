@@ -1379,6 +1379,40 @@ static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io,
 static int probe_v8(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res);
 
+/* what a V8, V9 or V10 volume's probe read, in words: constant text, so that
+ * each candidate keeps its own */
+static const char *v8_note(int bsize, int form, int le) {
+    static const char *const note[3][3][2] = {
+        {
+            { "1024-byte blocks, free list, BE",
+              "1024-byte blocks, free list, LE" },
+            { "1024-byte blocks, in-superblock bitmap, BE",
+              "1024-byte blocks, in-superblock bitmap, LE" },
+            { "1024-byte blocks, out-of-superblock bitmap, BE",
+              "1024-byte blocks, out-of-superblock bitmap, LE" },
+        },
+        {
+            { "4096-byte blocks, free list, BE",
+              "4096-byte blocks, free list, LE" },
+            { "4096-byte blocks, in-superblock bitmap, BE",
+              "4096-byte blocks, in-superblock bitmap, LE" },
+            { "4096-byte blocks, out-of-superblock bitmap, BE",
+              "4096-byte blocks, out-of-superblock bitmap, LE" },
+        },
+        {
+            { "8192-byte blocks, free list, BE",
+              "8192-byte blocks, free list, LE" },
+            { "8192-byte blocks, in-superblock bitmap, BE",
+              "8192-byte blocks, in-superblock bitmap, LE" },
+            { "8192-byte blocks, out-of-superblock bitmap, BE",
+              "8192-byte blocks, out-of-superblock bitmap, LE" },
+        },
+    };
+    int b = bsize == 8192 ? 2 : bsize == 4096 ? 1 : 0;
+    int f = form == V8_FREEMAP_LIST ? 0 : form == V8_FREEMAP_BITMAP ? 1 : 2;
+    return note[b][f][le != 0];
+}
+
 static int probe_v8_buf(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
@@ -1390,7 +1424,6 @@ static int probe_v8_buf(filsys_edition_t *fmt, const filsys_io_t *io,
         uint16_t isz; filsys_bno_t fsz; int form; uint32_t s; const char *why_try = NULL;
         int r = probe_v8_try(fmt, io, sb, base, bsize, nbytes, le, &isz, &fsz, &form, &s, &why_try);
         if (r == 1) {
-            static char note_buf[64];
             res->isize = isz; res->fsize = fsz; res->segs = s;
             res->freemap = form;
             res->blocksize = bsize;
@@ -1403,11 +1436,7 @@ static int probe_v8_buf(filsys_edition_t *fmt, const filsys_io_t *io,
             else
                 res->class = (bsize == 4096) ? "v8 or v10, bs=4096, bitmap"
                                              : "v8 or v10, bs=1024";
-            snprintf(note_buf, sizeof note_buf, "%d-byte blocks, %s, %s", bsize,
-                     form == V8_FREEMAP_LIST ? "free list" :
-                     form == V8_FREEMAP_BITMAP ? "in-superblock bitmap" :
-                     "out-of-superblock bitmap", le ? "LE" : "BE");
-            res->note = note_buf;
+            res->note = v8_note(bsize, form, le);
             res->conf = FILSYS_PROBE_STRUCTURAL;   /* v8_sb_decode validated the layout */
             return 1;
         }
