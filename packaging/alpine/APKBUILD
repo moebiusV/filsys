@@ -1,6 +1,6 @@
 # Maintainer: David Walther <david@clearbrookdistillery.com>
 pkgname=filsys
-pkgver=4.4.2
+pkgver=4.5.0
 pkgrel=0
 pkgdesc="FUSE driver for Research Unix (PDP-7 through V10, 32V, Coherent, Xenix, 2.9/2.11BSD, System III/V) filesystem images"
 url="https://github.com/moebiusV/filsys"
@@ -13,7 +13,7 @@ subpackages="$pkgname-static $pkgname-dev $pkgname-doc"
 options="!check"
 # recommended (optional): v7unix-toolchain prebsd
 source="https://github.com/moebiusV/filsys/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz"
-sha512sums="3ecf0b1ec0b1b23625f64481fdab1d3ad584d7f779f08699c4cebb64b841db719cb6a461ee8e8e05d0bbc45f99ab5ad60b7cc5ddd59743a658acfedb7f1c7cfa  filsys-4.4.2.tar.gz"
+sha512sums="3ecf0b1ec0b1b23625f64481fdab1d3ad584d7f779f08699c4cebb64b841db719cb6a461ee8e8e05d0bbc45f99ab5ad60b7cc5ddd59743a658acfedb7f1c7cfa  filsys-4.5.0.tar.gz"
 
 build() {
 	./configure --prefix=/usr || return 1

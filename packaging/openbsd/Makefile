@@ -1,6 +1,6 @@
 COMMENT =	early UNIX file systems: mount, check, make and label
 
-V =		4.4.2
+V =		4.5.0
 DISTNAME =	filsys-${V}
 CATEGORIES =	sysutils
 HOMEPAGE =	https://github.com/moebiusV/filsys

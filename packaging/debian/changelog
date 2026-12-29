@@ -1,3 +1,10 @@
+filsys (4.5.0-1) unstable; urgency=medium
+
+  * New upstream release: UFS times, flags, generation and device numbers as
+    the native systems keep them; writes move the modification time.
+
+ -- David Walther <david@clearbrookdistillery.com>  Mon, 28 Dec 2026 00:00:00 +0000
+
 filsys (4.4.2-1) unstable; urgency=medium
 
   * New upstream release: the Linux driver mounts read-write, NeXT disk labels

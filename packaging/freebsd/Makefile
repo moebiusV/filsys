@@ -1,5 +1,5 @@
 PORTNAME=	filsys
-PORTVERSION=	4.4.2
+PORTVERSION=	4.5.0
 CATEGORIES=	sysutils
 MASTER_SITES=	https://github.com/moebiusV/filsys/releases/download/v${PORTVERSION}/
 

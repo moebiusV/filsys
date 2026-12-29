@@ -1,5 +1,8 @@
-filsys 4.4.3 (unreleased)
-=========================
+filsys 4.5.0
+============
+
+A program built against 4.4.2 or earlier must be rebuilt: times and device
+numbers in filsys.h are now 64 bits wide.
 
 - make dist gives the same tarball on any machine with GNU tar and gzip, whatever
   its umask and file system.  make release-check checks the packaging's

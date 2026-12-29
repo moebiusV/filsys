@@ -1,5 +1,10 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* Release 4.5.0.  configure.ac, NEWS, the manual pages and packaging/
+	to match.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* ROADMAP.md, docs/openbsd-native-fs/: no native macOS driver is
 	planned; macOS stays on FUSE.
 
