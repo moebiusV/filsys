@@ -226,8 +226,8 @@ AM_CONDITIONAL([HAVE_FUSE2], [test "x$have_fuse2" = xyes])
 
 # macFUSE's fuse3 is not Linux/BSD fuse3: its getattr/readdir take
 # struct fuse_darwin_attr and statfs takes struct statfs.  Detect that API (not
-# the OS) so the build selects fuseops_macos.c; a plain Linux/BSD libfuse3 has no
-# such type and keeps fuseops.c.
+# the OS): only the low-level adapter is written for it.  A plain Linux/BSD
+# libfuse3 has no such type, and fuseops.c serves it too.
 AS_IF([test "x$have_fuse3" = xyes], [
     save_CPPFLAGS=$CPPFLAGS
     CPPFLAGS="$FUSE_CPPFLAGS $FUSE_CFLAGS $CPPFLAGS"
@@ -237,7 +237,6 @@ AS_IF([test "x$have_fuse3" = xyes], [
         [have_fuse_darwin=yes], [have_fuse_darwin=no])
     CPPFLAGS=$save_CPPFLAGS
 ])
-AM_CONDITIONAL([HAVE_FUSE_DARWIN], [test "x$have_fuse_darwin" = xyes])
 
 # libfuse 3's low-level API (fuse_lowlevel.h) gives the kernel one node per
 # inode, so the names of a hard link share it: FreeBSD's fusefs needs that to
@@ -250,7 +249,7 @@ AM_CONDITIONAL([HAVE_FUSE_DARWIN], [test "x$have_fuse_darwin" = xyes])
 # FUSE-T have no low-level API and stay on the path API (fuseops*.c).
 #
 # --with-fuse-api=auto|lowlevel|path: auto takes the low-level API where it
-# is found; path keeps the path adapters (on macOS the older fuseops_macos.c);
+# is found; path keeps the path adapters (macFUSE's fuse3 has none);
 # lowlevel fails if the API is missing.
 AC_ARG_WITH([fuse-api],
     [AS_HELP_STRING([--with-fuse-api=auto|lowlevel|path],
@@ -314,6 +313,10 @@ AC_MSG_CHECKING([for libfuse's low-level API])
 AC_MSG_RESULT([$have_fuse_ll])
 AS_IF([test "x$with_fuse_api" = xlowlevel && test "x$have_fuse_ll" = xno],
     [AC_MSG_ERROR([--with-fuse-api=lowlevel: libfuse's low-level API was not found])])
+AS_IF([test "x$have_fuse_darwin" = xyes && test "x$have_fuse_ll" = xno],
+    [AS_IF([test "x$with_fuse_api" = xpath],
+        [AC_MSG_ERROR([--with-fuse-api=path: there is no path adapter for macFUSE's fuse3; leave the option out, or use --with-fuse=fuse2])],
+        [AC_MSG_ERROR([this macFUSE's fuse3 has no usable low-level API: update macFUSE, or use --with-fuse=fuse2])])])
 AS_IF([test "x$have_fuse_ll" = xyes],
     [FUSE_CPPFLAGS="$FUSE_CPPFLAGS $fuse_ll_cppflags"])
 AM_CONDITIONAL([HAVE_FUSE_LL], [test "x$have_fuse_ll" = xyes])

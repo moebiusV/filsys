@@ -126,8 +126,7 @@ Windows runs filsys natively: `mount.filsys.exe` and the disk tools are built
 with MinGW-w64 and mount through [WinFsp](https://winfsp.dev), on a drive
 letter or a directory; CI mounts the V7 disk and runs `test.ps1` on every push
 (see "Windows" below).  Under WSL2 the Linux build works too.  macOS builds against macFUSE's fuse3 and runs `make
-check` in CI, with both the low-level adapter and the older
-`fuseops_macos.c`, but a live mount needs
+check` in CI, but a live mount needs
 macFUSE's kernel extension, which requires a System Settings approval and
 reboot that no CI runner can grant, so its mount test runs in a local VM.  Over SSH,
 macOS also refuses to read a FUSE mount ("Operation not permitted") until
@@ -143,12 +142,9 @@ and FUSE 2's form of it on OpenBSD 8.0 and later, whose base libfuse gained
 it in 2026 (and in any libfuse 2 that has it, illumos's among them).
 FreeBSD's fusefs cannot make a hard link without it ("Server assigned wrong
 inode for a hard link").  On macOS both FUSE 3 and FUSE 2 builds of it pass
-`test.sh`; `--with-fuse-api=path` builds the older `fuseops_macos.c`, which
-passes all of it but one step, work on a file deleted while it is open (with
-FUSE 3 the fstat after truncating it fails, with FUSE 2 the unlink does).
+`test.sh`.  macFUSE's FUSE 3 is served by this adapter only.
 `fuseops.c` is the FUSE3 path-API adapter, kept for NetBSD's librefuse,
-which has no low-level API; `fuseops_macos.c` is
-macFUSE's path API, whose darwin attribute types differ from Linux's; and
+which has no low-level API; and
 `fuseops_openbsd.c` is the FUSE2 path-API adapter, serving OpenBSD before
 8.0 (and any OpenBSD with `--with-fuse-api=path`; CI mounts and tests both
 OpenBSD adapters), **illumos** (libfuse 2.7 — illumos has no fuse3) with
@@ -215,9 +211,8 @@ filesystems" below); they need no extra dependencies beyond a C compiler.
 default) picks fuse3 where present and falls back to fuse2.
 `--with-fuse-api=auto|lowlevel|path` selects which libfuse 3 API
 mount.filsys is written to: `auto` (the default) takes the low-level API
-where it is found, `path` the path API's adapters (`fuseops.c`, or
-`fuseops_macos.c` on macOS), and `lowlevel` fails if the low-level API is
-missing.  If you can't
+where it is found, `path` the path API's adapters (not for macFUSE's
+FUSE 3), and `lowlevel` fails if the low-level API is missing.  If you can't
 install the dev package (no root/sysadmin), `./fetch.sh` downloads and extracts
 the libfuse3 headers and static archive into a local `fuselib/` (gitignored,
 never committed) and the build links against that fallback.
@@ -966,9 +961,8 @@ against corrupting an image the emulator has open.
 - `check.h` / `check.c`: the shared integrity-check driver.
 - `byteorder.h` / `byteorder.c`: the byte-order ops (`bo_le`/`bo_be`/`bo_me`).
 - `fuse_core.c` / `fuse_core.h`: the FUSE-free core callbacks.
-- `fuseops_ll.c` / `fuseops.c` / `fuseops_macos.c` / `fuseops_openbsd.c`: the
-  libfuse 3 low-level / FUSE3 path / macFUSE / OpenBSD-libfuse adapters (one
-  is compiled per platform).
+- `fuseops_ll.c` / `fuseops.c` / `fuseops_openbsd.c`: the libfuse low-level /
+  FUSE3 path / OpenBSD-libfuse adapters (one is compiled per platform).
 - `mount.filsys.c`: FUSE callbacks + the `-v` edition selector.
 - `findfs.filsys.c`: locate filesystem superblocks (partitions) on a raw image.
 - `mkfs.filsys.c`: create a filesystem of any edition in an image.
@@ -1367,7 +1361,7 @@ Everything in this repository — the library and tools (`pdp7fs.c`, `v1fs.c`,
 `v7fs.c`, `filsys.c`, `filsys_format.c`, `filsys_names.c`, `blocktree.c`,
 `byteorder.c`, `check.c`, `fuse_core.c`, `mount.filsys.c`, `findfs.filsys.c`,
 `mkfs.filsys.c`, `fsck.filsys.c`, the FUSE adapters `fuseops_ll.c` / `fuseops.c` /
-`fuseops_macos.c` / `fuseops_openbsd.c`, the test drivers `test_matrix.c` /
+`fuseops_openbsd.c`, the test drivers `test_matrix.c` /
 `test_oracle.c`, their headers, and the manpages) — is licensed under the
 **ISC license**: Copyright (c) 2026 David Walther.  The text is in
 [`COPYING`](COPYING).

@@ -285,16 +285,12 @@ mkfs_filsys_OBJECTS = $(am_mkfs_filsys_OBJECTS)
 mkfs_filsys_LINK = $(CCLD) $(mkfs_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am__mount_filsys_SOURCES_DIST = mount.filsys.c fuse_core.c fuse_core.h \
-	fuseops_common.c fuseops_common.h fuseops.c fuseops_macos.c \
-	fuseops_openbsd.c fuseops_ll.c fuseops_winfsp.c
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@am_mount_filsys_OBJECTS = mount_filsys-mount.filsys.$(OBJEXT) \
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuse_core.$(OBJEXT) \
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuseops_common.$(OBJEXT) \
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuseops.$(OBJEXT)
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@am_mount_filsys_OBJECTS = mount_filsys-mount.filsys.$(OBJEXT) \
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuse_core.$(OBJEXT) \
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuseops_common.$(OBJEXT) \
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuseops_macos.$(OBJEXT)
+	fuseops_common.c fuseops_common.h fuseops.c fuseops_openbsd.c \
+	fuseops_ll.c fuseops_winfsp.c
+@HAVE_FUSE2_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@am_mount_filsys_OBJECTS = mount_filsys-mount.filsys.$(OBJEXT) \
+@HAVE_FUSE2_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuse_core.$(OBJEXT) \
+@HAVE_FUSE2_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuseops_common.$(OBJEXT) \
+@HAVE_FUSE2_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuseops.$(OBJEXT)
 @HAVE_FUSE2_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@am_mount_filsys_OBJECTS = mount_filsys-mount.filsys.$(OBJEXT) \
 @HAVE_FUSE2_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuse_core.$(OBJEXT) \
 @HAVE_FUSE2_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@	mount_filsys-fuseops_common.$(OBJEXT) \
@@ -392,7 +388,6 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/mount_filsys-fuseops.Po \
 	./$(DEPDIR)/mount_filsys-fuseops_common.Po \
 	./$(DEPDIR)/mount_filsys-fuseops_ll.Po \
-	./$(DEPDIR)/mount_filsys-fuseops_macos.Po \
 	./$(DEPDIR)/mount_filsys-fuseops_openbsd.Po \
 	./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po \
 	./$(DEPDIR)/mount_filsys-mount.filsys.Po \
@@ -856,8 +851,7 @@ filsysincludedir = $(includedir)/filsys
 filsysinclude_HEADERS = filsys.h filsys_engine.h filsys_sys.h
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = filsys.pc
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops.c
-@HAVE_FUSE2_FALSE@@HAVE_FUSE_DARWIN_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops_macos.c
+@HAVE_FUSE2_FALSE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops.c
 @HAVE_FUSE2_TRUE@@HAVE_FUSE_LL_FALSE@@HAVE_WINFSP_FALSE@mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_common.c fuseops_common.h fuseops_openbsd.c
 @HAVE_FUSE_LL_TRUE@@HAVE_WINFSP_FALSE@mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_ll.c
 
@@ -866,9 +860,8 @@ pkgconfig_DATA = filsys.pc
 # compiled: fuseops_ll.c (the low-level API: libfuse 3 on Linux, the FreeBSD
 # family and macFUSE; FUSE 2's form on OpenBSD), fuseops_openbsd.c (FUSE2's
 # path API: --with-fuse-api=path, or a libfuse 2 with no low-level API),
-# fuseops_macos.c (macFUSE's path API, whose darwin attr types
-# differ from Linux; --with-fuse-api=path), or fuseops.c (the FUSE3 path API:
-# NetBSD's librefuse, or --with-fuse-api=path).
+# or fuseops.c (the FUSE3 path API: NetBSD's librefuse, or
+# --with-fuse-api=path).
 @HAVE_WINFSP_TRUE@mount_filsys_SOURCES = mount.filsys.c fuse_core.c fuse_core.h fuseops_winfsp.c
 # C17, not C23: Microsoft's toolchain tops out at C17, so we match.
 mount_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
@@ -1295,7 +1288,6 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops_common.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops_ll.Po@am__quote@ # am--include-marker
-@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops_macos.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops_openbsd.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-mount.filsys.Po@am__quote@ # am--include-marker
@@ -2054,20 +2046,6 @@ mount_filsys-fuseops.obj: fuseops.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuseops.c' object='mount_filsys-fuseops.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -c -o mount_filsys-fuseops.obj `if test -f 'fuseops.c'; then $(CYGPATH_W) 'fuseops.c'; else $(CYGPATH_W) '$(srcdir)/fuseops.c'; fi`
-
-mount_filsys-fuseops_macos.o: fuseops_macos.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -MT mount_filsys-fuseops_macos.o -MD -MP -MF $(DEPDIR)/mount_filsys-fuseops_macos.Tpo -c -o mount_filsys-fuseops_macos.o `test -f 'fuseops_macos.c' || echo '$(srcdir)/'`fuseops_macos.c
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/mount_filsys-fuseops_macos.Tpo $(DEPDIR)/mount_filsys-fuseops_macos.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuseops_macos.c' object='mount_filsys-fuseops_macos.o' libtool=no @AMDEPBACKSLASH@
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -c -o mount_filsys-fuseops_macos.o `test -f 'fuseops_macos.c' || echo '$(srcdir)/'`fuseops_macos.c
-
-mount_filsys-fuseops_macos.obj: fuseops_macos.c
-@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -MT mount_filsys-fuseops_macos.obj -MD -MP -MF $(DEPDIR)/mount_filsys-fuseops_macos.Tpo -c -o mount_filsys-fuseops_macos.obj `if test -f 'fuseops_macos.c'; then $(CYGPATH_W) 'fuseops_macos.c'; else $(CYGPATH_W) '$(srcdir)/fuseops_macos.c'; fi`
-@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/mount_filsys-fuseops_macos.Tpo $(DEPDIR)/mount_filsys-fuseops_macos.Po
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuseops_macos.c' object='mount_filsys-fuseops_macos.obj' libtool=no @AMDEPBACKSLASH@
-@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
-@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -c -o mount_filsys-fuseops_macos.obj `if test -f 'fuseops_macos.c'; then $(CYGPATH_W) 'fuseops_macos.c'; else $(CYGPATH_W) '$(srcdir)/fuseops_macos.c'; fi`
 
 mount_filsys-fuseops_openbsd.o: fuseops_openbsd.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -MT mount_filsys-fuseops_openbsd.o -MD -MP -MF $(DEPDIR)/mount_filsys-fuseops_openbsd.Tpo -c -o mount_filsys-fuseops_openbsd.o `test -f 'fuseops_openbsd.c' || echo '$(srcdir)/'`fuseops_openbsd.c
@@ -2967,7 +2945,6 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_common.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_ll.Po
-	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_macos.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_openbsd.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-mount.filsys.Po
@@ -3084,7 +3061,6 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_common.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_ll.Po
-	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_macos.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_openbsd.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops_winfsp.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-mount.filsys.Po

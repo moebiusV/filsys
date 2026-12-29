@@ -17,8 +17,7 @@
  * macFUSE has the same API.  configure compiles this file there with
  * FUSE_DARWIN_ENABLE_EXTENSIONS=0, which makes macFUSE take the plain libfuse
  * types (struct stat, fuse_entry_param, statvfs) in place of its Darwin ones,
- * so nothing here is macOS's own.  It has been built against macFUSE but not
- * yet mounted on a Mac; --with-fuse-api=path keeps the older fuseops_macos.c.
+ * so nothing here is macOS's own.
  *
  * OpenBSD's libfuse has FUSE 2's form of the API (since 2026, OpenBSD 8.0):
  * a rename with no flags, no forget_multi, and a session made by

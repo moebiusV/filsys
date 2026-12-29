@@ -1,5 +1,13 @@
 2026-12-29  David Walther  <david@clearbrookdistillery.com>
 
+	* fuseops_macos.c: remove.
+	* configure.ac: refuse a macFUSE fuse3 build without the low-level
+	API, --with-fuse-api=path included.
+	* Makefile.am, README.md, mount.filsys.c: follow.
+	* .github/workflows/macos.yml: build the one adapter.
+
+2026-12-29  David Walther  <david@clearbrookdistillery.com>
+
 	* filsys_common.h (filsys_class_t, filsys_probe_class): new; the
 	probes name their class by it.
 	* filsys_detect.c (classes): one row for each class, in place of

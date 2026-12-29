@@ -664,8 +664,6 @@ FUSE_LIBS
 FUSE_CFLAGS
 HAVE_FUSE_LL_FALSE
 HAVE_FUSE_LL_TRUE
-HAVE_FUSE_DARWIN_FALSE
-HAVE_FUSE_DARWIN_TRUE
 HAVE_FUSE2_FALSE
 HAVE_FUSE2_TRUE
 HAVE_FUSE_FALSE
@@ -6536,8 +6534,8 @@ fi
 
 # macFUSE's fuse3 is not Linux/BSD fuse3: its getattr/readdir take
 # struct fuse_darwin_attr and statfs takes struct statfs.  Detect that API (not
-# the OS) so the build selects fuseops_macos.c; a plain Linux/BSD libfuse3 has no
-# such type and keeps fuseops.c.
+# the OS): only the low-level adapter is written for it.  A plain Linux/BSD
+# libfuse3 has no such type, and fuseops.c serves it too.
 if test "x$have_fuse3" = xyes
 then :
 
@@ -6565,14 +6563,6 @@ rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
     CPPFLAGS=$save_CPPFLAGS
 
 fi
- if test "x$have_fuse_darwin" = xyes; then
-  HAVE_FUSE_DARWIN_TRUE=
-  HAVE_FUSE_DARWIN_FALSE='#'
-else
-  HAVE_FUSE_DARWIN_TRUE='#'
-  HAVE_FUSE_DARWIN_FALSE=
-fi
-
 
 # libfuse 3's low-level API (fuse_lowlevel.h) gives the kernel one node per
 # inode, so the names of a hard link share it: FreeBSD's fusefs needs that to
@@ -6585,7 +6575,7 @@ fi
 # FUSE-T have no low-level API and stay on the path API (fuseops*.c).
 #
 # --with-fuse-api=auto|lowlevel|path: auto takes the low-level API where it
-# is found; path keeps the path adapters (on macOS the older fuseops_macos.c);
+# is found; path keeps the path adapters (macFUSE's fuse3 has none);
 # lowlevel fails if the API is missing.
 
 # Check whether --with-fuse-api was given.
@@ -6702,6 +6692,16 @@ printf "%s\n" "$have_fuse_ll" >&6; }
 if test "x$with_fuse_api" = xlowlevel && test "x$have_fuse_ll" = xno
 then :
   as_fn_error $? "--with-fuse-api=lowlevel: libfuse's low-level API was not found" "$LINENO" 5
+fi
+if test "x$have_fuse_darwin" = xyes && test "x$have_fuse_ll" = xno
+then :
+  if test "x$with_fuse_api" = xpath
+then :
+  as_fn_error $? "--with-fuse-api=path: there is no path adapter for macFUSE's fuse3; leave the option out, or use --with-fuse=fuse2" "$LINENO" 5
+else case e in #(
+  e) as_fn_error $? "this macFUSE's fuse3 has no usable low-level API: update macFUSE, or use --with-fuse=fuse2" "$LINENO" 5 ;;
+esac
+fi
 fi
 if test "x$have_fuse_ll" = xyes
 then :
@@ -7397,10 +7397,6 @@ Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${HAVE_FUSE2_TRUE}" && test -z "${HAVE_FUSE2_FALSE}"; then
   as_fn_error $? "conditional \"HAVE_FUSE2\" was never defined.
-Usually this means the macro was only invoked conditionally." "$LINENO" 5
-fi
-if test -z "${HAVE_FUSE_DARWIN_TRUE}" && test -z "${HAVE_FUSE_DARWIN_FALSE}"; then
-  as_fn_error $? "conditional \"HAVE_FUSE_DARWIN\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${HAVE_FUSE_LL_TRUE}" && test -z "${HAVE_FUSE_LL_FALSE}"; then

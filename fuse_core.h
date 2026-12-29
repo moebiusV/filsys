@@ -2,8 +2,7 @@
  *
  * Nothing here includes <fuse.h>; the adapters (fuseops_ll.c for libfuse 3's
  * low-level API and macFUSE's, fuseops.c for the FUSE3 path API,
- * fuseops_macos.c for macFUSE's path API, fuseops_openbsd.c for OpenBSD's
- * base-libfuse 2.6) translate their
+ * fuseops_openbsd.c for OpenBSD's base-libfuse 2.6) translate their
  * own callback signatures onto these: the path adapters onto the path bodies,
  * the low-level one onto the node-anchored bodies.  Ownership of new inodes is the *requesting*
  * process, carried in fuse_ctx_t and filled by the adapter (from

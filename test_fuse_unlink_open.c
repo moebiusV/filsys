@@ -3,7 +3,7 @@
  *
  * The bug this guards (open / unlink / truncate resolved the *path*, which is
  * gone after unlink, and returned ENOENT) lived in the FUSE adapter, not the
- * library: fuseops.c and fuseops_macos.c route truncate through fi->fh when a
+ * library: the path adapter (fuseops.c) routes truncate through fi->fh when a
  * file handle is present.  It runs under test.sh while the V7 image is mounted,
  * which is the layer the original defect actually occupied.
  *
