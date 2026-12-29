@@ -103,6 +103,13 @@ void filsys_free(filsys_alloc_kind_t kind, void *p, size_t n)
 	kvfree(p);
 }
 
+char *filsys_text(filsys_text_t which)
+{
+	static char text[FILSYS_TEXT_COUNT][FILSYS_TEXT_LEN];
+
+	return text[which];
+}
+
 int64_t filsys_now(void)
 {
 	return ktime_get_real_seconds();

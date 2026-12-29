@@ -1,6 +1,8 @@
 filsys 4.5.1 (unreleased)
 =========================
 
+- A message handed back by pointer is the calling thread's own: two threads
+  opening or detecting volumes no longer overwrite each other's.
 - findfs gave each V8, V9 and V10 candidate the last probe's note.
 
 filsys 4.5.0

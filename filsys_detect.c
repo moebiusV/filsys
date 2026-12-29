@@ -27,14 +27,14 @@ static const char *conf_name(filsys_probe_conf_t c) {
     default:                      return "unknown";
     }
 }
-/* Static buffer for the "volume is <class> (<conf> match)" mismatch message,
- * so the tools can tell the user what the volume actually is under a wrong -v. */
-static char mismatch_buf[160];
-/* the near misses of the last search, each with its reason: for verbose use */
-static char near_buf[512];
+/* FILSYS_TEXT_MISMATCH holds the "volume is <class> (<conf> match)" message,
+ * so the tools can tell the user what the volume actually is under a wrong -v;
+ * FILSYS_TEXT_NEAR the near misses of the last search, each with its reason,
+ * for verbose use. */
 
-/* whether near_buf already names `class` (a kernel may have no strstr) */
+/* whether the near misses already name `class` (a kernel may have no strstr) */
 static int near_named(const char *class, size_t len) {
+    const char *near_buf = filsys_text(FILSYS_TEXT_NEAR);
     size_t n = strlen(class);
     for (size_t i = 0; i + n <= len; i++)
         if (!memcmp(near_buf + i, class, n))
@@ -43,10 +43,11 @@ static int near_named(const char *class, size_t len) {
 }
 
 static void near_add(const char *class, const char *why) {
+    char *near_buf = filsys_text(FILSYS_TEXT_NEAR);
     size_t len = strlen(near_buf);
-    if (!why || near_named(class, len) || len + 1 >= sizeof near_buf)
+    if (!why || near_named(class, len) || len + 1 >= FILSYS_TEXT_LEN)
         return;
-    snprintf(near_buf + len, sizeof near_buf - len, "%s %s (%s)",
+    snprintf(near_buf + len, FILSYS_TEXT_LEN - len, "%s %s (%s)",
              len ? "," : "nearest:",
              class, why);
 }
@@ -101,7 +102,8 @@ static int resolve_class(const char *class, const filsys_probe_t *res,
             if (candidates[k] == filter) { edition = filter; break; }
         if (edition < 0) {
             if (why) {
-                snprintf(mismatch_buf, sizeof mismatch_buf,
+                char *mismatch_buf = filsys_text(FILSYS_TEXT_MISMATCH);
+                snprintf(mismatch_buf, FILSYS_TEXT_LEN,
                          "volume is %s (%s match), not the requested edition",
                          class, conf_name(res->conf));
                 *why = mismatch_buf;
@@ -182,7 +184,7 @@ static int detect_with(probe_scratch *ps, filsys_detect_t *out,
     if (why)
         *why = NULL;
     memset(out, 0, sizeof *out);
-    near_buf[0] = 0;
+    filsys_text(FILSYS_TEXT_NEAR)[0] = 0;
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; ; i++) {
             const filsys_format_t *f = filsys_format_nth(i);
@@ -282,8 +284,6 @@ int filsys_detect_all_via(filsys_detect_t *c, int max, const filsys_io_t *io,
 }
 
 /* "could be v7|sysiii", kept for the caller of a mount */
-static char alike_buf[96];
-
 static const char *edition_name(int edition) {
     for (size_t i = 0; ; i++) {
         const filsys_format_t *f = filsys_format_nth(i);
@@ -296,8 +296,9 @@ static int v8_family(int e) {
     return e == FILSYS_V8 || e == FILSYS_V9 || e == FILSYS_V10;
 }
 
-/* What the readings c[0..n) have in common, naming them in alike_buf. */
+/* What the readings c[0..n) have in common, naming them in FILSYS_TEXT_ALIKE. */
 static int tie_of(const filsys_detect_t *c, int n) {
+    char *alike_buf = filsys_text(FILSYS_TEXT_ALIKE);
     size_t len = 0;
     int names = 0, v8 = 1, sysiii = 0, other = 0, base = 0;
     for (int i = 0; i < n; i++) {
@@ -306,7 +307,7 @@ static int tie_of(const filsys_detect_t *c, int n) {
             seen |= c[k].edition == e;
         v8 &= v8_family(e) && c[i].blocksize == c[0].blocksize &&
               c[i].freemap == c[0].freemap;
-        if (seen || len >= sizeof alike_buf)
+        if (seen || len >= FILSYS_TEXT_LEN)
             continue;
         if (e == FILSYS_SYSIII)
             sysiii++;
@@ -314,7 +315,7 @@ static int tie_of(const filsys_detect_t *c, int n) {
             base++;
         else
             other++;
-        len += (size_t)snprintf(alike_buf + len, sizeof alike_buf - len, "%s%s",
+        len += (size_t)snprintf(alike_buf + len, FILSYS_TEXT_LEN - len, "%s%s",
                                 names++ ? "|" : "could be ", edition_name(e));
     }
     if (names == 1)
@@ -330,7 +331,7 @@ int filsys_detect_tie(const filsys_detect_t *c, int n, const char **why)
 {
     int tie = tie_of(c, n);
     if (why)
-        *why = tie == FILSYS_TIE_NONE ? NULL : alike_buf;
+        *why = tie == FILSYS_TIE_NONE ? NULL : filsys_text(FILSYS_TEXT_ALIKE);
     return tie;
 }
 
@@ -345,5 +346,5 @@ int filsys_detect_editions(const filsys_detect_t *d, char *buf, size_t n) {
 }
 
 const char *filsys_detect_near_misses(void) {
-    return near_buf;
+    return filsys_text(FILSYS_TEXT_NEAR);
 }

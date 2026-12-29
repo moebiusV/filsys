@@ -1429,7 +1429,7 @@ int filsys_label_kind_known(const char *name) {
 static int find_kind(filsys_edition_t *fs, const struct label_kind **out,
                      const char **why) {
     if (fs->label) {
-        static char msg[64];
+        static _Thread_local char msg[64];
         int k = named_kind(fs->label);
         if (k == -2)
             return lfail(why, bad_kind, -EINVAL);
@@ -1509,7 +1509,7 @@ int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
 
 static int filsys_label_pick_with(int fd, const char *label, int filter, int *slice,
                       const char **why, filsys_label_t *t, filsys_edition_t *ed, filsys_detect_t *det) {
-    static char msg[256];
+    static _Thread_local char msg[256];
     memset(ed, 0, sizeof *ed);
     ed->fd = fd;
     ed->io = &filsys_io_file;
@@ -1692,7 +1692,7 @@ static int filsys_label_read_with(int fd, const char *label, filsys_label_t *out
         return rc;
     }
     if (only >= 0) {
-        static char msg[64];
+        static _Thread_local char msg[64];
         snprintf(msg, sizeof msg, "no %s disk label", kinds[only].name);
         return lfail(why, msg, -ENOENT);
     }
@@ -1717,7 +1717,7 @@ int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char
  * the end; every slice must lie on the disk.  `first` is the lowest
  * numbered slice the kind has. */
 static int resolve(filsys_label_t *t, uint64_t disk, int nslice, const char **why) {
-    static char msg[96];
+    static _Thread_local char msg[96];
     if (t->mask & ~((1 << nslice) - 1)) {
         snprintf(msg, sizeof msg, "this label has slices 0 to %d only", nslice - 1);
         return lfail(why, msg, -EINVAL);
@@ -1804,7 +1804,7 @@ void filsys_label_iv_list(FILE *f) {
 }
 
 static int write_unixpc_with(int fd, filsys_label_t *t, uint64_t disk, const char **why, uint8_t *sec, uint8_t *b) {
-    static char msg[96];
+    static _Thread_local char msg[96];
     uint32_t spt = t->sects;
     const unixpc_iv_t *iv = t->iv > 0 && (size_t)t->iv <= sizeof unixpc_iv / sizeof unixpc_iv[0]
                             ? &unixpc_iv[t->iv - 1] : NULL;

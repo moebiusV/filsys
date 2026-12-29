@@ -88,12 +88,12 @@ int filsys_edition_by_name(const char *name) {
 }
 
 const char *filsys_editions_usage(void) {
-    static char buf[128];
+    char *buf = filsys_text(FILSYS_TEXT_USAGE);
     size_t n = 0;
     for (size_t i = 0; i < NFMT; i++)
-        n += (size_t)snprintf(buf + n, sizeof buf - n, "%s%s",
+        n += (size_t)snprintf(buf + n, FILSYS_TEXT_LEN - n, "%s%s",
                               i ? "|" : "", formats[i].name);
-    n += (size_t)snprintf(buf + n, sizeof buf - n, "|unix");
+    n += (size_t)snprintf(buf + n, FILSYS_TEXT_LEN - n, "|unix");
     return buf;
 }
 

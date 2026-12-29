@@ -29,7 +29,7 @@
 #include "pdp7fs.h"
 #include "ffs.h"
 
-static char mkfs_errbuf[256];
+static _Thread_local char mkfs_errbuf[256];
 
 static int fail(const char *fmt, ...)
 {
@@ -142,8 +142,8 @@ static void seed_root(filsys_edition_t *fs) {
 
 /* The bad blocks of this mkfs run (sorted, data area only) and, when they
  * overflow the direct slots, the indirect block that lists the rest. */
-static filsys_bno_t *mkfs_bad, mkfs_badind;
-static uint32_t mkfs_nbad;
+static _Thread_local filsys_bno_t *mkfs_bad, mkfs_badind;
+static _Thread_local uint32_t mkfs_nbad;
 
 /* Inode 1, the bad-block file, as V7's mkfs and badsect leave it: a regular
  * file owning the bad blocks, so no free list ever holds them. */
@@ -406,9 +406,9 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
 
 /* ---- V1 ------------------------------------------------------------------ */
 
-static uint32_t v1_fsize, v1_maxino, v1_dstart;
-static uint8_t  v1_sb[V1_BSIZE * 2];   /* superblock spans blocks 0 and 1 */
-static uint32_t v1_imap_off;           /* byte offset of the inode map */
+static _Thread_local uint32_t v1_fsize, v1_maxino, v1_dstart;
+static _Thread_local uint8_t  v1_sb[V1_BSIZE * 2];   /* superblock spans blocks 0 and 1 */
+static _Thread_local uint32_t v1_imap_off;           /* byte offset of the inode map */
 
 static int v1_balloc(uint32_t *out)
 {
@@ -556,10 +556,10 @@ static int mkfs_v1(filsys_edition_t *fs, filsys_bno_t blocks) {
 
 /* ---- PDP-7 --------------------------------------------------------------- */
 
-static uint32_t p7_pool[P7_NBLOCKS];   /* free data-block pool */
-static uint32_t p7_nfree;
-static uint32_t p7_free_count;         /* free blocks listed in the free list */
-static const word_codec_t *p7_wc;      /* the container codec being written */
+static _Thread_local uint32_t p7_pool[P7_NBLOCKS];   /* free data-block pool */
+static _Thread_local uint32_t p7_nfree;
+static _Thread_local uint32_t p7_free_count;         /* free blocks listed in the free list */
+static _Thread_local const word_codec_t *p7_wc;   /* the codec being written */
 
 static int p7_pblock_with(filsys_edition_t *fs, filsys_bno_t bno, const uint32_t *words, uint8_t *raw) {
     for (uint32_t i = 0; i < P7_WSIZE; i++)

@@ -15,6 +15,7 @@
  * SPDX-License-Identifier: ISC
  */
 #include "test_matrix.h"
+#include <pthread.h>
 
 static int failures;
 
@@ -1462,6 +1463,60 @@ static void test_open_io_detects(void) {
     unlink(img);
 }
 
+/* The reason filsys_detect gives, and its near misses, are text handed back
+ * by pointer: each thread must read its own. */
+typedef struct {
+    int         fd, wrong;
+    uint64_t    size;
+    char        why[512], near[512];
+} say_job;
+
+static void say_once(const say_job *j, char *why, char *near) {
+    filsys_detect_t det;
+    const char *w = NULL;
+    (void)filsys_detect(&det, j->fd, 0, j->size, FILSYS_V1, &w);
+    snprintf(why, 512, "%s", w ? w : "");
+    snprintf(near, 512, "%s", filsys_detect_near_misses());
+}
+
+static void *say_often(void *arg) {
+    say_job *j = arg;
+    char why[512], near[512];
+    for (int i = 0; i < 2000; i++) {
+        say_once(j, why, near);
+        j->wrong += strcmp(why, j->why) || strcmp(near, j->near);
+    }
+    return NULL;
+}
+
+static void test_detect_threads(void) {
+    static const int eds[2] = { FILSYS_V7, FILSYS_BSD29 };
+    static const char *const img[2] = { "test_matrix_thr0.img", "test_matrix_thr1.img" };
+    say_job job[2];
+    pthread_t t[2];
+    int made = 1;
+    memset(job, 0, sizeof job);
+    for (int k = 0; k < 2; k++) {
+        made &= mkfs_image(eds[k], img[k], 2000, NULL) == 0;
+        job[k].fd = open(img[k], O_RDONLY);
+        job[k].size = (uint64_t)lseek(job[k].fd, 0, SEEK_END);
+        say_once(&job[k], job[k].why, job[k].near);
+    }
+    ok("detect on two threads: made", made && job[0].why[0] &&
+       strcmp(job[0].why, job[1].why) != 0);
+    int started = 0;
+    while (started < 2 && !pthread_create(&t[started], NULL, say_often, &job[started]))
+        started++;
+    for (int k = 0; k < started; k++)
+        pthread_join(t[k], NULL);
+    ok("detect on two threads: each its own text",
+       started == 2 && !job[0].wrong && !job[1].wrong);
+    for (int k = 0; k < 2; k++) {
+        close(job[k].fd);
+        unlink(img[k]);
+    }
+}
+
 int main(void) {
     /* The slow soak (fault injection x editions, exhaustive crash-prefix
      * enumeration, property-based op sequences) runs only when
@@ -1474,6 +1529,7 @@ int main(void) {
     g_mut  = getenv("FILSYS_MUT");
     test_zero_image();
     test_detect_devices();
+    test_detect_threads();
     test_rename_over_dir_deferred();
     test_mkfs_used_disk();
     test_v9_layout();

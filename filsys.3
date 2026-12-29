@@ -219,9 +219,11 @@ set, unlink and rename leave an inode that lost its last name allocated, for
 .BR filsys_free_ino ()
 to free when the file is closed.
 .SH THREADS
-An open volume does no locking of its own between threads.  The message of
+An open volume does no locking of its own between threads.  A message or list
+of names handed back by pointer, such as the reason
 .BR filsys_detect ()
-and its near misses are in static storage, which the next call overwrites.
+gives and its near misses, is in storage of the calling thread's own, which
+that thread's next call overwrites.
 .SH EXAMPLE
 Print the size of a file on a volume of any edition:
 .PP

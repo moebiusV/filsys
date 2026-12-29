@@ -147,6 +147,14 @@ filsys_free(filsys_alloc_kind_t kind, void *p, size_t n)
 		free(p, M_TEMP, 0);
 }
 
+char *
+filsys_text(filsys_text_t which)
+{
+	static char text[FILSYS_TEXT_COUNT][FILSYS_TEXT_LEN];
+
+	return (text[which]);
+}
+
 int64_t
 filsys_now(void)
 {

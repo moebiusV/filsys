@@ -7,6 +7,7 @@
 #include <linux/fs_context.h>
 #include <linux/fs_parser.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/statfs.h>
@@ -140,8 +141,13 @@ static const struct super_operations unixfs_sops = {
 	.show_options	= unixfs_show_options,
 };
 
-/* The engine's handle on the disk, read-write if u->writable.  The engine lock
- * is held. */
+/* The engine has one buffer for each message it hands back (filsys_text), so
+ * one mount at a time opens a volume and says why it could not.  Taken before
+ * the engine lock. */
+static DEFINE_MUTEX(unixfs_say_lock);
+
+/* The engine's handle on the disk, read-write if u->writable.  unixfs_say_lock
+ * and the engine lock are held. */
 static int unixfs_engine_open(struct super_block *sb, int edition,
 			      filsys_t **fs, const char **why)
 {
@@ -196,6 +202,7 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 		}
 	}
 
+	mutex_lock(&unixfs_say_lock);
 	nofs = unixfs_lock(u);
 	rc = unixfs_engine_open(sb, o->edition, &u->fs, &why);
 	if (rc == 0) {
@@ -211,11 +218,11 @@ static int unixfs_fill_super(struct super_block *sb, struct fs_context *fc)
 		sb->s_time_gran = gran;
 	}
 	unixfs_unlock(u, nofs);
-	if (rc) {
-		if (why)
-			errorf(fc, "unixfs: %s", why);
+	if (rc && why)
+		errorf(fc, "unixfs: %s", why);
+	mutex_unlock(&unixfs_say_lock);
+	if (rc)
 		goto fail;
-	}
 
 	root = unixfs_iget(sb, u->rootino);
 	if (IS_ERR(root)) {
@@ -275,6 +282,7 @@ static int unixfs_reconfigure(struct fs_context *fc)
 	}
 	sync_filesystem(sb);
 	down_write(&u->remount);
+	mutex_lock(&unixfs_say_lock);
 	nofs = unixfs_lock(u);
 	old = u->fs;
 	rc = u->writable ? filsys_sync(old) : 0;
@@ -295,6 +303,7 @@ static int unixfs_reconfigure(struct fs_context *fc)
 	up_write(&u->remount);
 	if (rc && why)
 		errorf(fc, "unixfs: %s", why);
+	mutex_unlock(&unixfs_say_lock);
 	return rc;
 }
 

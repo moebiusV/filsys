@@ -520,8 +520,8 @@ int filsys_open_disk_system(filsys_t **out, int edition, const char *path,
 
 /* "could be v7|sysiii" and what follows from it, kept for the caller */
 static const char *tie_say(const char *which, const char *then) {
-    static char buf[192];
-    snprintf(buf, sizeof buf, "could be %s%s", which, then);
+    char *buf = filsys_text(FILSYS_TEXT_TIE);
+    snprintf(buf, FILSYS_TEXT_LEN, "could be %s%s", which, then);
     return buf;
 }
 

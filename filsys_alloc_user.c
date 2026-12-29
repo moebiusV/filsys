@@ -1,5 +1,5 @@
 /* filsys_alloc_user.c - the userspace allocation arm (malloc/calloc/free),
- * and the userspace clock (filsys_now).
+ * the userspace clock (filsys_now) and message buffers (filsys_text).
  *
  * The engine calls filsys_alloc/filsys_free and filsys_now directly; this
  * file is the production userspace supplier.  A kernel build supplies its own arm, and a
@@ -27,6 +27,12 @@ void filsys_free(filsys_alloc_kind_t kind, void *p, size_t n)
     (void)kind;
     (void)n;
     free(p);
+}
+
+char *filsys_text(filsys_text_t which)
+{
+    static _Thread_local char text[FILSYS_TEXT_COUNT][FILSYS_TEXT_LEN];
+    return text[which];
 }
 
 int64_t filsys_now(void)

@@ -1,5 +1,15 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* filsys_engine.h (filsys_text): new: text handed back by pointer is
+	per thread in userspace.  All users changed.
+	* label.c, filsys_mkfs.c: the statics are per thread.
+	* src/linux/unixfs_super.c, src/openbsd/sys/unixfs/unixfs_vfsops.c
+	(unixfs_say_lock): one mount at a time forms and prints a message.
+	* test_matrix.c (test_detect_threads): new.
+	* configure.ac: find pthread_create.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* v7fs.c (v8_note): constant text, not one buffer for every probe,
 	so that each candidate keeps its own note.
 

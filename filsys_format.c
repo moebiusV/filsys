@@ -412,7 +412,7 @@ uint64_t filsys_max_file_op(const filsys_desc_t *fs) {
 
 int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
                       const char **errmsg) {
-    static char msgbuf[128];
+    char *msgbuf = filsys_text(FILSYS_TEXT_GEOM);
     if (errmsg)
         *errmsg = NULL;
 
@@ -422,7 +422,7 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
         fm = (bs == 4096) ? V8_FREEMAP_BITMAP : V8_FREEMAP_LIST;   /* 4096 ⇒ bitmap */
 
     if (fm == V8_FREEMAP_BIGMAP && ed != FILSYS_V10) {
-        snprintf(msgbuf, sizeof msgbuf, "out-of-superblock bitmap is V10-only");
+        snprintf(msgbuf, FILSYS_TEXT_LEN, "out-of-superblock bitmap is V10-only");
         if (errmsg) *errmsg = msgbuf;
         return -EINVAL;
     }
@@ -431,7 +431,7 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
      * blocks are the Sun-3 port's. */
     int vax_v9 = ed == FILSYS_V9 && bs != 8192;
     if (vax_v9 && g->byteorder && strcmp(g->byteorder, "le") != 0) {
-        snprintf(msgbuf, sizeof msgbuf,
+        snprintf(msgbuf, FILSYS_TEXT_LEN,
                  "%u-byte V9 volumes are the VAX's, little-endian", bs);
         if (errmsg) *errmsg = msgbuf;
         return -EINVAL;
@@ -439,17 +439,17 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
     if (ed != FILSYS_V9 || vax_v9) {
         /* V8/V10 (and V9 on a VAX): one device-minor bit selects block size AND free-space form. */
         if (bs == 1024 && fm != V8_FREEMAP_LIST) {
-            snprintf(msgbuf, sizeof msgbuf, "1024-byte blocks imply a free list (BITFS clear)");
+            snprintf(msgbuf, FILSYS_TEXT_LEN, "1024-byte blocks imply a free list (BITFS clear)");
             if (errmsg) *errmsg = msgbuf;
             return -EINVAL;
         }
         if (bs == 4096 && fm == V8_FREEMAP_LIST) {
-            snprintf(msgbuf, sizeof msgbuf, "4096-byte blocks imply a bitmap (BITFS set)");
+            snprintf(msgbuf, FILSYS_TEXT_LEN, "4096-byte blocks imply a bitmap (BITFS set)");
             if (errmsg) *errmsg = msgbuf;
             return -EINVAL;
         }
         if (bs != 1024 && bs != 4096) {
-            snprintf(msgbuf, sizeof msgbuf, "unsupported block size %u (1024 or 4096)", bs);
+            snprintf(msgbuf, FILSYS_TEXT_LEN, "unsupported block size %u (1024 or 4096)", bs);
             if (errmsg) *errmsg = msgbuf;
             return -EINVAL;
         }
@@ -459,7 +459,7 @@ int filsys_apply_geom(filsys_desc_t *fmt, int ed, const filsys_geom_t *g,
         if (!strcmp(g->byteorder, "le")) fmt->bo = &bo_le;
         else if (!strcmp(g->byteorder, "be")) fmt->bo = &bo_be;
         else {
-            snprintf(msgbuf, sizeof msgbuf, "unknown byte order '%s' (le|be)", g->byteorder);
+            snprintf(msgbuf, FILSYS_TEXT_LEN, "unknown byte order '%s' (le|be)", g->byteorder);
             if (errmsg) *errmsg = msgbuf;
             return -EINVAL;
         }
@@ -530,7 +530,7 @@ static int magic_is(const filsys_desc_t *fmt, uint32_t w) {
  * at a flat file offset), else from the file. */
 static int read_magic(const char *path, filsys_edition_t *via, off_t off,
                       uint8_t m[4], const char **errmsg) {
-    static char msgbuf[160];
+    char *msgbuf = filsys_text(FILSYS_TEXT_SNIFF);
     if (via && via->io) {
         if (via->io->read(via, m, 4, off) == 0)
             return 0;
@@ -540,12 +540,12 @@ static int read_magic(const char *path, filsys_edition_t *via, off_t off,
         if (rc == 0)
             return 0;
         if (why) {
-            snprintf(msgbuf, sizeof msgbuf, "cannot open image: %s", why);
+            snprintf(msgbuf, FILSYS_TEXT_LEN, "cannot open image: %s", why);
             if (errmsg) *errmsg = msgbuf;
             return rc;
         }
     }
-    snprintf(msgbuf, sizeof msgbuf, "cannot read superblock magic at byte %lld",
+    snprintf(msgbuf, FILSYS_TEXT_LEN, "cannot read superblock magic at byte %lld",
              (long long)off);
     if (errmsg) *errmsg = msgbuf;
     return -EIO;
@@ -573,7 +573,7 @@ static int read_magic(const char *path, filsys_edition_t *via, off_t off,
 int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
                              uint64_t offset, const char *arch, int force,
                              const char **errmsg, filsys_edition_t *via) {
-    static char msgbuf[160];
+    char *msgbuf = filsys_text(FILSYS_TEXT_ARCH);
     if (errmsg)
         *errmsg = NULL;
 
@@ -581,7 +581,7 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
     if (arch) {
         arch_bo = filsys_arch_bo(arch);
         if (!arch_bo) {
-            snprintf(msgbuf, sizeof msgbuf, "unknown architecture '%s'", arch);
+            snprintf(msgbuf, FILSYS_TEXT_LEN, "unknown architecture '%s'", arch);
             if (errmsg) *errmsg = msgbuf;
             return -EINVAL;
         }
@@ -646,7 +646,7 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
         }
         if (le || be || me) {              /* valid magic, but the other order */
             const byte_order_ops_t *det = le ? &bo_le : be ? &bo_be : &bo_me;
-            snprintf(msgbuf, sizeof msgbuf,
+            snprintf(msgbuf, FILSYS_TEXT_LEN,
                      "superblock magic is %s, but arch '%s' is %s",
                      bo_endian_name(det), arch, bo_endian_name(arch_bo));
             if (errmsg) *errmsg = msgbuf;
@@ -657,7 +657,7 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
             fmt->ignore_magic = 1;
             return 0;
         }
-        snprintf(msgbuf, sizeof msgbuf,
+        snprintf(msgbuf, FILSYS_TEXT_LEN,
                  "bad superblock magic 0x%08x (expected 0x%08x); use -F to force arch '%s'",
                  bo_get32le(m), fmt->magic, arch);
         if (errmsg) *errmsg = msgbuf;
@@ -667,7 +667,7 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
     if (le) { fmt->bo = &bo_le; return 0; }
     if (be) { fmt->bo = &bo_be; return 0; }
     if (me) { fmt->bo = &bo_me; return 0; }
-    snprintf(msgbuf, sizeof msgbuf,
+    snprintf(msgbuf, FILSYS_TEXT_LEN,
              "bad superblock magic 0x%08x (expected 0x%08x); cannot determine byte order",
              bo_get32le(m), fmt->magic);
     if (errmsg) *errmsg = msgbuf;

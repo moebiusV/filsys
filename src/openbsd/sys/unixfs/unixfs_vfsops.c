@@ -147,6 +147,12 @@ unixfs_mount(struct mount *mp, const char *path, void *data,
 	return 0;
 }
 
+/*
+ * The engine has one buffer for each message it hands back (filsys_text), so
+ * one mount at a time opens a volume and says why it could not.
+ */
+static struct rwlock unixfs_say_lock = RWLOCK_INITIALIZER("unixsay");
+
 /* The engine's handle on the mount's disk, read-write if um_writable. */
 static int
 unixfs_engine_open(struct unixfs_mount *ump, int edition, filsys_t **fsp)
@@ -154,14 +160,15 @@ unixfs_engine_open(struct unixfs_mount *ump, int edition, filsys_t **fsp)
 	const char *why = NULL;
 	int rc;
 
+	rw_enter_write(&unixfs_say_lock);
 	rc = filsys_open_io_system(fsp, edition, &unixfs_io, ump, ump->um_size,
 	    !ump->um_writable, 0, 0, ump->um_arch[0] ? ump->um_arch : NULL, 0,
 	    &why, ump->um_system[0] ? ump->um_system : NULL);
-	if (rc != 0) {
-		if (why != NULL)
-			printf("unixfs: %s\n", why);
+	if (rc != 0 && why != NULL)
+		printf("unixfs: %s\n", why);
+	rw_exit_write(&unixfs_say_lock);
+	if (rc != 0)
 		return unixfs_errno(rc);
-	}
 	/* A kernel mount shows the owners on the disk. */
 	filsys_set_disk_owners(*fsp, 1);
 	return 0;

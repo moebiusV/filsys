@@ -228,4 +228,16 @@ static inline uint32_t filsys_time32(int64_t t) {
  * none to give; supplied beside the clock. */
 uint32_t filsys_random(void);
 
+/* Text handed back by pointer (a reason, a list of names): a buffer of
+ * FILSYS_TEXT_LEN bytes for each use.  Userspace gives each thread its own,
+ * so that one thread's message is not another's; a kernel has one, and its
+ * driver lets one mount at a time form and print a message. */
+typedef enum {
+    FILSYS_TEXT_TIE, FILSYS_TEXT_GEOM, FILSYS_TEXT_SNIFF, FILSYS_TEXT_ARCH,
+    FILSYS_TEXT_USAGE, FILSYS_TEXT_MISMATCH, FILSYS_TEXT_NEAR,
+    FILSYS_TEXT_ALIKE, FILSYS_TEXT_COUNT
+} filsys_text_t;
+enum { FILSYS_TEXT_LEN = 512 };
+char *filsys_text(filsys_text_t which);
+
 #endif /* FILSYS_ENGINE_H */

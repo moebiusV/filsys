@@ -19,6 +19,8 @@ AC_PROG_CC
 # pread/pwrite/flock want the platform extensions (_GNU_SOURCE on glibc);
 # must precede any macro that AC_COMPILE_IFELSEs (AM_PROG_AR below).
 AC_USE_SYSTEM_EXTENSIONS
+# test_matrix runs two threads; older libcs keep them apart
+AC_SEARCH_LIBS([pthread_create], [pthread])
 # 64-bit off_t (_FILE_OFFSET_BITS=64) so findfs.filsys can read a >2 GiB disk
 # image on a 32-bit host; also AC_COMPILE_IFELSEs, hence after the extensions.
 AC_SYS_LARGEFILE
