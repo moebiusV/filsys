@@ -1,5 +1,11 @@
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
 
+	* tools/judge/snapshot.sh, tools/judge/fixclock.c: record what the
+	tools say of every image and write into new volumes and labels, to
+	compare across a change that should change nothing.
+
+2026-12-28  David Walther  <david@clearbrookdistillery.com>
+
 	* packaging/: 4.5.0's checksums.
 
 2026-12-28  David Walther  <david@clearbrookdistillery.com>
