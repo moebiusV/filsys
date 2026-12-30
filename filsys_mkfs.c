@@ -719,9 +719,7 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
     fs->n = opts->n ? opts->n : v7_icheck_edition(fs) ? 500 : sysv_dinfo_edition(fs) ? 400 : 1;
     if (opts->via) {
         /* A slice of a labelled disk: write through its transport, at bytes
-         * of the slice.  V1 and the PDP-7 write their own way. */
-        if (edition == FILSYS_V1 || edition == FILSYS_PDP7)
-            return fail("this edition cannot be made in a slice\n");
+         * of the slice. */
         fs->io = opts->via->io;
         fs->fd = opts->via->fd;
         fs->io_state = opts->via->io_state;
@@ -771,9 +769,16 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
             return fail("pdp7: size is fixed by the RB09 geometry (8000 blocks/surface)\n");
         if (opts->packing && !(fs->desc.word = filsys_word_codec_by_name(opts->packing)))
             return fail("unknown packing '%s'\n", opts->packing);
+        if (opts->via && (uint64_t)P7_NBLOCKS * fs->desc.word->block_bytes > opts->via->imgsize)
+            return fail("the PDP-7 surface does not fit in the slice (%llu bytes)\n",
+                        (unsigned long long)opts->via->imgsize);
         rc = mkfs_pdp7(fs, fs->desc.word);
         *written = (uint64_t)P7_NBLOCKS * fs->desc.word->block_bytes;
     } else if (edition == FILSYS_V1) {
+        uint64_t need = (uint64_t)((opts->blocks + 15) & ~15u) * V1_BSIZE;
+        if (opts->via && need > opts->via->imgsize)
+            return fail("%u blocks do not fit in the slice (%llu bytes)\n",
+                        opts->blocks, (unsigned long long)opts->via->imgsize);
         rc = mkfs_v1(fs, opts->blocks);
         *written = (uint64_t)fs->fsize * V1_BSIZE;
     } else {

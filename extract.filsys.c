@@ -356,19 +356,27 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
             return NULL;
         }
     }
-    if (edition == FILSYS_UNIX || edition == FILSYS_V10) {
-        uint64_t size = 0;
-        if (filsys_dev_size(fd, &size) != 0 ||
-            filsys_detect_slice(&det, fd, offset, size, slice, label, edition, &why) != 0) {
+    const char *label_sys = NULL;
+    int need_geom = edition == FILSYS_UNIX || edition == FILSYS_V8 ||
+                    edition == FILSYS_V9 || edition == FILSYS_V10 ||
+                    edition == FILSYS_PDP7;
+    if (need_geom) {
+        if (filsys_identify_disk(&det, image, offset, slice, label, edition,
+                                 NULL, &why) != 0) {
             fprintf(stderr, "extract.filsys: cannot determine the filesystem of %s: %s\n",
                     image, why ? why : "no match");
             close(fd);
             return NULL;
         }
-        (void)filsys_survey_as(&det, image, offset, slice, label, edition);
+        if (edition == FILSYS_UNIX &&
+            filsys_refuse_tie(&det, 0, "extract.filsys", image)) {
+            close(fd);
+            return NULL;
+        }
         filsys_tell_alike(&det, "extract.filsys", image, NULL);
+        label_sys = filsys_detect_system_name(&det);
         edition = det.edition;
-        if (!arch)
+        if (!arch && det.arch)
             arch = det.arch;
         geom.blocksize = det.blocksize;
         geom.freemap = det.freemap;
@@ -379,8 +387,9 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
     close(fd);
     filsys_t *fs = NULL;
     const char *errmsg = NULL;
-    int rc = filsys_open_disk(&fs, edition, image, 1, offset, getuid(), getgid(), packing,
-                              arch, 0, &geom, 0, &errmsg, slice, label);
+    int rc = filsys_open_disk_system(&fs, edition, image, 1, offset, getuid(),
+                                     getgid(), packing, arch, 0, &geom, 0,
+                                     &errmsg, slice, label, label_sys);
     free(geom.byteorder);
     if (rc) {
         fprintf(stderr, "extract.filsys: cannot open %s: %s\n", image,

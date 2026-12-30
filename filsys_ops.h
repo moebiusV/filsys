@@ -173,6 +173,10 @@ ssize_t filsys_pwrite_sect(int fd, const void *buf, size_t n, uint64_t off, uint
 
 /* Read the label on fd into *out.  -ENOENT: none; -EINVAL with *why: damaged. */
 int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char **why);
+/* Probe every known label kind on `fd`, storing all valid labels found into
+ * out[0..max) (e.g. both freebsd and mbr on a FreeBSD-in-MBR disk).  Returns
+ * the count of valid labels found. */
+int filsys_label_probe_all(int fd, filsys_label_t *out, int max);
 
 /* Write a label of kind `kind` (unixpc, 3b2, smi, bsd211, next, vtoc, solaris, freebsd,
  * dragonfly, openbsd, netbsd, bsd or mbr) on fd
@@ -226,6 +230,13 @@ int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why);
  * walked in full; those that would need inodes they never wrote, or that
  * check worse than the best, are dropped.  *det (from filsys_detect_slice)
  * gets the winner, and in editions[] the ones that cannot be told apart. */
+int filsys_identify_disk(filsys_detect_t *det, const char *path,
+                         uint64_t offset, int slice, const char *label,
+                         int filter, const char *system, const char **why);
+const char *filsys_detect_system_name(const filsys_detect_t *det);
+int filsys_detect_pdp7_surface(filsys_detect_t *out, uint64_t *at,
+                               const filsys_io_t *io, int fd, void *io_state,
+                               uint64_t offset, uint64_t size);
 int filsys_survey_as(filsys_detect_t *det, const char *path, uint64_t offset,
                      int slice, const char *label, int filter);
 /* filsys_survey_as for any edition. */
@@ -281,8 +292,7 @@ int filsys_open_disk_system(filsys_t **out, int edition, const char *path,
  * functions, and `size` is how many bytes the transport holds.  The engine
  * opens no file, takes no lock and never calls fsync; io->release, if set, is
  * called when the filesystem is closed (or the open fails).  This is how a
- * kernel driver mounts (docs/openbsd-native-fs/).  The V7 family only: other
- * editions open their own file (-EINVAL).  0 or -errno, *errmsg as for
+ * kernel driver mounts (docs/openbsd-native-fs/).  0 or -errno, *errmsg as for
  * filsys_open_arch. */
 /* A volume opened with no edition named, which the editions that fit would
  * write differently: it may not be remounted to write. */

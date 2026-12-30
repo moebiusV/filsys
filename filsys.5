@@ -5,11 +5,11 @@
 mount.filsys, filsys \- mount a Research Unix filesystem image; format
 .SH SYNOPSIS
 .B mount.filsys
-\fB\-v\fR \fI<0|1|2|3|4|5|6|7|32>\fR [\fB\-o\fR \fIoffset=N\fR] [\fB\-r\fR] [\fB\-f\fR] [\fB\-d\fR]
+[\fB\-v\fR \fIedition\fR] [\fB\-o\fR \fIoffset=N\fR] [\fB\-r\fR] [\fB\-f\fR] [\fB\-d\fR]
 .I image mountpoint
 .br
 .B mount.filsys
-\fB\-v\fR \fI<0|1|2|3|4|5|6|7|32>\fR
+[\fB\-v\fR \fIedition\fR]
 .B \-c
 .I image
 .SH DESCRIPTION
@@ -41,8 +41,20 @@ does not mount; it walks the free list and the inode table and reports any
 integrity problems on standard output.
 .SH OPTIONS
 .TP
-.B \-v <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211>
-Select the on-disk edition.
+.B \-v <pdp7|v1|v6|v7|v8|v9|v10|vax32|coherent|xenix|bsd41|ufs1|ufs2|bsd29|bsd211|sysiii|sysvr2|sysvr4|unix>
+Select the on-disk edition (default
+.BR unix ,
+autodetect).  Family aliases
+.RB ( v2 ,
+.BR v3 ,
+.BR v4 ,
+.BR v5 ,
+.BR sysvr1 ,
+.BR sysvr3 ,
+.BR usgpg3 ,
+.BR 3bsd ,
+.BR 4bsd )
+are accepted too.
 .B pdp7
 is the word-addressed PDP-7;
 .BR v1 ,
@@ -432,7 +444,7 @@ The free list is a stack plus dump blocks.  The superblock caches up to
 NICFREE (V6: 100, V7: 50) free block numbers.  When the cache empties, the
 just-popped block is read as a dump block whose first word is a count and
 whose remaining words are the next batch of free block numbers (V6: 100
-16-bit entries; V7: 50 24-bit entries).  A zero block number marks the end
+16-bit entries; V7: 50 32-bit entries).  A zero block number marks the end
 of the chain.
 .PP
 .I s_ninode
@@ -684,9 +696,10 @@ moves from +208 to +408 and
 .I s_time
 from +414 to +614.  A magic number
 .I 0x2b5544
-sits at superblock offset 1016; it is validated at open to catch a volume named
+sits at superblock offset 1016; it is used to autodetect Xenix and validated
+at open to catch a volume named
 .I \-v\ xenix
-that is not actually Xenix, and is never used to autodetect the edition.  The
+that is not actually Xenix.  The
 inode and directory entry are byte-identical to V7 (10 direct + 3 indirect
 addresses, 24-bit packed block numbers, 14-character names).
 .PP
@@ -790,7 +803,8 @@ have been checked.
 System III keeps the totals of free blocks and inodes elsewhere in the
 superblock, so reading a volume the wrong way usually gives a total bigger
 than the volume, or none, and that reading is dropped.  Where both are
-possible, totals that match the count decide.  Where nothing does, a FIFO
+possible, totals that match the count decide.  A volume or pack name written for System III's layout reads under the others
+as NULs and then text, which rules them out.  Where nothing does, a FIFO
 shows System III and a multiplexed file the other, and until one is named the
 volume can be read but is not mounted read-write or repaired.
 .TP
@@ -802,8 +816,9 @@ refused until an edition is named.
 .BR v8 ", " v10 " and " v9 " (VAX)"
 Little-endian volumes with 1024-byte blocks and a free list, or 4096-byte
 blocks and a bitmap, are written alike.  They differ in what inode mode bit
-01000 means, so the volume is refused only where a setuid or setgid file also
-has that bit.  V9's own big-endian, 8192-byte form is not ambiguous.
+01000 means (sticky in V8, concurrency type in V9 and V10, which hides setuid
+and setgid), so the volume is refused whenever an inode has bit 01000 set.
+V9's own big-endian, 8192-byte form is not ambiguous.
 .TP
 .BR bsd29 " and " bsd211
 The superblocks are the same and the directories differ.  Where the root

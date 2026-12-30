@@ -39,8 +39,6 @@ struct fmt {
     uint64_t    direct;
     uint32_t    bsize;
     int         iflnk;
-    int         noprobe;
-    int         nowrite;
 };
 
 void ok(const char *what, int cond);
@@ -99,8 +97,7 @@ int fsck_recover_clean(const char *name, const char *img);
 int fsck_free_counts(const char *name, const char *img,
                             uint64_t *fblocks, uint64_t *finodes);
 /* Fill one row from the shared table; returns 0 past the end, -1 for a row with
- * no engine, 1 on success.  A format with `nowrite` is left out of every test
- * that writes to an opened volume. */
+ * no engine, 1 on success. */
 int fmt_at(size_t i, struct fmt *out);
 /* Crash-consistency: allocator state must reach disk before any reference to an
  * allocated block.  Write a file (allocating blocks and inodes) and, *before*
@@ -161,6 +158,7 @@ void findfs_self_detect(void);
  * quarter of random data passes.  A filesystem on surface 1 is at its own
  * offset, not at 0, and a root inode must be a directory's in full. */
 void pdp7_misdetect_tests(void);
+void test_confusion_matrix(void);
 /* V8-family bitmap free-space forms: drive the in-superblock and
  * out-of-superblock bitmaps through write/read/truncate/fsck, the same cycle
  * run() drives for the free-list forms.  This pins the bitmap allocator's

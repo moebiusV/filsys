@@ -883,8 +883,7 @@ static void p7_chk_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
 }
 
 int p7fs_check(p7fs_t *fs, p7_check_t *rep, int mode) {
-    filsys_desc_t fmt = filsys_getformat(FILSYS_PDP7);
-    return filsys_check_common(&fmt, fs, rep, mode);
+    return filsys_check_common(&fs->desc, fs, rep, mode);
 }
 
 /* ---- ops table ----------------------------------------------------------
@@ -894,23 +893,6 @@ int p7fs_check(p7fs_t *fs, p7_check_t *rep, int mode) {
 
 
 static uint32_t p7fs_blocksize_op(const filsys_desc_t *fs) { (void)fs; return P7_WSIZE * 2; }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 static uint64_t p7fs_max_file_op(const filsys_desc_t *fs) {
     (void)fs;

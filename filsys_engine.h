@@ -29,8 +29,8 @@ enum {
     FILSYS_BSD29 = 35,   /* 2.9BSD: V7 inode, 1024-byte blocks, 4 direct + 3 indirect */
     FILSYS_BSD211 = 36,   /* 2.11BSD: 32-bit-address inode, variable 63-char dirs */
     FILSYS_SYSIII = 37,   /* System III s5fs: VAX (little-endian, 4-byte-aligned) by default; -o arch=pdp11 for the packed PDP-11 form */
-    FILSYS_SVR2   = 38,   /* System V Release 2 s5fs: 2-byte-aligned; byte order from -o arch */
-    FILSYS_SVR4   = 39,   /* System V Release 4 s5fs: 4-byte-aligned + s_pad2; byte order from -o arch */
+    FILSYS_SVR2   = 38,   /* System V Release 2/3 s5fs: 4-byte-aligned by default (2-byte on 68k/pdp11); byte order from magic or -o arch */
+    FILSYS_SVR4   = 39,   /* System V Release 4 s5fs: 4-byte-aligned + s_state at 500; byte order from magic or -o arch */
     FILSYS_BSD41 = 41,   /* 3BSD to 4.1BSD: 32V's superblock, 1024-byte blocks */
     FILSYS_UFS1  = 42,   /* Berkeley FFS, 4.2BSD and 4.4BSD forms */
     FILSYS_UFS2  = 43,   /* Berkeley FFS with 64-bit addresses and 256-byte inodes */
@@ -106,7 +106,6 @@ enum {
  * no magic; HEURISTIC is a weaker, partial match. */
 typedef enum {
     FILSYS_PROBE_NONE = 0,
-    FILSYS_PROBE_HEURISTIC,
     FILSYS_PROBE_STRUCTURAL,
     FILSYS_PROBE_MAGIC,
 } filsys_probe_conf_t;
@@ -131,6 +130,13 @@ typedef struct {
     const char *arch;         /* the arch this reading is opened with, or NULL */
     int         tie;          /* filsys_survey: FILSYS_TIE_*, or -1 */
     int         differs;      /* and: a file reads differently in the editions tied */
+    uint8_t     label_system; /* UFS: single filsys_flavor_t set only by label/MBR type */
+    uint8_t     bitmap;       /* 1 = free space is a bitmap, 0 = free list */
+    uint8_t     readonly;     /* 1 = readable only, not writable */
+    uint16_t    isize;        /* i-list size in blocks (findfs report) */
+    filsys_bno_t fsize;       /* volume size in blocks (findfs report) */
+    uint32_t    segs;         /* free-list segments followed (findfs report) */
+    const char *class_name;   /* equivalence-class label for reporting */
 } filsys_detect_t;
 
 /* The editions `d` was narrowed down to, as "v7|sysiii"; returns how many. */

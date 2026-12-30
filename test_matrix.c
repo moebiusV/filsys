@@ -305,8 +305,7 @@ int fsck_free_counts(const char *name, const char *img,
 }
 
 /* Fill one row from the shared table; returns 0 past the end, -1 for a row with
- * no engine, 1 on success.  A format with `nowrite` is left out of every test
- * that writes to an opened volume. */
+ * no engine, 1 on success. */
 int fmt_at(size_t i, struct fmt *out) {
     const filsys_format_t *f = filsys_format_nth(i);
     if (!f)
@@ -329,13 +328,11 @@ int fmt_at(size_t i, struct fmt *out) {
         desc.nindir = 32768 / 8;
         out->blocks = 64000;
     }
-    out->nowrite = desc.nowrite;
     out->nblk    = (f->edition == FILSYS_PDP7) ? P7_KDATA : (uint32_t)out->blocks;
     out->direct  = (uint64_t)desc.ndaddr * desc.bsize;
     out->bsize   = desc.bsize;
     out->iflnk   = desc.iflnk != 0;
     out->maxfile = desc.ops->max_file(&desc);
-    out->noprobe = desc.noprobe;
     return 1;
 }
 
@@ -844,7 +841,7 @@ static void mknod_regular(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         char img[64], what[96];
         snprintf(img, sizeof img, "test_matrix_%s_mknod.img", f.name);
@@ -871,7 +868,7 @@ static void namelength(void) {
         if (!f)
             break;
         filsys_desc_t desc = filsys_getformat(f->edition);
-        if (!desc.ops || desc.nowrite)
+        if (!desc.ops)
             continue;
         size_t max = desc.max_namlen;
 
@@ -1366,7 +1363,8 @@ static void test_open_io_ties(void) {
         { FILSYS_V7, 1024 + 128, 0010644, FILSYS_SYSIII, "a tie: a FIFO rules V7 out" },
         { FILSYS_V7, 1024 + 128, 0030644, FILSYS_V7,
           "a tie: a multiplexed file rules System III out" },
-        { FILSYS_V8, 2048 + 128, 0101755, FILSYS_V8, "a tie: V8 or V10 with a sticky file opens" },
+        { FILSYS_V8, 2048 + 128, 0100755, FILSYS_V8, "a tie: V8 or V10 with a plain file opens" },
+        { FILSYS_V8, 2048 + 128, 0101755, 0, "a tie: V8 or V10 with bit 01000 does not" },
         { FILSYS_V8, 2048 + 128, 0105755, 0, "a tie: V8 or V10 with setuid and bit 01000 does not" },
     };
     const char *img = "test_matrix_tie.img";
@@ -1447,6 +1445,23 @@ static void test_used_v7(void) {
     ok("stale totals, but an impossible System III count: V7",
        made && filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL) == 0 &&
        d.edition == FILSYS_V7 && d.neditions == 1);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
+/* A volume name at System III's place, on a superblock whose totals are where
+ * 32V keeps them, as System III's distributed VAX root has it. */
+static void test_sysiii_name(void) {
+    const char *img = "test_matrix_name.img";
+    unlink(img);
+    int fd = mkfs_image(FILSYS_32V, img, 2000, NULL) == 0 ? open(img, O_RDWR) : -1;
+    int made = fd >= 0 && pwrite(fd, "root", 4, 512 + 438) == 4;
+    filsys_detect_t d;
+    memset(&d, 0, sizeof d);
+    ok("a volume name where System III keeps it: System III",
+       made && filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL) == 0 &&
+       d.edition == FILSYS_SYSIII && d.neditions == 1);
     if (fd >= 0)
         close(fd);
     unlink(img);
@@ -1820,6 +1835,7 @@ int main(void) {
     test_open_io_ties();
     test_stale_totals_tie();
     test_used_v7();
+    test_sysiii_name();
     test_div_32();
 
     int phase = g_only && g_only[0];
@@ -1834,7 +1850,7 @@ int main(void) {
             int frc = fmt_at(i, &f);
             if (!frc)
                 break;
-            if (frc < 0 || f.nowrite)
+            if (frc < 0)
                 continue;
             run(&f);
         }
@@ -1865,6 +1881,7 @@ int main(void) {
         dir_link_semantics();
         findfs_self_detect();
         pdp7_misdetect_tests();
+        test_confusion_matrix();
         transport_mount_tests();
         query_eof_declines();
         stat_blocks_eio();
@@ -1878,17 +1895,6 @@ int main(void) {
     if (!phase && !slow)
         skip("fault injection, crash prefixes and property sequences",
              "slow: set FILSYS_SLOW_TESTS or configure --enable-slow-tests");
-    if (!phase)
-        for (size_t i = 0; ; i++) {
-            const filsys_format_t *f = filsys_format_nth(i);
-            if (!f)
-                break;
-            filsys_desc_t d = filsys_getformat(f->edition);
-            if (d.ops && d.nowrite)
-                skip_for(f->name, "tests that write to an opened volume",
-                         "filsys does not write it yet; mkfs, fsck and detection "
-                         "are tested");
-        }
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

@@ -364,7 +364,7 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
         const char *why = NULL;
         if (filsys_label_bind(ed, slice, &why))
             die("%s: slice %d: %s\n", path, slice, why ? why : "cannot open");
-        if (blocks == 0)
+        if (blocks == 0 && edition != FILSYS_PDP7)
             blocks = (uint32_t)(ed->imgsize / bsize);
         /* On a UNIX PC disk the 3B1's mkfs -a takes the free list's spacing
          * from the label (its mkfsdflt): a gap of 1, 2 on a floppy, and the

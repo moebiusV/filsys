@@ -528,8 +528,8 @@ int filsys_tie_shows(filsys_t *k, int tie) {
         if (k->inode->read_inode(fs, ino, &ip) || !ip.mode)
             continue;
         uint32_t t = ip.mode & fs->desc.ifmt;
-        /* V9 and V10 hide setuid and setgid where V8 shows them */
-        if (tie == FILSYS_TIE_MODES && (ip.mode & V8_ICONC) && (ip.mode & 06000))
+        /* V9 and V10 repurpose sticky bit 01000 as ICONC and hide setuid/setgid */
+        if (tie == FILSYS_TIE_MODES && (ip.mode & V8_ICONC))
             return 1;
         /* a FIFO is System III's alone, a multiplexed file V7's and 32V's */
         if (tie == FILSYS_TIE_SUPER &&
@@ -564,7 +564,7 @@ typedef struct {
  * out, so then all that open stand. */
 static int eliminate(filsys_detect_t *c, int n, uint64_t hint,
                      filsys_opener_t opener, void *ctx, walked_t *w) {
-    int unwalked = 0, best = -1;
+    int unwalked = 0, any_ok = 0, magic_ok = 0;
     for (int i = 0; i < n; i++) {
         filsys_t *k = NULL;
         int rc = opener(ctx, &k, &c[i]);
@@ -573,37 +573,64 @@ static int eliminate(filsys_detect_t *c, int n, uint64_t hint,
             unwalked = 1;
         if (rc)
             continue;
+        any_ok = 1;
         if (filsys_faults(k, &w->impossible[i], &w->faults[i]))
             unwalked = 1;
         (void)filsys_close(k);
-        if (best < 0 || w->impossible[i] < w->impossible[best] ||
-            (w->impossible[i] == w->impossible[best] && w->faults[i] < w->faults[best]))
+        if (c[i].conf == FILSYS_PROBE_MAGIC && w->impossible[i] == 0)
+            magic_ok = 1;
+    }
+    if (!any_ok)
+        return n;
+    /* A valid magic match outranks non-magic readings before doubt or totals
+     * are compared (UFS, V6 and V8 have no free-list s_tfree agreement score). */
+    int use_magic = !unwalked && magic_ok;
+    int best = -1;
+    uint64_t best_imp = 0, best_err = 0, best_pen = 0;
+    for (int i = 0; i < n; i++) {
+        if (!w->ok[i])
+            continue;
+        if (use_magic && !(c[i].conf == FILSYS_PROBE_MAGIC && w->impossible[i] == 0))
+            continue;
+        uint64_t imp = w->impossible[i];
+        uint64_t err = w->faults[i] / 64;
+        uint64_t pen = w->faults[i] % 64;
+        if (best < 0 || imp < best_imp || (imp == best_imp && err < best_err)) {
             best = i;
+            best_imp = imp;
+            best_err = err;
+            best_pen = pen;
+        } else if (imp == best_imp && err == best_err && pen < best_pen) {
+            best_pen = pen;
+        }
     }
     /* A label that names a type settles it among readings with no more faults
-     * than any other, whatever the totals say (filsys_faults). */
+     * than any other, whatever the doubt or totals say (filsys_faults). */
     uint64_t named = 0;
-    for (int i = 0; best >= 0 && !unwalked && i < n; i++)
-        if (w->ok[i] && ((hint >> c[i].edition) & 1) &&
-            w->impossible[i] == w->impossible[best] &&
-            w->faults[i] / 64 == w->faults[best] / 64)
+    for (int i = 0; best >= 0 && !unwalked && i < n; i++) {
+        if (!w->ok[i])
+            continue;
+        if (use_magic && !(c[i].conf == FILSYS_PROBE_MAGIC && w->impossible[i] == 0))
+            continue;
+        if (((hint >> c[i].edition) & 1) &&
+            w->impossible[i] == best_imp &&
+            w->faults[i] / 64 == best_err)
             named |= 1ull << i;
-    int kept = 0, magic = 0;
-    for (int i = 0; i < n; i++)     /* kept <= i: in place */
-        if (best < 0 ||
+    }
+    int kept = 0;
+    for (int i = 0; i < n; i++) {     /* kept <= i: in place */
+        if (!w->ok[i])
+            continue;
+        if (use_magic && !(c[i].conf == FILSYS_PROBE_MAGIC && w->impossible[i] == 0))
+            continue;
+        if (unwalked ||
             (named ? (int)((named >> i) & 1)
-                   : w->ok[i] && (unwalked || (w->impossible[i] == w->impossible[best] &&
-                                               w->faults[i] == w->faults[best])))) {
-            magic |= c[i].conf == FILSYS_PROBE_MAGIC;
+                   : (w->impossible[i] == best_imp &&
+                      w->faults[i] / 64 == best_err &&
+                      w->faults[i] % 64 == best_pen)))
             c[kept++] = c[i];
-        }
-    if (!magic)
-        return kept;
-    int left = 0;       /* a magic word outweighs what merely fits as well */
-    for (int i = 0; i < kept; i++)
-        if (c[i].conf == FILSYS_PROBE_MAGIC)
-            c[left++] = c[i];
-    return left;
+    }
+    return kept;
 }
 
 int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,

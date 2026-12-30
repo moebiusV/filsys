@@ -142,8 +142,6 @@ static void put64(const byte_order_ops_t *bo, uint8_t *p, uint64_t v) {
     bo->put32(p + 4, bo == &bo_be ? (uint32_t)v : (uint32_t)(v >> 32));
 }
 
-/* A time as the engine holds it, 32 bits: one UFS2 has outside them reads as
- * the nearest it can show, and is left as it is unless it is changed. */
 /* UFS2 keeps 64 bits of signed seconds, UFS1 32 bits.  FreeBSD (since 13.5 and
  * 14.3) and DragonFly read UFS1's as unsigned, NetBSD, OpenBSD, Solaris and the
  * older systems as signed: signed only where no system that reads them
@@ -332,10 +330,90 @@ static int mask_flavor(unsigned m) {
     return FILSYS_FLAVOR_NONE;
 }
 
+/* A Solaris volume: its fs_state goes with fs_time, and no BSD keeps such a
+ * pair there (one has its sectors per track).  The two add up to FSOKAY, or,
+ * on a volume marked bad, fs_state is the negative of what would (illumos
+ * ufs_sbwrite). */
+static int ffs_solaris(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2) {
+    uint32_t state = bo->get32(sb + (bo == &bo_le ? SB_SUNSTATE_LE : SB_SUNSTATE_BE));
+    uint32_t good = (uint32_t)FFS_FSOKAY - bo->get32(sb + SB_TIME);
+    return !ufs2 && (state == good || state == 0 - good);
+}
+
+enum {
+    T_NZ = 0, T_Z = 1, T_EQ = 2, T_GT = 3, T_BITSET = 4, T_BITCLR = 5,
+    T_UFS1 = 1, T_UFS2 = 2, T_BOTH = 3,
+};
+
+struct ffs_sb_tell {
+    uint16_t off;
+    uint8_t width, scope, op, is_format, allow;
+    uint32_t val;
+    const char *name;
+};
+
+static const struct ffs_sb_tell ffs_sb_tells[] = {
+    /* FreeBSD's mount time and superblock location; neither of the others writes them */
+    { SB_FBSD_MTIME,     4, T_BOTH, T_NZ,     1, FLM_FB,                               0, "fs_mtime" },
+    { SB_SBLOCKACTUALLOC,8, T_BOTH, T_NZ,     1, FLM_FB,                               0, "fs_sblockactualloc" },
+    /* UFS2 superblock tells */
+    { SB_INODEFMT,       4, T_UFS2, T_EQ,     0, FLM_FB,                               0, "fs_old_inodefmt 0" },
+    { SB_INODEFMT,       4, T_UFS2, T_EQ,     0, FLM_OB | FLM_NB,                      2, "fs_old_inodefmt 2" },
+    { SB_MAXBSIZE,       4, T_UFS2, T_Z,      0, FLM_OB,                               0, "fs_maxbsize 0" },
+    { SB_MAXBSIZE,       4, T_UFS2, T_NZ,     0, FLM_FB | FLM_NB,                      0, "fs_maxbsize set" },
+    { SB_OLDFLAGS,       1, T_UFS2, T_BITSET, 1, FLM_FB | FLM_NB,       OLDFLAGS_UPDATED, "fs_old_flags updated" },
+    { SB_CPG,            4, T_UFS2, T_EQ,     0, FLM_OB,                               1, "fs_cpg 1" },
+    { SB_POSTBLFORMAT,   4, T_UFS2, T_EQ,     0, FLM_OB,                               1, "fs_postblformat 1" },
+    { SB_NRPOS,          4, T_UFS2, T_EQ,     0, FLM_OB,                               1, "fs_nrpos 1" },
+    { SB_INTERLEAVE_U2,  4, T_UFS2, T_EQ,     0, FLM_OB,                               1, "fs_interleave 1" },
+    /* UFS1 superblock tells */
+    { SB_MAXBSIZE,       4, T_UFS1, T_Z,      0, FLM_44 | FLM_OB | FLM_OLDFB,          0, "fs_maxbsize 0" },
+    { SB_MAXBSIZE,       4, T_UFS1, T_NZ,     0, FLM_NEW,                              0, "fs_maxbsize set" },
+    { SB_OLDFLAGS,       1, T_UFS1, T_BITSET, 1, FLM_NEW,               OLDFLAGS_UPDATED, "fs_old_flags updated" },
+    { SB_OLDFLAGS,       1, T_UFS1, T_BITCLR, 0, FLM_NOTFB,             OLDFLAGS_UPDATED, "fs_old_flags clear" },
+    { SB_CPG,            4, T_UFS1, T_GT,     1, FLM_44 | FLM_OLDFB,                   1, "fs_cpg over 1" },
+    /* Shared UFS1/UFS2 tells */
+    { SB_PROVIDERSIZE,   8, T_BOTH, T_NZ,     0, FLM_FB | FLM_NB,                      0, "fs_providersize" },
+    { SB_CONTIGSUMSIZE,  4, T_BOTH, T_NZ,     0, FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB, 0, "fs_contigsumsize" },
+};
+
+static void ffs_apply_sb_tells(const uint8_t *sb, const byte_order_ops_t *bo,
+                               int ufs2, ffs_verdict *v) {
+    unsigned scope = ufs2 ? T_UFS2 : T_UFS1;
+    for (size_t i = 0; i < sizeof ffs_sb_tells / sizeof ffs_sb_tells[0]; i++) {
+        const struct ffs_sb_tell *t = &ffs_sb_tells[i];
+        if (!(t->scope & scope))
+            continue;
+        uint64_t val = t->width == 1 ? sb[t->off]
+                     : t->width == 4 ? bo->get32(sb + t->off)
+                     : ((uint64_t)bo->get32(sb + t->off) |
+                        ((uint64_t)bo->get32(sb + t->off + 4) << 32));
+        int hit = 0;
+        switch (t->op) {
+        case T_NZ:     hit = val != 0; break;
+        case T_Z:      hit = val == 0; break;
+        case T_EQ:     hit = val == t->val; break;
+        case T_GT:     hit = val > t->val; break;
+        case T_BITSET: hit = (val & t->val) != 0; break;
+        case T_BITCLR: hit = (val & t->val) == 0; break;
+        }
+        if (hit) {
+            if (t->is_format)
+                ffs_add_format(v, t->name, t->allow);
+            else
+                ffs_add_tell(v, t->name, t->allow);
+        }
+    }
+}
+
 /* The tells of the superblock `sb` (read in `bo`) and of the groups `cg`. */
 static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2,
                          int oldcg, const ffs_cgmarks *cg, ffs_verdict *v) {
     memset(v, 0, sizeof *v);
+    if (ffs_solaris(sb, bo, ufs2)) {
+        v->flavor = FILSYS_FLAVOR_NONE;
+        return;
+    }
     v->allow = FLM_ALL;
     v->format = ufs2 ? FLM_NEW : FLM_ALL;   /* UFS2 is none of the older ones' */
     uint32_t maxbsize = bo->get32(sb + SB_MAXBSIZE);
@@ -366,12 +444,7 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         v->maybe = v->allow;
         return;
     }
-    /* FreeBSD's own: it keeps its mount time, the place of its superblock,
-     * and (UFS2) the check hashes; neither of the others writes these */
-    if (bo->get32(sb + SB_FBSD_MTIME))
-        ffs_add_format(v, "fs_mtime", FLM_FB);
-    if (bo->get32(sb + SB_SBLOCKACTUALLOC) || bo->get32(sb + SB_SBLOCKACTUALLOC + 4))
-        ffs_add_format(v, "fs_sblockactualloc", FLM_FB);
+    ffs_apply_sb_tells(sb, bo, ufs2, v);
     if (ufs2) {
         uint32_t ck = bo->get32(sb + SB_METACKHASH);
         /* OpenBSD's flags are here too (0x01, 0x02, 0x04, 0x80): the value is
@@ -381,48 +454,11 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         uint32_t fl = bo->get32(sb + SB_FLAGS_BSD);
         if (ck && ck <= 0x1f && ((ck & CK_OTHERS) || (fl < 0x10000000u && (fl & FLAGS_METACKHASH))))
             ffs_add_format(v, "fs_metackhash", FLM_FB);
-        uint32_t ifmt = bo->get32(sb + SB_INODEFMT);
-        if (ifmt == 0)
-            ffs_add_tell(v, "fs_old_inodefmt 0", FLM_FB);   /* the others set 2 */
-        else if (ifmt == 2)
-            ffs_add_tell(v, "fs_old_inodefmt 2", FLM_OB | FLM_NB);
-        if (maxbsize == 0)
-            ffs_add_tell(v, "fs_maxbsize 0", FLM_OB);   /* FreeBSD and NetBSD always set it */
-        else
-            ffs_add_tell(v, "fs_maxbsize set", FLM_FB | FLM_NB);
-        if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
-            ffs_add_format(v, "fs_old_flags updated", FLM_FB | FLM_NB);
-        /* OpenBSD's newfs sets these for UFS2 as for UFS1; the others leave
-         * the old fields of the cylinder tables empty in UFS2 */
-        if (cpg == 1)
-            ffs_add_tell(v, "fs_cpg 1", FLM_OB);
-        if (bo->get32(sb + SB_POSTBLFORMAT) == 1)
-            ffs_add_tell(v, "fs_postblformat 1", FLM_OB);
-        if (bo->get32(sb + SB_NRPOS) == 1)
-            ffs_add_tell(v, "fs_nrpos 1", FLM_OB);
-        if (bo->get32(sb + SB_INTERLEAVE_U2) == 1)
-            ffs_add_tell(v, "fs_interleave 1", FLM_OB);
-    } else {
-        if (maxbsize == 0)
-            ffs_add_tell(v, "fs_maxbsize 0", FLM_44 | FLM_OB | FLM_OLDFB);  /* not set by FreeBSD 5, NetBSD */
-        else
-            ffs_add_tell(v, "fs_maxbsize set", FLM_NEW);
-        if (sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED)
-            ffs_add_format(v, "fs_old_flags updated", FLM_NEW);    /* flags moved */
-        else
-            ffs_add_tell(v, "fs_old_flags clear", FLM_NOTFB);   /* FreeBSD 5's newfs sets it */
-        if (cpg > 1)
-            ffs_add_format(v, "fs_cpg over 1", FLM_44 | FLM_OLDFB);  /* 4.4BSD's cylinder layout */
+    } else if (cpg == 1 && cg->last_ncyl == 1) {
         /* the cylinder count of the last group: newfs of FreeBSD and NetBSD
          * (updated) count the whole of it, OpenBSD's leaves 0 */
-        if (cpg == 1 && cg->last_ncyl == 1)
-            ffs_add_tell(v, "last group counts a cylinder", FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB);
-        if (bo->get32(sb + SB_PROVIDERSIZE) || bo->get32(sb + SB_PROVIDERSIZE + 4))
-            ffs_add_tell(v, "fs_providersize", FLM_FB | FLM_NB);
+        ffs_add_tell(v, "last group counts a cylinder", FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB);
     }
-    /* clusters, which 4.4BSD-Lite2 brought: OpenBSD has none */
-    if (contig)
-        ffs_add_tell(v, "fs_contigsumsize", FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB);
     if (cg->clusters > 0)
         ffs_add_tell(v, "cluster blocks in group 0", FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB);
     /* 4.4BSD-Lite2's newfs writes no identifier; DragonFly's, FreeBSD 2.2's and
@@ -435,8 +471,6 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         ffs_add_tell(v, "a .snap directory of group operator in the root", FLM_FB);
     if (cg->root & ROOT_NOTIMES)
         ffs_add_tell(v, "no times on the root directory", FLM_NB);
-    if (ufs2 && (bo->get32(sb + SB_PROVIDERSIZE) || bo->get32(sb + SB_PROVIDERSIZE + 4)))
-        ffs_add_tell(v, "fs_providersize", FLM_FB | FLM_NB);
     /* OpenBSD's newfs fixes fs_maxcontig at 1 and so makes no clusters; the
      * others make them for any block under 64K.  As their newfs -a 1 would
      * do the same, this only chooses among what the other tells allow. */
@@ -493,7 +527,11 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
                 bestn = n, best = fl;
         }
         v->conflict = 1;
-        a = 1u << best;
+        v->flavor = mask_flavor(1u << best);
+        v->maybe = FLM_ALL;
+        v->format = FLM_ALL;
+        v->ambiguous = 1;
+        return;
     }
     v->flavor = mask_flavor(a);
     v->maybe = (uint8_t)a;
@@ -517,6 +555,11 @@ int ffs_system_by_name(const char *name) {
         if (!strcmp(name, system_names[fl]))
             return fl;
     return -1;
+}
+
+const char *ffs_system_name(int flavor) {
+    return flavor >= FILSYS_FLAVOR_44BSD && flavor <= FILSYS_FLAVOR_FREEBSD45
+               ? system_names[flavor] : NULL;
 }
 
 int ffs_systems_text(unsigned mask, char *buf, size_t n) {
@@ -815,7 +858,7 @@ static int ffs_decode(const uint8_t *sb, const byte_order_ops_t *bo,
         f->spc = get32(sb + SB_SPC);
         f->cpg = get32(sb + SB_CPG);
     }
-    f->newfmt = u2 || get32(sb + SB_INODEFMT) == 2;
+    f->newfmt = u2 || (!ffs_solaris(sb, bo, u2) && get32(sb + SB_INODEFMT) == 2);
     f->dirblk = 512;
     /* The old form counts di_blocks in device blocks, of fsize >> fs_fsbtodb
      * bytes: 512 on a VAX or a Sun, the drive's sector on a NeXT volume (2048
@@ -1625,16 +1668,6 @@ static const char *ffs_flags_refuse(int flavor, unsigned format,
     return NULL;
 }
 
-/* A Solaris volume: its fs_state goes with fs_time, and no BSD keeps such a
- * pair there (one has its sectors per track).  The two add up to FSOKAY, or,
- * on a volume marked bad, fs_state is the negative of what would (illumos
- * ufs_sbwrite). */
-static int ffs_solaris(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2) {
-    uint32_t state = bo->get32(sb + (bo == &bo_le ? SB_SUNSTATE_LE : SB_SUNSTATE_BE));
-    uint32_t good = (uint32_t)FFS_FSOKAY - bo->get32(sb + SB_TIME);
-    return !ufs2 && (state == good || state == 0 - good);
-}
-
 /* A Solaris volume with a log whose changes are not all in place (illumos
  * fs_rolled): copied while mounted, or not unmounted.  The log is not read, so
  * what was last written may not be seen. */
@@ -2353,6 +2386,7 @@ static int ffs_probe_with(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t
                                     ? "Solaris form, read-only, log not rolled"
                                     : "Solaris form, read-only";
                     res->readonly = 1;
+                    res->systems = 0;
                     memcpy(res->marks, "Solaris: fs_state goes with fs_time", 36);
                 }
                 found = 1;
@@ -2446,7 +2480,8 @@ static void ffs_devnum(const filsys_edition_t *fs, uint64_t w,
  * 12's dev_t being 64.  (Solaris's volumes are never written.) */
 static int ffs_devword(const filsys_edition_t *fs, uint32_t major,
                        uint32_t minor, uint64_t *word) {
-    if ((major > 0xff || minor > 0xff) && fs->ffs.flavor == FILSYS_FLAVOR_NONE)
+    if ((major > 0xff || minor > 0xff) &&
+        (!fs->ffs.maybe || (fs->ffs.maybe & (fs->ffs.maybe - 1))))
         return -EINVAL;
     uint64_t w;
     if (fs->ffs.flavor == FILSYS_FLAVOR_OPENBSD)

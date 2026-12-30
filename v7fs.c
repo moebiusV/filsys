@@ -187,6 +187,16 @@ static int v7fs_open_buf_with(filsys_edition_t *fs, const char *path, int readon
         fs->fl.disk_time = fs->desc.bo->get32(sb + sb_time_off(fs->desc.pack4,
                                                               fs->desc.nicfree));
         fs->fl.has_totals = 1;
+        /* s_fname[6] and s_fpack[6] follow s_tinode, after s_m and s_n where
+         * no s_dinfo comes first.  A name set for another layout reads here as
+         * NULs and then text, which no tool writes. */
+        if (!fs->desc.magic && fs->desc.bsize == 512) {
+            const uint8_t *name = sb + at + 6 + (fs->desc.has_dinfo ? 0 : 4);
+            int text = 0;
+            for (int i = 1; i < 12; i++)
+                text |= name[i];
+            fs->fl.broken_name = !name[0] && text;
+        }
     }
     if (fs->desc.sb_decode)
         ;   /* totals already read by v8_sb_decode */
@@ -719,24 +729,6 @@ static uint32_t v7fs_blocksize_op(const filsys_desc_t *fs) {
     return ((const filsys_edition_t *)fs)->desc.bsize;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 static void v7fs_statfs_op(filsys_edition_t *fs, filsys_statfs_t *st) {
     filsys_edition_t *v7 = fs;
     st->blocks = v7->fsize;
@@ -757,8 +749,8 @@ static int probe_walk_chain(filsys_edition_t *fmt, const filsys_io_t *io,
                             filsys_bno_t head, filsys_bno_t isize, filsys_bno_t fsize,
                             uint64_t base, int bsize, int nicfree, int wid,
                             uint16_t (*g16)(const uint8_t *),
-                            uint32_t (*g32)(const uint8_t *), int fb_free,
-                            uint32_t *segs, const char **why)
+                            uint32_t (*g32)(const uint8_t *), int nfree_wid,
+                            int fb_free, uint32_t *segs, const char **why)
 {
     filsys_bno_t hops = 0, next = 0;
     uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, (size_t)bsize, 0);
@@ -779,7 +771,7 @@ static int probe_walk_chain(filsys_edition_t *fmt, const filsys_io_t *io,
         if (io->read(fmt, buf, bsize, (off_t)(base + (uint64_t)head * bsize)) != 0) {
             *why = "chain read error"; break;
         }
-        uint32_t nfree = fb_free == 4 ? g32(buf + 0) : g16(buf + 0);
+        uint32_t nfree = nfree_wid == 4 ? g32(buf + 0) : g16(buf + 0);
         /* Coherent ends its chain with a block whose count is 0: its bfree
          * writes the first block freed into an empty list that way, and
          * balloc stops there (coh.386/fs2.c).  The V7 family ends with a 0
@@ -1023,7 +1015,7 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
             if (fb != 0 && (fb < isz || fb >= fsz)) { ok = 0; break; }
         }
         if (ok && probe_walk_chain(fmt, io, g32(b + lo.longs), isz, fsz, base, bsize,
-                                   nicfree, 4, g16, g32, 4, &s, &why_list) == 0) {
+                                   nicfree, 4, g16, g32, 4, 4, &s, &why_list) == 0) {
             *form = V8_FREEMAP_LIST;
             *isize = isz; *fsize = fsz; *segs = s;
             return 1;
@@ -1041,13 +1033,16 @@ static int probe_v8_try(filsys_edition_t *fmt, const filsys_io_t *io,
 }
 
 static int probe_bsd211_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
-                                 uint64_t base, int bsize)
+                                 uint64_t base, int bsize,
+                                 filsys_bno_t isz, filsys_bno_t fsz)
 {
     uint8_t ib[128];
     if (io->read(fmt, ib, sizeof ib, (off_t)(base + 2 * (uint64_t)bsize)) != 0)
         return 0;
     const uint8_t *d = ib + 64;
     filsys_bno_t rootblk = bo_get32me(d + 12);
+    if (rootblk < isz || rootblk >= fsz)
+        return 0;
     /* an entry at a time: a directory block is too big for a kernel stack */
     enum { DIRLEN = 1024, HEAD = 8 };
     uint64_t dir = base + (uint64_t)rootblk * bsize;
@@ -1077,12 +1072,16 @@ static int probe_bsd211_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
 /* Whether inode 2 is a directory in 2.9BSD's form, V7's: a PDP-11 inode, and
  * 16-byte entries beginning "." and "..". */
 static int probe_bsd29_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
-                                uint64_t base, int bsize)
+                                uint64_t base, int bsize,
+                                filsys_bno_t isz, filsys_bno_t fsz)
 {
     uint8_t di[3], e[32];
     if (io->read(fmt, di, sizeof di, (off_t)(base + 2 * (uint64_t)bsize + 64 + 12)) != 0)
         return 0;
-    uint64_t dir = base + (uint64_t)bo_me.get24(di) * bsize;
+    filsys_bno_t rootblk = bo_me.get24(di);
+    if (rootblk < isz || rootblk >= fsz)
+        return 0;
+    uint64_t dir = base + (uint64_t)rootblk * bsize;
     if (io->read(fmt, e, sizeof e, (off_t)dir) != 0)
         return 0;
     return bo_get16le(e) == 2 && e[2] == '.' && !e[3] &&
@@ -1092,19 +1091,24 @@ static int probe_bsd29_root_dir(filsys_edition_t *fmt, const filsys_io_t *io,
 /* The two share a superblock: only the root directory says which, and where
  * it says neither, both stand and the walk of the whole volume decides. */
 static filsys_class_t probe_bsd29_or_211(filsys_edition_t *fmt, const filsys_io_t *io,
-                                      uint64_t base)
+                                         uint64_t base, filsys_bno_t isz,
+                                         filsys_bno_t fsz)
 {
-    if (probe_bsd211_root_dir(fmt, io, base, 1024))
+    if (probe_bsd211_root_dir(fmt, io, base, 1024, isz, fsz))
         return FILSYS_CLASS_BSD211;
-    if (probe_bsd29_root_dir(fmt, io, base, 1024))
+    if (probe_bsd29_root_dir(fmt, io, base, 1024, isz, fsz))
         return FILSYS_CLASS_BSD29;
     return FILSYS_CLASS_BSD29_211;
 }
 
 /* R4 is told from R2/R3 by s_state, which R2/R3 leave as fill: clean is
  * s_state + s_time == FsOKAY, else FsACTIVE, FsBAD or FsBADBLK.  The literal
- * FsOKAY is accepted too, as filsys wrote it before it followed the kernel. */
-static filsys_class_t probe_sysv_class(const uint8_t *b, uint32_t (*g32)(const uint8_t *)) {
+ * FsOKAY is accepted too, as filsys wrote it before it followed the kernel.
+ * 2-byte-aligned ports (68k, PDP-11) never ran R4, and byte 500 is s_type. */
+static filsys_class_t probe_sysv_class(const uint8_t *b, uint32_t (*g32)(const uint8_t *),
+                                       int pack4) {
+    if (!pack4)
+        return FILSYS_CLASS_SVR2;
     uint32_t st = g32(b + V7_SYSV_STATE_OFF);
     uint32_t t = g32(b + sb_time_off(1, V7_NICFREE));
     return (st + t == (uint32_t)V7_SYSV_STATE_CLEAN || st == (uint32_t)V7_SYSV_STATE_CLEAN ||
@@ -1124,18 +1128,20 @@ typedef struct {
     uint16_t fsize_at, nfree_at, ninode_at, free_at;
     uint16_t nicfree;
     uint8_t wid;                        /* of a block number: 2 or 4 */
+    uint8_t nfree_wid;                  /* bytes per df_nfree in chain block: 2 or 4 */
     uint8_t fb_free;                    /* where a chain block's numbers start */
     uint8_t min_isize;
+    uint8_t data_off;                   /* added to isize for first data block (V6: 2) */
 } fl_layout;
 
 /* V6's root is inode 1, the first of the 32-byte inodes of block 2: allocated,
  * a directory, its first block (di_addr[0]) on the volume. */
 static int probe_v6_root_ok(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
-                            uint32_t isz, filsys_bno_t fsz, uint8_t *buf, const char **why)
+                            filsys_bno_t dstart, filsys_bno_t fsz, uint8_t *buf, const char **why)
 {
     if (io->read(fmt, buf, 512, (off_t)(base + 1024)) != 0 ||
         (bo_get16le(buf) & 0160000) != 0140000 ||
-        bo_get16le(buf + 8) < isz || bo_get16le(buf + 8) >= fsz) {
+        bo_get16le(buf + 8) < dstart || bo_get16le(buf + 8) >= fsz) {
         *why = "inode 1 is not a root directory";
         return -1;
     }
@@ -1154,22 +1160,23 @@ static int probe_free_list(filsys_edition_t *fmt, const filsys_io_t *io, uint64_
     uint16_t nfree = l->g16(sb + l->nfree_at), ninode = l->g16(sb + l->ninode_at);
     if (isz < l->min_isize || nfree > l->nicfree || ninode > V7_NICINOD)
         return 0;
+    filsys_bno_t dstart = (filsys_bno_t)isz + l->data_off;
     filsys_bno_t fsz = l->wid == 2 ? l->g16(sb + l->fsize_at) : l->g32(sb + l->fsize_at);
-    if (fsz <= isz || !filsys_fits_image(base + (uint64_t)fsz * l->bsize, nbytes))
+    if (fsz <= dstart || !filsys_fits_image(base + (uint64_t)fsz * l->bsize, nbytes))
         return 0;
     for (int i = 0; i < nfree; i++) {
         const uint8_t *p = sb + l->free_at + l->wid * i;
         uint32_t fb = l->wid == 2 ? l->g16(p) : l->g32(p);
-        if (fb != 0 && (fb < isz || fb >= fsz))
+        if (fb != 0 && (fb < dstart || fb >= fsz))
             return 0;
     }
     filsys_bno_t head = l->wid == 2 ? l->g16(sb + l->free_at) : l->g32(sb + l->free_at);
     uint32_t segs = 0;
     const char *why = NULL;
-    int bad = probe_walk_chain(fmt, io, head, isz, fsz, base, (int)l->bsize, l->nicfree,
-                               l->wid, l->g16, l->g32, l->fb_free, &segs, &why) < 0;
+    int bad = probe_walk_chain(fmt, io, head, dstart, fsz, base, (int)l->bsize, l->nicfree,
+                               l->wid, l->g16, l->g32, l->nfree_wid, l->fb_free, &segs, &why) < 0;
     if (!bad)
-        bad = (l->wid == 2 ? probe_v6_root_ok(fmt, io, base, isz, fsz, sb, &why)
+        bad = (l->wid == 2 ? probe_v6_root_ok(fmt, io, base, dstart, fsz, sb, &why)
                            : probe_root_ok(fmt, io, base, (int)l->bsize, l->g16, l->g32,
                                            &why)) < 0;
     res->isize = isz; res->fsize = fsz; res->segs = segs;
@@ -1192,11 +1199,13 @@ static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io, uint64_
     if (io->read(fmt, sb, bsize, (off_t)(base + (uint64_t)bsize)) != 0)
         return 0;
     int pack4 = fmt->desc.pack4;
+    int nfree_wid = fmt->desc.df_nfree_wid == 4 ? 4 : 2;
     const fl_layout l = {
         (uint32_t)bsize, fmt->desc.bo->get16, fmt->desc.bo->get32,
         (uint16_t)sb_fsize_off(pack4), (uint16_t)sb_nfree_off(pack4),
         (uint16_t)sb_ninode_off(pack4, fmt->desc.nicfree), (uint16_t)sb_free_off(pack4),
-        (uint16_t)fmt->desc.nicfree, 4, pack4 ? 4 : 2, 3,
+        (uint16_t)fmt->desc.nicfree, 4, (uint8_t)nfree_wid,
+        (uint8_t)(nfree_wid == 4 ? 4 : (pack4 ? 4 : 2)), 3, 0,
     };
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
@@ -1211,14 +1220,15 @@ static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io, uint64_
 
 /* Find a System V superblock's magic (sb = the 512-byte superblock): at 504
  * (4-byte-aligned fields: VAX, 3B2, i386) or at 496 (2-byte-aligned: the 68k
- * port, AT&T UNIX PC / 3B1), little- or big-endian.  0 with *le and *pack4 set on a
- * match, -1 on none. */
-int sysv_layout(const uint8_t *sb, int *le, int *pack4) {
+ * port, AT&T UNIX PC / 3B1, or PDP-11 middle-endian).  0 with *endian (0=le,
+ * 1=be, 2=me) and *pack4 set on a match, -1 on none. */
+int sysv_layout(const uint8_t *sb, int *endian, int *pack4) {
     static const int off[2] = { V7_SYSV_MAGIC_OFF, V7_SYSV_MAGIC_OFF2 };
     for (int i = 0; i < 2; i++) {
         *pack4 = i == 0;
-        if (bo_get32le(sb + off[i]) == V7_SYSV_MAGIC) { *le = 1; return 0; }
-        if (bo_get32be(sb + off[i]) == V7_SYSV_MAGIC) { *le = 0; return 0; }
+        if (bo_get32le(sb + off[i]) == V7_SYSV_MAGIC) { *endian = 0; return 0; }
+        if (bo_get32be(sb + off[i]) == V7_SYSV_MAGIC) { *endian = 1; return 0; }
+        if (i == 1 && bo_get32me(sb + off[i]) == V7_SYSV_MAGIC) { *endian = 2; return 0; }
     }
     return -1;
 }
@@ -1231,16 +1241,17 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t bas
     if (io->read(fmt, sb, 512, (off_t)(base + 512)) != 0)
         return 0;
     /* The 32-bit ports align daddr_t/time_t to 4 bytes (magic at 504); the
-     * 68k port aligns them to 2 (magic at 496).  Where the magic sits names
-     * the packing, as its byte order names the CPU (see sysv_layout). */
-    int le, pack4;
-    if (sysv_layout(sb, &le, &pack4))
+     * 68k and PDP-11 ports align them to 2 (magic at 496).  Where the magic
+     * sits names the packing, as its byte order names the CPU (sysv_layout). */
+    int endian, pack4;
+    if (sysv_layout(sb, &endian, &pack4))
         return 0;
     int mag = pack4 ? V7_SYSV_MAGIC_OFF : V7_SYSV_MAGIC_OFF2;
     res->conf = FILSYS_PROBE_MAGIC;   /* the magic word matched */
 
-    uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
-    uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
+    uint16_t (*g16)(const uint8_t *) = endian == 1 ? bo_get16be : bo_get16le;
+    uint32_t (*g32)(const uint8_t *) = endian == 0 ? bo_get32le
+                                     : endian == 1 ? bo_get32be : bo_get32me;
 
     if (g16(sb + sb_nfree_off(pack4)) == 0xffff) {
         filsys_probe_class(res, FILSYS_CLASS_AFS);
@@ -1254,45 +1265,55 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t bas
         (uint32_t)bsz, g16, g32,
         (uint16_t)sb_fsize_off(pack4), (uint16_t)sb_nfree_off(pack4),
         (uint16_t)sb_ninode_off(pack4, fmt->desc.nicfree), (uint16_t)sb_free_off(pack4),
-        (uint16_t)fmt->desc.nicfree, 4, 4, 0,
+        (uint16_t)fmt->desc.nicfree, 4, 4, 4, 3, 0,
     };
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
         return 0;
-    filsys_probe_class(res, probe_sysv_class(sb, g32));
+    filsys_probe_class(res, probe_sysv_class(sb, g32, pack4));
     res->blocksize = bsz;
     if (r == 1) {
-        res->byteorder = le ? "le" : "be";
-        res->note = pack4 ? (le ? "LE" : "BE") : (le ? "LE, 2-byte aligned" : "BE, 2-byte aligned");
+        res->byteorder = endian == 0 ? "le" : endian == 1 ? "be" : "me";
+        res->arch = endian == 2 ? "pdp11" : NULL;
+        res->note = pack4 ? (endian == 0 ? "LE" : "BE")
+                          : (endian == 0 ? "LE, 2-byte aligned"
+                             : endian == 1 ? "BE, 2-byte aligned"
+                                           : "ME, 2-byte aligned");
     }
     return r;
 }
 
-/* Xenix (magic 0x2b5544 at 1016, 1024-byte blocks). */
+/* Xenix (magic 0x2b5544 at 1016, 1024-byte blocks, LE or BE). */
 static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
                        uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
 {
     if (io->read(fmt, sb, 1024, (off_t)(base + 1024)) != 0)
         return 0;
-    if (bo_get32le(sb + 0x3F8) != V7_XEN_MAGIC)
+    int le = bo_get32le(sb + 0x3F8) == V7_XEN_MAGIC;
+    int be = !le && bo_get32be(sb + 0x3F8) == V7_XEN_MAGIC;
+    if (!le && !be)
         return 0;
+    uint16_t (*g16)(const uint8_t *) = le ? bo_get16le : bo_get16be;
+    uint32_t (*g32)(const uint8_t *) = le ? bo_get32le : bo_get32be;
     res->conf = FILSYS_PROBE_MAGIC;   /* the magic word matched */
-    if (bo_get32le(sb + 0x3FC) == 1) {   /* s_type S_B512 */
+    if (g32(sb + 0x3FC) == 1) {   /* s_type S_B512 */
         filsys_probe_class(res, FILSYS_CLASS_XENIX);
         res->why = "512-byte-block Xenix (s_type 1) is not supported";
         res->blocksize = 512;
         return 2;
     }
-    static const fl_layout l = {
-        1024, bo_get16le, bo_get32le, 2, 6, 0x198, 8, V7_XEN_NICFREE, 4, 2, 3,
+    const fl_layout l = {
+        1024, g16, g32, 2, 6, 0x198, 8, V7_XEN_NICFREE, 4, 2, 2, 3, 0,
     };
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
         return 0;
     filsys_probe_class(res, FILSYS_CLASS_XENIX);
     res->blocksize = 1024;
-    if (r == 1)
-        res->byteorder = "le";
+    if (r == 1) {
+        res->byteorder = le ? "le" : "be";
+        res->arch = be ? "68k" : NULL;
+    }
     return r;
 }
 
@@ -1305,12 +1326,12 @@ static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t ba
     if (io->read(fmt, sb, 1024, (off_t)(base + 1024)) != 0)
         return 0;
     static const fl_layout l = {
-        1024, bo_get16le, bo_get32me, 2, 6, 208, 8, V7_NICFREE, 4, 2, 3,
+        1024, bo_get16le, bo_get32me, 2, 6, 208, 8, V7_NICFREE, 4, 2, 2, 3, 0,
     };
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
         return 0;
-    filsys_probe_class(res, probe_bsd29_or_211(fmt, io, base));
+    filsys_probe_class(res, probe_bsd29_or_211(fmt, io, base, res->isize, res->fsize));
     res->blocksize = 1024;
     if (r == 1)
         res->conf = FILSYS_PROBE_STRUCTURAL;
@@ -1415,7 +1436,7 @@ static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
 {
     (void)bsize;
     static const fl_layout l = {
-        512, bo_get16le, bo_get32le, 2, 4, 206, 6, V6_NICFREE, 2, 2, 3,
+        512, bo_get16le, bo_get32le, 2, 4, 206, 6, V6_NICFREE, 2, 2, 2, 1, 2,
     };
     uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!sb)
@@ -1727,11 +1748,6 @@ int v6_check(filsys_edition_t *fs, v7_check_t *rep, int mode) {
 }
 
 /* ---- V6 ops table: shared engine + V6 inode/bmap/check ------------------- */
-
-
-
-
-
 
 static const struct filsys_inode_ops inode_32 = {
     .read_inode  = v6_read_inode,

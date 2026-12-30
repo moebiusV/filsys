@@ -469,7 +469,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
         rep->doubt = 4 * ((fs->fl.disk_tfree > fs->fsize) +
                           (fs->fl.disk_tinode > rep->inodes)) +
                      (!fs->fl.disk_tfree && !fs->fl.disk_tinode && rep->free_blocks) +
-                     !fs->fl.disk_time;
+                     !fs->fl.disk_time + fs->fl.broken_name;
     }
 
     /* 4b. superblock free-space totals (System III/V fsck's "FREE BLK COUNT

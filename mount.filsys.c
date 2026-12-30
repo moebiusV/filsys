@@ -9,18 +9,9 @@
  * API, fuseops.c for the FUSE3 path API,
  * fuseops_openbsd.c for FUSE2) translate their callbacks onto it.
  *
- * One binary, every edition we care about (canonical -v names):
- *
- *     pdp7 v1 v6 v7 vax32 coherent xenix bsd29 bsd211
- *
- * pdp7 is the word-addressed PDP-7; v1/v2/v3 share one bitmap format; v4/v5/v6
- * are byte-identical (the V6 format); v7 is V7; vax32 is 32V (VAX, little-endian);
- * coherent is Mark Williams Coherent (V7 middle-endian, 64-entry free cache).
- *
- * The on-disk layout is the 1969 Thompson/Canaday/Ritchie design - a flat
- * i-list at a fixed offset, directories as ordinary files of 16-byte entries,
- * and device files - carried essentially unchanged from the PDP-7 through V6,
- * then widened in V7 (64-byte inode, 24-bit block numbers).  See filsys.5.
+ * One binary serves every supported edition (canonical -v names: run
+ * `mount.filsys` with no arguments for the current list, or pass `-v unix`
+ * to autodetect).  See filsys(5) for the on-disk layouts.
  *
  * Usage:
  *     mount.filsys -v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211> [-o offset=N[,version=N][,uid=N,gid=N,...]]
@@ -248,70 +239,30 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    /* Autodetect: `-v unix` (or an omitted -v) and `-v v10` resolve the edition
-     * and geometry by probing; an explicit `-o` override still wins. */
+    /* Identify the volume through the single library path: `-v unix` (or an
+     * omitted -v), the V8 family, and PDP-7 resolve edition, geometry, arch,
+     * and packing; an explicit -v on any other edition runs the wrong-edition
+     * guard unless -F is set. */
     int det_ver = ver;
     filsys_detect_t tied;       /* what detection left, when -v named nothing */
     memset(&tied, 0, sizeof tied);
-    if (ver == FILSYS_UNIX || ver == FILSYS_V10) {
-        int dfd = open(image, O_RDONLY);
-        if (dfd < 0) {
-            fprintf(stderr, "%s: %s: %s\n", argv[0], image, strerror(errno));
-            return 1;
-        }
-        uint64_t sz = 0;
-        if (filsys_dev_size(dfd, &sz) != 0) {
-            fprintf(stderr, "%s: cannot size %s\n", argv[0], image);
-            close(dfd);
-            return 1;
-        }
+    const char *label_sys = NULL;
+    int need_geom = ver == FILSYS_UNIX || ver == FILSYS_V8 ||
+                    ver == FILSYS_V9 || ver == FILSYS_V10 ||
+                    ver == FILSYS_PDP7;
+    if (need_geom || !force) {
         filsys_detect_t det;
         const char *why = NULL;
-        int drc = filsys_detect_slice(&det, dfd, offset, sz, slice, label, ver, &why);
-        close(dfd);
+        int drc = filsys_identify_disk(&det, image, offset, slice, label, ver,
+                                       system_name, &why);
         if (drc != 0) {
-            fprintf(stderr, "%s: cannot determine filesystem edition for %s: %s\n",
-                    argv[0], image, why ? why : "no match");
-            if (debug && filsys_detect_near_misses()[0])
-                fprintf(stderr, "%s: %s\n", argv[0], filsys_detect_near_misses());
-            return 1;
-        }
-        /* with its system named, a UFS volume needs no survey of systems */
-        if (!(system_name && det.conf == FILSYS_PROBE_MAGIC &&
-              (det.edition == FILSYS_UFS1 || det.edition == FILSYS_UFS2)))
-            (void)filsys_survey_as(&det, image, offset, slice, label, ver);
-        systems = det.systems;
-        if (ver == FILSYS_UNIX)
-            tied = det;
-        if (!arch && det.arch)
-            arch = strdup(det.arch);
-        det_ver = det.edition;
-        if (det.blocksize && !geom.blocksize)   geom.blocksize = det.blocksize;
-        if (det.freemap >= 0 && geom.freemap < 0) geom.freemap = det.freemap;
-        if (det.byteorder && !geom.byteorder)   geom.byteorder = strdup(det.byteorder);
-        if (det.packing && !packing)            packing = strdup(det.packing);
-    } else if (!force) {
-        /* Wrong-edition guard: a concrete -v skips autodetection, so probe with
-         * it as the filter and catch a mis-decoded volume before a read-write
-         * mount silently corrupts it.  Read-only mounts and -c warn and proceed;
-         * a read-write mount of the wrong edition is refused.  (-F skips this,
-         * as it skips the magic check below.) */
-        int dfd = open(image, O_RDONLY);
-        if (dfd < 0) {
-            fprintf(stderr, "%s: %s: %s\n", argv[0], image, strerror(errno));
-            return 1;
-        }
-        uint64_t sz = 0;
-        if (filsys_dev_size(dfd, &sz) != 0) {
-            fprintf(stderr, "%s: cannot size %s\n", argv[0], image);
-            close(dfd);
-            return 1;
-        }
-        filsys_detect_t det;
-        const char *why = NULL;
-        int drc = filsys_detect_slice(&det, dfd, offset, sz, slice, label, ver, &why);
-        close(dfd);
-        if (drc != 0) {
+            if (need_geom) {
+                fprintf(stderr, "%s: cannot determine filesystem edition for %s: %s\n",
+                        argv[0], image, why ? why : "no match");
+                if (debug && filsys_detect_near_misses()[0])
+                    fprintf(stderr, "%s: %s\n", argv[0], filsys_detect_near_misses());
+                return 1;
+            }
             if (readonly || check)
                 fprintf(stderr, "%s: warning: %s: %s\n", argv[0], image,
                         why ? why : "no filesystem recognised");
@@ -320,13 +271,25 @@ int main(int argc, char *argv[]) {
                         why ? why : "no filesystem recognised");
                 return 1;
             }
-        } else if (!system_name && (det.systems & (det.systems - 1))) {
-            const int chosen = det.edition;
-            (void)filsys_survey(&det, image, offset, slice, label);
-            if (det.edition == chosen) {
-                systems = det.systems;
+        } else {
+            systems = det.systems;
+            label_sys = filsys_detect_system_name(&det);
+            if (ver == FILSYS_UNIX)
+                tied = det;
+            if (!need_geom && !system_name && (det.systems & (det.systems - 1))) {
                 det.neditions = 0;
-                filsys_tell_alike(&det, argv[0], image, system_name ? NULL : "-o system=");
+                filsys_tell_alike(&det, argv[0], image, "-o system=");
+            }
+            if (need_geom) {
+                if (!arch && det.arch)
+                    arch = strdup(det.arch);
+                det_ver = det.edition;
+                if (det.blocksize && !geom.blocksize)     geom.blocksize = det.blocksize;
+                if (det.freemap >= 0 && geom.freemap < 0) geom.freemap = det.freemap;
+                if (det.byteorder && !geom.byteorder)     geom.byteorder = strdup(det.byteorder);
+                if (det.packing && !packing)              packing = strdup(det.packing);
+            } else if (!arch && det.arch) {
+                arch = strdup(det.arch);
             }
         }
     }
@@ -351,22 +314,14 @@ int main(int argc, char *argv[]) {
     }
 #endif
 #endif
-    if (!readonly && !check && filsys_getformat(det_ver).nowrite) {
-        fprintf(stderr, "%s: filsys does not write %s yet: mounting read-only\n",
-                argv[0], filsys_getformat(det_ver).name);
-        readonly = 1;
-    }
     /* a tie is mounted only where the wrong choice could do no harm */
     if (filsys_refuse_tie(&tied, !readonly && !check, argv[0], image))
         return 1;
     filsys_tell_alike(&tied, argv[0], image, system_name ? NULL : "-o system=");
-    /* the system asked for, or the only one the whole walk left */
-    char one[16];
-    const char *named = system_name;
-    if (!named && systems && !(systems & (systems - 1))) {
-        ffs_systems_text(systems, one, sizeof one);
-        named = one;
-    }
+    /* Only an explicit -o system= or a label/MBR partition type narrows format;
+     * a classification guess ("probably made by") never overrides writing rules. */
+    const char *named = system_name ? system_name : label_sys;
+    (void)systems;
     int rc = filsys_open_disk_system(&k, det_ver, image, readonly || check, offset,
                                      uid >= 0 ? (uid_t)uid : getuid(),
                                      gid >= 0 ? (gid_t)gid : getgid(), packing, arch,

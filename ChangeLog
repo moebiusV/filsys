@@ -1,3 +1,41 @@
+2026-12-30  David Walther
+
+	* filsys_detect.c, label.c, filsys_ops.h, filsys_engine.h,
+	filsys_common.h: unify detection and identification into
+	filsys_identify_disk(), filsys_detect_system_name(),
+	filsys_detect_pdp7_surface(), and filsys_detect_via() via
+	detect_collect(); separate label_system from systems guesses.
+	* label.c, filsys_ops.h, test_label.c: drive write, active,
+	bsd_fstype, and mbr_type dispatch from kinds[]; add
+	filsys_label_probe_all() with a FreeBSD-in-MBR test.
+	* ffsfs.c, ffs.h: move 18 single-field UFS superblock tells into
+	ffs_sb_tells[]; guard Solaris SB_INODEFMT (fs_logbno) and keep
+	FLM_ALL/ffs_devword ambiguity on conflict.
+	* findfs.filsys.c, mount.filsys.c, fsck.filsys.c, extract.filsys.c,
+	disklabel.filsys.c, v1fs.c, pdp7fs.c: remove duplicate probe logic
+	and route through filsys_identify_disk(); collapse fsck.filsys.c
+	to one descriptor-driven path; refuse ambiguous ties in
+	extract.filsys and skip them in disklabel.filsys; add sliced
+	V6/V1/PDP-7 support to fsck.filsys and mkfs.filsys.
+	* v7fs.c, v7fs.h, filsys.c, filsys_format.c: pass nfree_wid
+	separately from fb_free in probe_walk_chain(); fix V6
+	data_off/min_isize, SysV pack4/ME magic, BE Xenix, BSD 2.9/2.11
+	rootblk bounds, magic tiering (with rep->doubt / 64), and V8/V10
+	ICONC tie.
+	* tools/judge/format-matrix.py, tools/judge/compare.sh,
+	tools/judge/TELLS, Makefile.am, Makefile.in: derive format, UFS,
+	and label matrices directly from C sources with --diff --verify;
+	update compare.sh and TELLS.
+	* test_tools.c, test_matrix.c, test_matrix.h, test_faults.c,
+	README.md, filsys.5, ROADMAP.md, NEWS: add test_confusion_matrix(),
+	drop dead nowrite/noprobe flags, and revise README.md and docs.
+
+2026-12-29  David Walther
+
+	* v7fs.c, filsys_common.h, check.c: a volume name that does not start
+	where the edition keeps it speaks against that edition.
+	* test_matrix.c, filsys.5, NEWS: to match.
+
 2026-12-29  David Walther
 
 	* check.c, check.h, v7fs.c, filsys_common.h: note superblock values

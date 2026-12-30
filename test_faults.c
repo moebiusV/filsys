@@ -16,7 +16,7 @@ void crash_consistency(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         char img[64], what[96];
         snprintf(img, sizeof img, "test_matrix_%s_crash.img", f.name);
@@ -657,7 +657,7 @@ void fault_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         for (size_t m = 0; m < sizeof mut / sizeof mut[0]; m++)
             if (mut_selected(mut[m].name))
@@ -807,7 +807,7 @@ void crash_prefix_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         for (size_t m = 0; m < sizeof mut / sizeof mut[0]; m++)
             if (mut_selected(mut[m].name))
@@ -842,7 +842,7 @@ void property_sequences(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         char img[64], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_prop.img", f.name);
@@ -997,7 +997,7 @@ void rename_semantics(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         char img[64], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_ren.img", f.name);
@@ -1051,7 +1051,7 @@ void dir_link_semantics(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         if (f.edition == FILSYS_PDP7) {
             skip_for(f.name, "directory hard links",
@@ -1111,7 +1111,7 @@ void durability_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
         if (f.edition == FILSYS_V1 || f.edition == FILSYS_PDP7) {
             skip_for(f.name, "shrink with a lost free-list write",

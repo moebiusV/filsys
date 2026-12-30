@@ -21,11 +21,11 @@ for dir in "$@"; do
             case $(cat "$dir/SYSTEM") in
             OpenBSD) want=OpenBSD ;;
             NetBSD) want=NetBSD ;;
-            DragonFly) want=4.4BSD ;;
+            DragonFly) want="FreeBSD 4.5" ;;
             *BSD) want=FreeBSD ;;    # FreeBSD and its derivatives
             *) want= ;;
             esac
-            got=$("$build/findfs.filsys" -V "$img" 2>&1 | sed -n 's/^  tells: \([^:( ]*\).*/\1/p' | head -1)
+            got=$("$build/findfs.filsys" -V "$img" 2>&1 | sed -n 's/^  probably made by: \([^:(]*\).*/\1/p' | sed 's/ *$//' | head -1)
             [ -z "$want" ] || [ "$got" = "$want" ] || why="$why flavour $got, expected $want;"
         fi
         rm -rf "$work/out"

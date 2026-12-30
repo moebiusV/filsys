@@ -372,8 +372,7 @@ static void v1_chk_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
 }
 
 int v1fs_check(v1fs_t *fs, v1_check_t *rep, int mode) {
-    filsys_desc_t fmt = filsys_getformat(FILSYS_V1);
-    return filsys_check_common(&fmt, fs, rep, mode);
+    return filsys_check_common(&fs->desc, fs, rep, mode);
 }
 
 /* ---- ops table ----------------------------------------------------------
@@ -383,23 +382,6 @@ int v1fs_check(v1fs_t *fs, v1_check_t *rep, int mode) {
 
 
 static uint32_t v1fs_blocksize_op(const filsys_desc_t *fs) { (void)fs; return V1_BSIZE; }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 static void v1fs_statfs_op(filsys_edition_t *fs, filsys_statfs_t *st) {
     v1fs_t *v1 = fs;

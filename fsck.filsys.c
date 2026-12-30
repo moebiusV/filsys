@@ -265,79 +265,57 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     }
     int sliced = slice != FILSYS_SLICE_NONE;
 
-    /* Autodetect: `-v unix` (or an omitted -v) and `-v v10` probe at byte
-     * offblock * 512 (fsck's -o is a block number; 512 is the scanner's unit). */
+    /* Identify through the single library path: `-v unix` (or omitted -v),
+     * the V8 family, and PDP-7 resolve edition, geometry, arch, and packing;
+     * an explicit -v runs the wrong-edition guard (warning only, so a damaged
+     * volume can still be inspected). */
     filsys_geom_t det_geom = {0, -1, NULL};
     int have_det_geom = 0;
-    if (edition == FILSYS_UNIX || edition == FILSYS_V10) {
-        int dfd = open(path, O_RDONLY);
-        if (dfd < 0) {
-            fprintf(stderr, "fsck.filsys: %s: %s\n", path, strerror(errno));
-            return 1;
-        }
-        uint64_t sz = 0;
-        if (filsys_dev_size(dfd, &sz) != 0) {
-            fprintf(stderr, "fsck.filsys: cannot size %s\n", path);
-            close(dfd);
-            return 1;
-        }
+    int need_geom = edition == FILSYS_UNIX || edition == FILSYS_V8 ||
+                    edition == FILSYS_V9 || edition == FILSYS_V10 ||
+                    edition == FILSYS_PDP7;
+    if (need_geom || (!force_arch && !sbsector)) {
         filsys_detect_t det;
         const char *why = NULL;
-        int drc = filsys_detect_slice(&det, dfd, offblock * 512, sz, slice,
-                                      label, edition, &why);
-        close(dfd);
+        int drc = filsys_identify_disk(&det, path, offblock * 512, slice, label,
+                                       edition, system_name, &why);
         if (drc != 0) {
-            fprintf(stderr, "fsck.filsys: cannot determine filesystem edition for %s: %s\n",
-                    path, why ? why : "no match");
-            return 1;
-        }
-        (void)filsys_survey_as(&det, path, offblock * 512, slice, label, edition);
-        /* a tie is repaired only where the wrong choice could do no harm */
-        if (edition == FILSYS_UNIX &&
-            filsys_refuse_tie(&det, salvage || resolve || clri || preen || yes || ask ||
-                                        ((badfile || scan) && !nochange),
-                              "fsck.filsys", path))
-            return 2;
-        filsys_tell_alike(&det, "fsck.filsys", path, system_name ? NULL : "-T");
-        /* the only system the survey left, as mount.filsys takes it */
-        static char one[16];
-        if (!system_name && det.systems && !(det.systems & (det.systems - 1))) {
-            ffs_systems_text(det.systems, one, sizeof one);
-            system_name = one;
-        }
-        if (!arch)
-            arch = det.arch;
-        edition = det.edition;
-        det_geom.blocksize = det.blocksize;
-        det_geom.freemap = det.freemap;
-        det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;
-        have_det_geom = (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10);
-    } else if (!force_arch && !sbsector) {
-        /* Wrong-edition guard: warn (never refuse) so a repair isn't applied to
-         * a volume mis-decoded under the wrong -v.  fsck must still run on a
-         * damaged volume under an explicit -v, so this only warns. */
-        int dfd = open(path, O_RDONLY);
-        if (dfd >= 0) {
-            uint64_t sz = 0;
-            if (filsys_dev_size(dfd, &sz) == 0) {
-                filsys_detect_t det;
-                const char *why = NULL;
-                int drc = filsys_detect_slice(&det, dfd, offblock * 512, sz, slice,
-                                              label, edition, &why);
-                if (drc != 0)
-                    fprintf(stderr, "fsck.filsys: warning: %s: %s\n", path,
-                            why ? why : "no filesystem recognised");
-                else if (det.edition == edition &&
-                         !filsys_survey_as(&det, path, offblock * 512, slice, label,
-                                           edition)) {
-                    det_geom.blocksize = det.blocksize;
-                    det_geom.freemap = det.freemap;
-                    det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;
-                    have_det_geom = (edition == FILSYS_V8 || edition == FILSYS_V9 ||
-                                     edition == FILSYS_V10);
-                }
+            if (need_geom) {
+                fprintf(stderr, "fsck.filsys: cannot determine filesystem edition for %s: %s\n",
+                        path, why ? why : "no match");
+                return 1;
             }
-            close(dfd);
+            fprintf(stderr, "fsck.filsys: warning: %s: %s\n", path,
+                    why ? why : "no filesystem recognised");
+        } else {
+            /* a tie is repaired only where the wrong choice could do no harm */
+            if (edition == FILSYS_UNIX &&
+                filsys_refuse_tie(&det, salvage || resolve || clri || preen || yes || ask ||
+                                            ((badfile || scan) && !nochange),
+                                  "fsck.filsys", path))
+                return 2;
+            if (edition == FILSYS_UNIX)
+                filsys_tell_alike(&det, "fsck.filsys", path, system_name ? NULL : "-T");
+            else if (!system_name && (det.systems & (det.systems - 1))) {
+                det.neditions = 0;
+                filsys_tell_alike(&det, "fsck.filsys", path, "-T");
+            }
+            /* Only an explicit -T or a label/MBR partition type narrows format;
+             * a classification guess never overrides writing rules. */
+            if (!system_name)
+                system_name = filsys_detect_system_name(&det);
+            if (!arch && det.arch)
+                arch = det.arch;
+            if (need_geom) {
+                edition = det.edition;
+                if (det.packing && !packing)
+                    packing = det.packing;
+            }
+            det_geom.blocksize = det.blocksize;
+            det_geom.freemap = det.freemap;
+            det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;
+            have_det_geom = (edition == FILSYS_V8 || edition == FILSYS_V9 ||
+                             edition == FILSYS_V10);
         }
     }
 
@@ -369,118 +347,9 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         printf(" (offset block %llu)", (unsigned long long)offblock);
     printf("\n");
 
-    /* V6, V1 and the PDP-7 open their own file below, past any slice. */
-    if (sliced && (edition == FILSYS_V6 || edition == FILSYS_V1 || edition == FILSYS_PDP7)) {
-        fprintf(stderr, "fsck.filsys: this edition cannot be checked in a slice\n");
-        return 1;
-    }
-
     if (sbsector && edition != FILSYS_UFS1 && edition != FILSYS_UFS2) {
         fprintf(stderr, "fsck.filsys: -b is for UFS; name the edition with -v\n");
         return 2;
-    }
-
-    if (edition == FILSYS_V6) {
-        if (badfile || scan) {
-            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
-            return 2;
-        }
-        int readonly = !(salvage || resolve || clri || preen || yes || ask);
-        filsys_edition_t fs = {0};
-        fs.desc = filsys_getformat(edition);
-        if (filsys_fl_alloc(&fs, &fs.desc)) {
-            fprintf(stderr, "%s: out of memory\n", path);
-            return 1;
-        }
-        int rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
-        if (rc < 0) {
-            filsys_fl_free(&fs);
-            fprintf(stderr, "%s: %s\n", path, strerror(-rc));
-            return 1;
-        }
-        int err;
-        if (ncheck)
-            err = filsys_ncheck(&fs, ino);
-        else if (clri)
-            err = filsys_clri(&fs, ino);
-        else if (resolve)
-            err = filsys_resolve_dups(&fs);
-        else {
-            v7_check_t rep;
-            err = v6_check(&fs, &rep, mode);
-            repaired = err && repairing && v6_check(&fs, &rep, again) == 0;
-        }
-        int cl = fs.desc.ops->close(&fs);
-        if (cl)
-            fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
-        filsys_fl_free(&fs);
-        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
-    }
-
-    if (edition == FILSYS_V1) {
-        if (badfile || scan) {
-            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
-            return 2;
-        }
-        int readonly = !(salvage || resolve || clri || preen || yes || ask);
-        filsys_edition_t fs = {0};
-        fs.desc = filsys_getformat(edition);
-        int rc = v1fs_open(&fs, path, readonly, &fs.desc, offblock * 512);
-        if (rc < 0) {
-            fprintf(stderr, "%s: %s\n", path, strerror(-rc));
-            return 1;
-        }
-        int err;
-        if (ncheck)
-            err = filsys_ncheck(&fs, ino);
-        else if (clri)
-            err = filsys_clri(&fs, ino);
-        else if (resolve)
-            err = filsys_resolve_dups(&fs);
-        else {
-            v1_check_t rep;
-            err = v1fs_check(&fs, &rep, mode);
-            repaired = err && repairing && v1fs_check(&fs, &rep, again) == 0;
-        }
-        int cl = v1fs_close(&fs);
-        if (cl)
-            fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
-        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
-    }
-
-    if (edition == FILSYS_PDP7) {
-        if (badfile || scan) {
-            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
-            return 2;
-        }
-        int readonly = !(salvage || resolve || clri || preen || yes || ask);
-        filsys_edition_t fs = {0};
-        fs.desc = filsys_getformat(edition);
-        if (packing && !(fs.desc.word = filsys_word_codec_by_name(packing))) {
-            fprintf(stderr, "fsck.filsys: unknown packing '%s'\n", packing);
-            return 2;
-        }
-        int rc = p7fs_open(&fs, path, readonly, &fs.desc, offblock * 512);
-        if (rc < 0) {
-            fprintf(stderr, "%s: %s\n", path, strerror(-rc));
-            return 1;
-        }
-        int err;
-        if (ncheck)
-            err = filsys_ncheck(&fs, ino);
-        else if (clri)
-            err = filsys_clri(&fs, ino);
-        else if (resolve)
-            err = filsys_resolve_dups(&fs);
-        else {
-            p7_check_t rep;
-            err = p7fs_check(&fs, &rep, mode);
-            repaired = err && repairing && p7fs_check(&fs, &rep, again) == 0;
-        }
-        int cl = p7fs_close(&fs);
-        if (cl)
-            fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
-        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
     }
 
     int readonly = !(salvage || resolve || clri || preen || yes || ask ||
@@ -488,9 +357,20 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     filsys_edition_t fs = {0};
     fs.desc = filsys_getformat(edition);
     const char *errmsg = NULL;
+    if ((badfile || scan) && !fs.desc.badino) {
+        free(det_geom.byteorder);
+        fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
+        return 2;
+    }
+    if (packing && fs.desc.word && !(fs.desc.word = filsys_word_codec_by_name(packing))) {
+        free(det_geom.byteorder);
+        fprintf(stderr, "fsck.filsys: unknown packing '%s'\n", packing);
+        return 2;
+    }
     if (geom_spec) {
         filsys_geom_t geom = {0, -1, NULL};
         if (parse_geom(geom_spec, &geom, &errmsg)) {
+            free(det_geom.byteorder);
             fprintf(stderr, "fsck.filsys: %s\n", errmsg ? errmsg : "bad geometry");
             return 2;
         }
@@ -503,12 +383,14 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         int gerr = filsys_apply_geom(&fs.desc, edition, &geom, &errmsg);
         free(geom.byteorder);
         if (gerr) {
+            free(det_geom.byteorder);
             fprintf(stderr, "fsck.filsys: %s\n", errmsg ? errmsg : "bad geometry");
             return 2;
         }
     } else if (have_det_geom) {
         int gerr = filsys_apply_geom(&fs.desc, edition, &det_geom, &errmsg);
         if (gerr) {
+            free(det_geom.byteorder);
             fprintf(stderr, "fsck.filsys: %s\n", errmsg ? errmsg : "bad geometry");
             return 2;
         }
@@ -517,7 +399,6 @@ int fsck_filsys(const char *prog, int argc, char **argv)
      * freed here regardless of which geometry branch applied (the -g branch does
      * not own it).  Freeing NULL is a no-op for every other edition. */
     free(det_geom.byteorder);
-    int rc = 0;
     if (sliced) {
         fs.readonly = readonly;
         fs.fd = open(path, readonly ? O_RDONLY : O_RDWR);
@@ -527,7 +408,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         }
         fs.io = &filsys_io_file;
         fs.label = label;
-        rc = filsys_label_bind(&fs, slice, &errmsg);
+        int rc = filsys_label_bind(&fs, slice, &errmsg);
         if (rc) {
             close(fs.fd);
             fprintf(stderr, "fsck.filsys: %s: %s\n", path,
@@ -549,16 +430,38 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     uint64_t magic_base = offblock * 512;
     if (sbsector)
         magic_base += sbsector * 512 - (edition == FILSYS_UFS2 ? 65536 : 8192);
-    rc = filsys_resolve_byteorder(&fs.desc, path, magic_base,
-                                  arch, force_arch, &errmsg, sliced ? &fs : NULL);
-    if (rc < 0) {
-        if (sliced) {
-            filsys_io_release(&fs);
-            close(fs.fd);
+    if (fs.desc.magic || arch) {
+        int rc = filsys_resolve_byteorder(&fs.desc, path, magic_base,
+                                          arch, force_arch, &errmsg,
+                                          sliced ? &fs : NULL);
+        if (rc < 0) {
+            if (sliced) {
+                filsys_io_release(&fs);
+                close(fs.fd);
+            }
+            fprintf(stderr, "fsck.filsys: %s: %s\n", path,
+                    errmsg ? errmsg : strerror(-rc));
+            return 2;
         }
-        fprintf(stderr, "fsck.filsys: %s: %s\n", path,
-                errmsg ? errmsg : strerror(-rc));
-        return 2;
+    }
+    int is_ufs = (edition == FILSYS_UFS1 || edition == FILSYS_UFS2);
+    if (is_ufs) {
+        fs.desc.repair = 1;
+        if (sbsector) {
+            fs.desc.sbat = sbsector * 512;
+            mode |= FILSYS_CK_FORCE;    /* a copy says what it did when made */
+        }
+        /* the system named goes in before the open, which judges by it */
+        int fl = system_name ? ffs_system_by_name(system_name) : 0;
+        if (fl < 0) {
+            if (sliced) {
+                filsys_io_release(&fs);
+                close(fs.fd);
+            }
+            fprintf(stderr, "fsck.filsys: %s: -T %s: no such system\n", path, system_name);
+            return 2;
+        }
+        fs.desc.system = (uint8_t)fl;
     }
     if (filsys_fl_alloc(&fs, &fs.desc)) {
         if (sliced) {
@@ -568,61 +471,14 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         fprintf(stderr, "%s: out of memory\n", path);
         return 2;
     }
-    if (edition == FILSYS_UFS1 || edition == FILSYS_UFS2) {
-        if (badfile || scan) {
-            fprintf(stderr, "fsck.filsys: this edition has no bad-block inode for -l or -c\n");
-            return 2;
-        }
-        fs.desc.repair = 1;
-        if (sbsector) {
-            fs.desc.sbat = sbsector * 512;
-            mode |= FILSYS_CK_FORCE;    /* a copy says what it did when made */
-        }
-        /* the system named goes in before the open, which judges by it */
-        int fl = system_name ? ffs_system_by_name(system_name) : 0;
-        if (fl < 0) {
-            fprintf(stderr, "fsck.filsys: %s: -T %s: no such system\n", path, system_name);
-            filsys_fl_free(&fs);
-            return 2;
-        }
-        fs.desc.system = (uint8_t)fl;
-        rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
-        if (rc < 0) {
-            filsys_fl_free(&fs);
-            if (rc == -EPERM && fs.ffs.ruled_out) {
-                fprintf(stderr, "fsck.filsys: %s: -T %s: the volume's format rules it out\n",
-                        path, system_name);
-                return 2;
-            }
-            fprintf(stderr, "%s: %s\n", path, strerror(-rc));
-            return 1;
-        }
-        int err;
-        if (ncheck) {
-            err = filsys_ncheck(&fs, ino);
-        } else if (clri) {
-            err = filsys_clri(&fs, ino);
-        } else if (resolve) {
-            err = filsys_resolve_dups(&fs);
-        } else {
-            filsys_check_t rep;
-            err = filsys_check_common(&fs.desc, &fs, &rep, mode);
-            repaired = err && repairing &&
-                       filsys_check_common(&fs.desc, &fs, &rep, again) == 0;
-            /* clean now, so it may be written to again */
-            if (repairing && (!err || repaired) && fs.fmod &&
-                fs.desc.ops->mark_clean(&fs) == 0)
-                printf("marked clean\n");
-        }
-        int cl = fs.desc.ops->close(&fs);
-        if (cl)
-            fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
-        filsys_fl_free(&fs);
-        return cl ? 1 : err ? (repaired ? 3 : 1) : 0;
-    }
-    rc = v7fs_open(&fs, path, readonly, &fs.desc, offblock * 512);
+    int rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
     if (rc < 0) {
         filsys_fl_free(&fs);
+        if (is_ufs && rc == -EPERM && fs.ffs.ruled_out) {
+            fprintf(stderr, "fsck.filsys: %s: -T %s: the volume's format rules it out\n",
+                    path, system_name);
+            return 2;
+        }
         fprintf(stderr, "%s: %s\n", path, strerror(-rc));
         return 1;
     }
@@ -633,7 +489,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
          * then the filesystem is checked as usual. */
         struct badblocks_list bl = { NULL, 0, 0 };
         if (badfile && badblocks_list_parse(badfile, &bl)) {
-            v7fs_close(&fs);
+            fs.desc.ops->close(&fs);
             filsys_fl_free(&fs);
             return 2;
         }
@@ -641,7 +497,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         int brc = filsys_add_badblocks(&fs, bl.block, (uint32_t)bl.n, scan, nochange, &brep);
         badblocks_list_free(&bl);
         if (brc == -ENOTSUP) {
-            v7fs_close(&fs);
+            fs.desc.ops->close(&fs);
             filsys_fl_free(&fs);
             return 2;
         }
@@ -654,21 +510,22 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         err = filsys_clri(&fs, ino);
     } else if (resolve && edition == FILSYS_BSD211) {
         fprintf(stderr, "fsck.filsys: resolving duplicates is not supported on bsd211\n");
-        v7fs_close(&fs);
+        fs.desc.ops->close(&fs);
         filsys_fl_free(&fs);
         return 2;
-    } else if (edition == FILSYS_BSD211) {
-        v7_check_t rep;
-        err |= bsd211_check(&fs, &rep, mode);
-        repaired = err && repairing && bsd211_check(&fs, &rep, again) == 0;
     } else if (resolve) {
         err = filsys_resolve_dups(&fs);
     } else {
-        v7_check_t rep;
-        err |= v7fs_check(&fs, &rep, mode);
-        repaired = err && repairing && v7fs_check(&fs, &rep, again) == 0;
+        filsys_check_t rep;
+        err |= filsys_check_common(&fs.desc, &fs, &rep, mode);
+        repaired = err && repairing &&
+                   filsys_check_common(&fs.desc, &fs, &rep, again) == 0;
+        /* clean now, so it may be written to again */
+        if (is_ufs && repairing && (!err || repaired) && fs.fmod &&
+            fs.desc.ops->mark_clean(&fs) == 0)
+            printf("marked clean\n");
     }
-    int cl = v7fs_close(&fs);
+    int cl = fs.desc.ops->close(&fs);
     if (cl)
         fprintf(stderr, "%s: final flush failed: %s\n", path, strerror(-cl));
     filsys_fl_free(&fs);

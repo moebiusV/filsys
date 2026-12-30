@@ -1106,6 +1106,28 @@ out:
     free(rd);
 }
 
+static void label_probe_all_test(void) {
+    const char *img = "test_matrix_probeall.img";
+    unlink(img);
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    int made = fd >= 0 && ftruncate(fd, 40960L * 512) == 0;
+    if (fd >= 0) close(fd);
+    char out[1024];
+    run_fmt(out, sizeof out, "./disklabel.filsys -t freebsd -s 0:2048:16000 -s 2:2048:16000 %s 2>&1", img);
+    fd = open(img, O_RDONLY);
+    filsys_label_t found[8];
+    int n = fd >= 0 ? filsys_label_probe_all(fd, found, 8) : 0;
+    if (fd >= 0) close(fd);
+    int got_fbsd = 0, got_mbr = 0;
+    for (int i = 0; i < n; i++) {
+        if (found[i].kind && !strcmp(found[i].kind, "freebsd")) got_fbsd = 1;
+        if (found[i].kind && !strcmp(found[i].kind, "mbr")) got_mbr = 1;
+    }
+    ok("label_probe_all: finds both freebsd and mbr on a FreeBSD-in-MBR disk",
+       made && got_fbsd && got_mbr);
+    unlink(img);
+}
+
 static void label_kinds_tests(void) {
     label_family_tests();
     label_3b2_defect_tests();
@@ -1122,6 +1144,7 @@ static void label_kinds_tests(void) {
     label_protect_test();
     label_hint_test();
     label_system_test();
+    label_probe_all_test();
     label_next_test();
     label_next_optical_test();
     next_fastlink_test();

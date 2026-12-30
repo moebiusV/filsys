@@ -35,7 +35,11 @@ Where the systems' struct fs differ (the reason a tell must be read per system)
    880  FreeBSD fs_metaspace           NetBSD fs_journallocs[1]    OpenBSD (spare)
    992  FreeBSD fs_sblockactualloc     (spare)                     (spare)
   1208  FreeBSD fs_mtime               (spare)                     (spare)
+  1324  BSD fs_inodefmt                Solaris fs_logbno           (guarded by !ffs_solaris())
   OpenBSD's struct fs is 1384 bytes, the others' 1376: fs_space follows fs_magic.
+When tells disagree (conflict), `format` stays `FLM_ALL` and `maybe` stays `FLM_ALL`
+so writing rules never narrow to a conflicting guess.  Only `-o system=`/`-T` or an
+enclosing MBR partition type narrows `label_system`.
 Reading fs_flags at 1308 on every system (as filsys did until 4.4.2) took
 FreeBSD's check-hash mask for flags, and never saw FreeBSD's or NetBSD's own
 flags (soft-updates journal, WAPBL).

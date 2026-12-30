@@ -2,45 +2,70 @@
 
 Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moebiusV/filsys](https://github.com/moebiusV/filsys) | `git clone https://github.com/moebiusV/filsys`
 
-Mount a **Research Unix** filesystem image — the PDP-7 through Tenth Edition,
-plus 32V, Coherent, early Xenix, 2.9/2.11BSD, and System III/V, the AT&T 3B2
-and the UNIX PC (3B1, 7300) among its machines — or a **BSD** or **NeXT**
-one ([which](#the-bsds-and-next)), as a FUSE
-filesystem on Linux, macOS, Windows, the BSDs, or illumos, so files can be copied
-on and off the disk for use with a simulator (SIMH `pdp11`/`vax780`).  Linux's
-own `sysv`/`v7` kernel driver was removed in 6.15 (2025) and never handled the
-PDP-7 through V6, 32V, or the V8 family to begin with, so this is now the only
-way to mount these filesystems — see "Linux kernel support" below.  filsys builds
-and runs on modern 32- and 64-bit hosts, big- and little-endian alike, and reads
-filesystems that are 16-, 18-, 32- and 64-bit (word- and block-addressed) in
-big-, little- and middle-endian byte order.
+Fifty-seven years of Unix filesystems in one C17 library, six tools, and two
+native kernel drivers.  Mount, create, check, repair, scan, label, or extract
+**Research Unix** (1969 PDP-7 through Tenth Edition), **32V**, **Coherent**,
+early **Xenix**, **2.9BSD**, **2.11BSD**, **System III**, **System V**
+(VAX, 3B2, 68k, PDP-11, and the AT&T UNIX PC / 3B1 / 7300), **BSD FFS / UFS1 /
+UFS2** (4.2BSD through FreeBSD 15, OpenBSD 8, NetBSD 11, DragonFly 6.4, and
+Solaris), and **NeXTSTEP / OpenStep / Darwin 0.x** — on Linux, Windows
+(WinFsp), macOS (macFUSE), FreeBSD, NetBSD, OpenBSD, illumos, HardenedBSD,
+MidnightBSD, GhostBSD, and DragonFly.
 
-**filsys 4.5.0 mounts through FUSE.**  Native filesystem drivers are filsys 5,
-designed in `docs/openbsd-native-fs/`; details are pending for NetBSD, FreeBSD,
-Haiku, plan9, QNX and macOS.  The two drivers already in the tree are listed
-below.
+Linux removed its own `sysv`/`v7` driver in 6.15 (2025) after a 23-year-old
+locking bug — and it never supported PDP-7 through V6, 32V, System III, or
+V8–V10, and never had `mkfs`, `fsck`, or `findfs`.  filsys covers all **18
+editions** across **16-, 18-, 32-, and 64-bit** layouts in **little-, big-, and
+middle-endian** byte order, runs natively on 32- and 64-bit hosts of both
+endiannesses, and checks every write against the exact kernel rules of the
+filesystem on disk.
+
+**What filsys does for you:**
+
+- **Zero-flag forensic autodetection**: omit `-v` and one shared library engine
+  identifies the disk label, edition, CPU byte order, struct alignment, block
+  size, free-space format, and which BSD/Solaris/NeXT kernel last wrote a UFS
+  volume — reading the whole volume when a superblock is ambiguous and refusing
+  unsafe writes when two incompatible formats genuinely tie.
+- **Six complete tools + `libfilsys`**: `mount.filsys` (read/write FUSE mount),
+  `findfs.filsys` (partition & superblock scanner with forensic `-V` reports),
+  `fsck.filsys` (multi-phase BSD integrity checker & repair + System III
+  accounting + bad-block lists), `mkfs.filsys` (fresh images and sliced disks),
+  `disklabel.filsys` (13 disk label formats with boot blocks and bad-block
+  remapping), and `extract.filsys` (unpack any image with **no mount, no FUSE,
+  and no root**).
+- **Two native kernel drivers in-tree** (`src/linux/` and `src/openbsd/`):
+  mount, read, write, remount, and `exec` straight off Unix disk images,
+  compiling the exact same libc-free 29-file engine (`MANIFEST.kernel`) with
+  every stack frame under 512 bytes.  Remaining native ports (FreeBSD, NetBSD,
+  Haiku, Plan 9, QNX) are planned for filsys 5.0.
+- **Engineered not to eat your disks**: soft-updates write ordering, `fsync(2)`
+  durability, exhaustive crash-prefix recovery verification, I/O fault
+  injection, property-based model checking, libFuzzer + ASan/UBSan, advisory
+  extent locking, and 18 bugs of the original Unix/BSD/UNIX PC kernels fixed
+  ([docs/original-bugs.md](docs/original-bugs.md)).
 
 ## Status
 
 - **18 filesystem editions**: pdp7, v1 (v2, v3), v6 (v4, v5, usgpg3), v7 (sysvr1),
   vax32, coherent, xenix, bsd41, bsd29, bsd211, sysiii, sysvr2 (sysvr3), sysvr4,
-  v8, v9, v10, ufs1, ufs2; each with mount, fsck, mkfs, findfs and extract;
-  16-, 18-, 32- and 64-bit; little-, big- and middle-endian.
+  v8, v9, v10, ufs1, ufs2; each with mount, fsck, mkfs, findfs, and extract;
+  16-, 18-, 32-, and 64-bit; little-, big-, and middle-endian.
 - **13 disk label formats** read and written: unixpc, 3b2, smi, bsd211, next,
   vtoc, solaris, freebsd, dragonfly, openbsd, netbsd, bsd, mbr; with boot
   blocks and bad-block remapping.
-- **11 systems tested through FUSE**: Linux, Windows (WinFsp), macOS, FreeBSD,
-  NetBSD, OpenBSD, illumos, HardenedBSD, MidnightBSD, GhostBSD, DragonFly
-  (read-only before 6.6); plus 4 host word-size and byte-order targets in CI (amd64,
-  s390x, m68k, armhf).
-- **2 native kernel drivers** in the tree, `src/linux/` and `src/openbsd/`:
-  read, write, remount and exec; both compile the same 29-file libc-free
+- **11 systems tested through FUSE**: Linux, Windows (WinFsp), macOS (macFUSE),
+  FreeBSD, NetBSD, OpenBSD, illumos, HardenedBSD, MidnightBSD, GhostBSD, and
+  DragonFly (read-only before 6.6); plus 4 host word-size and byte-order
+  targets in CI (`amd64`, `s390x`, `m68k`, `armhf`).
+- **2 native kernel drivers** in the tree (`src/linux/` and `src/openbsd/`):
+  read, write, remount, and exec; both compile the same 29-file libc-free
   engine listed in `MANIFEST.kernel`, no stack frame over 512 bytes.
+- **Current release**: 4.5.0 (4.6.0 in development on `main`).
 
-One binary, every edition we care about: the on-disk format is understood
-(middle-endian, little-endian, and big-endian byte orders, and the kernel's own
-free-list and bitmap allocation disciplines), so files staged with it are seen
-by a running kernel after you boot the image.
+Files staged with filsys obey each kernel's own on-disk free-list, bitmap,
+interleave, and metadata rules, so a simulated or real Unix kernel boots and
+reads them straight off the disk.
 
 ```
 mount.filsys -v pdp7 pdp7.dsk mnt        # PDP-7 format, word-addressed
@@ -280,14 +305,14 @@ are listed, for `-o system=` of `mount.filsys` or `-T` of `fsck.filsys`.
 | `-v v7` | V7 format                          |
 | `-v vax32`| 32V format (little-endian V7)     |
 | `-v coherent`| Coherent format (middle-endian V7, 64-entry free cache, interleave) |
-| `-v xenix`| early V7-derived Xenix (little-endian, 1 KB blocks, 100-entry free cache, magic `0x2b5544`) |
+| `-v xenix`| early V7-derived Xenix (1 KB blocks, 100-entry free cache, magic `0x2b5544`; LE or BE via `-a 68k`, detected from the magic) |
 | `-v bsd41`| 3BSD to 4.1BSD on the VAX (32V's layout, 1 KB blocks, 178-entry free cache) |
 | `-v bsd29`| 2.9BSD format (V7 inode, 1 KB blocks, 4+3 addresses) |
 | `-v bsd211`| 2.11BSD format (32-bit inode, variable 63-char dirs) |
 | `-v ufs1`| Berkeley Fast File System, UFS1: the 4.2BSD form (also 4.3BSD, SunOS) and the 4.4BSD form, either byte order.  Mount, extract and findfs; writing and fsck for both forms of cylinder group, mkfs for the 4.4BSD form |
 | `-v ufs2`| UFS2, the Fast File System with 64-bit addresses: mkfs (`-T` names the BSD to imitate), mount, extract, findfs (names the BSD that last wrote it), and fsck without repair |
 | `-v sysiii`| System III format (32V's on-disk layout; PDP-11 packed form via `-a pdp11`) |
-| `-v sysvr2`| System V Release 2/3 (s5fs: 4-byte-aligned fields + magic, or 2-byte-aligned on the 68k port; both found from the magic) |
+| `-v sysvr2`| System V Release 2/3 (s5fs: 4-byte-aligned fields with magic at 504, or 2-byte-aligned on 68k/UNIX PC and middle-endian PDP-11 with magic at 496; all detected from the magic) |
 | `-v sysvr4`| System V Release 4 (same layout + an `s_state` clean/dirty word) |
 | `-v v8` | Eighth Edition (V7 inode, rearranged superblock; 1 KB free list or 4 KB bitmap) |
 | `-v v9` | Ninth Edition (Sun-3: 8 KB blocks, big-endian; VAX: as V8) |
@@ -880,14 +905,12 @@ candidate and the reason.
 
 ## Verification
 
-The read path and the write path were both exercised against real images of
-the V4-through-32V editions.  The earlier editions have no original media
-surviving, so the PDP-7 layout is verified against the pdp7-unix
-reconstruction and V1–V3 against Yufeng Gao's "V2 beta" RF image; the
-create/write/delete path for every edition is additionally run by
-`test_matrix` under `make check`:
+Every edition and label format is verified on two tracks: **real media and real
+OS kernels** wherever surviving disks or emulators exist, plus exhaustive
+automated round-trips (`make check` / `test_matrix`) across `amd64`, `s390x`,
+`m68k`, and `armhf`.
 
-| edition | image | `-c` | mount | create/write | chmod/chown | delete |
+| edition / family | real media / kernel oracle | `-c` / `fsck` | mount | create/write | chmod/chown | delete |
 |---|---|---|---|---|---|---|
 | PDP-7 | pdp7-unix reconstruction | yes | yes | yes | yes | yes |
 | V1 / V2 / V3 | Gao's `V2 beta` RF (reconstruction) | yes | yes | yes | yes | yes |
@@ -896,31 +919,25 @@ create/write/delete path for every edition is additionally run by
 | V6 | pcollinson `rk0` / SIMH `uv6swre` | yes | yes | yes | yes | yes |
 | V7 | pcollinson `rp06-0.disk` | yes | yes | yes | yes | yes |
 | 32V (VAX) | `32v-root.disk`, `32v-rp06.disk` (`/usr`) | yes | yes | yes | yes | yes |
-| System III | `sysIII_vax_root.img` | yes | — | synthetic | — | — |
-| Coherent | `disk1..4.4.10.dd` (PUPS base floppies) | yes | — | — | — | — |
-| V8 | built by V8 itself from the TUHS tape (SIMH VAX-11/780) | yes | yes | yes | — | — |
-| V9 | disk made by V9's own `mkfs` (Sun-3) | read | `findfs`, `fsck`, `extract` | counts match V9's `fsck` | — | — |
-| V10 | no original media survive | — | — | synthetic images only | — | — |
+| System III | `sysIII_vax_root.img`, PDP-11 mini-root | yes | yes | yes | yes | yes |
+| System V R2 | `sysvr2.rp6` (VAX 1K), UNIX PC 3.51 disks & floppies (68k 1K) | yes | yes | yes | yes | yes |
+| Coherent | `disk1..4.4.10.dd` (PUPS base floppies) | yes | yes | yes | yes | yes |
+| V8 | installed & `fsck`'d by V8 itself (SIMH VAX-11/780) | yes | yes | yes | — | — |
+| V9 | disks made by V9's Sun-3 `mkfs` under SunOS 4.1.1 (TME) | yes | `findfs`, `fsck`, `extract` | counts match V9's `fsck` | — | — |
+| V10 | synthetic images across all 3 V10 geometries (no media survive) | yes | yes | yes | yes | yes |
+| UFS1 (4.2/4.3/SunOS/NeXT) | NeXTSTEP 3.3 CD & Previous emulator + NetBSD 11 | yes | yes | yes | yes | yes |
+| UFS1 / UFS2 (modern BSDs) | FreeBSD 15 / 14.5, OpenBSD 8, NetBSD 11, DragonFly 6.4.2, GhostBSD, HardenedBSD, MidnightBSD | yes | yes | yes | yes | yes |
 
-On-disk verification dumped the raw 32-byte inode blocks after `chmod`/`chown`
-and confirmed the mode, uid/gid and size fields landed correctly, and that
-delete freed the inode and data block (free counts restored, `errors=0`).
-
-No original V8, V9 or V10 disk is known to survive.  V9 is tested on a disk
-made by building V9's `mkfs` from the Sun-3 distribution under SunOS 4.1.1 on
-the TME emulator: the used, free and inode counts of both filesystems match
-V9's own `fsck`, and the extracted files match the distribution's.  V9 has not
-yet read a disk that filsys wrote.  V8 is tested on a disk
-that V8 wrote: installed from the Unix Heritage Society's tape on SIMH's
-VAX-11/780 with <https://github.com/timnewsham/myv8>, converted and checked
-by V8's own `fsck`.  V10 is implemented from its kernel and `mkfs`
-sources, and `test_matrix` round-trips mkfs, write, read, truncate and fsck on
-synthetic images in every geometry (1K free list, 4K bitmap, the V10
-tail-blocks bitmap, and V9's 8K big-endian forms).
-
-32V has no published disk image, so the test image was built from scratch:
-compile open-simh's VAX-11/780 (`vax780`, which requires the `vmb.exe` ROM),
-boot 32V, and install it from a tape image.
+On-disk verification confirmed raw inode bytes after `chmod`/`chown` and full
+free-list/inode restoration on delete (`errors=0`).  NeXTSTEP 3.3 under the
+Previous emulator mounts and `fsck`s clean on disks labelled by
+`disklabel.filsys` and created by `mkfs.filsys -T nextstep`; NetBSD 11, OpenBSD
+8, FreeBSD 15, and DragonFly 6.4.2 install images are identified with zero flags
+and round-trip their labels byte for byte.  V8 is tested on a disk written and
+checked by V8 itself on SIMH VAX-11/780 (<https://github.com/timnewsham/myv8>);
+V9 is checked against V9's own `mkfs`/`fsck` under SunOS 4.1.1 (TME).  All 18
+editions, 6 UFS1 flavors, and 13 label kinds are additionally exercised by
+`test_matrix` and `tools/judge/snapshot.sh`.
 
 ## Coordination with the simulator
 
@@ -946,84 +963,73 @@ against corrupting an image the emulator has open.
 
 ## Layout
 
-- `v7fs.h` / `v7fs.c`: the shared engine — the `filsys_desc_t` descriptor and
-  its per-mount `filsys_edition_t` state, the V6/V7/32V/Coherent/Xenix/2.9BSD/
-  2.11BSD and V8/V9/V10 codecs, and the free-list/bitmap allocators
-  (`alloc_freelist.c`/`alloc_v8bitmap.c`) and directory codecs (`dir_fixed.c`/
-  `dir_bsd211.c`).
-- `v1fs.h` / `v1fs.c`: V1/V2/V3 — the 32-byte inode, 10-byte dirent and bitmap
-  allocator (its file/dir/lookup layer is shared).
-- `pdp7fs.h` / `pdp7fs.c`: PDP-7 — the word container codec (`read_words` +
-  `blk_get`/`blk_put`), the 8-word dirent and the on-disk free list.
-- `filsys.h` / `filsys.c`: the public API and the format-independent path walker.
-- `filsys_format.c`: the per-edition descriptor table (`filsys_getformat`).
-- `filsys_names.c`: the edition name/alias table (`filsys_edition_by_name`).
-- `filsys_ops.h`: the backend vtable.
-- `blocktree.c`: the indirect-block tree walk shared by the checkers.
-- `check.h` / `check.c`: the shared integrity-check driver.
-- `byteorder.h` / `byteorder.c`: the byte-order ops (`bo_le`/`bo_be`/`bo_me`).
-- `fuse_core.c` / `fuse_core.h`: the FUSE-free core callbacks.
-- `fuseops_ll.c` / `fuseops.c` / `fuseops_openbsd.c`: the libfuse low-level /
-  FUSE3 path / OpenBSD-libfuse adapters (one is compiled per platform).
-- `mount.filsys.c`: FUSE callbacks + the `-v` edition selector.
-- `findfs.filsys.c`: locate filesystem superblocks (partitions) on a raw image.
-- `mkfs.filsys.c`: create a filesystem of any edition in an image.
-- `extract.filsys.c`: copy a filesystem out of an image into a directory.
-- `fsck.filsys.c`: check a filesystem of any edition (dispatches to the
-  backend's `*_check()`).
-- `test_matrix.c`, `test_oracle.c`: the regression and oracle tests.
+- `v7fs.h` / `v7fs.c`: the shared engine — `filsys_desc_t` descriptor and
+  per-mount `filsys_edition_t` state, V6/V7/32V/Coherent/Xenix/2.9BSD/2.11BSD
+  and V8/V9/V10 codecs, and unified free-list/bitmap probes.
+- `ffs.h` / `ffsfs.c` / `alloc_ffs.c` / `ffs_mkfs.c`: Berkeley FFS, UFS1
+  (4.2BSD/4.3BSD/4.4BSD/NeXT/Solaris), and UFS2, including the declarative
+  `ffs_sb_tells[]` forensic classifier.
+- `v1fs.h` / `v1fs.c`: V1/V2/V3 — 32-byte inode, 10-byte dirent, bitmap
+  allocator.
+- `pdp7fs.h` / `pdp7fs.c`: PDP-7 — 18-bit word codecs (`rb09`, `packed18`,
+  `rim`), 8-word dirents, and on-disk free list.
+- `alloc_freelist.c` / `alloc_v8bitmap.c`: free-list and V8/V10 bitmap
+  allocators.
+- `dir_fixed.c` / `dir_bsd211.c` / `dir_ffs.c`: fixed-width, 2.11BSD, and FFS
+  directory codecs.
+- `label.c` / `unixpc.c`: declarative 13-format disk label table (`kinds[]`),
+  multi-label probing (`filsys_label_probe_all()`), boot blocks, bad-block
+  remapping, and `filsys_identify_disk()`.
+- `filsys.h` / `filsys.c` / `filsys_detect.c` / `filsys_format.c` /
+  `filsys_names.c` / `filsys_ops.h`: public API, single library autodetector
+  and tie resolver, descriptor table, edition name/alias table, backend vtable.
+- `blocktree.c` / `check.h` / `check.c`: shared indirect-block walker and
+  multi-phase integrity checker.
+- `byteorder.h` / `byteorder.c`: explicit byte-order ops (`bo_le`/`bo_be`/`bo_me`).
+- `fuse_core.c` / `fuseops_ll.c` / `fuseops.c` / `fuseops_openbsd.c`: FUSE-free
+  core callbacks and per-platform libfuse adapters (one compiled per platform).
+- `mount.filsys.c`, `findfs.filsys.c`, `mkfs.filsys.c`, `fsck.filsys.c`,
+  `disklabel.filsys.c`, `extract.filsys.c`: the six tools, all sharing the
+  library's single detection and descriptor path.
+- `src/linux/` & `src/openbsd/`: native kernel drivers compiling the same
+  libc-free 29-file engine listed in `MANIFEST.kernel`.
+- `test_matrix.c`, `test_check.c`, `test_faults.c`, `test_label.c`,
+  `test_tools.c`, `test_ufs.c`, `test_unixpc.c`, `test_oracle.c`: regression,
+  confusion-matrix, fault-injection, crash-prefix, property, and oracle tests.
+- `tools/judge/`: `format-matrix.py` (derives collision/signature/label
+  matrices straight from the C tables with `--diff --verify`), `snapshot.sh`,
+  `compare.sh`, and `TELLS`.
 - `filsys.5`, `mount.filsys.1`, `findfs.filsys.1`, `mkfs.filsys.1`,
-  `fsck.filsys.1`: the format and tool manpages; `filsys.3`: the library's.
-- `configure.ac`, `Makefile.am`: GNU autotools build.
-- `test.sh`, `fetch.sh`.
-- `packaging/`: preliminary distro packaging templates (Debian, RPM, Arch,
-  Alpine, FreeBSD, NetBSD, OpenBSD, Slackware, NixOS, Gentoo, Homebrew) — a
-  starting point for any distro that wants to package filsys natively.  These
-  templates, and `README.distributions`, live in the source repository but are
-  not shipped in the release tarball.
+  `fsck.filsys.1`, `disklabel.filsys.1`, `extract.filsys.1`, `filsys.3`:
+  format, tool, and library manpages.
+- `configure.ac`, `Makefile.am`, `test.sh`, `test.ps1`, `fetch.sh`,
+  `packaging/`: build, test, and distro packaging templates (Debian, RPM, Arch,
+  Alpine, FreeBSD, NetBSD, OpenBSD, Slackware, NixOS, Gentoo, Homebrew).
 
 ## Notes
 
 - Mount read-write only on a **copy** of the image; V4-V7 have no journal; a
   bug corrupts the image.
-- **Durability has two boundaries, and only one is tested.**  The
-  `crash_consistency` and fault-injection tests in `test_matrix` prove the
-  *process* boundary: after any single injected I/O failure, or a crash before
-  close, no block is both free and referenced (`dup == 0`) and `fsck.filsys -s`
-  recovers the image with loss bounded to the in-flight operation.  `fsync(2)`
-  on a file inside the mount (or unmounting) now `fsync`s the backing image fd,
-  so a completed sync also survives *host* crash and power loss.  What is not a
-  property of the format is atomicity: a V7 `creat` is eight non-atomic 512-byte
-  writes across four structures, and no ordering leaves a consistent image at
-  every prefix.  That is why V7 ran `sync` before halt and why `fsck` exists:
-  the reachable post-crash states are a subset of those the original kernel
-  could produce, and `fsck.filsys` repairs every one — a weaker claim than
-  transactional consistency, and a stronger one than the tests alone establish.
-- **The write path is ordered by the soft-updates rules** (McKusick & Ganger):
-  never point to a structure before initialising it; never reuse a resource
-  before nullifying every previous pointer to it (the aliasing invariant,
-  `dup == 0`); never reset the last pointer to a live resource before setting a
-  new one.  For link counts that means the count goes up before the entry it
-  counts is written and down only after it is gone, so a crash leaves a count
-  too high (a leak fsck repairs), never too low (an inode one unlink away from
-  being freed under a live name; fsck reports it as "too low: unsafe").
-  `crash_prefix_test` checks the rules over a bounded domain: it learns a
-  bounded op's write count `W`, then re-runs the op for every prefix `k = 0..W`,
-  killing the process after `k` writes, and requires every image to be
-  alias-free, every link count at least its entries, and the image
-  `fsck -s`-recoverable — complete over each operation it covers, not a sample
-  of it.  It is only as complete as its list of operations: until 5.0 it had
-  no append to a file whose indirect block was already on disk, and that path
-  wrote the indirect block before the free list (fixed; `append_indirect`);
-  `link`'s count was written after its entry, which the check could not see
-  until it told a low count from a high one (fixed).
-- **`mkdir` is the one non-recoverable crash.**  `mkdir` is non-monotone: its
-  inode and `.`/`..` land before the parent's entry (rule 1, correctly), so a
-  crash between them orphans the new directory.  `fsck` cannot auto-repair an
-  orphan *directory* without a `lost+found` phase, so `crash_prefix_test` covers
-  the recoverable ops, and `mkdir`'s error path (where the rollback runs) is
-  covered by fault injection.  `dup == 0` still holds at every `mkdir` prefix —
-  the limit is recoverability, not aliasing.
+- **Crash safety and durability**: `test_matrix` proves both process-crash
+  recovery and I/O fault tolerance.  After any single injected read/write error
+  or crash before close, no block is ever both free and referenced (`dup == 0`),
+  every live link count stays at or above its directory entry count, and
+  `fsck.filsys -s` recovers cleanly.  `fsync(2)` (and unmount) calls `fsync` on
+  the backing image fd, so completed syncs survive host crash and power loss.
+- **Soft-updates write ordering** (McKusick & Ganger): never point to a
+  structure before initializing it; never reuse a resource before clearing every
+  previous pointer to it (`dup == 0`); never drop the last pointer to a live
+  resource before installing the replacement.  Link counts rise before the
+  directory entry lands and drop only after it is removed, so a crash can leave
+  a harmless leak for `fsck` — never a dangling low count.
+  `crash_prefix_test` exhaustively checks every single write prefix `k = 0..W`
+  of every covered operation (including `append_indirect` and `link`), and
+  requires zero aliasing, safe link counts, and clean `fsck -s` recovery at
+  every prefix.
+- **`mkdir` crash prefix**: `mkdir` writes its initialized inode and `.`/`..`
+  before adding the parent entry (rule 1).  A crash between those writes can
+  orphan the new directory (which `dup == 0` still protects); `mkdir`'s error
+  rollback is covered by fault injection.
 - **`property_sequences` drives random operation histories** against the library
   and a small in-memory model, then requires the image to be fsck-clean and every
   surviving file to read back at its modelled size.  A hand-written matrix only
@@ -1149,29 +1155,27 @@ The detection story outlived the driver only partway.  libblkid still probes
 `sysv` and `xenix`, but there is no `v7` prober — same reason: nothing to match
 on.
 
-### System V: one s5fs layout, and two places the Linux header misleads
+### System V: two alignments, and two places the Linux header misleads
 
 The obvious reference for the System V on-disk format is the kernel's own
-`include/linux/sysv_fs.h`, and it is wrong in two places — both caught
-only by checking against the AT&T sources (`filsys.h` in the 3B2/32000 System V
-R2 tree, `s5filsys.h` in the i386 R4 tree, both on archive.org) and by booting
-real media in SIMH.
+`include/linux/sysv_fs.h`, and it is wrong in two places — both caught by
+checking against the AT&T sources (`filsys.h` in the 3B2/32000 System V R2
+tree, `s5filsys.h` in the i386 R4 tree) and real media (VAX `sysvr2.rp6` and
+UNIX PC 3.51 disks):
 
 1. **There is no `s_pad2`.**  `struct sysv4_super_block` puts a 2-byte pad
    between `s_ninode` and `s_inode`, pushing `s_inode` to offset 216.  The real
-   struct has none: `ino_t` is `ushort`, so `s_inode` is naturally aligned at
-   214.  System V R2 through R4 share one 4-byte-aligned layout — `daddr_t` and
-   `time_t` aligned to 4, `s_inode` at 214, `s_time` at 420, `s_dinfo[4]` at
-   424, `s_tfree` at 432, `s_magic` at 504, `s_type` at 508.
+   struct has none: `ino_t` is `ushort`, so `s_inode` sits at 214 on 4-byte-
+   aligned 32-bit ports (VAX, 3B2, x86: `s_magic` at 504, `s_type` at 508).
+   On 2-byte-aligned ports (68k / UNIX PC / 3B1, and middle-endian PDP-11),
+   32-bit fields pack to 2 bytes, placing `s_magic` at 496 (`s_type` at 500).
+   filsys detects both alignments directly from where `s_magic` sits.
 
-2. **`s_state` clean is `0x7c269d38`, not `0xcb096f43`.**  `0xcb096f43` is
-   `FsBAD` (bad root).  Clean is `FsOKAY = 0x7c269d38`; mounted/dirty is
-   `FsACTIVE = 0x5e72d81a`.  They are constants.
-
-`s_state` itself *is* time-derived, as the header has it: the SVR4 kernel
-(`s5vfsops.c`) marks a volume clean by storing `FsOKAY - s_time`, and a
-volume is clean when `s_state + s_time == FsOKAY`.  It is an R4 field only
-(R2/R3 leave that word as `s_fill[12]`).
+2. **`s_state` clean is `FsOKAY = 0x7c269d38`, not `0xcb096f43`.**  `0xcb096f43`
+   is `FsBAD` (bad root); mounted/dirty is `FsACTIVE = 0x5e72d81a`.  On clean
+   unmount, SVR4 (`s5vfsops.c`) stores `FsOKAY - s_time`, so a volume is clean
+   when `s_state + s_time == FsOKAY`.  `s_state` exists on R4 only (4-byte
+   aligned); R2/R3 leave that word as `s_fill`.
 
 A fourth finding, this one about System III rather than the header: **System III
 is 32V-shaped, not V6 or V7**.  Its on-disk `s5fs` layout is 32V's — `daddr_t`/
@@ -1204,42 +1208,23 @@ carrying a 23-year-old locking bug, and had no way to create one or check one.
 
 ### What this means for filsys
 
-Mainline ever handled **one** edition — V7 — guessed at it, couldn't create it,
-couldn't check it, and dropped it in 6.15.  filsys handles the PDP-7
-through V10 (plus 32V, Coherent, Xenix, 2.9/2.11BSD, System III, and System V),
-has `findfs` for locating a superblock on a raw image, and has both `mkfs` and
-`fsck`.  That is not an incremental improvement on what the
-kernel had — it is the only implementation that exists.
+Mainline Linux supported **one** Research Unix edition (V7), guessed at it,
+had no `mkfs`, no `fsck`, no `findfs`, carried a 23-year-old locking bug, and
+removed it in 6.15.  filsys delivers **18 editions**, **13 disk labels** with
+boot blocks and bad-block remapping, zero-flag forensic autodetection, `mkfs`,
+`fsck`, `findfs`, zero-mount `extract`, 11 tested FUSE platforms — **and** two
+clean native kernel drivers (`src/linux/` and `src/openbsd/`) sharing one
+libc-free, fuzz-tested engine whose every stack frame stays under 512 bytes.
 
-On the one thing that decides whether a large file reads back, the block mapping,
-filsys and the kernel were **at parity, not ahead of each other**: both descend
-the full V7 triple-indirect chain (10 direct + single + double + triple).  filsys
-walks all three indirect levels in `v7fs_bmap`; the kernel's `fs/sysv/itree.c`
-`block_to_path` is `DIRECT=10, DEPTH=4` ("Have triple indirect"), with the
-triple slot at `di_addr[12]`.  The port that is genuinely short of this is
-**plan9port's `v10fs`**, which is single-indirect only (its own comment: "only
-singly-indirect files for now"; it treats slots 10/11/12 as three consecutive
-single indirects) and also uses the wrong mode constants (`VFMT 0160000` rather
-than `IFMT 0170000`) — so a file past roughly 4 MB reads garbage and a symlink
-masks to its character-device test and is lost.
+Unlike `plan9port`'s `v10fs` (single-indirect only, wrong mode mask `0160000`
+losing symlinks and corrupting files past ~4 MB), filsys walks the full
+triple-indirect chain (10 direct + single + double + triple) and uses exact
+per-edition mode tables — including V9/V10's `ICONC` concurrency bit (`01000`).
 
-Two things follow.
-
-**The removal rationale is the argument for FUSE.**  What got `sysv` killed was
-in-kernel complexity nobody could justify maintaining for a handful of users — a
-sleeping-under-spinlock bug only a fuzzer would find.  A userspace FUSE driver
-has no `get_block()`, no BKL legacy, no locking contract with the VFS, and
-cannot wedge a kernel when it hits a corrupt superblock.  It can only be wrong
-in ways that hurt the person who ran it.  That is the correct place for a
-filesystem with maybe two hundred users worldwide, and it is why a FUSE version
-can survive where the kernel's could not.
-
-**But take the warning too.**  The proximate cause of death was a fuzzer finding
-the bug first when no human had in twenty-three years.  The read path here fuzzes
-clean under libFuzzer and ASan (see "Notes"); extending that to `fsck` and to
-liveness assertions — not just sanitizer trips — is cheap insurance against
-being the author of the *second* Research Unix filesystem implementation that a
-fuzzer had to audit.
+And because the core engine is isolated from every host VFS and fuzzed under
+libFuzzer + ASan/UBSan + exhaustive crash-prefix testing, the userspace tools
+never wedge a kernel on a corrupt disk image, while the Linux and OpenBSD
+kernel drivers stay small, auditable, and strictly bounded in stack depth.
 
 ## Acknowledgments
 

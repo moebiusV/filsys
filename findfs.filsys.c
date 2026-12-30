@@ -116,59 +116,7 @@ static int no_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) 
 }
 static const filsys_io_t scan_io = { cached_read, no_write, NULL, NULL };
 
-/* ---- class -> canonical -v token ------------------------------------------ */
-
-const char *canonical_token(const char *class) {
-    if (!strncmp(class, "v1 ", 3))         return "v1";
-    if (!strncmp(class, "v6 ", 3))         return "v6";
-    if (!strncmp(class, "v7 ", 3))         return "v7";
-    if (!strncmp(class, "v8 or v10", 9))   return "v8";
-    if (!strncmp(class, "v10,", 4))        return "v10";
-    if (!strncmp(class, "sysvr2", 6))      return "sysvr2";
-    if (!strncmp(class, "vax32 ", 6))      return "vax32";
-    if (!strcmp(class, "Coherent"))        return "coherent";
-    if (!strcmp(class, "Xenix"))           return "xenix";
-    if (!strncmp(class, "bsd41 ", 6))      return "bsd41";
-    if (!strcmp(class, "UFS1"))            return "ufs1";
-    if (!strcmp(class, "UFS2"))            return "ufs2";
-    if (!strcmp(class, "2.9BSD"))          return "bsd29";
-    if (!strcmp(class, "2.11BSD"))         return "bsd211";
-    if (!strcmp(class, "sysvr4"))          return "sysvr4";
-    if (!strcmp(class, "v9"))              return "v9";
-    return class;
-}
-
-static int edition_selector(const char *class) {
-    return filsys_edition_by_name(canonical_token(class));
-}
-
-static int matches(int filter, const char *class) {
-    return filter < 0 || filter == FILSYS_UNIX || edition_selector(class) == filter;
-}
-
-/* ---- inode-table backtrace helpers ---------------------------------------- */
-
-static int inode_ok(const uint8_t *d) {
-    uint16_t mode = bo_get16le(d);
-    if (mode == 0)
-        return 1;
-    uint16_t t = mode & 0170000;
-    if (t != 0100000 && t != 0040000 && t != 0020000 && t != 0060000)
-        return 0;
-    return bo_get16le(d + 2) < 128 && bo_get16le(d + 4) < 256 && bo_get16le(d + 6) < 256;
-}
-
-static int inode_block(const uint8_t *b) {
-    int ok = 0, used = 0;
-    for (int i = 0; i < 8; i++) {
-        const uint8_t *d = b + i * 64;
-        if (inode_ok(d)) ok++;
-        if (bo_get16le(d) != 0) used++;
-    }
-    return ok >= 6 && used > 0;
-}
-
-/* ---- candidate collection + reporting -------------------------------------- */
+/* ---- candidate reporting ------------------------------------------------- */
 
 static int show_tells;        /* -V: print the tells that named a UFS volume's system */
 
@@ -176,7 +124,7 @@ struct cand {
     uint64_t blk;
     uint64_t byte;
     char     class_desc[48];
-    char     ed[16];
+    int      orig_ed;
     char     note[48];
     char     marks[352];
     uint16_t isz;
@@ -190,25 +138,50 @@ struct cand {
     const char *why;
     int      drop;
     size_t   seq;          /* the order found in, which settles ties */
+    filsys_detect_t det;   /* strongest probe hit at this offset */
 };
 
 static genalloc cands_ga = GENALLOC_ZERO;   /* struct cand */
 
-static void add_cand(uint64_t blk, uint64_t byte, const char *class, const char *note,
-                     const char *marks, uint16_t isz, filsys_bno_t fsz, uint32_t segs, int root,
-                     int bitmap, int valid, uint64_t end, const char *why) {
-    struct cand c = { .blk = blk, .byte = byte, .isz = isz, .fsz = fsz,
-                      .segs = segs, .root = root, .bitmap = bitmap,
-                      .valid = valid, .end = end, .why = why,
-                      .seq = genalloc_len(struct cand, &cands_ga) };
-    snprintf(c.class_desc, sizeof c.class_desc, "%s", class);
-    snprintf(c.ed, sizeof c.ed, "%s", canonical_token(class));
-    snprintf(c.note, sizeof c.note, "%s", note ? note : "");
-    snprintf(c.marks, sizeof c.marks, "%s", marks ? marks : "");
+static void add_cand(uint64_t blk, uint64_t byte, const filsys_detect_t *det,
+                     int valid, uint64_t end, const char *why) {
+    struct cand c;
+    memset(&c, 0, sizeof c);
+    c.blk = blk;
+    c.byte = byte;
+    if (det) {
+        c.det = *det;
+        c.orig_ed = det->edition;
+        c.isz = det->isize;
+        c.fsz = det->fsize;
+        c.segs = det->segs;
+        c.root = det->edition != FILSYS_V6;
+        c.bitmap = det->bitmap;
+        c.readonly = det->readonly;
+        snprintf(c.class_desc, sizeof c.class_desc, "%s",
+                 det->class_name ? det->class_name : "unknown");
+        snprintf(c.note, sizeof c.note, "%s", det->note ? det->note : "");
+        snprintf(c.marks, sizeof c.marks, "%s", det->marks);
+    }
+    c.valid = valid;
+    c.end = end;
+    c.why = why;
+    c.seq = genalloc_len(struct cand, &cands_ga);
     if (!genalloc_append(struct cand, &cands_ga, &c)) {
         fprintf(stderr, "findfs.filsys: out of memory\n");
         exit(1);
     }
+}
+
+static int filter_matches(int filter, const filsys_detect_t *det) {
+    if (filter < 0 || filter == FILSYS_UNIX)
+        return 1;
+    if (det->edition == filter)
+        return 1;
+    for (int i = 0; i < det->neditions; i++)
+        if (det->editions[i] == filter)
+            return 1;
+    return 0;
 }
 
 /* What the walk of the volume at a place says of it. */
@@ -219,21 +192,15 @@ typedef struct {
     char tells[352];            /* UFS with -V: who probably made it */
 } verdict_t;
 
-/* Judge what lies at `byte`, or in `slice`.  A UFS volume is opened, which
- * reads all of it where its superblock leaves more than one system; -V reads
- * all of it whatever that says.  Solaris's form keeps what the probe saw. */
+/* Judge what lies at `byte`, or in `slice`, through the single library path.
+ * Solaris's form keeps what the probe saw. */
 static void judge(verdict_t *v, const char *image, uint64_t byte, int slice,
                   const char *label) {
     const char *why = NULL;
     filsys_detect_t *det = &v->det;
-    int fd = open(image, O_RDONLY);
-    uint64_t size = 0;
-    v->judged = fd >= 0 && filsys_dev_size(fd, &size) == 0 &&
-                filsys_detect_slice(det, fd, byte, size, slice, label, FILSYS_UNIX,
-                                    &why) == 0 &&
-                filsys_survey(det, image, byte, slice, label) == 0;
-    if (fd >= 0)
-        close(fd);
+    memset(v, 0, sizeof *v);
+    v->judged = filsys_identify_disk(det, image, byte, slice, label,
+                                     FILSYS_UNIX, NULL, &why) == 0;
     if (!v->judged || (det->edition != FILSYS_UFS1 && det->edition != FILSYS_UFS2))
         return;
     if (show_tells)
@@ -241,7 +208,12 @@ static void judge(verdict_t *v, const char *image, uint64_t byte, int slice,
     if (det->note && !strncmp(det->note, "Solaris", 7))
         return;
     filsys_t *k = NULL;
-    if (filsys_open_found(&k, det, image, byte, slice, label, getuid(), getgid()))
+    const char *errmsg = NULL;
+    filsys_geom_t geom = { det->blocksize, det->freemap, (char *)det->byteorder };
+    if (filsys_open_disk_system(&k, det->edition, image, 1, byte, getuid(),
+                                getgid(), det->packing, det->arch, 0, &geom, 1,
+                                &errmsg, slice, label,
+                                filsys_detect_system_name(det)))
         return;
     if (show_tells && filsys_marks(k, v->tells, sizeof v->tells))
         snprintf(v->tells, sizeof v->tells, "%s", det->marks);
@@ -269,12 +241,23 @@ static const char *survey_say(const verdict_t *v, const char **arch) {
     return filsys_getformat(det->edition).name;
 }
 
-static void print_cand(const char *image, const struct cand *c) {
+static int print_cand(const char *image, const struct cand *c, int filter) {
     verdict_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
     if (v)
         judge(v, image, c->byte, FILSYS_SLICE_NONE, NULL);
+    const filsys_detect_t *det = (v && v->judged) ? &v->det : &c->det;
+    if (!filter_matches(filter, det)) {
+        if (v)
+            filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+        return 0;
+    }
+    const char *label_name = c->class_desc;
+    if (v && v->judged && v->det.neditions == 1 && v->det.edition != c->orig_ed)
+        label_name = filsys_getformat(v->det.edition).name;
+    else if (v && v->judged && v->det.neditions == 1 && v->det.edition == FILSYS_SYSIII)
+        label_name = filsys_getformat(FILSYS_SYSIII).name;
     const char *note = v && v->note[0] ? v->note : c->note;
-    printf("found a %s filesystem", c->class_desc);
+    printf("found a %s filesystem", label_name);
     if (note[0])
         printf(" (%s)", note);
     printf(" at block %llu (byte %llu), isize=%u fsize=%llu", (unsigned long long)c->blk,
@@ -289,17 +272,18 @@ static void print_cand(const char *image, const struct cand *c) {
     const char *arch = NULL;
     const char *is = v ? survey_say(v, &arch) : NULL;
     printf("  mount.filsys -v %s -o %s%s%s%soffset=%llu %s /mnt\n",
-           is ? is : c->ed, c->readonly ? "ro," : "", arch ? "arch=" : "",
+           is ? is : filsys_getformat(det->edition).name,
+           c->readonly ? "ro," : "", arch ? "arch=" : "",
            arch ? arch : "", arch ? "," : "", (unsigned long long)c->byte, image);
     if (v)
         filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+    return 1;
 }
 
 static void print_miss(const struct cand *c) {
-    printf("fs @ block %llu  (byte %llu)  %s%s%s%s  isize=%u fsize=%llu  REJECTED: %s\n",
-           (unsigned long long)c->blk, (unsigned long long)c->byte, c->class_desc,
-           c->note[0] ? " (" : "", c->note[0] ? c->note : "",
-           c->note[0] ? ")" : "", c->isz, c->fsz, c->why);
+    printf("fs @ block %llu  (byte %llu)  REJECTED: %s\n",
+           (unsigned long long)c->blk, (unsigned long long)c->byte,
+           c->why ? c->why : "near miss");
 }
 
 static int cand_cmp(const void *a, const void *b) {
@@ -312,9 +296,10 @@ static int cand_cmp(const void *a, const void *b) {
     return ca->seq < cb->seq ? -1 : ca->seq > cb->seq;
 }
 
-static void emit(const char *image, int verbose) {
+static int emit(const char *image, int verbose, int filter) {
     struct cand *cands = genalloc_s(struct cand, &cands_ga);
     size_t ncand = genalloc_len(struct cand, &cands_ga);
+    int printed = 0;
     for (size_t i = 0; i < ncand; i++) {
         if (!cands[i].valid || cands[i].drop)
             continue;
@@ -331,50 +316,11 @@ static void emit(const char *image, int verbose) {
         if (cands[i].drop)
             continue;
         if (cands[i].valid)
-            print_cand(image, &cands[i]);
+            printed += print_cand(image, &cands[i], filter);
         else if (verbose)
             print_miss(&cands[i]);
     }
-}
-
-/* Run one edition's probe at `base` (the filesystem start byte). */
-static int probe_one(const filsys_format_t *f, int fd, uint64_t base, int bsize,
-                     uint64_t sz, filsys_probe_t *res) {
-    filsys_edition_t st_store = {0};
-    filsys_edition_t *st = &st_store;
-    memset(st, 0, sizeof *st);
-    st->desc = filsys_getformat(f->edition);
-    if (!st->desc.ops)
-        return 0;
-    st->fd = fd;
-    st->io = &scan_io;
-    return st->desc.ops->probe(st, &scan_io, base, bsize, sz, res);
-}
-
-/* A "strong" edition identifies itself by a superblock magic word or the V8
- * family's rearranged superblock, so it takes precedence over the heuristic
- * (no-magic) V7/32V/Coherent/BSD probes -- exactly the precedence findfs had
- * before the per-edition fold (System V checked before V7, V8 before BSD). */
-static int edition_is_strong(const filsys_format_t *f) {
-    filsys_desc_t d = filsys_getformat(f->edition);
-    return d.sb_decode != NULL || d.magic != 0;
-}
-
-/* The block sizes to try for one edition: the descriptor's own for the byte-
- * addressed formats, and the full V8-family range (1024/4096 for V8/V10, 8192
- * for V9) for the rearranged-superblock editions. */
-static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
-    filsys_desc_t d = filsys_getformat(f->edition);
-    if (!d.sb_decode) {
-        sizes[0] = (int)d.bsize;
-        return 1;
-    }
-    if (f->edition == FILSYS_V9) {
-        sizes[0] = 8192;
-        return 1;
-    }
-    sizes[0] = 1024; sizes[1] = 4096;
-    return 2;   /* V8 / V10 */
+    return printed;
 }
 
 /* A labelled disk: report what each slice the label names holds, and the line
@@ -386,8 +332,6 @@ static int findfs_label(const char *image, const char *label, int only, int filt
     filsys_edition_t *ed = &ed_store;
     filsys_label_t lab_store = {0};
     filsys_label_t *lab = &lab_store;
-    filsys_detect_t det_store = {0};
-    filsys_detect_t *det = &det_store;
     int fd = open(image, O_RDONLY);
     if (fd < 0) { perror(image); return 1; }
     memset(ed, 0, sizeof *ed);
@@ -415,33 +359,38 @@ static int findfs_label(const char *image, const char *label, int only, int filt
     for (int s = 0; s < FILSYS_NSLICE; s++) {
         if (!(mask & (1 << s)) || (only != FILSYS_SLICE_NONE && s != only))
             continue;
+        verdict_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
+        if (!v)
+            continue;
         why = NULL;
-        if (filsys_detect_slice(det, fd, 0, 0, s, label, filter, &why) != 0) {
+        v->judged = filsys_identify_disk(&v->det, image, 0, s, label, filter,
+                                         NULL, &why) == 0;
+        if (!v->judged) {
             if (verbose)
                 printf("slice %d  REJECTED: %s %s\n", s, why ? why : "no filesystem",
                        filsys_detect_near_misses());
+            filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
             continue;
         }
-        const char *name = filsys_getformat(det->edition).name;
-        verdict_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
-        if (v)
+        filsys_detect_t *det = &v->det;
+        if (det->edition == FILSYS_UFS1 || det->edition == FILSYS_UFS2)
             judge(v, image, 0, s, label);
+        const char *name = filsys_getformat(det->edition).name;
         printf("found a %s filesystem in slice %d", name, s);
         if (det->byteorder)
             printf(" (%s)", det->byteorder);
-        const char *note = v && v->note[0] ? v->note : det->note;
+        const char *note = v->note[0] ? v->note : det->note;
         if (note && note[0])
             printf(" [%s]", note);
         printf("\n");
         const char *arch = NULL;
-        const char *is = v ? survey_say(v, &arch) : NULL;
+        const char *is = survey_say(v, &arch);
         if (is)
             name = is;
         printf("  mount.filsys -v %s -o %s%s%sslice=%d%s%s %s /mnt\n", name,
                arch ? "arch=" : "", arch ? arch : "", arch ? "," : "", s,
                label ? ",label=" : "", label ? label : "", image);
-        if (v)
-            filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+        filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
         found++;
     }
     close(fd);
@@ -454,7 +403,27 @@ static int usage(void) {
     return 2;
 }
 
-static int run(int argc, char **argv, filsys_edition_t *st) {
+static int inode_ok(const uint8_t *d) {
+    uint16_t mode = bo_get16le(d);
+    if (mode == 0)
+        return 1;
+    uint16_t t = mode & 0170000;
+    if (t != 0100000 && t != 0040000 && t != 0020000 && t != 0060000)
+        return 0;
+    return bo_get16le(d + 2) < 128 && bo_get16le(d + 4) < 256 && bo_get16le(d + 6) < 256;
+}
+
+static int inode_block(const uint8_t *b) {
+    int ok = 0, used = 0;
+    for (int i = 0; i < 8; i++) {
+        const uint8_t *d = b + i * 64;
+        if (inode_ok(d)) ok++;
+        if (bo_get16le(d) != 0) used++;
+    }
+    return ok >= 6 && used > 0;
+}
+
+static int run(int argc, char **argv) {
     int stride = 1, backtrace = 0, edition_filter = -1, verbose = 0;
     const char *image = NULL;
     int only = FILSYS_SLICE_NONE;
@@ -532,11 +501,12 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
 
     int found = 0;
     uint64_t skip_end = 0;
+    filsys_detect_t *hits = filsys_alloc(FILSYS_AL_SCRATCH,
+                                         FILSYS_CANDIDATES * sizeof *hits, 1);
+    if (!hits) { fprintf(stderr, "out of memory\n"); stralloc_free(&sa); close(fd); return 1; }
 
-    /* One pass over filesystem-start offsets (512-byte units).  A bsize-byte-block
-     * filesystem stores its superblock at block 1 = byte bsize, so its start is
-     * bsize-aligned; each edition's probe is tried only where its block size
-     * aligns. */
+    /* One pass over filesystem-start offsets (512-byte units), calling the
+     * single library probe orchestrator at each offset. */
     for (uint64_t base512 = 0; base512 < nblocks; base512 += (uint64_t)stride) {
         uint64_t base = (uint64_t)base512 * BSIZE;
         if (base < skip_end) {
@@ -550,97 +520,59 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
             continue;
         }
 
-        int strong_hit = 0;
-        for (int pass = 0; pass < 2; pass++) {
-            if (pass == 1 && strong_hit)
-                break;   /* a magic/V8 match outranks the heuristic probes */
-            for (size_t i = 0; ; i++) {
-                const filsys_format_t *f = filsys_format_nth(i);
-                if (!f)
-                    break;
-                if (f->edition == FILSYS_PDP7)
-                    continue;   /* word-addressed, probed below */
-                if ((pass == 0) != edition_is_strong(f))
-                    continue;
-                int sizes[3];
-                int ns = edition_bsizes(f, sizes);
-                for (int b = 0; b < ns; b++) {
-                    int bsize = sizes[b];
-                    if (base % (uint64_t)bsize != 0 || base + (uint64_t)bsize > sz)
-                        continue;
-                    filsys_probe_t res;
-                    memset(&res, 0, sizeof res);
-                    int r = probe_one(f, fd, base, bsize, sz, &res);
-                    if (r == 1 && matches(edition_filter, res.class)) {
-                        uint64_t de = base + (uint64_t)res.fsize * res.blocksize;
-                        add_cand(base512, base, res.class, res.note, res.marks, res.isize, res.fsize, res.segs,
-                                 res.id != FILSYS_CLASS_V6,
-                                 res.bitmap, 1, de, NULL);
-                        genalloc_s(struct cand, &cands_ga)[genalloc_len(struct cand, &cands_ga) - 1]
-                            .readonly = res.readonly;
-                        if (de > skip_end)
-                            skip_end = de;
-                        /* V8 and its kin have no magic word: what fits one may
-                         * fit another, so the rest are still looked for */
-                        if (pass == 0 && !filsys_getformat(f->edition).sb_decode)
-                            strong_hit = 1;
-                        found++;
-                    } else if (r == 2 && matches(edition_filter, res.class)) {
-                        add_cand(base512, base, res.class, res.note, res.marks, res.isize, res.fsize, 0,
-                                 0, res.bitmap, 0, 0, res.why);
-                        found++;
-                    }
-                }
-            }
+        int n = filsys_detect_all_via(hits, FILSYS_CANDIDATES, &scan_io, fd,
+                                      NULL, sz, base, sz);
+        if (n > 0) {
+            int pick = 0;
+            for (int i = 1; i < n; i++)
+                if (hits[i].conf > hits[pick].conf)
+                    pick = i;
+            uint64_t de = base + (uint64_t)hits[pick].fsize * hits[pick].blocksize;
+            add_cand(base512, base, &hits[pick], 1, de, NULL);
+            if (de > skip_end)
+                skip_end = de;
+        } else if (verbose && filsys_detect_near_misses()[0]) {
+            add_cand(base512, base, NULL, 0, 0,
+                     strdup(filsys_detect_near_misses()));
         }
 
         /* inode-table backtrace: is block base+2 the first i-list block of a
          * filesystem whose (damaged) superblock sits at base+1? */
-        if (backtrace && base + 2 * (uint64_t)BSIZE <= sz &&
+        if (backtrace && n == 0 && base + 2 * (uint64_t)BSIZE <= sz &&
             cached_pread(fd, sb_buf, BSIZE, base + 2 * BSIZE) == BSIZE &&
-            inode_block(sb_buf)) {
-            filsys_probe_t res;
-            memset(&res, 0, sizeof res);
-            int r = 0;
-            for (size_t i = 0; ; i++) {
-                const filsys_format_t *f = filsys_format_nth(i);
-                if (!f)
-                    break;
-                if (f->edition != FILSYS_V7 && f->edition != FILSYS_V6)
-                    continue;
-                r = probe_one(f, fd, base, 512, sz, &res);
-                if (r >= 1)
-                    break;
-                r = 0;
-            }
-            if (r >= 1 && matches(edition_filter, res.class)) {
-                printf("fs @ block %llu  (byte %llu)  %s  isize=%u fsize=%llu   [via inode backtrace]\n",
-                       (unsigned long long)base512, (unsigned long long)base, res.class, res.isize, res.fsize);
-                found++;
-            }
+            inode_block(sb_buf) && filsys_detect_near_misses()[0]) {
+            printf("fs @ block %llu  (byte %llu)  %s   [via inode backtrace]\n",
+                   (unsigned long long)base512, (unsigned long long)base,
+                   filsys_detect_near_misses());
+            found++;
         }
     }
+    filsys_free(FILSYS_AL_SCRATCH, hits, FILSYS_CANDIDATES * sizeof *hits);
     stralloc_free(&sa);
 
-    emit(image, verbose);
+    found += emit(image, verbose, edition_filter);
 
-    /* PDP-7 (V0): word-addressed, at a fixed surface offset, so it never lands in
-     * the byte-aligned block scan above.  p7_probe tries all three codecs at both
-     * surfaces itself. */
+    /* PDP-7 (V0): word-addressed, at a fixed surface offset (0 or surface 1),
+     * so it may not land on a 512-byte boundary in the scan above. */
     {
-        memset(st, 0, sizeof *st);
-        st->desc = filsys_getformat(FILSYS_PDP7);
-        st->fd = fd;
-        st->io = &scan_io;
-        filsys_probe_t res;
-        memset(&res, 0, sizeof res);
-        if (st->desc.ops->probe(st, &scan_io, 0, 0, sz, &res) == 1 &&
-            matches(edition_filter, res.class)) {
-            printf("fs @ byte %llu  PDP-7 (%s)  chain ok (%u segs), root inode ok\n",
-                   (unsigned long long)res.base, res.packing ? res.packing : "rb09", res.segs);
-            printf("  mount.filsys -v pdp7 -o offset=%llu -o packing=%s %s /mnt\n",
-                   (unsigned long long)res.base, res.packing ? res.packing : "rb09", image);
-            found++;
+        filsys_detect_t p7;
+        uint64_t at = 0;
+        if (filsys_detect_pdp7_surface(&p7, &at, &scan_io, fd, NULL, 0, sz) &&
+            filter_matches(edition_filter, &p7)) {
+            int dup = 0;
+            struct cand *cands = genalloc_s(struct cand, &cands_ga);
+            size_t ncand = genalloc_len(struct cand, &cands_ga);
+            for (size_t i = 0; i < ncand; i++)
+                if (cands[i].valid && !cands[i].drop && cands[i].byte == at &&
+                    cands[i].det.edition == FILSYS_PDP7)
+                    dup = 1;
+            if (!dup) {
+                printf("fs @ byte %llu  PDP-7 (%s)  chain ok (%u segs), root inode ok\n",
+                       (unsigned long long)at, p7.packing ? p7.packing : "rb09", p7.segs);
+                printf("  mount.filsys -v pdp7 -o offset=%llu -o packing=%s %s /mnt\n",
+                       (unsigned long long)at, p7.packing ? p7.packing : "rb09", image);
+                found++;
+            }
         }
     }
 
@@ -649,12 +581,5 @@ static int run(int argc, char **argv, filsys_edition_t *st) {
 }
 
 int main(int argc, char **argv) {
-    struct { filsys_edition_t st; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b) {
-        perror(argv[0]);
-        return 1;
-    }
-    int rc = run(argc, argv, &b->st);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
+    return run(argc, argv);
 }

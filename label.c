@@ -30,7 +30,6 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <unistd.h>
 
 enum { SECT = 512 };
 
@@ -1163,27 +1162,47 @@ static const filsys_io_t window_io = { win_read, win_write, win_release, win_spa
 
 /* ---- the kinds -------------------------------------------------------- */
 
+static int unixpc_table(filsys_edition_t *fs, filsys_label_t *t, const char **why);
+static int write_unixpc(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_3b2(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_smi(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_bsd211(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_next(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_vtoc(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_solaris(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_freebsd(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_dragonfly(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_openbsd(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_netbsd(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_bsd(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+static int write_mbr(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+
 static const struct label_kind {
     const char *name;
     int (*table)(filsys_edition_t *fs, filsys_label_t *t, const char **why);
     int (*slices)(filsys_edition_t *fs, const char **why);   /* or these two */
     int (*bind)(filsys_edition_t *fs, int slice, const char **why);
+    int (*write)(int fd, filsys_label_t *t, uint64_t disk, const char **why);
+    uint8_t has_active;      /* accepts active MBR entry flag */
+    uint8_t bsd_fstype;      /* slice type[] holds BSD p_fstype */
+    uint8_t mbr_type;        /* enclosing MBR partition system id, or 0 */
+    uint8_t mbr_slice_type;  /* slice type[] holds MBR system id */
 } kinds[] = {
     /* The labels inside an MBR partition come before the MBR itself, and
      * the bare BSD label (found by a search) after every fixed place. */
-    { "unixpc",    NULL, unixpc_slices, unixpc_bind },   /* AT&T UNIX PC / 3B1 */
-    { "3b2",       b32_table,       NULL, NULL },        /* AT&T 3B2 VTOC */
-    { "smi",       smi_table,       NULL, NULL },        /* Sun SPARC */
-    { "bsd211",    bsd211_table,    NULL, NULL },        /* 2.11BSD disklabel */
-    { "next",      next_table,      NULL, NULL },        /* NeXT, OpenStep, Darwin 0.x */
-    { "vtoc",      vtoc_table,      NULL, NULL },        /* SVR4 i386 VTOC */
-    { "solaris",   solaris_table,   NULL, NULL },        /* Solaris x86 VTOC */
-    { "freebsd",   freebsd_table,   NULL, NULL },        /* in MBR 0xA5 */
-    { "dragonfly", dragonfly_table, NULL, NULL },        /* disklabel64 */
-    { "openbsd",   openbsd_table,   NULL, NULL },        /* in MBR 0xA6 */
-    { "netbsd",    netbsd_table,    NULL, NULL },        /* in MBR 0xA9 */
-    { "bsd",       bsd_table,       NULL, NULL },        /* 4.4BSD, no MBR */
-    { "mbr",       mbr_table,       NULL, NULL },        /* PC fdisk table */
+    { "unixpc",    unixpc_table,    unixpc_slices, unixpc_bind, write_unixpc,    0, 0, 0x00, 0 },
+    { "3b2",       b32_table,       NULL,          NULL,        write_3b2,       0, 0, 0x00, 0 },
+    { "smi",       smi_table,       NULL,          NULL,        write_smi,       0, 0, 0x00, 0 },
+    { "bsd211",    bsd211_table,    NULL,          NULL,        write_bsd211,    0, 1, 0x00, 0 },
+    { "next",      next_table,      NULL,          NULL,        write_next,      0, 0, 0x00, 0 },
+    { "vtoc",      vtoc_table,      NULL,          NULL,        write_vtoc,      1, 0, 0x00, 0 },
+    { "solaris",   solaris_table,   NULL,          NULL,        write_solaris,   1, 0, 0x00, 0 },
+    { "freebsd",   freebsd_table,   NULL,          NULL,        write_freebsd,   1, 1, 0xa5, 0 },
+    { "dragonfly", dragonfly_table, NULL,          NULL,        write_dragonfly, 1, 1, 0x6c, 0 },
+    { "openbsd",   openbsd_table,   NULL,          NULL,        write_openbsd,   1, 1, 0xa6, 0 },
+    { "netbsd",    netbsd_table,    NULL,          NULL,        write_netbsd,    1, 1, 0xa9, 0 },
+    { "bsd",       bsd_table,       NULL,          NULL,        write_bsd,       0, 1, 0x00, 0 },
+    { "mbr",       mbr_table,       NULL,          NULL,        write_mbr,       1, 0, 0x00, 1 },
 };
 enum { NKINDS = sizeof kinds / sizeof kinds[0] };
 
@@ -1489,8 +1508,7 @@ int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char
     for (int k = 0; k < NKINDS; k++) {
         if (only >= 0 && k != only)
             continue;
-        int rc = kinds[k].table ? kinds[k].table(ed, out, why)
-                                : unixpc_table(ed, out, why);
+        int rc = kinds[k].table(ed, out, why);
         if (rc == -ENOENT)
             continue;
         if (rc == 0)
@@ -1503,6 +1521,23 @@ int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char
         return lfail(why, msg, -ENOENT);
     }
     return lfail(why, "no disk label", -ENOENT);
+}
+
+int filsys_label_probe_all(int fd, filsys_label_t *out, int max) {
+    filsys_edition_t ed_store = {0};
+    filsys_edition_t *ed = &ed_store;
+    int n = 0;
+    ed->fd = fd;
+    ed->io = &filsys_io_file;
+    for (int k = 0; k < NKINDS && n < max; k++) {
+        const char *why = NULL;
+        ed->label = NULL;
+        if (kinds[k].table(ed, &out[n], &why) == 0) {
+            out[n].kind = kinds[k].name;
+            n++;
+        }
+    }
+    return n;
 }
 
 /* ---- writing a label ---------------------------------------------------- */
@@ -2368,6 +2403,18 @@ static int write_bsd_mbr(int fd, filsys_label_t *t, uint64_t disk, const char *k
     return wr(fd, l, SECT, (base + 1) * SECT);
 }
 
+static int write_freebsd(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    return write_bsd_mbr(fd, t, disk, "freebsd", why);
+}
+
+static int write_openbsd(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    return write_bsd_mbr(fd, t, disk, "openbsd", why);
+}
+
+static int write_netbsd(int fd, filsys_label_t *t, uint64_t disk, const char **why) {
+    return write_bsd_mbr(fd, t, disk, "netbsd", why);
+}
+
 /* A 4.4BSD disklabel with no MBR: where an old one lies, in its byte order;
  * a new one little-endian in sector 1 (the PC's place), c the whole disk.
  * -b: sector 0, when the label is not in it. */
@@ -2693,34 +2740,13 @@ int filsys_label_write(int fd, const char *kind, const filsys_label_t *spec,
     *t = *spec;
     if (t->active < -1 || t->active > 4)
         return lfail(why, "an MBR has entries 1 to 4", -EINVAL);
-    if (t->active && (!strcmp(kind, "unixpc") || !strcmp(kind, "smi") ||
-                     !strcmp(kind, "bsd211") || !strcmp(kind, "bsd") ||
-                     !strcmp(kind, "3b2") || !strcmp(kind, "next")))
+    int k = named_kind(kind);
+    if (k < 0)
+        return lfail(why, "unknown label kind (unixpc, 3b2, smi, bsd211, next, vtoc, solaris, freebsd, "
+                     "dragonfly, openbsd, netbsd, bsd, mbr)", -EINVAL);
+    if (t->active && !kinds[k].has_active)
         return lfail(why, "this label has no active partition", -EINVAL);
-    if (!strcmp(kind, "unixpc"))
-        return write_unixpc(fd, t, disk, why);
-    if (!strcmp(kind, "mbr"))
-        return write_mbr(fd, t, disk, why);
-    if (!strcmp(kind, "vtoc"))
-        return write_vtoc(fd, t, disk, why);
-    if (!strcmp(kind, "bsd211"))
-        return write_bsd211(fd, t, disk, why);
-    if (!strcmp(kind, "3b2"))
-        return write_3b2(fd, t, disk, why);
-    if (!strcmp(kind, "smi"))
-        return write_smi(fd, t, disk, why);
-    if (!strcmp(kind, "next"))
-        return write_next(fd, t, disk, why);
-    if (!strcmp(kind, "solaris"))
-        return write_solaris(fd, t, disk, why);
-    if (!strcmp(kind, "freebsd") || !strcmp(kind, "netbsd") || !strcmp(kind, "openbsd"))
-        return write_bsd_mbr(fd, t, disk, kind, why);
-    if (!strcmp(kind, "bsd"))
-        return write_bsd(fd, t, disk, why);
-    if (!strcmp(kind, "dragonfly"))
-        return write_dragonfly(fd, t, disk, why);
-    return lfail(why, "unknown label kind (unixpc, 3b2, smi, bsd211, next, vtoc, solaris, freebsd, "
-                 "dragonfly, openbsd, netbsd, bsd, mbr)", -EINVAL);
+    return kinds[k].write(fd, t, disk, why);
 }
 
 int filsys_label_active(int fd, int entry, const char **why) {
@@ -2746,7 +2772,7 @@ int filsys_label_active(int fd, int entry, const char **why) {
 typedef struct {
     filsys_detect_t c[FILSYS_CANDIDATES];
     filsys_edition_t ed;
-    const char *path, *label;
+    const char *path, *label, *system;
     uint64_t offset;
     int slice;
     filsys_label_t t;
@@ -2763,15 +2789,16 @@ static uint64_t label_hint(const filsys_label_t *t, int slice) {
         [3] = 1ull << FILSYS_V7 | 1ull << FILSYS_32V,
         [4] = 1ull << FILSYS_SYSIII | 1ull << FILSYS_SVR2 | 1ull << FILSYS_SVR4,
         [5] = 1ull << FILSYS_BSD41 | 1ull << FILSYS_BSD29 | 1ull << FILSYS_BSD211,
-        [6] = 1ull << FILSYS_V8 | 1ull << FILSYS_V10,
+        [6] = 1ull << FILSYS_V8 | 1ull << FILSYS_V9 | 1ull << FILSYS_V10,
         [7] = 1ull << FILSYS_UFS1 | 1ull << FILSYS_UFS2,
     };
+    int k = t->kind ? named_kind(t->kind) : -1;
+    if (k < 0)
+        return 0;
     unsigned type = t->type[slice];
-    if (!strcmp(t->kind, "mbr"))
+    if (kinds[k].mbr_slice_type)
         return type == 0x02 || type == 0x03 ? 1ull << FILSYS_XENIX : 0;
-    if (strcmp(t->kind, "bsd") && strcmp(t->kind, "freebsd") &&
-        strcmp(t->kind, "openbsd") && strcmp(t->kind, "netbsd") &&
-        strcmp(t->kind, "dragonfly") && strcmp(t->kind, "bsd211"))
+    if (!kinds[k].bsd_fstype)
         return 0;
     return type < sizeof fstype / sizeof fstype[0] ? fstype[type] : 0;
 }
@@ -2782,11 +2809,10 @@ static unsigned label_systems(const filsys_label_t *t, int slice) {
     const unsigned freebsd = 1u << FILSYS_FLAVOR_FREEBSD |
                              1u << FILSYS_FLAVOR_FREEBSD22 |
                              1u << FILSYS_FLAVOR_FREEBSD45;
-    unsigned type = !strcmp(t->kind, "mbr") ? t->type[slice]
-                    : !strcmp(t->kind, "freebsd") ? 0xa5
-                    : !strcmp(t->kind, "openbsd") ? 0xa6
-                    : !strcmp(t->kind, "netbsd") ? 0xa9
-                    : !strcmp(t->kind, "dragonfly") ? 0x6c : 0;
+    int k = t->kind ? named_kind(t->kind) : -1;
+    if (k < 0)
+        return 0;
+    unsigned type = kinds[k].mbr_slice_type ? t->type[slice] : kinds[k].mbr_type;
     return type == 0xa5 ? freebsd
            : type == 0xa6 ? 1u << FILSYS_FLAVOR_OPENBSD
            : type == 0xa9 ? 1u << FILSYS_FLAVOR_NETBSD
@@ -2823,25 +2849,81 @@ static int survey_gather(survey_t *v) {
 
 static int survey_open(void *ctx, filsys_t **out, const filsys_detect_t *c) {
     const survey_t *v = ctx;
+    if (v->system && (c->edition == FILSYS_UFS1 || c->edition == FILSYS_UFS2)) {
+        filsys_geom_t geom = { c->blocksize, c->freemap, (char *)c->byteorder };
+        const char *err = NULL;
+        int rc = filsys_open_disk_system(out, c->edition, v->path, 1, v->offset,
+                                         getuid(), getgid(), c->packing, c->arch,
+                                         0, &geom, 1, &err, v->slice, v->label,
+                                         v->system);
+        if (rc != -EPERM)
+            return rc;
+    }
     return filsys_open_found(out, c, v->path, v->offset, v->slice, v->label,
                              getuid(), getgid());
 }
 
-int filsys_survey_as(filsys_detect_t *det, const char *path, uint64_t offset,
-                     int slice, const char *label, int filter) {
+const char *filsys_detect_system_name(const filsys_detect_t *det) {
+    return det && det->label_system ? ffs_system_name(det->label_system) : NULL;
+}
+
+int filsys_identify_disk(filsys_detect_t *det, const char *path,
+                         uint64_t offset, int slice, const char *label,
+                         int filter, const char *system, const char **why) {
+    if (why)
+        *why = NULL;
+    memset(det, 0, sizeof *det);
     survey_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
-    if (!v)
+    if (!v) {
+        if (why)
+            *why = "out of memory";
         return -ENOMEM;
+    }
     v->path = path;
     v->offset = offset;
     v->slice = slice;
     v->label = label;
+    v->system = system && ffs_system_by_name(system) >= 0 ? system : NULL;
     int n = survey_gather(v);
     int rc = filsys_identify(det, v->c, n, filter, v->hint, survey_open, v);
-    /* of the systems the volume allows, those its partition names */
-    if (!rc && (det->systems & v->systems))
-        det->systems &= (uint8_t)v->systems;
+    if (rc == -ENOENT && why) {
+        if (n > 0 && filter != FILSYS_UNIX) {
+            int pick = 0;
+            for (int i = 1; i < n; i++)
+                if (v->c[i].conf > v->c[pick].conf)
+                    pick = i;
+            char *mismatch_buf = filsys_text(FILSYS_TEXT_MISMATCH);
+            snprintf(mismatch_buf, FILSYS_TEXT_LEN,
+                     "volume is %s (%s match), not the requested edition",
+                     v->c[pick].class_name ? v->c[pick].class_name : "another format",
+                     v->c[pick].conf == FILSYS_PROBE_MAGIC ? "magic" : "structural");
+            *why = mismatch_buf;
+        } else {
+            *why = "no filesystem recognised at this offset";
+        }
+    }
+    /* Of the systems the volume allows, those its partition names.  Only a
+     * label-driven narrowing sets label_system, so a classification guess or
+     * tell-conflict fallback is never fed back in as -o system=. */
+    if (!rc && v->systems && (det->systems & v->systems)) {
+        unsigned narrowed = det->systems & v->systems;
+        det->systems = (uint8_t)narrowed;
+        if (!(narrowed & (narrowed - 1))) {
+            for (int fl = FILSYS_FLAVOR_44BSD; fl <= FILSYS_FLAVOR_FREEBSD45; fl++)
+                if (narrowed == (1u << fl)) {
+                    det->label_system = (uint8_t)fl;
+                    break;
+                }
+        }
+    }
     filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+    return rc;
+}
+
+int filsys_survey_as(filsys_detect_t *det, const char *path, uint64_t offset,
+                     int slice, const char *label, int filter) {
+    const char *why = NULL;
+    int rc = filsys_identify_disk(det, path, offset, slice, label, filter, NULL, &why);
     return rc == -ENOENT ? 0 : rc;
 }
 

@@ -620,7 +620,8 @@ int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
         rc = read_magic(path, via, moff2, m2, errmsg);
         if (rc)
             return rc;
-        if (bo_get32le(m2) == fmt->magic || bo_get32be(m2) == fmt->magic) {
+        if (bo_get32le(m2) == fmt->magic || bo_get32be(m2) == fmt->magic ||
+            (pack2 == 0 && bo_get32me(m2) == fmt->magic)) {
             fmt->pack4 = pack2;
             fmt->magic_off = pack2 ? V7_SYSV_MAGIC_OFF : V7_SYSV_MAGIC_OFF2;
             memcpy(m, m2, sizeof m);

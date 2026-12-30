@@ -23,7 +23,6 @@ static const char *conf_name(filsys_probe_conf_t c) {
     switch (c) {
     case FILSYS_PROBE_MAGIC:      return "magic";
     case FILSYS_PROBE_STRUCTURAL: return "structural";
-    case FILSYS_PROBE_HEURISTIC:  return "heuristic";
     default:                      return "unknown";
     }
 }
@@ -140,15 +139,22 @@ static int resolve_class(const filsys_probe_t *res, int filter,
         }
     }
 
-    out->edition   = edition;
-    out->blocksize = blocksize;
-    out->freemap   = freemap;
-    out->byteorder = byteorder;
-    out->packing   = (edition == FILSYS_PDP7) ? res->packing : NULL;
-    out->conf      = res->conf;
-    out->note      = res->note;
+    out->edition    = edition;
+    out->blocksize  = blocksize;
+    out->freemap    = freemap;
+    out->byteorder  = byteorder;
+    out->arch       = res->arch;
+    out->packing    = (edition == FILSYS_PDP7) ? res->packing : NULL;
+    out->conf       = res->conf;
+    out->note       = res->note;
     memcpy(out->marks, res->marks, sizeof out->marks);
-    out->systems = res->systems;
+    out->systems    = res->systems;
+    out->bitmap     = (uint8_t)res->bitmap;
+    out->readonly   = (uint8_t)res->readonly;
+    out->isize      = res->isize;
+    out->fsize      = res->fsize;
+    out->segs       = res->segs;
+    out->class_name = class;
     return 0;
 }
 
@@ -173,25 +179,62 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
 
 /* One edition's probe needs a filsys_edition_t: desc, a scratch one, too large
  * for a kernel's stack. */
-/* The hits of an exhaustive search: every (edition, geometry) some probe
+/* Non-default (edition, arch) layouts that mkfs -a can produce on magic-free
+ * formats.  Magic-bearing formats (SysV, Xenix, UFS) detect byte order and
+ * packing directly inside their probe. */
+static const struct {
+    int edition;
+    const char *arch;
+} extra_arches[] = {
+    { FILSYS_V7,     "68k"  },   /* big-endian, 2-byte aligned (also covers sysiii -a 68k) */
+    { FILSYS_SYSIII, "3b20" },   /* big-endian, 4-byte aligned */
+};
+
+static int str_eq(const char *a, const char *b) {
+    if (!a && !b)
+        return 1;
+    if (!a || !b)
+        return 0;
+    return !strcmp(a, b);
+}
+
+/* The hits of an exhaustive search: every (edition, geometry, arch) some probe
  * accepts, for filsys_identify to judge. */
 typedef struct {
     filsys_detect_t *c;
     int max, n;
+    int unsupported;            /* an unsupported class (e.g. AFS) matched */
+    const char *unsupported_why;
+    const char *first_class;    /* strongest hit's class, for mismatch text */
+    filsys_probe_conf_t first_conf;
+    int first_hit;
 } detect_set;
 
 static void detect_keep(detect_set *set, const filsys_detect_t *d) {
+    if (!set->first_hit || d->conf > set->first_conf) {
+        set->first_hit = 1;
+        set->first_class = d->class_name;
+        set->first_conf = d->conf;
+    }
     for (int k = 0; k < (d->neditions ? d->neditions : 1); k++) {
         int e = d->neditions ? d->editions[k] : d->edition, seen = 0;
+        const char *arch = d->arch;
+        /* System III found beside V7 uses V7's packing (PDP-11 by default) */
+        if (!arch)
+            for (int v = 0; v < d->neditions; v++)
+                if (e == FILSYS_SYSIII && d->editions[v] == FILSYS_V7)
+                    arch = "pdp11";
         for (int i = 0; i < set->n; i++)
-            seen |= set->c[i].edition == e && set->c[i].blocksize == d->blocksize;
+            seen |= set->c[i].edition == e &&
+                    set->c[i].blocksize == d->blocksize &&
+                    set->c[i].freemap == d->freemap &&
+                    str_eq(set->c[i].byteorder, d->byteorder) &&
+                    str_eq(set->c[i].arch, arch) &&
+                    str_eq(set->c[i].packing, d->packing);
         if (seen || set->n == set->max)
             continue;
         set->c[set->n] = *d;
-        /* System III found beside V7 is the PDP-11's, V7's packing */
-        for (int v = 0; v < d->neditions; v++)
-            if (e == FILSYS_SYSIII && d->editions[v] == FILSYS_V7)
-                set->c[set->n].arch = "pdp11";
+        set->c[set->n].arch = arch;
         set->c[set->n++].edition = e;
     }
 }
@@ -202,89 +245,143 @@ typedef struct {
     filsys_probe_t res;
 } probe_scratch;
 
-static int detect_with(probe_scratch *ps, filsys_detect_t *out,
-                       const filsys_io_t *io, int fd, void *io_state,
-                       uint64_t imgsize, uint64_t offset, uint64_t size,
-                       int filter, const char **why, detect_set *set)
-{
+static void probe_format_with(probe_scratch *ps, const filsys_format_t *f,
+                              const char *varch, const filsys_io_t *io, int fd,
+                              void *io_state, uint64_t imgsize, uint64_t offset,
+                              uint64_t size, detect_set *set, filsys_detect_t *one) {
     filsys_edition_t *desc = &ps->desc;
     filsys_probe_t *res = &ps->res;
-    if (why)
-        *why = NULL;
-    memset(out, 0, sizeof *out);
+    memset(desc, 0, sizeof *desc);
+    desc->desc = filsys_getformat(f->edition);
+    if (!desc->desc.ops)
+        return;
+    if (varch && filsys_arch_layout(&desc->desc, varch, NULL) != 0)
+        return;
+    if (f->edition == FILSYS_PDP7) {
+        desc->fd = fd;
+        desc->io = io;
+        desc->io_state = io_state;
+        memset(res, 0, sizeof *res);
+        /* The probe also tries surface 1 (a two-surface RB09 dump),
+         * but a filesystem there is at its own offset, not this one:
+         * taking it here named a V7 disk PDP-7. */
+        if (desc->desc.ops->probe(desc, io, offset, 0, size, res) == 1 &&
+            res->base == offset) {
+            const char *rwhy = NULL;
+            if (resolve_class(res, FILSYS_UNIX, one, &rwhy) == 0)
+                detect_keep(set, one);
+        }
+        return;
+    }
+    int sizes[3];
+    int ns = edition_bsizes(f, sizes);
+    for (int b = 0; b < ns; b++) {
+        int bsize = sizes[b];
+        if (filsys_mod(offset, (uint32_t)bsize) != 0 ||
+            offset + (uint64_t)bsize > size)
+            continue;
+        desc->fd = fd;
+        desc->io = io;
+        desc->io_state = io_state;
+        desc->imgsize = imgsize;
+        memset(res, 0, sizeof *res);
+        int hit = desc->desc.ops->probe(desc, io, offset, bsize, size, res);
+        if (hit == 1) {
+            const char *rwhy = NULL;
+            if (!res->arch && varch)
+                res->arch = varch;
+            if (resolve_class(res, FILSYS_UNIX, one, &rwhy) == 0)
+                detect_keep(set, one);
+            else if (!set->unsupported) {
+                set->unsupported = 1;
+                set->unsupported_why = rwhy;
+            }
+        }
+        if (hit == 2 && res->class)
+            near_add(res->class, res->why);
+    }
+}
+
+static void detect_collect(probe_scratch *ps, filsys_detect_t *one,
+                           const filsys_io_t *io, int fd, void *io_state,
+                           uint64_t imgsize, uint64_t offset, uint64_t size,
+                           detect_set *set) {
     filsys_text(FILSYS_TEXT_NEAR)[0] = 0;
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; ; i++) {
             const filsys_format_t *f = filsys_format_nth(i);
             if (!f)
                 break;
-            memset(desc, 0, sizeof *desc);
-            desc->desc = filsys_getformat(f->edition);
-            if (!desc->desc.ops)
-                continue;
             if ((pass == 0) != edition_is_strong(f))
                 continue;
-            if (f->edition == FILSYS_PDP7) {
-                desc->fd = fd;
-                desc->io = io;
-                desc->io_state = io_state;
-                memset(res, 0, sizeof *res);
-                /* The probe also tries surface 1 (a two-surface RB09 dump),
-                 * but a filesystem there is at its own offset, not this one:
-                 * taking it here named a V7 disk PDP-7. */
-                if (desc->desc.ops->probe(desc, io, offset, 0, size, res) == 1 &&
-                    res->base == offset) {
-                    int rc = resolve_class(res, filter, out, why);
-                    if (!set)
-                        return rc;
-                    if (rc == 0)
-                        detect_keep(set, out);
-                }
-                continue;
-            }
-            int sizes[3];
-            int ns = edition_bsizes(f, sizes);
-            for (int b = 0; b < ns; b++) {
-                int bsize = sizes[b];
-                if (filsys_mod(offset, (uint32_t)bsize) != 0 ||
-                    offset + (uint64_t)bsize > size)
-                    continue;
-                desc->fd = fd;
-                desc->io = io;
-                desc->io_state = io_state;
-                desc->imgsize = imgsize;
-                memset(res, 0, sizeof *res);
-                int hit = desc->desc.ops->probe(desc, io, offset, bsize, size, res);
-                if (hit == 1) {
-                    int rc = resolve_class(res, filter, out, why);
-                    if (!set)
-                        return rc;
-                    if (rc == 0)
-                        detect_keep(set, out);
-                }
-                if (hit == 2 && res->class)
-                    near_add(res->class, res->why);
+            probe_format_with(ps, f, NULL, io, fd, io_state, imgsize, offset,
+                              size, set, one);
+            if (pass == 1) {
+                for (size_t a = 0; a < sizeof extra_arches / sizeof extra_arches[0]; a++)
+                    if (extra_arches[a].edition == f->edition)
+                        probe_format_with(ps, f, extra_arches[a].arch, io, fd,
+                                          io_state, imgsize, offset, size, set, one);
             }
         }
     }
-    if (why)
-        *why = "no filesystem recognised at this offset";
-    return -1;
 }
 
 int filsys_detect_via(filsys_detect_t *out, const filsys_io_t *io, int fd,
                       void *io_state, uint64_t imgsize, uint64_t offset,
                       uint64_t size, int filter, const char **why)
 {
-    probe_scratch *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
-    if (!desc) {
+    if (why)
+        *why = NULL;
+    memset(out, 0, sizeof *out);
+    probe_scratch *ps = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *ps, 1);
+    filsys_detect_t *c = filsys_alloc(FILSYS_AL_SCRATCH, FILSYS_CANDIDATES * sizeof *c, 1);
+    filsys_detect_t *one = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *one, 1);
+    if (!ps || !c || !one) {
+        if (ps) filsys_free(FILSYS_AL_SCRATCH, ps, sizeof *ps);
+        if (c) filsys_free(FILSYS_AL_SCRATCH, c, FILSYS_CANDIDATES * sizeof *c);
+        if (one) filsys_free(FILSYS_AL_SCRATCH, one, sizeof *one);
         if (why)
             *why = "out of memory";
         return -1;
     }
-    int rc = detect_with(desc, out, io, fd, io_state, imgsize, offset, size,
-                         filter, why, NULL);
-    filsys_free(FILSYS_AL_SCRATCH, desc, sizeof *desc);
+    detect_set set = { c, FILSYS_CANDIDATES, 0, 0, NULL, NULL, FILSYS_PROBE_NONE, 0 };
+    detect_collect(ps, one, io, fd, io_state, imgsize, offset, size, &set);
+    int rc = -1;
+    if (set.n > 0) {
+        int want_any = filter < 0 || filter == FILSYS_UNIX;
+        int pick = -1;
+        if (want_any) {
+            pick = 0;
+            for (int i = 1; i < set.n; i++)
+                if (c[i].conf > c[pick].conf)
+                    pick = i;
+        } else {
+            for (int i = 0; i < set.n; i++)
+                if (c[i].edition == filter) {
+                    pick = i;
+                    break;
+                }
+        }
+        if (pick >= 0) {
+            *out = c[pick];
+            if (!want_any)
+                out->neditions = 0;
+            rc = 0;
+        } else if (why) {
+            char *mismatch_buf = filsys_text(FILSYS_TEXT_MISMATCH);
+            snprintf(mismatch_buf, FILSYS_TEXT_LEN,
+                     "volume is %s (%s match), not the requested edition",
+                     set.first_class ? set.first_class : "another format",
+                     conf_name(set.first_conf));
+            *why = mismatch_buf;
+        }
+    } else if (why) {
+        *why = set.unsupported ? set.unsupported_why
+                               : "no filesystem recognised at this offset";
+    }
+    filsys_free(FILSYS_AL_SCRATCH, ps, sizeof *ps);
+    filsys_free(FILSYS_AL_SCRATCH, c, FILSYS_CANDIDATES * sizeof *c);
+    filsys_free(FILSYS_AL_SCRATCH, one, sizeof *one);
     return rc;
 }
 
@@ -294,16 +391,43 @@ int filsys_detect_all_via(filsys_detect_t *c, int max, const filsys_io_t *io,
 {
     probe_scratch *desc = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *desc, 1);
     filsys_detect_t *one = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *one, 1);
-    detect_set set = { c, max, 0 };
-    const char *why = NULL;
+    detect_set set = { c, max, 0, 0, NULL, NULL, FILSYS_PROBE_NONE, 0 };
     if (desc && one)
-        (void)detect_with(desc, one, io, fd, io_state, imgsize, offset, size,
-                          FILSYS_UNIX, &why, &set);
+        detect_collect(desc, one, io, fd, io_state, imgsize, offset, size, &set);
     if (desc)
         filsys_free(FILSYS_AL_SCRATCH, desc, sizeof *desc);
     if (one)
         filsys_free(FILSYS_AL_SCRATCH, one, sizeof *one);
     return set.n;
+}
+
+/* Locate a PDP-7 filesystem on surface 0 or surface 1 starting at `offset`
+ * (for raw disk scanners like findfs).  Sets *at to the byte offset of the
+ * matched surface.  1 if found, 0 otherwise. */
+int filsys_detect_pdp7_surface(filsys_detect_t *out, uint64_t *at,
+                               const filsys_io_t *io, int fd, void *io_state,
+                               uint64_t offset, uint64_t size)
+{
+    probe_scratch *ps = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *ps, 1);
+    if (!ps)
+        return 0;
+    int found = 0;
+    memset(out, 0, sizeof *out);
+    ps->desc.desc = filsys_getformat(FILSYS_PDP7);
+    ps->desc.fd = fd;
+    ps->desc.io = io;
+    ps->desc.io_state = io_state;
+    if (ps->desc.desc.ops &&
+        ps->desc.desc.ops->probe(&ps->desc, io, offset, 0, size, &ps->res) == 1) {
+        const char *why = NULL;
+        if (resolve_class(&ps->res, FILSYS_UNIX, out, &why) == 0) {
+            if (at)
+                *at = ps->res.base;
+            found = 1;
+        }
+    }
+    filsys_free(FILSYS_AL_SCRATCH, ps, sizeof *ps);
+    return found;
 }
 
 /* "could be v7|sysiii", kept for the caller of a mount */

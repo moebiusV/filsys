@@ -3,8 +3,28 @@ filsys 4.6.0 (unreleased)
 
 A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 
+- All tools now identify a volume through one library call
+  (filsys_identify_disk), removing findfs's duplicate probe loop and class
+  parser.  findfs -v matches every edition left in a class, including pdp7,
+  sysiii, v10, bsd29 and bsd211.
+- A UFS origin guess ("probably made by") no longer overrides writing rules
+  or defeats conflict protection; only -o system=/-T or a partition's MBR type
+  narrows the format.  Solaris fs_logbno at 1324 no longer collides with
+  fs_inodefmt, and Solaris volumes carry no BSD system set.
+- V8/V10 volumes with mode bit 01000 set are refused as ambiguous (V9/V10
+  repurpose it as ICONC); V6 s_isize 1 and 2, 68k SVR2, PDP-11 SVR2, BE Xenix,
+  non-default V7/SysIII arches, and sliced V6/V1/PDP-7 fsck/mkfs are handled.
+- extract.filsys refuses ambiguous volumes as mount.filsys -r does, and
+  disklabel.filsys leaves ambiguous slices untyped.
+- UFS superblock tells, disk label dispatch, and fsck.filsys are now
+  table/descriptor-driven (ffs_sb_tells[], label_kind[] with
+  filsys_label_probe_all(), single fsck path), and
+  tools/judge/format-matrix.py derives and verifies them straight from the
+  C sources.
 - A reading that makes a superblock total bigger than the volume, or finds no
   totals or time, is ruled out where another reading of equal soundness fits.
+- A System III volume with a volume name is recognised by it: System III's
+  distributed VAX root was taken for 32V.
 - Where the free totals in a superblock match the count, they now tell a
   Seventh Edition or 32V volume from a System III one, which then mounts and
   repairs without -v.  A System III volume that was taken for V7 with only a

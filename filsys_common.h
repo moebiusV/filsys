@@ -101,7 +101,8 @@ typedef struct {
     const char *class;      /* its name, or NULL */
     uint32_t    blocksize;  /* detected block size */
     int         freemap;    /* FILSYS_FREEMAP_* or -1 (V8-family only) */
-    const char *byteorder;  /* "le"/"be", or NULL = edition default */
+    const char *byteorder;  /* "le"/"be"/"me", or NULL = edition default */
+    const char *arch;       /* arch override needed to open this reading, or NULL */
     const char *packing;    /* PDP-7 word container codec name, or NULL */
     const char *note;       /* prose geometry note (findfs report), or NULL */
     int         bitmap;     /* 1 = free space is a bitmap (no chain), 0 = free list */
@@ -139,6 +140,7 @@ typedef struct {
     uint32_t disk_tinode;                /* 0 where the edition has none */
     uint32_t disk_time;                  /* s_time as read */
     uint8_t has_totals;                  /* those three were read */
+    uint8_t broken_name;                 /* s_fname is not where one starts */
     uint32_t tinode;                 /* total free inodes (s_tinode) */
 } freelist_state;
 
@@ -259,8 +261,6 @@ typedef struct filsys_desc {
     uint8_t     dirent_size;        /* bytes per fixed entry (0 = variable) */
     uint8_t     synth_dot;          /* the iterator synthesizes "." / ".." (PDP-7) */
     uint8_t     freemap;            /* V8-family free-space form (V8_FREEMAP_*); 0 = free list */
-    uint8_t     nowrite;            /* 1 = made and checked, but not written when mounted (yet) */
-    uint8_t     noprobe;            /* 1 = findfs cannot detect this format yet (probe pending) */
     /* on-disk type field (V6/V7/BSD211 family); 0 for V1/PDP-7 */
     uint16_t    ifmt, ifdir, ifreg, ifchr, ifblk, iflnk, ifsock, ifmpc, ifmpb;
     uint16_t    ififo;              /* named pipe: System III/V, Xenix, Coherent */

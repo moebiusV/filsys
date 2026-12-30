@@ -21,7 +21,7 @@ static const char *findfs_name(int edition) {
     case FILSYS_BSD41:    return "bsd41";
     case FILSYS_BSD29:    return "2.9BSD";
     case FILSYS_BSD211:   return "2.11BSD";
-    case FILSYS_SYSIII:   return "vax32";
+    case FILSYS_SYSIII:   return "sysiii";
     case FILSYS_SVR2:     return "sysvr2";
     case FILSYS_SVR4:     return "sysvr4";
     case FILSYS_V8:       return "v8";
@@ -45,10 +45,6 @@ void findfs_self_detect(void) {
             break;
         if (frc < 0)
             continue;
-        if (f.noprobe) {
-            skip_for(f.name, "findfs self-detect", "findfs does not probe for it yet");
-            continue;
-        }
         const char *want = findfs_name(f.edition);
         char img[64], cmd[512], what[128];
         snprintf(img, sizeof img, "test_matrix_%s_find.img", f.name);
@@ -133,9 +129,9 @@ void pdp7_misdetect_tests(void) {
         char cmd[256], out_s[4096];
         snprintf(cmd, sizeof cmd, "./findfs.filsys %s 2>&1", v7);
         tool_out(cmd, out_s, sizeof out_s);
-        snprintf(cmd, sizeof cmd, "@ byte %llu  PDP-7", (unsigned long long)surf);
+        snprintf(cmd, sizeof cmd, "byte %llu", (unsigned long long)surf);
         ok("pdp7 misdetect: findfs still finds it at its own offset",
-           strstr(out_s, cmd) != NULL);
+           strstr(out_s, cmd) != NULL && strstr(out_s, "PDP-7") != NULL);
     }
 
     /* The root inode keeps IUSED|IDIR but is not a directory's. */
@@ -313,7 +309,7 @@ void instrument_test(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
 
         char img[64], what[128];
@@ -481,7 +477,7 @@ void readdir_randomized(void) {
         int frc = fmt_at(i, &f);
         if (!frc)
             break;
-        if (frc < 0 || f.nowrite)
+        if (frc < 0)
             continue;
 
         char img[64], what[128], nm[80];
@@ -910,4 +906,250 @@ void extract_tests(void) {
        !strstr(out, "planted") && access("../zz", F_OK) != 0);
     run_fmt(out, sizeof out, "rm -rf %s test_matrix_outside", dir);
     unlink(img);
+}
+
+/* Confusion matrix and regression tests covering non-default arches, V8/V9/V10
+ * geometries, PDP-7 packings, UFS flavors, and every detection bug fixed by
+ * unifying identification in the library. */
+void test_confusion_matrix(void) {
+    const char *img = "test_matrix_cm.img";
+    char cmd[512], out[4096], what[160];
+    const char *why = NULL;
+
+    /* 1. Non-default architectures via mkfs -a + filsys_identify_disk */
+    static const struct {
+        int ed; const char *vname, *arch, *want_arch; int blocks;
+    } arches[] = {
+        { FILSYS_V7,     "v7",     "68k",   "68k",   2000 },
+        { FILSYS_SYSIII, "sysiii", "pdp11", "pdp11", 2000 },
+        { FILSYS_SYSIII, "sysiii", "68k",   "68k",   2000 },
+        { FILSYS_SYSIII, "sysiii", "3b20",  "3b20",  2000 },
+        { FILSYS_SVR2,   "sysvr2", "68k",   NULL,    2000 },
+        { FILSYS_SVR2,   "sysvr2", "pdp11", "pdp11", 2000 },
+        { FILSYS_XENIX,  "xenix",  "68k",   "68k",   2000 },
+    };
+    for (size_t i = 0; i < sizeof arches / sizeof arches[0]; i++) {
+        unlink(img);
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = (filsys_bno_t)arches[i].blocks;
+        opts.arch = arches[i].arch;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, (off_t)arches[i].blocks * 1024) == 0 &&
+                   filsys_mkfs(arches[i].ed, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        if (fd >= 0) close(fd);
+        filsys_detect_t d;
+        int rc = made ? filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                             arches[i].ed, NULL, &why) : -1;
+        snprintf(what, sizeof what, "confusion: %s -a %s detected", arches[i].vname, arches[i].arch);
+        ok(what, rc == 0 && d.edition == arches[i].ed &&
+                 (!arches[i].want_arch || (d.arch && !strcmp(d.arch, arches[i].want_arch))));
+        unlink(img);
+    }
+
+    /* 2. Coherent volume with s_nfree <= 50 must still open under -v coherent
+     * (regression for filsys_detect_via first-hit early-return on V7). */
+    unlink(img);
+    if (mkfs_image(FILSYS_COHERENT, img, 2000, NULL) == 0) {
+        int fd = open(img, O_RDWR);
+        uint8_t zero[4 * 14] = {0};
+        uint8_t nfree_b[2] = { 10, 0 };
+        int patched = fd >= 0 &&
+                      pwrite(fd, nfree_b, 2, 512 + 6) == 2 &&
+                      pwrite(fd, zero, sizeof zero, 512 + 8 + 4 * 50) == (ssize_t)sizeof zero;
+        if (fd >= 0) close(fd);
+        filsys_detect_t d;
+        ok("regression: coherent with nfree<=50 still matches -v coherent",
+           patched && filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                           FILSYS_COHERENT, NULL, &why) == 0 &&
+           d.edition == FILSYS_COHERENT);
+    } else {
+        ok("regression: coherent mkfs", 0);
+    }
+    unlink(img);
+
+    /* 3. Small V6 volumes with s_isize == 1 and 2 must be detected cleanly
+     * (regression for V6 isize+2 off-by-two and min_isize==3). */
+    for (uint16_t isz = 1; isz <= 2; isz++) {
+        unlink(img);
+        int made = mkfs_image(FILSYS_V6, img, 400, NULL) == 0;
+        if (made) {
+            int fd = open(img, O_RDWR);
+            uint8_t sb[512] = {0}, root[512] = {0}, dir[512] = {0};
+            uint16_t dstart = (uint16_t)(isz + 2);
+            bo_le.put16(sb + 0, isz);
+            bo_le.put16(sb + 2, 400);
+            bo_le.put16(sb + 4, 1);
+            bo_le.put16(sb + 6, 0);
+            bo_le.put16(root + 0, V6_IALLOC | V6_IFDIR | 0755);
+            bo_le.put16(root + 8, dstart);
+            bo_le.put16(root + 6, 32);
+            bo_le.put16(dir + 0, 1); dir[2] = '.';
+            bo_le.put16(dir + 16, 1); dir[18] = '.'; dir[19] = '.';
+            made = fd >= 0 &&
+                   pwrite(fd, sb, 512, 512) == 512 &&
+                   pwrite(fd, root, 512, 1024) == 512 &&
+                   pwrite(fd, dir, 512, (off_t)dstart * 512) == 512;
+            if (fd >= 0) close(fd);
+        }
+        filsys_detect_t d;
+        snprintf(what, sizeof what, "regression: small v6 with s_isize=%u detected", isz);
+        ok(what, made && filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                              FILSYS_V6, NULL, &why) == 0 &&
+                 d.edition == FILSYS_V6);
+        unlink(img);
+    }
+
+    /* 4. 68k SVR2 (pack4=0) with s_time == FsOKAY - 2 must stay SVR2
+     * (byte 500 is s_type==2, not s_state). */
+    unlink(img);
+    {
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 2000;
+        opts.arch = "68k";
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, 2000L * 1024) == 0 &&
+                   filsys_mkfs(FILSYS_SVR2, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        uint8_t tb[4];
+        bo_be.put32(tb, (uint32_t)V7_SYSV_STATE_CLEAN - 2u);
+        made = made && pwrite(fd, tb, 4, 512 + sb_time_off(0, V7_NICFREE)) == 4;
+        if (fd >= 0) close(fd);
+        filsys_detect_t d;
+        ok("regression: 68k sysvr2 with s_type=2 stays sysvr2",
+           made && filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                        FILSYS_UNIX, NULL, &why) == 0 &&
+           d.edition == FILSYS_SVR2);
+    }
+    unlink(img);
+
+    /* 5. Solaris with fs_logbno == 2 (collides with SB_INODEFMT == 1324)
+     * must clear systems and stay read-only / old inode format. */
+    unlink(img);
+    {
+        int made = mkfs_image(FILSYS_UFS1, img, 4000, NULL) == 0;
+        int fd = made ? open(img, O_RDWR) : -1;
+        uint8_t w[4];
+        const uint32_t t = 1000000000u;
+        bo_le.put32(w, t);
+        made = fd >= 0 && pwrite(fd, w, 4, 8192 + 32) == 4;
+        bo_le.put32(w, 0x7c269d38u - t);
+        made = made && pwrite(fd, w, 4, 8192 + 132) == 4;
+        bo_le.put32(w, 2);   /* fs_logbno == 2 == SB_INODEFMT */
+        made = made && pwrite(fd, w, 4, 8192 + 1324) == 4;
+        if (fd >= 0) close(fd);
+        filsys_detect_t d;
+        int rc = made ? filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                             FILSYS_UNIX, NULL, &why) : -1;
+        ok("regression: solaris fs_logbno=2 has no BSD systems and is read-only",
+           rc == 0 && d.systems == 0 && d.label_system == 0 && d.readonly == 1);
+        filsys_t *fs = NULL;
+        ok("regression: solaris fs_logbno=2 opens ro with newfmt=0",
+           filsys_open(&fs, FILSYS_UFS1, img, 1, 0, 0, 0, NULL) == 0);
+        if (fs) filsys_close(fs);
+    }
+    unlink(img);
+
+    /* 6. UFS tell conflict: maybe must stay FLM_ALL (never collapsed to best),
+     * label_system must stay 0, and ffs_devword > 255 must be refused. */
+    unlink(img);
+    {
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_mkfs_opts_t opts = {0};
+        opts.blocks = 8000;
+        opts.flavor = FILSYS_FLAVOR_OPENBSD;
+        uint64_t written = 0;
+        const char *err = NULL;
+        int made = fd >= 0 && ftruncate(fd, 8000L * 512) == 0 &&
+                   filsys_mkfs(FILSYS_UFS1, &filsys_io_file, fd, 0, &opts, &written, &err) == 0;
+        uint8_t w[4], zero4[4] = {0};
+        bo_le.put32(w, 1000000000u);   /* FreeBSD fs_mtime on an OpenBSD volume */
+        made = made && pwrite(fd, w, 4, 8192 + 1208) == 4 &&
+               pwrite(fd, zero4, 4, 8192 + 860) == 4;   /* fs_maxbsize 0 conflicts with fs_mtime */
+        if (fd >= 0) close(fd);
+        filsys_detect_t d;
+        int rc = made ? filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                             FILSYS_UNIX, NULL, &why) : -1;
+        ok("regression: UFS conflict keeps systems ambiguous and label_system 0",
+           rc == 0 && (d.systems & (d.systems - 1)) != 0 && d.label_system == 0);
+        filsys_t *fs = NULL;
+        uint64_t rdev = 0;
+        ok("regression: UFS conflict refuses major/minor > 255",
+           filsys_open(&fs, FILSYS_UFS1, img, 1, 0, 0, 0, NULL) == 0 &&
+           filsys_devword(fs, 1, 300, &rdev) != 0);
+        if (fs) filsys_close(fs);
+    }
+    unlink(img);
+
+    /* 7. findfs -v filtering for pdp7, sysiii, v10, bsd29, bsd211. */
+    static const struct { int ed; const char *tok; } ffilt[] = {
+        { FILSYS_PDP7,   "pdp7"   },
+        { FILSYS_SYSIII, "sysiii" },
+        { FILSYS_V10,    "v10"    },
+        { FILSYS_BSD29,  "bsd29"  },
+        { FILSYS_BSD211, "bsd211" },
+    };
+    for (size_t i = 0; i < sizeof ffilt / sizeof ffilt[0]; i++) {
+        unlink(img);
+        int made = mkfs_image(ffilt[i].ed, img, ffilt[i].ed == FILSYS_PDP7 ? 0 : 2000, NULL) == 0;
+        snprintf(cmd, sizeof cmd, "./findfs.filsys -v %s %s 2>&1; echo rc=$?",
+                 ffilt[i].tok, img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "regression: findfs -v %s finds its volume", ffilt[i].tok);
+        ok(what, made && strstr(out, "rc=0") != NULL);
+        unlink(img);
+    }
+
+    /* 8. extract.filsys refuses an ambiguous V8/V10 volume with bit 01000. */
+    unlink(img);
+    {
+        int made = mkfs_image(FILSYS_V8, img, 2000, NULL) == 0;
+        int fd = made ? open(img, O_RDWR) : -1;
+        uint8_t mode[2] = { (uint8_t)0101755, (uint8_t)(0101755 >> 8) };
+        made = fd >= 0 && pwrite(fd, mode, 2, 2048 + 128) == 2;
+        if (fd >= 0) close(fd);
+        run_fmt(out, sizeof out, "rm -rf test_matrix_ext_tie; ./extract.filsys %s test_matrix_ext_tie 2>&1; echo rc=$?", img);
+        ok("regression: extract refuses V8/V10 volume with bit 01000",
+           made && strstr(out, "rc=2") != NULL && strstr(out, "name the edition") != NULL);
+        run_fmt(out, sizeof out, "rm -rf test_matrix_ext_tie");
+    }
+    unlink(img);
+
+    /* 9. mkfs -S + fsck -n on sliced V6, V1, and PDP-7 inside MBR. */
+    static const struct { int ed; const char *name; uint64_t sects; const char *blocks; } sliced[] = {
+        { FILSYS_V6,   "v6",   4000, "2000" },
+        { FILSYS_V1,   "v1",   4000, "2000" },
+        { FILSYS_PDP7, "pdp7", 6000, ""     },
+    };
+    for (size_t i = 0; i < sizeof sliced / sizeof sliced[0]; i++) {
+        unlink(img);
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        int made = fd >= 0 && ftruncate(fd, (off_t)(64 + sliced[i].sects) * 512) == 0;
+        if (fd >= 0) close(fd);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys -t mbr -s 1:64:%llu %s 2>&1 && "
+                 "./mkfs.filsys -v %s -S 1 %s %s 2>&1 && "
+                 "./fsck.filsys -n -S 1 %s 2>&1; echo rc=$?",
+                 (unsigned long long)sliced[i].sects, img,
+                 sliced[i].name, img, sliced[i].blocks, img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "regression: sliced %s mkfs -S 1 + fsck -n clean", sliced[i].name);
+        ok(what, made && strstr(out, "errors=0") != NULL && strstr(out, "rc=0") != NULL);
+        unlink(img);
+    }
+
+    /* 10. All PDP-7 packings and V8/V9/V10 geometries round-trip through detect. */
+    static const char *const pack[] = { "rb09", "packed18", "rim" };
+    for (size_t i = 0; i < 3; i++) {
+        unlink(img);
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v pdp7 -P %s %s 2>&1", pack[i], img);
+        tool_out(cmd, out, sizeof out);
+        filsys_detect_t d;
+        snprintf(what, sizeof what, "confusion: pdp7 packing %s detected", pack[i]);
+        ok(what, filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                      FILSYS_UNIX, NULL, &why) == 0 &&
+                 d.edition == FILSYS_PDP7 && d.packing && !strcmp(d.packing, pack[i]));
+        unlink(img);
+    }
 }

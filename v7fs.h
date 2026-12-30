@@ -360,9 +360,9 @@ filsys_desc_t filsys_getformat(int edition);
  * negative errno with *errmsg (if non-NULL) set to a static description.
  * `force` proceeds despite a magic that matches neither byte order. */
 /* Find a System V superblock's magic at 504 (4-byte-aligned fields) or 496
- * (2-byte-aligned, the 68k port), in either byte order.  sb is the 512-byte
- * superblock.  0 with *le and *pack4 set, or -1. */
-int sysv_layout(const uint8_t *sb, int *le, int *pack4);
+ * (2-byte-aligned, the 68k and PDP-11 ports).  sb is the 512-byte superblock.
+ * 0 with *endian (0=le, 1=be, 2=me) and *pack4 set, or -1. */
+int sysv_layout(const uint8_t *sb, int *endian, int *pack4);
 
 int filsys_resolve_byteorder(filsys_desc_t *fmt, const char *path,
                              uint64_t offset, const char *arch, int force,

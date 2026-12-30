@@ -44,6 +44,7 @@ int ffs_marks_text(const filsys_edition_t *fs, char *buf, size_t n);
 /* "netbsd" and so on to a filsys_flavor_t, or -1; a set of them as text,
  * "netbsd|freebsd", returning how many; and the choice of one for a volume. */
 int ffs_system_by_name(const char *name);
+const char *ffs_system_name(int flavor);
 int ffs_systems_text(unsigned mask, char *buf, size_t n);
 int ffs_choose_system(filsys_edition_t *fs, const char *name);
 unsigned ffs_survey(filsys_edition_t *fs);

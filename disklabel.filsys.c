@@ -329,12 +329,14 @@ static int set_incore(const char *path, const char *label, const filsys_label_t 
         filsys_detect_t d;
         const char *w = NULL;
         int rc = nslices
-            ? filsys_detect(&d, fd, t->start[s] * 512, size, FILSYS_UNIX, &w)
-            : filsys_detect_slice(&d, fd, 0, size, s, t->kind, FILSYS_UNIX, &w);
-        if (rc == 0 && !(nslices
-                ? filsys_survey(&d, path, t->start[s] * 512, FILSYS_SLICE_NONE, NULL)
-                : filsys_survey(&d, path, 0, s, t->kind)))
+            ? filsys_identify_disk(&d, path, t->start[s] * 512,
+                                   FILSYS_SLICE_NONE, NULL, FILSYS_UNIX, NULL, &w)
+            : filsys_identify_disk(&d, path, 0, s, t->kind, FILSYS_UNIX, NULL, &w);
+        if (rc == 0 && !filsys_unsafe_tie(&d, 0))
             ed[s] = d.edition;
+        else if (rc == 0)
+            fprintf(stderr, "%s: warning: slice %d is ambiguous; leaving untyped\n",
+                    prog, s);
         if (t->nremap && (t->remap_mask & (1 << s)))
             fprintf(stderr, "%s: warning: slice %d has bad sectors its "
                     "driver replaced, which the OpenBSD partition reads unreplaced; "
