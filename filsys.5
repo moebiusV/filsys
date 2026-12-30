@@ -815,6 +815,11 @@ A BSD disklabel records a type for each partition, and the MBR has types for
 XENIX alone.  Where the type names one of the readings left, and that reading
 has no more faults than any other, it is the one used.  A type the volume does
 not match is ignored.
+In the same way the MBR type of the enclosing partition, FreeBSD's 0xA5,
+OpenBSD's 0xA6, NetBSD's 0xA9 or DragonFly's 0x6C, picks among the systems
+that could have made a UFS volume.  It is what
+.B \-o system=
+would otherwise name.
 .SS UFS and the system that made it
 UFS1 and UFS2 are recognised by their magic numbers, but no system records
 its name in them.

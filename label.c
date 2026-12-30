@@ -3100,6 +3100,7 @@ typedef struct {
     int slice;
     filsys_label_t t;
     uint64_t hint;
+    unsigned systems;
 } survey_t;
 
 /* The editions a slice's label names: a BSD disklabel's p_fstype (2.11BSD's
@@ -3124,6 +3125,23 @@ static uint64_t label_hint(const filsys_label_t *t, int slice) {
     return type < sizeof fstype / sizeof fstype[0] ? fstype[type] : 0;
 }
 
+/* The UFS systems a slice's place on the disk names: the MBR type of its
+ * partition, which the BSD disklabel kinds are found by. */
+static unsigned label_systems(const filsys_label_t *t, int slice) {
+    const unsigned freebsd = 1u << FILSYS_FLAVOR_FREEBSD |
+                             1u << FILSYS_FLAVOR_FREEBSD22 |
+                             1u << FILSYS_FLAVOR_FREEBSD45;
+    unsigned type = !strcmp(t->kind, "mbr") ? t->type[slice]
+                    : !strcmp(t->kind, "freebsd") ? 0xa5
+                    : !strcmp(t->kind, "openbsd") ? 0xa6
+                    : !strcmp(t->kind, "netbsd") ? 0xa9
+                    : !strcmp(t->kind, "dragonfly") ? 0x6c : 0;
+    return type == 0xa5 ? freebsd
+           : type == 0xa6 ? 1u << FILSYS_FLAVOR_OPENBSD
+           : type == 0xa9 ? 1u << FILSYS_FLAVOR_NETBSD
+           : type == 0x6c ? 1u << FILSYS_FLAVOR_FREEBSD45 : 0;
+}
+
 static int survey_gather(survey_t *v) {
     int fd = open(v->path, O_RDONLY), n = 0;
     uint64_t size = 0;
@@ -3143,8 +3161,10 @@ static int survey_gather(survey_t *v) {
                                       v->ed.io_state, v->ed.imgsize, 0, v->ed.imgsize);
             filsys_io_release(&v->ed);
         }
-        if (filsys_label_read(fd, v->label, &v->t, &why) == 0)
+        if (filsys_label_read(fd, v->label, &v->t, &why) == 0) {
             v->hint = label_hint(&v->t, v->slice);
+            v->systems = label_systems(&v->t, v->slice);
+        }
     }
     close(fd);
     return n;
@@ -3167,6 +3187,9 @@ int filsys_survey_as(filsys_detect_t *det, const char *path, uint64_t offset,
     v->label = label;
     int n = survey_gather(v);
     int rc = filsys_identify(det, v->c, n, filter, v->hint, survey_open, v);
+    /* of the systems the volume allows, those its partition names */
+    if (!rc && (det->systems & v->systems))
+        det->systems &= (uint8_t)v->systems;
     filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
     return rc == -ENOENT ? 0 : rc;
 }

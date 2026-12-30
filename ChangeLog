@@ -1,5 +1,12 @@
 2026-12-29  David Walther
 
+	* label.c (label_systems, filsys_survey_as): narrow the UFS systems
+	to the one the partition's MBR type names.
+	* fsck.filsys.c (main): repair as the only system the survey left.
+	* test_label.c, filsys.5, NEWS: to match.
+
+2026-12-29  David Walther
+
 	* filsys.c (filsys_identify, eliminate): prefer the editions a disk
 	label names among readings with no more faults.
 	* label.c (label_hint, survey_gather), filsys_ops.h: pass them.

@@ -299,6 +299,12 @@ int fsck_filsys(const char *prog, int argc, char **argv)
                               "fsck.filsys", path))
             return 2;
         filsys_tell_alike(&det, "fsck.filsys", path, system_name ? NULL : "-T");
+        /* the only system the survey left, as mount.filsys takes it */
+        static char one[16];
+        if (!system_name && det.systems && !(det.systems & (det.systems - 1))) {
+            ffs_systems_text(det.systems, one, sizeof one);
+            system_name = one;
+        }
         if (!arch)
             arch = det.arch;
         edition = det.edition;

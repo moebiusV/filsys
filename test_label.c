@@ -133,6 +133,41 @@ static void label_hint_test(void) {
     }
 }
 
+/* A UFS1 volume NetBSD's newfs or FreeBSD's could have made, in an MBR
+ * partition of each BSD's type. */
+static void label_system_test(void) {
+    const char *img = "test_matrix_system.img";
+    const unsigned nb = 1u << FILSYS_FLAVOR_NETBSD, fb = 1u << FILSYS_FLAVOR_FREEBSD;
+    const struct { int type; unsigned systems; const char *what; } c[] = {
+        { 0xa9, nb, "an 0xA9 partition settles a UFS volume for NetBSD" },
+        { 0xa5, fb, "an 0xA5 partition settles it for FreeBSD" },
+        { 0xa6, nb | fb, "a partition type the volume rules out is ignored" },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_label_t spec;
+        memset(&spec, 0, sizeof spec);
+        spec.mask = 1 << 1;
+        spec.start[1] = 64;
+        spec.size[1] = 16000;
+        spec.type[1] = (uint16_t)c[i].type;
+        spec.active = -1;
+        const char *why = NULL;
+        int made = fd >= 0 && ftruncate(fd, 16064 * 512) == 0 &&
+                   filsys_label_write(fd, "mbr", &spec, &why) == 0;
+        char cmd[256], out[2048];
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v ufs1 -T netbsd -S 1 %s 2>&1", img);
+        tool_out(cmd, out, sizeof out);
+        filsys_detect_t d;
+        memset(&d, 0, sizeof d);
+        ok(c[i].what, made && filsys_survey(&d, img, 0, 1, NULL) == 0 &&
+                      d.systems == c[i].systems);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 static void label_flat_fallback_test(void) {
     const char *img = "test_matrix_bootsec.img";
     char cmd[256], out[2048];
@@ -1086,6 +1121,7 @@ static void label_kinds_tests(void) {
               "-t bsd211 -s 0:0:4000 -s 1:4000:", "-v bsd211", FILSYS_BSD211, 0);
     label_protect_test();
     label_hint_test();
+    label_system_test();
     label_next_test();
     label_next_optical_test();
     next_fastlink_test();
