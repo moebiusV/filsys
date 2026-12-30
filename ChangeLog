@@ -1,3 +1,8 @@
+2026-12-29  David Walther
+
+	* filsys.5: list the editions, and the UFS systems, that cannot be
+	told apart.
+
 2026-12-29  David Walther  <david@clearbrookdistillery.com>
 
 	* test.sh (fs_mounted, fs_wait): wait for each mount to appear,

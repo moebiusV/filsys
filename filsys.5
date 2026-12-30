@@ -763,6 +763,62 @@ analysis
 .RB ( "mkfs.filsys \-l"
 or
 .BR \-c ).
+.SH EDITIONS THAT CANNOT BE TOLD APART
+Nothing in most of these formats records which system wrote a volume.
+.BR findfs.filsys (1)
+lists what is left after the superblock, inodes, block maps and directories
+have been checked.
+.SS One format, several systems
+Each name here stands for a format that several systems write the same way,
+so no volume can say which of them it came from.
+.TP
+.B v1
+First, Second and Third Editions.
+.TP
+.B v6
+Fourth, Fifth and Sixth Editions, and PG3.
+.TP
+.B v7
+Seventh Edition and System V Release 1 (also see System III below).
+.TP
+.B sysvr2
+System V Releases 2 and 3.
+.SS Formats alike until a file shows the difference
+.TP
+.BR v7 " and " sysiii " (PDP-11), " vax32 " and " sysiii " (VAX)"
+The superblocks are the same but for how System III writes them.  A FIFO
+shows System III; a multiplexed file shows the other.  Until one is named, the
+volume can be read but is not mounted read-write or repaired.
+.TP
+.BR v7 ", " sysiii " and " coherent
+Some Seventh Edition volumes also pass for Coherent.  The volume is refused
+until an edition is named.
+.TP
+.BR v8 ", " v10 " and " v9 " (VAX)"
+Little-endian volumes with 1024-byte blocks and a free list, or 4096-byte
+blocks and a bitmap, are written alike.  They differ in what inode mode bit
+01000 means, so the volume is refused only where a setuid or setgid file also
+has that bit.  V9's own big-endian, 8192-byte form is not ambiguous.
+.TP
+.BR bsd29 " and " bsd211
+The superblocks are the same and the directories differ.  Where the root
+directory is empty or damaged it says neither, and the rest of the volume has
+to decide.
+.SS UFS and the system that made it
+UFS1 and UFS2 are recognised by their magic numbers, but no system records
+its name in them.
+.B filsys
+reads what each
+.BR newfs (8)
+leaves behind, and where more than one system fits it lists them;
+.B \-o system=
+picks.  Seen so far:
+.IP \(bu 2
+NetBSD and FreeBSD, for some volumes made by NetBSD's
+.BR newfs (8);
+.IP \(bu 2
+4.4BSD, OpenBSD, NetBSD, FreeBSD 2.2 and FreeBSD 4.5, for the 4.2BSD form
+that NeXTSTEP writes.
 .SH TAPE DUMP AND RESTORE
 The Seventh Edition backs a filesystem up to magtape with a pair of
 commands,
