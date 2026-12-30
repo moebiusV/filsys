@@ -168,7 +168,9 @@ static int parse_slice(const char *arg, filsys_label_t *t) {
     return 0;
 }
 
-static int print_label_with(const char *path, const char *label, filsys_label_t *t) {
+static int print_label(const char *path, const char *label) {
+    filsys_label_t t_store = {0};
+    filsys_label_t *t = &t_store;
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(stderr, "%s: %s: %s\n", prog, path, strerror(errno));
@@ -237,15 +239,6 @@ static int print_label_with(const char *path, const char *label, filsys_label_t 
     return 0;
 }
 
-static int print_label(const char *path, const char *label) {
-    struct { filsys_label_t t; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = print_label_with(path, label, &b->t);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 /* -a alone: the active flags of the MBR on path, nothing else. */
 static int set_active(const char *path, int active, const char *label) {
     int fd = open(path, O_RDWR);
@@ -277,8 +270,10 @@ static const char *edition_name(int edition) {
 
 /* -k: the slices of the label on path (or of *spec, nslices > 0) into the
  * OpenBSD disklabel the kernel keeps for it. */
-static int set_incore_with(const char *path, const char *label, const filsys_label_t *spec,
-                      int nslices, filsys_label_t *t) {
+static int set_incore(const char *path, const char *label, const filsys_label_t *spec,
+                      int nslices) {
+    filsys_label_t t_store = {0};
+    filsys_label_t *t = &t_store;
     int fd = open(path, O_RDWR);
     if (fd < 0) {
         fprintf(stderr, "%s: %s: %s\n", prog, path, strerror(errno));
@@ -367,16 +362,6 @@ static int set_incore_with(const char *path, const char *label, const filsys_lab
                n ? n : "none found");
     }
     return 0;
-}
-
-static int set_incore(const char *path, const char *label, const filsys_label_t *spec,
-                      int nslices) {
-    struct { filsys_label_t t; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = set_incore_with(path, label, spec, nslices, &b->t);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* The boot code is any file, up to the largest a label holds (a UNIX PC
