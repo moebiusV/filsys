@@ -1,5 +1,10 @@
 2026-12-29  David Walther
 
+	* filsys_mkfs.c: join the heap-bounce wrappers back into their
+	callers.
+
+2026-12-29  David Walther
+
 	* filsys.5: list the editions, and the UFS systems, that cannot be
 	told apart.
 
