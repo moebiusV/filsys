@@ -1,5 +1,15 @@
 2026-12-30  David Walther
 
+	* filsys_common.h, filsys.c: add per-mount scratch slots,
+	filsys_scratch() and filsys_scratch_free().
+	* v7fs.c, v1fs.c, pdp7fs.c, ffsfs.c: free them on close.
+	* alloc_freelist.c, alloc_v8bitmap.c: use them, and join each
+	bounce wrapper back into its function.
+	* test_tools.c: free the slots of a volume built by hand.
+	* filsys.3, NEWS: one thread at a time uses a volume.
+
+2026-12-30  David Walther
+
 	* label.c, filsys_ops.h: add filsys_label_others(); name the other
 	label when the disk's own holds no filesystem.
 	* findfs.filsys.c: list what only a hybrid disk's other labels reach.

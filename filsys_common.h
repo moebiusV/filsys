@@ -283,8 +283,24 @@ typedef struct filsys_desc {
     int  (*sb_encode)(struct filsys_edition *fs, uint8_t *sb);
 } filsys_desc_t;
 
+/* A mount's scratch blocks: a stack frame is too small for a block, so each
+ * function that needs one has a slot of its own here, filled when first used
+ * and freed with the mount.  A slot belongs to one function, which must not be
+ * able to re-enter itself; recursive walks allocate their own.  One thread at
+ * a time uses a mount. */
+enum filsys_slot {
+    SC_BALLOC_BUF,
+    SC_BALLOC_Z,
+    SC_BFREE_BUF,
+    SC_V8_BITMAP_LOAD_BLK,
+    SC_V8_BITMAP_BALLOC_Z,
+    SC_V8_BITMAP_SYNC_BLK,
+    FILSYS_NSLOT
+};
+
 typedef struct filsys_edition {
     filsys_desc_t desc;   /* the static format descriptor (a mutable per-mount copy) */
+    struct { uint8_t *p; uint32_t n; } scratch[FILSYS_NSLOT];
 
     /* ---- runtime (filled by v7fs_open) ---- */
     int        fd;             /* open disk image */
@@ -355,5 +371,9 @@ typedef struct filsys_iter_state {
 static inline size_t filsys_bufsize(const filsys_edition_t *fs) {
     return fs->desc.bsize > V7_MAXBSIZE ? fs->desc.bsize : (size_t)V7_MAXBSIZE;
 }
+
+/* Slot `slot`'s block, of at least `n` bytes, or NULL; and all of them freed. */
+uint8_t *filsys_scratch(struct filsys_edition *fs, int slot, size_t n);
+void filsys_scratch_free(struct filsys_edition *fs);
 
 #endif /* FILSYS_COMMON_H */

@@ -286,6 +286,7 @@ int p7fs_close(p7fs_t *fs) {
         filsys_host_detach(fs);
     }
     filsys_io_release(fs);
+    filsys_scratch_free(fs);
     return rc;
 }
 

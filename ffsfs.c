@@ -2324,6 +2324,7 @@ static int ffs_close(filsys_edition_t *fs) {
     if (fs->fd >= 0 || fs->io_state)
         filsys_host_detach(fs);
     filsys_io_release(fs);
+    filsys_scratch_free(fs);
     return rc;
 }
 

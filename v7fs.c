@@ -260,6 +260,7 @@ int v7fs_close(filsys_edition_t *fs) {
         filsys_host_detach(fs);
     }
     filsys_io_release(fs);
+    filsys_scratch_free(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->v8_bits, (size_t)(fs->v8_nbits + 7) / 8);
     fs->v8_bits = NULL;
     return rc;

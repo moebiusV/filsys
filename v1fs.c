@@ -112,6 +112,7 @@ int v1fs_close(v1fs_t *fs) {
         filsys_host_detach(fs);
     }
     filsys_io_release(fs);
+    filsys_scratch_free(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->bm.freemap, fs->bm.freemap_bytes);
     filsys_free(FILSYS_AL_MOUNT, fs->bm.inodemap, fs->bm.inodemap_bytes);
     fs->bm.freemap = NULL;

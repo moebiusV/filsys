@@ -307,7 +307,25 @@ int filsys_fl_alloc(filsys_edition_t *fs, const filsys_desc_t *desc) {
     return 0;
 }
 
+uint8_t *filsys_scratch(filsys_edition_t *fs, int slot, size_t n) {
+    if (fs->scratch[slot].n < n) {
+        filsys_free(FILSYS_AL_BLOCK, fs->scratch[slot].p, fs->scratch[slot].n);
+        fs->scratch[slot].p = filsys_alloc(FILSYS_AL_BLOCK, n, 0);
+        fs->scratch[slot].n = fs->scratch[slot].p ? (uint32_t)n : 0;
+    }
+    return fs->scratch[slot].p;
+}
+
+void filsys_scratch_free(filsys_edition_t *fs) {
+    for (int i = 0; i < FILSYS_NSLOT; i++) {
+        filsys_free(FILSYS_AL_BLOCK, fs->scratch[i].p, fs->scratch[i].n);
+        fs->scratch[i].p = NULL;
+        fs->scratch[i].n = 0;
+    }
+}
+
 void filsys_fl_free(filsys_edition_t *fs) {
+    filsys_scratch_free(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->fl.free, fs->desc.nicfree * sizeof *fs->fl.free);
     filsys_free(FILSYS_AL_MOUNT, fs->fl.inode, fs->desc.nicinod * sizeof(uint16_t));
     fs->fl.free = NULL;

@@ -8,10 +8,13 @@
 #include "check.h"
 #include "instrument.h"
 
-int v7fs_balloc(filsys_edition_t *fs, filsys_bno_t *bno);
-
-static int v7fs_balloc_buf(filsys_edition_t *fs, filsys_bno_t *bno, uint8_t *buf, uint8_t *z)
+int v7fs_balloc(filsys_edition_t *fs, filsys_bno_t *bno)
 {
+    uint8_t *buf = filsys_scratch(fs, SC_BALLOC_BUF, V7_MAXBSIZE);
+    uint8_t *z = filsys_scratch(fs, SC_BALLOC_Z, V7_MAXBSIZE);
+    if (!buf || !z)
+        return -ENOMEM;
+
     if (fs->fl.nfree == 0)
         return -ENOSPC;   /* no cached blocks and no dump block to reload */
 
@@ -63,24 +66,6 @@ static int v7fs_balloc_buf(filsys_edition_t *fs, filsys_bno_t *bno, uint8_t *buf
     return 0;
 }
 
-/* v7fs_balloc proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int v7fs_balloc(filsys_edition_t *fs, filsys_bno_t *bno)
-{
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    uint8_t *z = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!buf || !z) {
-        filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
-        filsys_free(FILSYS_AL_BLOCK, z, V7_MAXBSIZE);
-        return -ENOMEM;
-    }
-    int r = v7fs_balloc_buf(fs, bno, buf, z);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
-    filsys_free(FILSYS_AL_BLOCK, z, V7_MAXBSIZE);
-    return r;
-}
-
-
 /* Copy the in-core free-block cache into a walker's local array of `cap`
  * entries.  fs->fl.free holds only desc.nicfree entries (filsys_fl_alloc sizes
  * it per edition), so copy those and zero the rest: a copy of the whole local
@@ -91,10 +76,12 @@ static void copy_cache(filsys_bno_t *cur, size_t cap, const filsys_edition_t *fs
     if (fs->fl.free && n)
         memcpy(cur, fs->fl.free, n * sizeof *cur);
 }
-int v7fs_bfree(filsys_edition_t *fs, filsys_bno_t bno);
-
-static int v7fs_bfree_buf(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf)
+int v7fs_bfree(filsys_edition_t *fs, filsys_bno_t bno)
 {
+    uint8_t *buf = filsys_scratch(fs, SC_BFREE_BUF, V7_MAXBSIZE);
+    if (!buf)
+        return -ENOMEM;
+
     if (bno < v7_data_first(fs) || bno >= fs->fsize)
         return 0;   /* badblock: nothing to free */
     /* An empty list: the V7 family plants the 0 that ends the chain; Coherent's
@@ -126,19 +113,6 @@ static int v7fs_bfree_buf(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf)
     fs->fl.tfree++;
     filsys_instr_bfree(bno);
     return 0;
-}
-
-/* v7fs_bfree proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int v7fs_bfree(filsys_edition_t *fs, filsys_bno_t bno)
-{
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!buf) {
-        return -ENOMEM;
-    }
-    int rc = v7fs_bfree_buf(fs, bno, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, V7_MAXBSIZE);
-    return rc;
 }
 
 /* A live inode: the edition's "allocated" bit is set if it has one (V6's

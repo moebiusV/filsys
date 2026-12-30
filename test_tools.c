@@ -612,6 +612,7 @@ void damaged_count_tests(void) {
     }
     if (fs.fd >= 0)
         close(fs.fd);
+    filsys_scratch_free(&fs);
     free(cache);
     unlink(img);
 
