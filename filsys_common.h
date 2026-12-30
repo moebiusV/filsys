@@ -319,6 +319,9 @@ enum filsys_slot {
     SC_FFS_NOTE_PARENT_PDI,
     SC_FFS_NOTE_PARENT_DI,
     SC_FFS_PUT_ROOT_DI,
+    SC_V1FS_READ_INODE_RAW,
+    SC_V1FS_WRITE_INODE_RAW,
+    SC_V1FS_BALLOC_Z,
     FILSYS_NSLOT
 };
 
@@ -397,7 +400,7 @@ static inline size_t filsys_bufsize(const filsys_edition_t *fs) {
 }
 
 /* Slot `slot`'s block, of at least `n` bytes, or NULL; and all of them freed. */
-uint8_t *filsys_scratch(struct filsys_edition *fs, int slot, size_t n);
+void *filsys_scratch(struct filsys_edition *fs, int slot, size_t n);
 void filsys_scratch_free(struct filsys_edition *fs);
 
 #endif /* FILSYS_COMMON_H */

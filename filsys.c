@@ -307,7 +307,7 @@ int filsys_fl_alloc(filsys_edition_t *fs, const filsys_desc_t *desc) {
     return 0;
 }
 
-uint8_t *filsys_scratch(filsys_edition_t *fs, int slot, size_t n) {
+void *filsys_scratch(filsys_edition_t *fs, int slot, size_t n) {
     if (fs->scratch[slot].n < n) {
         filsys_free(FILSYS_AL_BLOCK, fs->scratch[slot].p, fs->scratch[slot].n);
         fs->scratch[slot].p = filsys_alloc(FILSYS_AL_BLOCK, n, 0);

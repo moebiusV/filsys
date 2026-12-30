@@ -170,8 +170,11 @@ done:
 
 /* ---- inode io ---------------------------------------------------------- */
 
-static int v1fs_read_inode_with(v1fs_t *fs, uint32_t ino, v1_inode_t *ip,
-        uint8_t *raw) {
+int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip) {
+    uint8_t *raw = filsys_scratch(fs, SC_V1FS_READ_INODE_RAW, V1_BSIZE);
+    if (!raw)
+        return -ENOMEM;
+    memset(raw, 0, V1_BSIZE);
     if (ino == 0 || ino > fs->maxino)
         return -EINVAL;
     filsys_bno_t bno = v1_itod(ino);
@@ -197,19 +200,11 @@ static int v1fs_read_inode_with(v1fs_t *fs, uint32_t ino, v1_inode_t *ip,
     return 0;
 }
 
-int v1fs_read_inode(v1fs_t *fs, uint32_t ino, v1_inode_t *ip) {
-    struct {
-        uint8_t raw[V1_BSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
+    uint8_t *raw = filsys_scratch(fs, SC_V1FS_WRITE_INODE_RAW, V1_BSIZE);
+    if (!raw)
         return -ENOMEM;
-    int rc = v1fs_read_inode_with(fs, ino, ip, b->raw);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int v1fs_write_inode_with(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip,
-        uint8_t *raw) {
+    memset(raw, 0, V1_BSIZE);
     if (ino == 0 || ino > fs->maxino)
         return -EINVAL;
     /* Allocator state before reference: flush the bitmap before this inode's
@@ -236,21 +231,13 @@ static int v1fs_write_inode_with(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip,
     return v1fs_write_block(fs, bno, raw);
 }
 
-int v1fs_write_inode(v1fs_t *fs, uint32_t ino, const v1_inode_t *ip) {
-    struct {
-        uint8_t raw[V1_BSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = v1fs_write_inode_with(fs, ino, ip, b->raw);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 /* ---- allocation (bitmap) ------------------------------------------------ */
 
-static int v1fs_balloc_with(v1fs_t *fs, filsys_bno_t *bno,
-        uint8_t *z) {
+int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno) {
+    uint8_t *z = filsys_scratch(fs, SC_V1FS_BALLOC_Z, V1_BSIZE);
+    if (!z)
+        return -ENOMEM;
+    memset(z, 0, V1_BSIZE);
     for (filsys_bno_t b = v1_data_start(fs->maxino); b < fs->fsize; b++) {
         if (fs->bm.freemap[b >> 3] & (1u << (b & 7))) {          /* 1 = free */
             fs->bm.freemap[b >> 3] &= (uint8_t)~(1u << (b & 7)); /* mark used */
@@ -267,17 +254,6 @@ static int v1fs_balloc_with(v1fs_t *fs, filsys_bno_t *bno,
         }
     }
     return -ENOSPC;
-}
-
-int v1fs_balloc(v1fs_t *fs, filsys_bno_t *bno) {
-    struct {
-        uint8_t z[V1_BSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = v1fs_balloc_with(fs, bno, b->z);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 int v1fs_bfree(v1fs_t *fs, filsys_bno_t bno) {
@@ -380,7 +356,6 @@ int v1fs_check(v1fs_t *fs, v1_check_t *rep, int mode) {
  * Each op takes `void *` (the backend state).  The adapters forward to the
  * typed backend function; the `void *` argument converts implicitly to
  * v1fs_t*, so there is no cast anywhere. */
-
 
 static uint32_t v1fs_blocksize_op(const filsys_desc_t *fs) { (void)fs; return V1_BSIZE; }
 
