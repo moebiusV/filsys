@@ -300,6 +300,7 @@ enum filsys_slot {
     SC_DIR_LOOKUP_BLK,
     SC_DIR_ADD_BLK,
     SC_DIR_REMOVE_BLK,
+    SC_TRUNCATE_INODE_ZEROS,
     FILSYS_NSLOT
 };
 

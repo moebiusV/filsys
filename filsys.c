@@ -1919,10 +1919,12 @@ int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
 
 /* Shared truncate body: shrink or extend inode `ino` (whose decoded state is
  * `ip`) to `size` bytes.  Extension is a no-op (holes read back as zero). */
-static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size);
-
-static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size, uint8_t *zeros)
+static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size)
 {
+    uint8_t *zeros = filsys_scratch(fs->fs, SC_TRUNCATE_INODE_ZEROS, filsys_bufsize(fs->fs));
+    if (!zeros)
+        return -ENOMEM;
+
     /* Reject sizes the format cannot address, rather than wrap a 5 GiB request
      * to 1 GiB via the uint32_t cast below (V7's ceiling is ~1.08 GB). */
     if (size < 0 || (uint64_t)size > maxfile(fs))
@@ -1985,21 +1987,6 @@ static int truncate_inode_buf(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, of
             return rc;
     }
     return write_inode(fs, ino, ip);
-}
-
-/* truncate_inode proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int truncate_inode(filsys_t *fs, uint32_t ino, filsys_inode_t *ip, off_t size)
-{
-    size_t bufsz = filsys_bufsize(fs->fs);
-    uint8_t *zeros = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
-    if (!zeros) {
-        filsys_free(FILSYS_AL_BLOCK, zeros, bufsz);
-        return -ENOMEM;
-    }
-    int r = truncate_inode_buf(fs, ino, ip, size, zeros);
-    filsys_free(FILSYS_AL_BLOCK, zeros, bufsz);
-    return r;
 }
 
 int filsys_truncate_ino(filsys_t *fs, uint32_t ino, off_t size) {
