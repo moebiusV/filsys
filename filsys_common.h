@@ -306,6 +306,8 @@ enum filsys_slot {
     SC_WRITE_INODE_RAW,
     SC_FILE_READ_BLK,
     SC_FILE_WRITE_BLK,
+    SC_V6_READ_INODE_RAW,
+    SC_V6_WRITE_INODE_RAW,
     FILSYS_NSLOT
 };
 

@@ -4,6 +4,10 @@
 
 2026-12-30  David Walther
 
+	* v7fs.c: keep the block buffers in per-mount slots.
+
+2026-12-30  David Walther
+
 	* filsys.c: keep the block buffers in per-mount slots.
 
 2026-12-30  David Walther

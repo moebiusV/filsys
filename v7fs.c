@@ -1542,8 +1542,11 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
  * editions (32V and System III), whose on-disk s_tfree/s_tinode are unmaintained
  * and so unreliable on foreign media.  Read-only: never mutates the image. */
 
-static int v6_read_inode_with(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip,
-        uint8_t *raw) {
+int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
+    uint8_t *raw = filsys_scratch(fs, SC_V6_READ_INODE_RAW, V6_BSIZE);
+    if (!raw)
+        return -ENOMEM;
+    memset(raw, 0, V6_BSIZE);
     if (ino == 0)
         return -EINVAL;
     filsys_bno_t bno = v7_itod(fs, ino);
@@ -1568,19 +1571,11 @@ static int v6_read_inode_with(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip
     return 0;
 }
 
-int v6_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip) {
-    struct {
-        uint8_t raw[V6_BSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
+    uint8_t *raw = filsys_scratch(fs, SC_V6_WRITE_INODE_RAW, V6_BSIZE);
+    if (!raw)
         return -ENOMEM;
-    int rc = v6_read_inode_with(fs, ino, ip, b->raw);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int v6_write_inode_with(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip,
-        uint8_t *raw) {
+    memset(raw, 0, V6_BSIZE);
     if (ino == 0)
         return -EINVAL;
     /* Allocator state before reference: flush the superblock before this
@@ -1609,17 +1604,6 @@ static int v6_write_inode_with(filsys_edition_t *fs, uint32_t ino, const v7_inod
     fs->desc.bo->put32(d + 24, filsys_time32(ip->atime));
     fs->desc.bo->put32(d + 28, filsys_time32(ip->mtime));
     return v7fs_write_block(fs, bno, raw);
-}
-
-static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip) {
-    struct {
-        uint8_t raw[V6_BSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = v6_write_inode_with(fs, ino, ip, b->raw);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 static filsys_bno_t v6_makefree_with(filsys_edition_t *fs, filsys_chkctx_t *cx,
