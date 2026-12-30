@@ -1404,8 +1404,8 @@ static void test_stale_totals_tie(void) {
     for (int stale = 0; stale < 2; stale++) {
         unlink(img);
         int fd = mkfs_image(FILSYS_V7, img, 2000, NULL) == 0 ? open(img, O_RDWR) : -1;
-        const uint8_t zero[6] = { 0 };      /* s_tfree, s_tinode: block 1 byte 418 */
-        int made = fd >= 0 && (!stale || pwrite(fd, zero, 6, 512 + 418) == 6);
+        const uint8_t zero[10] = { 0 };     /* s_tfree, s_tinode, s_m, s_n: byte 418 */
+        int made = fd >= 0 && (!stale || pwrite(fd, zero, 10, 512 + 418) == 10);
         filsys_detect_t d;
         memset(&d, 0, sizeof d);
         int rc = made ? filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL) : -1;
@@ -1432,6 +1432,24 @@ static void test_stale_totals_tie(void) {
             close(fd);
         unlink(img);
     }
+}
+
+/* A V7 volume in use has stale totals.  System III would read its s_n there,
+ * a count no volume this size can hold. */
+static void test_used_v7(void) {
+    const char *img = "test_matrix_used.img";
+    unlink(img);
+    int fd = mkfs_image(FILSYS_V7, img, 2000, NULL) == 0 ? open(img, O_RDWR) : -1;
+    const uint8_t stale[6] = { 0, 0, 9, 0, 9, 0 };      /* 9 free, 9 inodes */
+    int made = fd >= 0 && pwrite(fd, stale, 6, 512 + 418) == 6;
+    filsys_detect_t d;
+    memset(&d, 0, sizeof d);
+    ok("stale totals, but an impossible System III count: V7",
+       made && filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL) == 0 &&
+       d.edition == FILSYS_V7 && d.neditions == 1);
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
 }
 
 /* V1 keeps its own open and close: through a transport it must still write
@@ -1801,6 +1819,7 @@ int main(void) {
     test_pdp7_places();
     test_open_io_ties();
     test_stale_totals_tie();
+    test_used_v7();
     test_div_32();
 
     int phase = g_only && g_only[0];

@@ -1,5 +1,14 @@
 2026-12-29  David Walther
 
+	* check.c, check.h, v7fs.c, filsys_common.h: note superblock values
+	no written volume holds.
+	* filsys.c (filsys_faults, eliminate): weigh them below faults and
+	above totals that match.
+	* test_matrix.c, test_ufs.c, test_label.c, filsys.5, mount.filsys.1,
+	findfs.filsys.1, fsck.filsys.1, NEWS: to match.
+
+2026-12-29  David Walther
+
 	* extract.filsys.c: join the heap-bounce wrappers back into their callers.
 
 2026-12-29  David Walther

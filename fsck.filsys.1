@@ -440,10 +440,12 @@ left it is used, and nothing is said.  If several are left they are listed,
 and
 .B \-v
 picks.  The superblock's totals of free blocks and inodes, which System III
-keeps elsewhere than the Seventh Edition and 32V, break a tie where they match
-the count, but outweigh no fault.  Where they are stale, a volume of one looks
-like the other until a FIFO or a multiplexed file shows which.  V8, V10 and the
-VAX's V9 look alike too.
+keeps elsewhere than the Seventh Edition and 32V, then rule readings out: one
+that makes a total bigger than the volume, or finds no totals or no time, goes;
+one whose totals match the count is preferred.  None of this outweighs a fault
+found on the volume.  Where the superblock rules nothing out, a volume of one
+looks like the other until a FIFO or a multiplexed file shows which.  V8, V10
+and the VAX's V9 look alike too.
 The earliest is used, with that note, unless using the wrong one could damage
 the volume or misread it: then the run is refused until
 .B \-v

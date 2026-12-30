@@ -121,8 +121,8 @@ static void label_hint_test(void) {
         char cmd[256], out[2048];
         snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 -S 1 %s 2>&1", img);
         tool_out(cmd, out, sizeof out);
-        const uint8_t zero[6] = { 0 };      /* stale s_tfree and s_tinode */
-        made = made && pwrite(fd, zero, 6, 101 * 512 + 418) == 6;
+        const uint8_t zero[10] = { 0 };     /* no totals, no interleave */
+        made = made && pwrite(fd, zero, 10, 101 * 512 + 418) == 10;
         filsys_detect_t d;
         memset(&d, 0, sizeof d);
         ok(c[i].what, made && filsys_survey(&d, img, 0, 1, NULL) == 0 &&

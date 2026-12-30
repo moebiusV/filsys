@@ -3,6 +3,8 @@ filsys 4.6.0 (unreleased)
 
 A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 
+- A reading that makes a superblock total bigger than the volume, or finds no
+  totals or time, is ruled out where another reading of equal soundness fits.
 - Where the free totals in a superblock match the count, they now tell a
   Seventh Edition or 32V volume from a System III one, which then mounts and
   repairs without -v.  A System III volume that was taken for V7 with only a

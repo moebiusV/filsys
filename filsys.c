@@ -586,7 +586,7 @@ static int eliminate(filsys_detect_t *c, int n, uint64_t hint,
     for (int i = 0; best >= 0 && !unwalked && i < n; i++)
         if (w->ok[i] && ((hint >> c[i].edition) & 1) &&
             w->impossible[i] == w->impossible[best] &&
-            w->faults[i] / 4 == w->faults[best] / 4)
+            w->faults[i] / 64 == w->faults[best] / 64)
             named |= 1ull << i;
     int kept = 0, magic = 0;
     for (int i = 0; i < n; i++)     /* kept <= i: in place */
@@ -847,9 +847,10 @@ int filsys_faults(filsys_t *k, uint64_t *impossible, uint64_t *faults) {
     memset(&rep, 0, sizeof rep);
     int rc = filsys_check_common(&fs->desc, fs, &rep,
                               FILSYS_CK_FORCE | FILSYS_CK_QUIET | FILSYS_CK_SILENT);
-    /* totals that match the count rank below any one fault */
-    *faults = 4 * ((uint64_t)rep.errors + rep.missing_blocks + rep.dup_blocks) +
-              2 - rep.agree;
+    /* any one fault outweighs what the superblock says of itself; there, a
+     * value it could not hold outweighs totals that merely do not match */
+    *faults = 64 * ((uint64_t)rep.errors + rep.missing_blocks + rep.dup_blocks) +
+              4 * rep.doubt + 2 - rep.agree;
     fs->quiet = 0;
     return rc == -ENOMEM || rc == -EFBIG ? rc : 0;
 }

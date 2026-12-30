@@ -457,13 +457,20 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
         filsys_free(FILSYS_AL_SCRATCH, used, mapsize);
     }
 
-    /* Totals found on disk where an edition keeps them are evidence for it
-     * (filsys_faults).  Those on disk, not the loader's recount; a count of
-     * nothing matches any blank word. */
-    if (fmt->alloc == &freelist_alloc_ops)
+    /* What the superblock holds on disk, where an edition keeps totals, is
+     * evidence for or against reading it that way (filsys_faults).  As read,
+     * not the loader's recount.  Against: a total bigger than the volume, which
+     * no system wrote; no totals at all, or no time, which none leaves. */
+    if (fmt->alloc == &freelist_alloc_ops && fs->fl.has_totals) {
+        uint64_t nfree = rep->inodes - rep->used_inodes;
+        /* a count of nothing would match any blank word */
         rep->agree = (fs->fl.disk_tfree && fs->fl.disk_tfree == rep->free_blocks) +
-                     (fs->fl.disk_tinode &&
-                      fs->fl.disk_tinode == rep->inodes - rep->used_inodes);
+                     (fs->fl.disk_tinode && fs->fl.disk_tinode == nfree);
+        rep->doubt = 4 * ((fs->fl.disk_tfree > fs->fsize) +
+                          (fs->fl.disk_tinode > rep->inodes)) +
+                     (!fs->fl.disk_tfree && !fs->fl.disk_tinode && rep->free_blocks) +
+                     !fs->fl.disk_time;
+    }
 
     /* 4b. superblock free-space totals (System III/V fsck's "FREE BLK COUNT
      * WRONG IN SUPERBLK" / "FREE INODE COUNT WRONG IN SUPERBLK").  Only the

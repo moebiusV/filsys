@@ -184,6 +184,9 @@ static int v7fs_open_buf_with(filsys_edition_t *fs, const char *path, int readon
         int at = sb_tfree_off(fs->desc.pack4, fs->desc.nicfree, fs->desc.has_dinfo);
         fs->fl.disk_tfree = fs->desc.bo->get32(sb + at);
         fs->fl.disk_tinode = fs->desc.bo->get16(sb + at + 4);
+        fs->fl.disk_time = fs->desc.bo->get32(sb + sb_time_off(fs->desc.pack4,
+                                                              fs->desc.nicfree));
+        fs->fl.has_totals = 1;
     }
     if (fs->desc.sb_decode)
         ;   /* totals already read by v8_sb_decode */

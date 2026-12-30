@@ -1557,9 +1557,9 @@ void test_survey(void) {
     const char *img = "test_matrix_survey.img";
     char names[64];
     int fd = survey_image(img, FILSYS_V7, 4000, 0);
-    const uint8_t zero[6] = { 0 };      /* stale s_tfree and s_tinode */
+    const uint8_t zero[10] = { 0 };     /* no totals, no interleave */
     ok("survey: a V7 volume with nothing to tell it apart is v7 or sysiii",
-       fd >= 0 && pwrite(fd, zero, 6, 512 + 418) == 6 && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v7|sysiii"));
+       fd >= 0 && pwrite(fd, zero, 10, 512 + 418) == 10 && surveyed(img, fd, names, sizeof names, NULL) && !strcmp(names, "v7|sysiii"));
     ok("survey: a v7|sysiii tie is read, not written",
        fd >= 0 && tie_answer(img, fd, NULL) == 2);
     filsys_t *fs = NULL;

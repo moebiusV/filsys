@@ -788,17 +788,16 @@ have been checked.
 .TP
 .BR v7 " and " sysiii " (PDP-11), " vax32 " and " sysiii " (VAX)"
 System III keeps the totals of free blocks and inodes elsewhere in the
-superblock, so a volume whose totals match the count is told apart.  The
-Seventh Edition and 32V kernels do not update them: only mkfs and
-.BR "icheck \-s" " do."
-Where the totals are stale, a FIFO shows System III and a multiplexed file the
-other, and until one is named the volume can be read but is not mounted
-read-write or repaired.
+superblock, so reading a volume the wrong way usually gives a total bigger
+than the volume, or none, and that reading is dropped.  Where both are
+possible, totals that match the count decide.  Where nothing does, a FIFO
+shows System III and a multiplexed file the other, and until one is named the
+volume can be read but is not mounted read-write or repaired.
 .TP
 .BR v7 ", " sysiii " and " coherent
-Some Seventh Edition volumes also pass for Coherent.  Their free totals tell
-them apart; where those are stale the volume is refused until an edition is
-named.
+Some Seventh Edition volumes also pass for Coherent.  Coherent reads them with
+no totals and no time, which rules it out; a volume this does not settle is
+refused until an edition is named.
 .TP
 .BR v8 ", " v10 " and " v9 " (VAX)"
 Little-endian volumes with 1024-byte blocks and a free list, or 4096-byte
