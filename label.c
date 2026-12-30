@@ -1348,6 +1348,28 @@ int filsys_detect_slice(filsys_detect_t *out, int fd, uint64_t offset,
     return rc;
 }
 
+/* "; label=mbr has a filesystem in slice 2", where only another label of a
+ * hybrid disk reaches one; "" where none does. */
+static void other_label_hint(int fd, int filter, char *out, size_t n) {
+    enum { MAXL = 8 };
+    out[0] = 0;
+    filsys_label_t *l = filsys_alloc(FILSYS_AL_SCRATCH, MAXL * sizeof *l, 1);
+    filsys_detect_t *det = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *det, 1);
+    int nl = l && det ? filsys_label_others(fd, l, MAXL) : 0;
+    for (int i = 0; i < nl && !out[0]; i++)
+        for (int s = 0; s < FILSYS_NSLICE && !out[0]; s++) {
+            const char *w = NULL;
+            if ((l[i].mask & (1 << s)) &&
+                filsys_detect_slice(det, fd, 0, 0, s, l[i].kind, filter, &w) == 0)
+                snprintf(out, n, "; label=%s has a filesystem in slice %d",
+                         l[i].kind, s);
+        }
+    if (det)
+        filsys_free(FILSYS_AL_SCRATCH, det, sizeof *det);
+    if (l)
+        filsys_free(FILSYS_AL_SCRATCH, l, MAXL * sizeof *l);
+}
+
 int filsys_label_pick(int fd, const char *label, int filter, int *slice,
                       const char **why) {
     filsys_label_t t_store = {0};
@@ -1434,11 +1456,15 @@ int filsys_label_pick(int fd, const char *label, int filter, int *slice,
             filsys_detect(det, fd, 0, size, filter, &w) == 0)
             return 0;
     }
+    char other[64] = "";
+    if (n == 0 && !label)
+        other_label_hint(fd, filter, other, sizeof other);
     if (n == 0 && why_first)
         snprintf(msg, sizeof msg, "%s disk label, but no filesystem in any slice "
-                 "(slice %d: %s)", kind, why_slice, why_first);
+                 "(slice %d: %s)%s", kind, why_slice, why_first, other);
     else if (n == 0)
-        snprintf(msg, sizeof msg, "%s disk label, but no filesystem in any slice", kind);
+        snprintf(msg, sizeof msg, "%s disk label, but no filesystem in any slice%s",
+                 kind, other);
     else
         snprintf(msg, sizeof msg, "%s disk label with filesystems in slices%s; "
                  "name one with slice=N", kind, list);
@@ -1538,6 +1564,26 @@ int filsys_label_probe_all(int fd, filsys_label_t *out, int max) {
         }
     }
     return n;
+}
+
+int filsys_label_others(int fd, filsys_label_t *out, int max) {
+    filsys_label_t own_store = {0};
+    if (filsys_label_read(fd, NULL, &own_store, NULL) != 0)
+        return 0;
+    int n = filsys_label_probe_all(fd, out, max);     /* out[0] is its own */
+    for (int i = 1; i < n; i++)
+        for (int s = 0; s < FILSYS_NSLICE; s++)
+            for (int j = 0; j < i && (out[i].mask & (1 << s)); j++)
+                for (int r = 0; r < FILSYS_NSLICE; r++)
+                    if ((out[j].mask & (1 << r)) && out[j].start[r] == out[i].start[s]) {
+                        out[i].mask &= ~(1 << s);
+                        break;
+                    }
+    int kept = 0;
+    for (int i = 1; i < n; i++)
+        if (out[i].mask)
+            out[kept++] = out[i];
+    return kept;
 }
 
 /* ---- writing a label ---------------------------------------------------- */

@@ -3,6 +3,10 @@ filsys 4.6.0 (unreleased)
 
 A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 
+- On a hybrid disk (a BSD label inside one MBR partition, a filesystem in
+  another) findfs lists what only the MBR reaches, and the other tools name
+  label=mbr where the disk's own label holds no filesystem.  Which label is
+  chosen has not changed.
 - All tools now identify a volume through one library call
   (filsys_identify_disk), removing findfs's duplicate probe loop and class
   parser.  findfs -v matches every edition left in a class, including pdp7,

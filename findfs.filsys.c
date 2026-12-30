@@ -323,6 +323,48 @@ static int emit(const char *image, int verbose, int filter) {
     return printed;
 }
 
+/* Report slice `s` as `label` names it (NULL: the disk's own), printing
+ * `head`'s "disk label" line first where one is given.  1 if it holds a
+ * filesystem. */
+static int print_slice(const char *image, int s, const char *label, int filter,
+                       int verbose, const char *head) {
+    const char *why = NULL;
+    verdict_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
+    if (!v)
+        return 0;
+    v->judged = filsys_identify_disk(&v->det, image, 0, s, label, filter,
+                                     NULL, &why) == 0;
+    if (!v->judged) {
+        if (verbose)
+            printf("slice %d  REJECTED: %s %s\n", s, why ? why : "no filesystem",
+                   filsys_detect_near_misses());
+        filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+        return 0;
+    }
+    filsys_detect_t *det = &v->det;
+    if (filsys_getformat(det->edition).is_ufs)
+        judge(v, image, 0, s, label);
+    const char *name = filsys_getformat(det->edition).name;
+    if (head)
+        printf("%s disk label\n", head);
+    printf("found a %s filesystem in slice %d", name, s);
+    if (det->byteorder)
+        printf(" (%s)", det->byteorder);
+    const char *note = v->note[0] ? v->note : det->note;
+    if (note && note[0])
+        printf(" [%s]", note);
+    printf("\n");
+    const char *arch = NULL;
+    const char *is = survey_say(v, &arch);
+    if (is)
+        name = is;
+    printf("  mount.filsys -v %s -o %s%s%sslice=%d%s%s %s /mnt\n", name,
+           arch ? "arch=" : "", arch ? arch : "", arch ? "," : "", s,
+           label ? ",label=" : "", label ? label : "", image);
+    filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
+    return 1;
+}
+
 /* A labelled disk: report what each slice the label names holds, and the line
  * that mounts it.  Returns -1 when the image has no label (scan it instead),
  * else the exit status. */
@@ -359,39 +401,24 @@ static int findfs_label(const char *image, const char *label, int only, int filt
     for (int s = 0; s < FILSYS_NSLICE; s++) {
         if (!(mask & (1 << s)) || (only != FILSYS_SLICE_NONE && s != only))
             continue;
-        verdict_t *v = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *v, 1);
-        if (!v)
-            continue;
-        why = NULL;
-        v->judged = filsys_identify_disk(&v->det, image, 0, s, label, filter,
-                                         NULL, &why) == 0;
-        if (!v->judged) {
-            if (verbose)
-                printf("slice %d  REJECTED: %s %s\n", s, why ? why : "no filesystem",
-                       filsys_detect_near_misses());
-            filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
-            continue;
+        found += print_slice(image, s, label, filter, verbose, NULL);
+    }
+    /* A hybrid disk: what only another of its labels reaches */
+    if (!label && only == FILSYS_SLICE_NONE) {
+        enum { MAXL = 8 };
+        filsys_label_t *l = filsys_alloc(FILSYS_AL_SCRATCH, MAXL * sizeof *l, 1);
+        int nl = l ? filsys_label_others(fd, l, MAXL) : 0;
+        for (int i = 0; i < nl; i++) {
+            const char *head = l[i].kind;
+            for (int s = 0; s < FILSYS_NSLICE; s++)
+                if ((l[i].mask & (1 << s)) &&
+                    print_slice(image, s, l[i].kind, filter, 0, head)) {
+                    head = NULL;
+                    found++;
+                }
         }
-        filsys_detect_t *det = &v->det;
-        if (filsys_getformat(det->edition).is_ufs)
-            judge(v, image, 0, s, label);
-        const char *name = filsys_getformat(det->edition).name;
-        printf("found a %s filesystem in slice %d", name, s);
-        if (det->byteorder)
-            printf(" (%s)", det->byteorder);
-        const char *note = v->note[0] ? v->note : det->note;
-        if (note && note[0])
-            printf(" [%s]", note);
-        printf("\n");
-        const char *arch = NULL;
-        const char *is = survey_say(v, &arch);
-        if (is)
-            name = is;
-        printf("  mount.filsys -v %s -o %s%s%sslice=%d%s%s %s /mnt\n", name,
-               arch ? "arch=" : "", arch ? arch : "", arch ? "," : "", s,
-               label ? ",label=" : "", label ? label : "", image);
-        filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
-        found++;
+        if (l)
+            filsys_free(FILSYS_AL_SCRATCH, l, MAXL * sizeof *l);
     }
     close(fd);
     return found ? 0 : 1;

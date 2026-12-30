@@ -113,7 +113,13 @@ here, and
 or
 .B label=
 in the other tools, override autodetection and read the disk as that kind
-only (the MBR under a BSD label, or a FreeBSD disk as NetBSD's).  Every
+only (the MBR under a BSD label, or a FreeBSD disk as NetBSD's).  On a
+disk whose other MBR partitions hold filesystems,
+.B findfs.filsys
+lists those too, and the other tools name
+.B label=mbr
+where the label found holds none; they never change labels on their own.
+Every
 .I start
 is a sector of the disk, whatever the label stores (cylinders, sectors of
 its MBR partition, or bytes); the writer converts.  Over a label of the same

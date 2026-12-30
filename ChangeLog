@@ -1,5 +1,13 @@
 2026-12-30  David Walther
 
+	* label.c, filsys_ops.h: add filsys_label_others(); name the other
+	label when the disk's own holds no filesystem.
+	* findfs.filsys.c: list what only a hybrid disk's other labels reach.
+	* test_label.c: add label_hybrid_test().
+	* disklabel.filsys.1, NEWS: to match.
+
+2026-12-30  David Walther
+
 	* v7fs.c: add fl_layout_of(), and build the V7, System V, Xenix,
 	2.9BSD and V6 probe layouts from the descriptor.
 	* tools/judge/format-matrix.py: take the UFS superblock places from

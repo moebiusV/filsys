@@ -177,6 +177,11 @@ int filsys_label_read(int fd, const char *label, filsys_label_t *out, const char
  * out[0..max) (e.g. both freebsd and mbr on a FreeBSD-in-MBR disk).  Returns
  * the count of valid labels found. */
 int filsys_label_probe_all(int fd, filsys_label_t *out, int max);
+/* The labels a hybrid disk has besides its own (the MBR under a BSD label),
+ * each with only the slices that start where no label before it has one.
+ * Stores them in out[0..] and returns how many; `max` counts the disk's own
+ * label, which is read too.  0 where the disk's label is none or damaged. */
+int filsys_label_others(int fd, filsys_label_t *out, int max);
 
 /* Write a label of kind `kind` (unixpc, 3b2, smi, bsd211, next, vtoc, solaris, freebsd,
  * dragonfly, openbsd, netbsd, bsd or mbr) on fd

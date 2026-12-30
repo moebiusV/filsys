@@ -1128,6 +1128,37 @@ static void label_probe_all_test(void) {
     unlink(img);
 }
 
+/* A hybrid disk: the FreeBSD label inside MBR partition 1 is the disk's own,
+ * and partition 2 holds a filesystem only the MBR reaches. */
+static void label_hybrid_test(void) {
+    const char *img = "test_matrix_hybrid.img";
+    unlink(img);
+    int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    int made = fd >= 0 && ftruncate(fd, 40960L * 512) == 0;
+    if (fd >= 0) close(fd);
+    char out[2048];
+    run_fmt(out, sizeof out, "./disklabel.filsys -t mbr -s 1:2048:16000:165 "
+            "-s 2:18048:16000:99 %s 2>&1 && ./disklabel.filsys -t freebsd "
+            "-s 0:2112:15000 -s 2:2048:16000 %s 2>&1 && "
+            "./mkfs.filsys -v v7 -S 2 -L mbr %s 2>&1; echo rc=$?", img, img, img);
+    made = made && strstr(out, "rc=0");
+    run_fmt(out, sizeof out, "./findfs.filsys %s 2>&1", img);
+    ok("hybrid disk: findfs lists what only the MBR reaches",
+       made && strstr(out, "mbr disk label") &&
+       strstr(out, "v7 filesystem in slice 2") && strstr(out, "label=mbr"));
+    run_fmt(out, sizeof out, "./fsck.filsys -n %s 2>&1; echo rc=$?", img);
+    ok("hybrid disk: the other label is named, not chosen",
+       made && strstr(out, "label=mbr has a filesystem in slice 2") &&
+       !strstr(out, "rc=0"));
+    run_fmt(out, sizeof out, "./mkfs.filsys -v v7 -S 0 %s 2>&1 && "
+            "./fsck.filsys -n %s 2>&1; echo rc=$?; ./findfs.filsys %s 2>&1",
+            img, img, img);
+    ok("hybrid disk: the inner label's filesystem is still picked, both listed",
+       made && strstr(out, "(slice 0)") && strstr(out, "rc=0") &&
+       strstr(out, "filesystem in slice 0") && strstr(out, "filesystem in slice 2"));
+    unlink(img);
+}
+
 static void label_kinds_tests(void) {
     label_family_tests();
     label_3b2_defect_tests();
@@ -1145,6 +1176,7 @@ static void label_kinds_tests(void) {
     label_hint_test();
     label_system_test();
     label_probe_all_test();
+    label_hybrid_test();
     label_next_test();
     label_next_optical_test();
     next_fastlink_test();
