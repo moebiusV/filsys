@@ -1,5 +1,9 @@
 2026-12-30  David Walther
 
+	* blocktree.c: keep the block buffers in per-mount slots.
+
+2026-12-30  David Walther
+
 	* filsys_common.h, filsys.c: add per-mount scratch slots,
 	filsys_scratch() and filsys_scratch_free().
 	* v7fs.c, v1fs.c, pdp7fs.c, ffsfs.c: free them on close.

@@ -395,12 +395,12 @@ static int ind_write(filsys_edition_t *fs, filsys_bno_t blk, const uint8_t *buf)
  * check/truncate path walks through ind_get. */
 static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, filsys_bno_t lbn,
                            filsys_bno_t *slot, int levels,
-                           const uint32_t *indices, int create, filsys_bno_t *out);
-
-static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, filsys_bno_t lbn,
-                           filsys_bno_t *slot, int levels,
-                           const uint32_t *indices, int create, filsys_bno_t *out, uint8_t *buf)
+                           const uint32_t *indices, int create, filsys_bno_t *out)
 {
+    uint8_t *buf = filsys_scratch(fs, SC_BMAP_IND_FOLLOW_BUF, filsys_bufsize(fs));
+    if (!buf)
+        return -ENOMEM;
+
     filsys_bno_t blk = *slot;
     for (int L = 0; L < levels; L++) {
         if (blk == 0) {
@@ -449,34 +449,18 @@ static int bmap_ind_follow_buf(filsys_edition_t *fs, uint32_t ino, filsys_bno_t 
     return -EIO;   /* unreachable */
 }
 
-/* bmap_ind_follow proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static int bmap_ind_follow(filsys_edition_t *fs, uint32_t ino, filsys_bno_t lbn,
-                           filsys_bno_t *slot, int levels,
-                           const uint32_t *indices, int create, filsys_bno_t *out)
-{
-    size_t bufsz = filsys_bufsize(fs);
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
-    if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
-        return -ENOMEM;
-    }
-    int r = bmap_ind_follow_buf(fs, ino, lbn, slot, levels, indices, create, out, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
-    return r;
-}
-
 /* Map a logical block number to a physical block, allocating on `create`.  This
  * replaces the four per-backend bmaps (v7fs_bmap / v6_bmap / v1fs_bmap /
  * p7fs_bmap): the slot topology is filsys_slot_level (ndaddr direct slots, or
  * the ILARG large-file reinterpretation), the entry width is ind_get/ind_put,
  * and the allocation is fs->alloc->balloc. */
 int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
-                filsys_bno_t *bno);
-
-static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
-                filsys_bno_t *bno, uint8_t *buf)
+                filsys_bno_t *bno)
 {
+    uint8_t *buf = filsys_scratch(fs, SC_BMAP_BUF, filsys_bufsize(fs));
+    if (!buf)
+        return -ENOMEM;
+
     /* Small-to-large promotion (V6/V1/PDP-7): a write past the direct slots moves
      * the direct addresses into the first indirect block and sets the ILARG bit,
      * reinterpreting the slots as large_single/large_double indirect slots. */
@@ -533,22 +517,6 @@ static int filsys_bmap_buf(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_
     }
     *bno = 0;
     return create ? -EFBIG : 0;
-}
-
-/* filsys_bmap proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
-                filsys_bno_t *bno)
-{
-    size_t bufsz = filsys_bufsize(fs);
-    uint8_t *buf = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
-    if (!buf) {
-        filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
-        return -ENOMEM;
-    }
-    int r = filsys_bmap_buf(fs, ip, lbn, create, bno, buf);
-    filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
-    return r;
 }
 
 /* Collect every block of an inode (truncate to length 0) into *b.  The caller

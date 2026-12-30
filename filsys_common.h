@@ -295,6 +295,8 @@ enum filsys_slot {
     SC_V8_BITMAP_LOAD_BLK,
     SC_V8_BITMAP_BALLOC_Z,
     SC_V8_BITMAP_SYNC_BLK,
+    SC_BMAP_IND_FOLLOW_BUF,
+    SC_BMAP_BUF,
     FILSYS_NSLOT
 };
 
