@@ -135,6 +135,8 @@ typedef struct {
     filsys_bno_t *free;                  /* desc.nicfree entries (heap, at mount) */
     uint16_t *inode;                 /* desc.nicinod entries (heap, at mount) */
     filsys_bno_t tfree;                  /* total free blocks (s_tfree) */
+    filsys_bno_t disk_tfree;             /* s_tfree and s_tinode as read, */
+    uint32_t disk_tinode;                /* 0 where the edition has none */
     uint32_t tinode;                 /* total free inodes (s_tinode) */
 } freelist_state;
 

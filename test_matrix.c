@@ -1397,6 +1397,43 @@ static void test_open_io_ties(void) {
     }
 }
 
+/* The superblock's free totals sit 8 bytes apart in V7 and System III, so a
+ * volume that keeps them is told apart; with them stale, neither is guessed. */
+static void test_stale_totals_tie(void) {
+    const char *img = "test_matrix_totals.img";
+    for (int stale = 0; stale < 2; stale++) {
+        unlink(img);
+        int fd = mkfs_image(FILSYS_V7, img, 2000, NULL) == 0 ? open(img, O_RDWR) : -1;
+        const uint8_t zero[6] = { 0 };      /* s_tfree, s_tinode: block 1 byte 418 */
+        int made = fd >= 0 && (!stale || pwrite(fd, zero, 6, 512 + 418) == 6);
+        filsys_detect_t d;
+        memset(&d, 0, sizeof d);
+        int rc = made ? filsys_survey(&d, img, 0, FILSYS_SLICE_NONE, NULL) : -1;
+        uint64_t size = made ? (uint64_t)lseek(fd, 0, SEEK_END) : 0;
+        filsys_t *fs = NULL;
+        const char *why = NULL;
+        if (made && stale) {
+            ok("a tie with System III is not opened to write",
+               filsys_open_io(&fs, FILSYS_UNIX, &tio, &fd, size, 0, 0, 0, NULL, 0,
+                              &why) == -EINVAL && why && strstr(why, "v7|sysiii"));
+            fs = NULL;
+            int ro = filsys_open_io(&fs, FILSYS_UNIX, &tio, &fd, size, 1, 0, 0, NULL, 0,
+                                    &why);
+            ok("nor remounted to write once open to read",
+               !ro && filsys_only_readonly(fs));
+            if (!ro)
+                filsys_close(fs);
+        }
+        ok(stale ? "stale free totals leave V7 and System III tied"
+                 : "a V7 volume's free totals rule System III out",
+           rc == 0 && (stale ? d.neditions == 2 : d.edition == FILSYS_V7 &&
+                                                  d.neditions == 1));
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 /* V1 keeps its own open and close: through a transport it must still write
  * its maps back, and the file mount must see what was written. */
 static int tio_pwrite(struct filsys_edition *fs, const void *buf, size_t n, off_t off) {
@@ -1538,8 +1575,8 @@ static void test_open_io_detects(void) {
                           const char *tied; } t[] = {
         { FILSYS_V1, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_V6, 2000, {0, -1, NULL}, 0, NULL },
-        { FILSYS_V7, 2000, {0, -1, NULL}, 0, "v7|sysiii" },
-        { FILSYS_32V, 2000, {0, -1, NULL}, 0, "vax32|sysiii" },
+        { FILSYS_V7, 2000, {0, -1, NULL}, 0, NULL },
+        { FILSYS_32V, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_BSD29, 2000, {0, -1, NULL}, 0, NULL }, { FILSYS_BSD211, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_SVR2, 2000, {0, -1, NULL}, 0, NULL }, { FILSYS_SVR4, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_V8, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 0, NULL },
@@ -1763,6 +1800,7 @@ int main(void) {
     test_open_io_writes(FILSYS_PDP7, "pdp7");
     test_pdp7_places();
     test_open_io_ties();
+    test_stale_totals_tie();
     test_div_32();
 
     int phase = g_only && g_only[0];

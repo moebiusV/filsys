@@ -84,7 +84,8 @@ void filsys_set_io(filsys_t *fs, const filsys_io_t *io);
  * after each crash-prefix / property step. */
 int filsys_invariants(filsys_t *fs, filsys_check_t *rep);
 /* Walk the whole of an open volume, saying nothing.  *impossible counts the
- * inodes of a type this edition never wrote, *faults what fsck would find. */
+ * inodes of a type this edition never wrote, *faults ranks what fsck would
+ * find, less where the superblock's free totals match the count. */
 int filsys_faults(filsys_t *fs, uint64_t *impossible, uint64_t *faults);
 /* The systems that may have made an open UFS volume (bits 1 <<
  * filsys_flavor_t), after walking all of it. */

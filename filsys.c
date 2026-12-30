@@ -838,7 +838,9 @@ int filsys_faults(filsys_t *k, uint64_t *impossible, uint64_t *faults) {
     memset(&rep, 0, sizeof rep);
     int rc = filsys_check_common(&fs->desc, fs, &rep,
                               FILSYS_CK_FORCE | FILSYS_CK_QUIET | FILSYS_CK_SILENT);
-    *faults = (uint64_t)rep.errors + rep.missing_blocks + rep.dup_blocks;
+    /* totals that match the count rank below any one fault */
+    *faults = 4 * ((uint64_t)rep.errors + rep.missing_blocks + rep.dup_blocks) +
+              2 - rep.agree;
     fs->quiet = 0;
     return rc == -ENOMEM || rc == -EFBIG ? rc : 0;
 }

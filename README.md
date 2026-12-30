@@ -261,8 +261,9 @@ need a file type it never wrote, or that checks worse than the best, is dropped.
 What is left is used without a word if it is one.  Where several are left and the
 wrong one could damage or misread the volume, nothing is written until `-v` names
 one (`v7` or `vax32` against `sysiii`: read-only at most).  If it is several they are
-listed, for `-v` to pick: `v7` or `sysiii` until a FIFO or a multiplexed file
-shows which, `vax32` or `sysiii`, and `v8`, `v10` or `v9`.  A UFS volume is
+listed, for `-v` to pick: `v7` or `vax32` against `sysiii` where the
+superblock's free totals are stale and no FIFO or multiplexed file shows which,
+and `v8`, `v10` or `v9`.  A UFS volume is
 walked whole to tell which system made it; when more than one could have, they
 are listed, for `-o system=` of `mount.filsys` or `-T` of `fsck.filsys`.
 

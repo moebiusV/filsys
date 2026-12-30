@@ -24,6 +24,7 @@ typedef struct {
                               * the entries naming them: one unlink away from
                               * freeing an inode another name still uses */
     uint32_t errors;         /* number of integrity problems found */
+    uint32_t agree;          /* superblock totals on disk that match the count */
 } filsys_check_t;
 
 /* The failure class of a check report, from cleanest to most severe.  The

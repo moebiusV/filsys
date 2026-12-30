@@ -457,6 +457,14 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
         filsys_free(FILSYS_AL_SCRATCH, used, mapsize);
     }
 
+    /* Totals found on disk where an edition keeps them are evidence for it
+     * (filsys_faults).  Those on disk, not the loader's recount; a count of
+     * nothing matches any blank word. */
+    if (fmt->alloc == &freelist_alloc_ops)
+        rep->agree = (fs->fl.disk_tfree && fs->fl.disk_tfree == rep->free_blocks) +
+                     (fs->fl.disk_tinode &&
+                      fs->fl.disk_tinode == rep->inodes - rep->used_inodes);
+
     /* 4b. superblock free-space totals (System III/V fsck's "FREE BLK COUNT
      * WRONG IN SUPERBLK" / "FREE INODE COUNT WRONG IN SUPERBLK").  Only the
      * free-list editions whose superblock actually carries s_tfree/s_tinode:

@@ -3,6 +3,10 @@ filsys 4.6.0 (unreleased)
 
 A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 
+- Where the free totals in a superblock match the count, they now tell a
+  Seventh Edition or 32V volume from a System III one, which then mounts and
+  repairs without -v.  A System III volume that was taken for V7 with only a
+  warning is now read as System III.
 - fuseops_macos.c, the path-API adapter for macFUSE's FUSE 3, is gone:
   macFUSE uses the low-level adapter, or its FUSE 2 library.
 - A Solaris volume that Solaris had marked bad was taken for a BSD one and

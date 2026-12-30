@@ -1,5 +1,15 @@
 2026-12-29  David Walther
 
+	* filsys.c (filsys_faults), check.c, check.h, v7fs.c, filsys_common.h:
+	superblock totals on disk that match the count break a tie between
+	editions.
+	* test_matrix.c, filsys.5, mount.filsys.1, findfs.filsys.1,
+	fsck.filsys.1, README.md, NEWS: to match.
+	* filsys.5: systems that share one format are one filesystem; drop
+	them from the list of what cannot be told apart.
+
+2026-12-29  David Walther
+
 	* filsys_mkfs.c: join the heap-bounce wrappers back into their
 	callers.
 
