@@ -338,8 +338,10 @@ static void emit(const char *image, int verbose) {
 }
 
 /* Run one edition's probe at `base` (the filesystem start byte). */
-static int probe_one_with(const filsys_format_t *f, int fd, uint64_t base, int bsize,
-                     uint64_t sz, filsys_probe_t *res, filsys_edition_t *st) {
+static int probe_one(const filsys_format_t *f, int fd, uint64_t base, int bsize,
+                     uint64_t sz, filsys_probe_t *res) {
+    filsys_edition_t st_store = {0};
+    filsys_edition_t *st = &st_store;
     memset(st, 0, sizeof *st);
     st->desc = filsys_getformat(f->edition);
     if (!st->desc.ops)
@@ -347,16 +349,6 @@ static int probe_one_with(const filsys_format_t *f, int fd, uint64_t base, int b
     st->fd = fd;
     st->io = &scan_io;
     return st->desc.ops->probe(st, &scan_io, base, bsize, sz, res);
-}
-
-static int probe_one(const filsys_format_t *f, int fd, uint64_t base, int bsize,
-                     uint64_t sz, filsys_probe_t *res) {
-    struct { filsys_edition_t st; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = probe_one_with(f, fd, base, bsize, sz, res, &b->st);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* A "strong" edition identifies itself by a superblock magic word or the V8
@@ -388,8 +380,14 @@ static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
 /* A labelled disk: report what each slice the label names holds, and the line
  * that mounts it.  Returns -1 when the image has no label (scan it instead),
  * else the exit status. */
-static int findfs_label_with(const char *image, const char *label, int only, int filter,
-                        int verbose, filsys_edition_t *ed, filsys_label_t *lab, filsys_detect_t *det) {
+static int findfs_label(const char *image, const char *label, int only, int filter,
+                        int verbose) {
+    filsys_edition_t ed_store = {0};
+    filsys_edition_t *ed = &ed_store;
+    filsys_label_t lab_store = {0};
+    filsys_label_t *lab = &lab_store;
+    filsys_detect_t det_store = {0};
+    filsys_detect_t *det = &det_store;
     int fd = open(image, O_RDONLY);
     if (fd < 0) { perror(image); return 1; }
     memset(ed, 0, sizeof *ed);
@@ -448,16 +446,6 @@ static int findfs_label_with(const char *image, const char *label, int only, int
     }
     close(fd);
     return found ? 0 : 1;
-}
-
-static int findfs_label(const char *image, const char *label, int only, int filter,
-                        int verbose) {
-    struct { filsys_edition_t ed; filsys_label_t lab; filsys_detect_t det; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = findfs_label_with(image, label, only, filter, verbose, &b->ed, &b->lab, &b->det);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 static int usage(void) {
