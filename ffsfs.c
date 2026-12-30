@@ -964,8 +964,11 @@ static int ffs_iaddr(const filsys_edition_t *fs, uint32_t ino, uint64_t *off) {
 }
 
 /* The on-disk inode `ino` into di[FFS_DINODE]. */
-static int ffs_dinode_with(filsys_edition_t *fs, uint32_t ino, uint8_t *di,
-        uint8_t *sec) {
+static int ffs_dinode(filsys_edition_t *fs, uint32_t ino, uint8_t *di) {
+    uint8_t *sec = filsys_scratch(fs, SC_FFS_DINODE_SEC, FFS_SECTOR);
+    if (!sec)
+        return -ENOMEM;
+    memset(sec, 0, FFS_SECTOR);
     uint64_t off;
     int rc = ffs_iaddr(fs, ino, &off);
     if (rc)
@@ -976,19 +979,11 @@ static int ffs_dinode_with(filsys_edition_t *fs, uint32_t ino, uint8_t *di,
     return 0;
 }
 
-static int ffs_dinode(filsys_edition_t *fs, uint32_t ino, uint8_t *di) {
-    struct {
-        uint8_t sec[FFS_SECTOR];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+static int ffs_dinode_put(filsys_edition_t *fs, uint32_t ino, const uint8_t *di) {
+    uint8_t *sec = filsys_scratch(fs, SC_FFS_DINODE_PUT_SEC, FFS_SECTOR);
+    if (!sec)
         return -ENOMEM;
-    int rc = ffs_dinode_with(fs, ino, di, b->sec);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int ffs_dinode_put_with(filsys_edition_t *fs, uint32_t ino, const uint8_t *di,
-        uint8_t *sec) {
+    memset(sec, 0, FFS_SECTOR);
     uint64_t off;
     int rc = ffs_iaddr(fs, ino, &off);
     if (rc)
@@ -1003,17 +998,6 @@ static int ffs_dinode_put_with(filsys_edition_t *fs, uint32_t ino, const uint8_t
         fs->desc.bo->put32(p + DI2_CKHASH, ffs_crc32c(~(uint32_t)0, p, fs->ffs.dinosize));
     }
     return ffs_put(fs, sec, FFS_SECTOR, at);
-}
-
-static int ffs_dinode_put(filsys_edition_t *fs, uint32_t ino, const uint8_t *di) {
-    struct {
-        uint8_t sec[FFS_SECTOR];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_dinode_put_with(fs, ino, di, b->sec);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 int ffs_dinode_rehash(const filsys_edition_t *fs, uint8_t *di) {
@@ -1066,8 +1050,11 @@ void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
 }
 
 /* A newly allocated inode: all zero but the next generation number. */
-static int ffs_clear_inode_with(filsys_edition_t *fs, uint32_t ino,
-        uint8_t *di) {
+int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_CLEAR_INODE_DI, FFS_DINODE);
+    if (!di)
+        return -ENOMEM;
+    memset(di, 0, FFS_DINODE);
     int rc = ffs_dinode(fs, ino, di);
     if (rc)
         return rc;
@@ -1085,17 +1072,6 @@ static int ffs_clear_inode_with(filsys_edition_t *fs, uint32_t ino,
     memset(di, 0, FFS_DINODE);
     fs->desc.bo->put32(di + d->gen, gen);
     return ffs_dinode_put(fs, ino, di);
-}
-
-int ffs_clear_inode(filsys_edition_t *fs, uint32_t ino) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_clear_inode_with(fs, ino, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* NeXTSTEP keeps a short link in the inode of the old form too, and says so
@@ -1121,8 +1097,11 @@ static uint64_t ffs_max_file(const filsys_desc_t *d) {
     return (d->ndaddr + n + n * n + n * n * n) * (uint64_t)d->bsize;
 }
 
-static int ffs_read_inode_with(filsys_edition_t *fs, uint32_t ino, filsys_inode_t *ip,
-        uint8_t *di) {
+static int ffs_read_inode(filsys_edition_t *fs, uint32_t ino, filsys_inode_t *ip) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_READ_INODE_DI, FFS_DINODE);
+    if (!di)
+        return -ENOMEM;
+    memset(di, 0, FFS_DINODE);
     int rc = ffs_dinode(fs, ino, di);
     if (rc)
         return rc;
@@ -1165,23 +1144,15 @@ static int ffs_read_inode_with(filsys_edition_t *fs, uint32_t ino, filsys_inode_
     return 0;
 }
 
-static int ffs_read_inode(filsys_edition_t *fs, uint32_t ino, filsys_inode_t *ip) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_read_inode_with(fs, ino, ip, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 /* The runs of fragments that hold a UFS2 inode's extended attributes: up to
  * NXADDR, each of a block, the last as long as the attributes need.  Returns
  * how many, and sets bno[] and n[]. */
-static int ffs_ext_runs_with(filsys_edition_t *fs, uint32_t ino, filsys_bno_t *bno,
-                        uint32_t *n,
-        uint8_t *di) {
+static int ffs_ext_runs(filsys_edition_t *fs, uint32_t ino, filsys_bno_t *bno,
+                        uint32_t *n) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_EXT_RUNS_DI, FFS_DINODE);
+    if (!di)
+        return -ENOMEM;
+    memset(di, 0, FFS_DINODE);
     if (!fs->ffs.ufs2)
         return 0;
     if (ffs_dinode(fs, ino, di))
@@ -1199,18 +1170,6 @@ static int ffs_ext_runs_with(filsys_edition_t *fs, uint32_t ino, filsys_bno_t *b
         n[k++] = (uint32_t)((take + fs->ffs.fsize - 1) / fs->ffs.fsize);
     }
     return k;
-}
-
-static int ffs_ext_runs(filsys_edition_t *fs, uint32_t ino, filsys_bno_t *bno,
-                        uint32_t *n) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_ext_runs_with(fs, ino, bno, n, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 int ffs_mark_extra(filsys_edition_t *fs, const filsys_inode_t *ip, filsys_chkctx_t *cx) {
@@ -1346,9 +1305,14 @@ static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inod
     return rc;
 }
 
-static int ffs_inline_write_with(filsys_edition_t *fs, filsys_inode_t *ip,
-                            const char *target, size_t len, int *done,
-        uint8_t *di) {
+static int ffs_inline_write(filsys_edition_t *fs, filsys_inode_t *ip,
+                            const char *target, size_t len, int *done) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_INLINE_WRITE_DI, FFS_DINODE);
+    if (!di) {
+        *done = -ENOMEM;
+        return 1;
+    }
+    memset(di, 0, FFS_DINODE);
     /* A NeXT volume (the old form, 1024-byte directory chunks) keeps every
      * short link in the inode: NetBSD and Darwin take one there by its length
      * alone, NeXTSTEP by its flag. */
@@ -1375,24 +1339,14 @@ static int ffs_inline_write_with(filsys_edition_t *fs, filsys_inode_t *ip,
     return 1;
 }
 
-static int ffs_inline_write(filsys_edition_t *fs, filsys_inode_t *ip,
-                            const char *target, size_t len, int *done) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        {
+static int ffs_inline_read(filsys_edition_t *fs, const filsys_inode_t *ip,
+                           uint8_t *buf, size_t size, off_t off, ssize_t *done) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_INLINE_READ_DI, FFS_DINODE);
+    if (!di) {
         *done = -ENOMEM;
         return 1;
     }
-    int rc = ffs_inline_write_with(fs, ip, target, len, done, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int ffs_inline_read_with(filsys_edition_t *fs, const filsys_inode_t *ip,
-                           uint8_t *buf, size_t size, off_t off, ssize_t *done,
-        uint8_t *di) {
+    memset(di, 0, FFS_DINODE);
     if ((ip->mode & fs->desc.ifmt) != fs->desc.iflnk)
         return 0;
     int rc = ffs_dinode(fs, ip->ino, di);
@@ -1414,21 +1368,6 @@ static int ffs_inline_read_with(filsys_edition_t *fs, const filsys_inode_t *ip,
     return 1;
 }
 
-static int ffs_inline_read(filsys_edition_t *fs, const filsys_inode_t *ip,
-                           uint8_t *buf, size_t size, off_t off, ssize_t *done) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        {
-        *done = -ENOMEM;
-        return 1;
-    }
-    int rc = ffs_inline_read_with(fs, ip, buf, size, off, done, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 static uint8_t ffs_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode) {
     (void)ino;
     if (mode == 0)
@@ -1444,8 +1383,11 @@ static uint8_t ffs_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode
 }
 
 /* What di_blocks says, in 512-byte sectors (the descriptor's stat_unit). */
-static int ffs_allocated_with(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out,
-        uint8_t *di) {
+static int ffs_allocated(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_ALLOCATED_DI, FFS_DINODE);
+    if (!di)
+        return -ENOMEM;
+    memset(di, 0, FFS_DINODE);
     int rc = ffs_dinode(fs, ip->ino, di);
     if (rc)
         return rc;
@@ -1453,17 +1395,6 @@ static int ffs_allocated_with(filsys_edition_t *fs, const filsys_inode_t *ip, ui
                         : fs->desc.bo->get32(di + di1.blocks);
     *out <<= fs->ffs.devshift;
     return 0;
-}
-
-static int ffs_allocated(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_allocated_with(fs, ip, out, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* The totals into the superblock, in the old fields and, where they are kept,
@@ -2137,8 +2068,14 @@ int ffs_bind(filsys_edition_t *fs, const uint8_t *sb) {
  * parent's (ufs_vnops.c, ufs_mkdir and ufs_rename), and its fsck asks to
  * start tracking depths when a directory below the root has 0.  Volumes of
  * the other systems have no such field. */
-static int ffs_note_parent_with(filsys_edition_t *fs, uint32_t dir, uint32_t parent,
-        uint8_t *pdi, uint8_t *di) {
+int ffs_note_parent(filsys_edition_t *fs, uint32_t dir, uint32_t parent) {
+    uint8_t *pdi = filsys_scratch(fs, SC_FFS_NOTE_PARENT_PDI, FFS_DINODE);
+    uint8_t *di = filsys_scratch(fs, SC_FFS_NOTE_PARENT_DI, FFS_DINODE);
+    if (!pdi || !di) {
+        return -ENOMEM;
+    }
+    memset(pdi, 0, FFS_DINODE);
+    memset(di, 0, FFS_DINODE);
     if (fs->ffs.format != 1u << FILSYS_FLAVOR_FREEBSD || dir == FFS_ROOTINO)
         return 0;
     int at = fs->ffs.ufs2 ? DI2_DIRDEPTH : DI1_DIRDEPTH;
@@ -2152,22 +2089,13 @@ static int ffs_note_parent_with(filsys_edition_t *fs, uint32_t dir, uint32_t par
     return ffs_dinode_put(fs, dir, di);
 }
 
-int ffs_note_parent(filsys_edition_t *fs, uint32_t dir, uint32_t parent) {
-    struct {
-        uint8_t pdi[FFS_DINODE];
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_note_parent_with(fs, dir, parent, b->pdi, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 /* Write the root inode of a volume being made, before its groups exist to
  * count it in. */
-static int ffs_put_root_with(filsys_edition_t *fs, const filsys_inode_t *ip,
-        uint8_t *di) {
+int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_PUT_ROOT_DI, FFS_DINODE);
+    if (!di)
+        return -ENOMEM;
+    memset(di, 0, FFS_DINODE);
     const byte_order_ops_t *bo = fs->desc.bo;
     int rc = ffs_dinode(fs, ip->ino, di);
     if (rc)
@@ -2189,17 +2117,6 @@ static int ffs_put_root_with(filsys_edition_t *fs, const filsys_inode_t *ip,
         bo->put32(di + d->blocks, (fs->ffs.fsize / FFS_SECTOR) >> fs->ffs.devshift);
     }
     return ffs_dinode_put(fs, ip->ino, di);
-}
-
-int ffs_put_root(filsys_edition_t *fs, const filsys_inode_t *ip) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_put_root_with(fs, ip, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* fsck's notes on the marks: whether the tells agree, and whether what the
