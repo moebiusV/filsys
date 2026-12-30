@@ -1,5 +1,9 @@
 2026-12-30  David Walther
 
+	* dir_fixed.c: keep the block buffers in per-mount slots.
+
+2026-12-30  David Walther
+
 	* blocktree.c: keep the block buffers in per-mount slots.
 
 2026-12-30  David Walther
