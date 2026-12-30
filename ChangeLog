@@ -1,5 +1,9 @@
 2026-12-29  David Walther
 
+	* label.c: join the heap-bounce wrappers back into their callers.
+
+2026-12-29  David Walther
+
 	* label.c (label_systems, filsys_survey_as): narrow the UFS systems
 	to the one the partition's MBR type names.
 	* fsck.filsys.c (main): repair as the only system the survey left.
