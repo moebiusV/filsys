@@ -179,28 +179,30 @@ def parse_detect(root):
 def parse_ffs(root):
     src = strip_comments(open(os.path.join(root, "ffsfs.c")).read())
     ffs_h = strip_comments(open(os.path.join(root, "ffs.h")).read())
-    syms = {**parse_enums(ffs_h), **parse_enums(src)}
+    syms = parse_enums(ffs_h + "\n" + src)     # SB_MAGIC is made from ffs.h
     sb_offsets = {k: v for k, v in syms.items() if k.startswith("SB_")}
     tells = []
-    tb = re.search(r"static const struct ffs_sb_tell ffs_sb_tells\[\]\s*=\s*\{(.*?)\n\};", src, flags=re.S)
-    if not tb:
-        raise RuntimeError("ffs_sb_tells[] not found in ffsfs.c")
-    for m in re.finditer(
-        r'\{\s*(SB_\w+)\s*,\s*(\d+)\s*,\s*(T_\w+)\s*,\s*(T_\w+)\s*,\s*(\d+)\s*,\s*([^,]+),\s*([^,]+),\s*"([^"]+)"\s*\}',
-        tb.group(1),
-    ):
-        off_sym, wid, scope, op, is_fmt, allow, val, name = m.groups()
-        tells.append({
-            "off_sym": off_sym,
-            "off": sb_offsets.get(off_sym),
-            "width": int(wid),
-            "scope": scope,
-            "op": op,
-            "is_format": int(is_fmt),
-            "allow": allow.strip(),
-            "val": val.strip(),
-            "name": name,
-        })
+    for table in ("ffs_sb_early", "ffs_sb_tells"):
+        tb = re.search(r"static const struct ffs_sb_tell %s\[\]\s*=\s*\{(.*?)\n\};" % table,
+                       src, flags=re.S)
+        if not tb:
+            raise RuntimeError(f"{table}[] not found in ffsfs.c")
+        for m in re.finditer(
+            r'\{\s*(SB_\w+)\s*,\s*(\d+)\s*,\s*(T_\w+)\s*,\s*(T_\w+)\s*,\s*(\d+)\s*,\s*([^,]+),\s*([^,]+),\s*"([^"]+)"\s*\}',
+            tb.group(1),
+        ):
+            off_sym, wid, scope, op, is_fmt, allow, val, name = m.groups()
+            tells.append({
+                "off_sym": off_sym,
+                "off": sb_offsets.get(off_sym),
+                "width": int(wid),
+                "scope": scope,
+                "op": op,
+                "is_format": int(is_fmt),
+                "allow": allow.strip(),
+                "val": val.strip(),
+                "name": name,
+            })
     return syms, sb_offsets, tells
 
 
@@ -381,7 +383,7 @@ def main():
         print("=== 1. UFS field-offset collisions & ffs_sb_tells[] (from ffsfs.c) ===")
         for b, entries in ufs_collisions(sb_offsets, tells):
             print(f"  byte {b:4d}: " + ", ".join(f"{o}.{f}" for o, f in entries))
-        print(f"  declarative ffs_sb_tells[]: {len(tells)} entries")
+        print(f"  declarative ffs_sb_early[] + ffs_sb_tells[]: {len(tells)} entries")
 
         print("\n=== 2. SysV R2 (pack2) vs R4 (pack4) tail collisions (from v7fs.h) ===")
         for b, a, c in sysv_collisions(v7_syms):

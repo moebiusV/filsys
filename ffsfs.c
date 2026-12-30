@@ -352,6 +352,29 @@ struct ffs_sb_tell {
     const char *name;
 };
 
+/* The marks read even where nothing after the old fields can be: the loop over
+ * these runs before the old-form return.  Width 2 is two bytes as they lie on
+ * the disk, the same in either byte order. */
+static const struct ffs_sb_tell ffs_sb_early[] = {
+    /* NetBSD's own */
+    { SB_MAGIC,          4, T_BOTH, T_EQ,     1, FLM_NB,                FFS_UFS2EA_MAGIC, "extended-attribute magic" },
+    /* NetBSD's log: fs_journal_version 1, in a place 1 or 2 (not FreeBSD's
+     * fs_unrefs, whose second byte is zero unless it counts to 256) */
+    { SB_JOURNAL_VERSION,2, T_BOTH, T_EQ,     1, FLM_NB,                          0x0101, "fs_journal_version" },
+    { SB_JOURNAL_VERSION,2, T_BOTH, T_EQ,     1, FLM_NB,                          0x0102, "fs_journal_version" },
+    /* The old inodes, which OpenBSD's newfs(8) calls "4.3BSD format":
+     * fs_inodefmt -1 (and fs_maxsymlinklen 0, symlinks never in the inode).
+     * This is what OpenBSD's fsck calls "Format of filesystem is too old"
+     * (sbin/fsck_ffs/setup.c: fs_inodefmt < FS_44INODEFMT), and what newfs -O 0
+     * makes in OpenBSD (to 7.4), NetBSD and DragonFly; FreeBSD's newfs makes
+     * only 4.4BSD inodes and its fsck refuses these in the same words, so no
+     * FreeBSD volume has it */
+    { SB_INODEFMT,       4, T_UFS1, T_EQ,     1, FLM_NOTFB,                  0xffffffffu, "fs_inodefmt -1 (43bsd)" },
+    /* NetBSD's -O 0 fills the fields after the old ones with -1, in 4.2BSD's
+     * groups and in the 4.4BSD form alike: nothing after it can be read */
+    { SB_MAXBSIZE,       4, T_BOTH, T_EQ,     1, FLM_NB,                     0xffffffffu, "fs_maxbsize -1" },
+};
+
 static const struct ffs_sb_tell ffs_sb_tells[] = {
     /* FreeBSD's mount time and superblock location; neither of the others writes them */
     { SB_FBSD_MTIME,     4, T_BOTH, T_NZ,     1, FLM_FB,                               0, "fs_mtime" },
@@ -377,14 +400,16 @@ static const struct ffs_sb_tell ffs_sb_tells[] = {
     { SB_CONTIGSUMSIZE,  4, T_BOTH, T_NZ,     0, FLM_44 | FLM_FB | FLM_NB | FLM_OLDFB, 0, "fs_contigsumsize" },
 };
 
-static void ffs_apply_sb_tells(const uint8_t *sb, const byte_order_ops_t *bo,
+static void ffs_apply_sb_tells(const struct ffs_sb_tell *tab, size_t n,
+                               const uint8_t *sb, const byte_order_ops_t *bo,
                                int ufs2, ffs_verdict *v) {
     unsigned scope = ufs2 ? T_UFS2 : T_UFS1;
-    for (size_t i = 0; i < sizeof ffs_sb_tells / sizeof ffs_sb_tells[0]; i++) {
-        const struct ffs_sb_tell *t = &ffs_sb_tells[i];
+    for (size_t i = 0; i < n; i++) {
+        const struct ffs_sb_tell *t = &tab[i];
         if (!(t->scope & scope))
             continue;
         uint64_t val = t->width == 1 ? sb[t->off]
+                     : t->width == 2 ? ((uint64_t)sb[t->off] << 8 | sb[t->off + 1])
                      : t->width == 4 ? bo->get32(sb + t->off)
                      : ((uint64_t)bo->get32(sb + t->off) |
                         ((uint64_t)bo->get32(sb + t->off + 4) << 32));
@@ -419,24 +444,8 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
     uint32_t maxbsize = bo->get32(sb + SB_MAXBSIZE);
     uint32_t contig = bo->get32(sb + SB_CONTIGSUMSIZE);
     uint32_t cpg = bo->get32(sb + SB_CPG);
-    /* NetBSD's own */
-    if (bo->get32(sb + SB_MAGIC) == FFS_UFS2EA_MAGIC)
-        ffs_add_format(v, "extended-attribute magic", FLM_NB);
-    /* NetBSD's log: fs_journal_version 1, in a place 1 or 2 (not FreeBSD's
-     * fs_unrefs, whose second byte is zero unless it counts to 256) */
-    if (sb[SB_JOURNAL_VERSION] == 1 && (sb[SB_JOURNAL_VERSION + 1] == 1 ||
-                                        sb[SB_JOURNAL_VERSION + 1] == 2))
-        ffs_add_format(v, "fs_journal_version", FLM_NB);
-    /* The old inodes, which OpenBSD's newfs(8) calls "4.3BSD format": fs_inodefmt -1 (and fs_maxsymlinklen 0, symlinks never in the inode).  This is what OpenBSD's
-     * fsck calls "Format of filesystem is too old" (sbin/fsck_ffs/setup.c: fs_inodefmt < FS_44INODEFMT), and what
-     * newfs -O 0 makes in OpenBSD (to 7.4), NetBSD and DragonFly; FreeBSD's newfs makes only 4.4BSD inodes and its
-     * fsck refuses these in the same words, so no FreeBSD volume has it */
-    if (!ufs2 && bo->get32(sb + SB_INODEFMT) == 0xffffffffu)
-        ffs_add_format(v, "fs_inodefmt -1 (43bsd)", FLM_NOTFB);
-    /* NetBSD's -O 0 fills the fields after the old ones with -1, in 4.2BSD's
-     * groups and in the 4.4BSD form alike: nothing after it can be read */
-    if (maxbsize == 0xffffffffu)
-        ffs_add_format(v, "fs_maxbsize -1", FLM_NB);
+    ffs_apply_sb_tells(ffs_sb_early,
+                       sizeof ffs_sb_early / sizeof ffs_sb_early[0], sb, bo, ufs2, v);
     if (oldcg || maxbsize == 0xffffffffu) {
         if (!v->format)
             v->format = FLM_ALL;
@@ -444,7 +453,8 @@ static void ffs_classify(const uint8_t *sb, const byte_order_ops_t *bo, int ufs2
         v->maybe = v->allow;
         return;
     }
-    ffs_apply_sb_tells(sb, bo, ufs2, v);
+    ffs_apply_sb_tells(ffs_sb_tells,
+                       sizeof ffs_sb_tells / sizeof ffs_sb_tells[0], sb, bo, ufs2, v);
     if (ufs2) {
         uint32_t ck = bo->get32(sb + SB_METACKHASH);
         /* OpenBSD's flags are here too (0x01, 0x02, 0x04, 0x80): the value is

@@ -1,5 +1,12 @@
 2026-12-30  David Walther
 
+	* ffsfs.c: move the extended-attribute magic, journal version,
+	fs_inodefmt -1 and fs_maxbsize -1 marks into ffs_sb_early[].
+	* tools/judge/format-matrix.py: read both tell tables, and ffs.h
+	together with ffsfs.c so that SB_MAGIC resolves.
+
+2026-12-30  David Walther
+
 	* filsys_common.h, filsys_format.c: add is_ufs, sb_off,
 	detect_geom and no_resolve_dups to filsys_desc_t.
 	* mount.filsys.c, fsck.filsys.c, extract.filsys.c, mkfs.filsys.c,
