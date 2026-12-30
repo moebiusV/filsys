@@ -152,7 +152,8 @@ static void copy_data(struct extract *x, int fd, uint32_t ino, uint64_t size) {
 static void walk(struct extract *x, uint32_t ino, int fd, int depth);
 
 /* The entry `name` (inode `ino`) of the directory open at fd. */
-static void entry_with(struct extract *x, uint32_t ino, int fd, const char *name, int depth, char *target) {
+static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int depth) {
+    char target[PATH_ROOM] = {0};
     filsys_inode_t ip;
     filsys_stat_t st;
     if (filsys_read_inode(x->fs, ino, &ip) || filsys_stat_inode(x->fs, &ip, &st)) {
@@ -256,14 +257,6 @@ static void entry_with(struct extract *x, uint32_t ino, int fd, const char *name
         return;
     }
     s->path = strdup(x->path);
-}
-
-static void entry(struct extract *x, uint32_t ino, int fd, const char *name, int depth) {
-    struct { char target[PATH_ROOM]; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return;
-    entry_with(x, ino, fd, name, depth, b->target);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
 }
 
 /* One level of the tree, on the heap: the recursion is as deep as the disk is. */
