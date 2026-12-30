@@ -5,6 +5,8 @@ A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 
 - An open volume keeps its block buffers.  One thread at a time may use it,
   reads included (filsys(3)).
+- A 2.11BSD directory with a damaged record at the start of a chunk is no
+  longer overwritten from that chunk when a name is added: the add fails.
 - On a hybrid disk (a BSD label inside one MBR partition, a filesystem in
   another) findfs lists what only the MBR reaches, and the other tools name
   label=mbr where the disk's own label holds no filesystem.  Which label is

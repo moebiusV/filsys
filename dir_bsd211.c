@@ -201,11 +201,10 @@ int bsd211_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const cha
     filsys_free(FILSYS_AL_SCRATCH, buf, ip->size ? ip->size : 1);
 
     /* No room: the directory grows by one 512-byte chunk (DIRBLKSIZ) holding
-     * the new entry, whose record fills the chunk.  The chunk starts at the
-     * end of the last valid record, which in a sound directory is a chunk
-     * boundary; a directory whose tail is damaged is not grown behind the
-     * damage. */
-    if (end % BSD211_DIRBLKSIZ)
+     * the new entry, whose record fills the chunk.  It goes at the end of the
+     * directory, which is where the last valid record of a sound one ends, on
+     * a chunk boundary; a damaged directory is not grown over the damage. */
+    if (end != ip->size || end % BSD211_DIRBLKSIZ)
         return -EIO;
     memset(chunk, 0, BSD211_DIRBLKSIZ);
     fs->desc.bo->put16(chunk, (uint16_t)ino);

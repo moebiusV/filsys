@@ -1,5 +1,11 @@
 2026-12-30  David Walther
 
+	* dir_bsd211.c (bsd211_dir_add): grow only a directory whose
+	records are sound to its end.
+	* test_tools.c (bsd211_dir_framing): test it.
+
+2026-12-30  David Walther
+
 	* dir_bsd211.c: keep the block buffers in per-mount slots.
 
 2026-12-30  David Walther

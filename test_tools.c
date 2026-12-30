@@ -463,6 +463,34 @@ void bsd211_dir_framing(void) {
 
     filsys_close(fs);
     ok("bsd211 dir framing: fsck clean", fsck_is_clean("bsd211", img));
+
+    /* Damage the record that starts the directory's second chunk: an add
+     * must refuse, not write a new chunk over it. */
+    int fd = open(img, O_RDWR);
+    off_t at = -1;
+    uint8_t sec[512], after[512];
+    for (off_t o = 0; fd >= 0 && pread(fd, sec, sizeof sec, o) == sizeof sec; o += sizeof sec)
+        if (sec[6] == 'x' && sec[7] == 'x') {   /* a long name at byte 6 */
+            at = o;
+            break;
+        }
+    int hurt = 0;
+    if (at >= 0) {
+        sec[2] = sec[3] = 0;                    /* d_reclen */
+        hurt = pwrite(fd, sec, sizeof sec, at) == sizeof sec;
+    }
+    int rc = 0;
+    if (hurt && !filsys_open(&fs, FILSYS_BSD211, img, 0, 0, 0, 0, NULL)) {
+        memset(name, 'y', BSD211_MAXNAMLEN);
+        snprintf(path, sizeof path, "/d/%s", name);
+        rc = filsys_create(fs, path, 0644, 0, 0, NULL);
+        filsys_close(fs);
+    }
+    ok("bsd211 damaged chunk: an add is -EIO and the chunk is left as it was",
+       hurt && rc == -EIO && pread(fd, after, sizeof after, at) == sizeof after &&
+       !memcmp(sec, after, sizeof sec));
+    if (fd >= 0)
+        close(fd);
     unlink(img);
 }
 
