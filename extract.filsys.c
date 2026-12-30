@@ -357,9 +357,8 @@ static filsys_t *open_image(const char *image, int edition, uint64_t offset, int
         }
     }
     const char *label_sys = NULL;
-    int need_geom = edition == FILSYS_UNIX || edition == FILSYS_V8 ||
-                    edition == FILSYS_V9 || edition == FILSYS_V10 ||
-                    edition == FILSYS_PDP7;
+    int need_geom = edition == FILSYS_UNIX ||
+                    filsys_getformat(edition).detect_geom;
     if (need_geom) {
         if (filsys_identify_disk(&det, image, offset, slice, label, edition,
                                  NULL, &why) != 0) {

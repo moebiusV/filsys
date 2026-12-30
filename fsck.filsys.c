@@ -271,9 +271,8 @@ int fsck_filsys(const char *prog, int argc, char **argv)
      * volume can still be inspected). */
     filsys_geom_t det_geom = {0, -1, NULL};
     int have_det_geom = 0;
-    int need_geom = edition == FILSYS_UNIX || edition == FILSYS_V8 ||
-                    edition == FILSYS_V9 || edition == FILSYS_V10 ||
-                    edition == FILSYS_PDP7;
+    int need_geom = edition == FILSYS_UNIX ||
+                    filsys_getformat(edition).detect_geom;
     if (need_geom || (!force_arch && !sbsector)) {
         filsys_detect_t det;
         const char *why = NULL;
@@ -314,8 +313,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             det_geom.blocksize = det.blocksize;
             det_geom.freemap = det.freemap;
             det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;
-            have_det_geom = (edition == FILSYS_V8 || edition == FILSYS_V9 ||
-                             edition == FILSYS_V10);
+            have_det_geom = filsys_getformat(edition).sb_decode != NULL;
         }
     }
 
@@ -347,7 +345,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         printf(" (offset block %llu)", (unsigned long long)offblock);
     printf("\n");
 
-    if (sbsector && edition != FILSYS_UFS1 && edition != FILSYS_UFS2) {
+    if (sbsector && !filsys_getformat(edition).is_ufs) {
         fprintf(stderr, "fsck.filsys: -b is for UFS; name the edition with -v\n");
         return 2;
     }
@@ -429,7 +427,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
      * read from: with -b, as far from the usual place as the copy is. */
     uint64_t magic_base = offblock * 512;
     if (sbsector)
-        magic_base += sbsector * 512 - (edition == FILSYS_UFS2 ? 65536 : 8192);
+        magic_base += sbsector * 512 - fs.desc.sb_off;
     if (fs.desc.magic || arch) {
         int rc = filsys_resolve_byteorder(&fs.desc, path, magic_base,
                                           arch, force_arch, &errmsg,
@@ -444,8 +442,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             return 2;
         }
     }
-    int is_ufs = (edition == FILSYS_UFS1 || edition == FILSYS_UFS2);
-    if (is_ufs) {
+    if (fs.desc.is_ufs) {
         fs.desc.repair = 1;
         if (sbsector) {
             fs.desc.sbat = sbsector * 512;
@@ -474,7 +471,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     int rc = fs.desc.ops->open(&fs, path, readonly, &fs.desc, offblock * 512);
     if (rc < 0) {
         filsys_fl_free(&fs);
-        if (is_ufs && rc == -EPERM && fs.ffs.ruled_out) {
+        if (fs.desc.is_ufs && rc == -EPERM && fs.ffs.ruled_out) {
             fprintf(stderr, "fsck.filsys: %s: -T %s: the volume's format rules it out\n",
                     path, system_name);
             return 2;
@@ -508,7 +505,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         err = filsys_ncheck(&fs, ino);
     } else if (clri) {
         err = filsys_clri(&fs, ino);
-    } else if (resolve && edition == FILSYS_BSD211) {
+    } else if (resolve && fs.desc.no_resolve_dups) {
         fprintf(stderr, "fsck.filsys: resolving duplicates is not supported on bsd211\n");
         fs.desc.ops->close(&fs);
         filsys_fl_free(&fs);
@@ -521,7 +518,7 @@ int fsck_filsys(const char *prog, int argc, char **argv)
         repaired = err && repairing &&
                    filsys_check_common(&fs.desc, &fs, &rep, again) == 0;
         /* clean now, so it may be written to again */
-        if (is_ufs && repairing && (!err || repaired) && fs.fmod &&
+        if (fs.desc.is_ufs && repairing && (!err || repaired) && fs.fmod &&
             fs.desc.ops->mark_clean(&fs) == 0)
             printf("marked clean\n");
     }

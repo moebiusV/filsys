@@ -255,6 +255,11 @@ typedef struct filsys_desc {
     uint64_t    sbat;               /* fsck -b: read this copy of the superblock,
                                      * at this byte of the volume (UFS) */
     uint8_t     nocheck;            /* 1 = filsys cannot check this format yet */
+    uint8_t     is_ufs;             /* Berkeley FFS: systems, sector counts, -b */
+    uint32_t    sb_off;             /* UFS: the superblock's usual byte */
+    uint8_t     detect_geom;        /* a mount takes geometry and packing from
+                                     * detection even with the edition named */
+    uint8_t     no_resolve_dups;    /* fsck cannot resolve duplicate blocks */
     uint32_t    uid_max;            /* largest owner or group (0 = 32767) */
     uint16_t    stat_unit;          /* unit of allocated_blocks (0 = the block size) */
     uint8_t     max_namlen;         /* longest entry name (8 / 14 / 63) */

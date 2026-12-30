@@ -406,7 +406,7 @@ static int open_dirty(filsys_t *fs, const filsys_desc_t *fmt) {
 
 /* The system named for a UFS volume, put in the descriptor before the open, so
  * that nothing is judged, written or refused without it. */
-static int name_system(filsys_desc_t *fmt, int edition, const char *system,
+static int name_system(filsys_desc_t *fmt, const char *system,
                        const char **errmsg) {
     if (!system)
         return 0;
@@ -414,7 +414,7 @@ static int name_system(filsys_desc_t *fmt, int edition, const char *system,
     int fl = ffs_system_by_name(system);
     if (fl < 0)
         why = "no such system";
-    else if (edition != FILSYS_UFS1 && edition != FILSYS_UFS2)
+    else if (!fmt->is_ufs)
         why = "a system is named for a UFS volume alone";
     if (why) {
         if (errmsg)
@@ -439,10 +439,10 @@ static int open_disk(filsys_t **out, int edition, const char *path, int readonly
     filsys_desc_t fmt = filsys_getformat(edition);
     if (!fmt.ops)
         return -EINVAL;
-    int named = name_system(&fmt, edition, system, errmsg);
+    int named = name_system(&fmt, system, errmsg);
     if (named)
         return named;
-    if (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) {
+    if (fmt.sb_decode) {
         filsys_geom_t g = { 0, -1, NULL };
         if (geom)
             g = *geom;
@@ -695,10 +695,10 @@ static int open_io_as(filsys_t **out, int edition, const filsys_geom_t *found,
             *errmsg = "unknown edition";
         return -EINVAL;
     }
-    int named = name_system(&fmt, edition, system, errmsg);
+    int named = name_system(&fmt, system, errmsg);
     if (named)
         return named;
-    if (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) {
+    if (fmt.sb_decode) {
         int grc = filsys_apply_geom(&fmt, edition, found, errmsg);
         if (grc)
             return grc;
@@ -735,7 +735,7 @@ static int open_candidate(void *ctx, filsys_t **out, const filsys_detect_t *c) {
     filsys_geom_t geom = { c->blocksize, c->freemap, (char *)c->byteorder };
     /* The system named spares a UFS candidate the walk for its system.  One it
      * cannot be is still judged as a volume: the last open refuses it. */
-    if (t->system && (c->edition == FILSYS_UFS1 || c->edition == FILSYS_UFS2)) {
+    if (t->system && filsys_getformat(c->edition).is_ufs) {
         int rc = open_io_as(out, c->edition, &geom, &t->io, t->io_state, t->size,
                             1, 0, 0, c->arch, 0, NULL, t->system, c->packing);
         if (rc != -EPERM)
@@ -772,8 +772,7 @@ int filsys_open_io_system(filsys_t **out, int edition, const filsys_io_t *io,
     filsys_geom_t found = { 0, -1, NULL };
     int any = edition == FILSYS_UNIX, only_readonly = 0;
     const char *packing = NULL;
-    if (any || (!force && (edition == FILSYS_V8 || edition == FILSYS_V9 ||
-                           edition == FILSYS_V10 || edition == FILSYS_PDP7))) {
+    if (any || (!force && filsys_getformat(edition).detect_geom)) {
         judge_t *j = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *j, 1);
         if (!j)
             return -ENOMEM;

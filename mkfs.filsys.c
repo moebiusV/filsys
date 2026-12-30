@@ -314,9 +314,9 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
     if (noperand > 1)
         blocks = (uint32_t)number("block count", operand[1], UINT32_MAX);
 
-    if (flavor == 0 && (edition == FILSYS_UFS1 || edition == FILSYS_UFS2))
-        flavor = host_flavor(edition);
     filsys_desc_t fmt = filsys_getformat(edition);
+    if (flavor == 0 && fmt.is_ufs)
+        flavor = host_flavor(edition);
     /* Resolve the geometry spec and the -B block size the way the library will,
      * so the byte offset and default block count are computed in the final
      * block size. */
@@ -328,7 +328,7 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
             return 1;
         }
     }
-    if (user_bsize && edition != FILSYS_UFS1 && edition != FILSYS_UFS2) {
+    if (user_bsize && !fmt.is_ufs) {
         if (!fmt.dyn_bsize) {
             fprintf(stderr, "%s: -B block size is System-V-only\n", prog);
             return 1;
@@ -340,7 +340,7 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
         }
     }
     /* UFS counts its size in sectors, whatever its block size */
-    uint32_t bsize = user_bsize && edition != FILSYS_UFS1 && edition != FILSYS_UFS2 ? user_bsize : fmt.bsize;
+    uint32_t bsize = user_bsize && !fmt.is_ufs ? user_bsize : fmt.bsize;
     uint64_t base = offblock * 512;    /* -o counts 512-byte blocks */
 
     /* A slice of a labelled disk (-S): the label says where it is and how
@@ -364,7 +364,7 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
         const char *why = NULL;
         if (filsys_label_bind(ed, slice, &why))
             die("%s: slice %d: %s\n", path, slice, why ? why : "cannot open");
-        if (blocks == 0 && edition != FILSYS_PDP7)
+        if (blocks == 0 && !fmt.word)
             blocks = (uint32_t)(ed->imgsize / bsize);
         /* On a UNIX PC disk the 3B1's mkfs -a takes the free list's spacing
          * from the label (its mkfsdflt): a gap of 1, 2 on a floppy, and the
@@ -408,7 +408,7 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
 
     /* The word-addressed PDP-7 has a fixed RB09 geometry; blocks/bsize do not
      * apply.  Resolve the codec for the size computation. */
-    if (edition == FILSYS_PDP7) {
+    if (fmt.word) {
         const word_codec_t *word = fmt.word;
         if (packing && !(word = filsys_word_codec_by_name(packing))) {
             fprintf(stderr, "%s: unknown packing '%s'\n", prog, packing);

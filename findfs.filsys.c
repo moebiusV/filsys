@@ -201,7 +201,7 @@ static void judge(verdict_t *v, const char *image, uint64_t byte, int slice,
     memset(v, 0, sizeof *v);
     v->judged = filsys_identify_disk(det, image, byte, slice, label,
                                      FILSYS_UNIX, NULL, &why) == 0;
-    if (!v->judged || (det->edition != FILSYS_UFS1 && det->edition != FILSYS_UFS2))
+    if (!v->judged || !filsys_getformat(det->edition).is_ufs)
         return;
     if (show_tells)
         snprintf(v->tells, sizeof v->tells, "%s", det->marks);
@@ -373,7 +373,7 @@ static int findfs_label(const char *image, const char *label, int only, int filt
             continue;
         }
         filsys_detect_t *det = &v->det;
-        if (det->edition == FILSYS_UFS1 || det->edition == FILSYS_UFS2)
+        if (filsys_getformat(det->edition).is_ufs)
             judge(v, image, 0, s, label);
         const char *name = filsys_getformat(det->edition).name;
         printf("found a %s filesystem in slice %d", name, s);
@@ -564,7 +564,7 @@ static int run(int argc, char **argv) {
             size_t ncand = genalloc_len(struct cand, &cands_ga);
             for (size_t i = 0; i < ncand; i++)
                 if (cands[i].valid && !cands[i].drop && cands[i].byte == at &&
-                    cands[i].det.edition == FILSYS_PDP7)
+                    filsys_getformat(cands[i].det.edition).word)
                     dup = 1;
             if (!dup) {
                 printf("fs @ byte %llu  PDP-7 (%s)  chain ok (%u segs), root inode ok\n",

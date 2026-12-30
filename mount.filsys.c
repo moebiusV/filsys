@@ -247,9 +247,8 @@ int main(int argc, char *argv[]) {
     filsys_detect_t tied;       /* what detection left, when -v named nothing */
     memset(&tied, 0, sizeof tied);
     const char *label_sys = NULL;
-    int need_geom = ver == FILSYS_UNIX || ver == FILSYS_V8 ||
-                    ver == FILSYS_V9 || ver == FILSYS_V10 ||
-                    ver == FILSYS_PDP7;
+    int need_geom = ver == FILSYS_UNIX ||
+                    filsys_getformat(ver).detect_geom;
     if (need_geom || !force) {
         filsys_detect_t det;
         const char *why = NULL;

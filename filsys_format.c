@@ -184,6 +184,7 @@ static const filsys_desc_t v1 = {
 static const filsys_desc_t pdp7 = {
     .ops = &p7fs_ops, .alloc = &pdp7_alloc_ops,
     .state_size = sizeof(filsys_edition_t), .name = "pdp7",
+    .detect_geom = 1,
     .bsize = P7_WSIZE * 2, .bo = &bo_me,
     .inode_size = P7_INODESZ, .ndaddr = P7_NIADDR, .niaddr = P7_NIADDR,
     .nindir = P7_NINDIR, .ilarg_mask = P7_ILARG, .large_single = 7, .large_double = 0, .has_fmod = 0,
@@ -197,6 +198,7 @@ static const filsys_desc_t pdp7 = {
 static const filsys_desc_t bsd211 = {
     .ops = &bsd211fs_ops, .alloc = &freelist_alloc_ops,
     .state_size = sizeof(filsys_edition_t), .name = "bsd211",
+    .no_resolve_dups = 1,
     .bsize = BSD211_BSIZE, .bo = &bo_me,
     .nicfree = BSD211_NICFREE, .nicinod = BSD211_NICINOD,
     .inode_size = BSD211_INODESZ, .ndaddr = BSD211_NDADDR, .niaddr = BSD211_NIADDR,
@@ -215,6 +217,7 @@ static const filsys_desc_t bsd211 = {
 static const filsys_desc_t v8 = {
     .ops = &v7fs_ops, .alloc = &freelist_alloc_ops,
     .state_size = sizeof(filsys_edition_t), .name = "v8",
+    .detect_geom = 1,
     .bsize = 1024, .bo = &bo_le,
     .nicfree = V8_NICFREE_SMALL, .nicinod = V7_NICINOD,
     .inode_size = V7_INODESZ, .ndaddr = V7_NDADDR, .niaddr = V7_NIADDR,
@@ -235,6 +238,7 @@ static const filsys_desc_t v8 = {
 static const filsys_desc_t ufs1 = {
     .ops = &ffs_ops, .alloc = &ffs_alloc_ops,
     .state_size = sizeof(filsys_edition_t), .name = "ufs1",
+    .is_ufs = 1, .sb_off = 8192,
     .bsize = 512, .bo = &bo_le,
     .magic = FFS_UFS1_MAGIC, .magic_off = FFS_MAGIC_OFF - 512,
     .inode_size = 128, .ndaddr = 12, .niaddr = 15, .addr_width = 4,
@@ -252,6 +256,7 @@ static const filsys_desc_t ufs1 = {
 static const filsys_desc_t ufs2 = {
     .ops = &ffs_ops, .alloc = &ffs_alloc_ops,
     .state_size = sizeof(filsys_edition_t), .name = "ufs2",
+    .is_ufs = 1, .sb_off = 65536,
     .bsize = 512, .bo = &bo_le,
     .magic = FFS_UFS2_MAGIC, .magic2 = FFS_UFS2EA_MAGIC, .magic_off = 65536 + 1372 - 512,
     .magic_alt = { 8192 + 1372, 262144 + 1372 },

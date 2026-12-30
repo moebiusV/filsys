@@ -2849,7 +2849,7 @@ static int survey_gather(survey_t *v) {
 
 static int survey_open(void *ctx, filsys_t **out, const filsys_detect_t *c) {
     const survey_t *v = ctx;
-    if (v->system && (c->edition == FILSYS_UFS1 || c->edition == FILSYS_UFS2)) {
+    if (v->system && filsys_getformat(c->edition).is_ufs) {
         filsys_geom_t geom = { c->blocksize, c->freemap, (char *)c->byteorder };
         const char *err = NULL;
         int rc = filsys_open_disk_system(out, c->edition, v->path, 1, v->offset,

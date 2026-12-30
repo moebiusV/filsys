@@ -1,5 +1,13 @@
 2026-12-30  David Walther
 
+	* filsys_common.h, filsys_format.c: add is_ufs, sb_off,
+	detect_geom and no_resolve_dups to filsys_desc_t.
+	* mount.filsys.c, fsck.filsys.c, extract.filsys.c, mkfs.filsys.c,
+	findfs.filsys.c, filsys.c, label.c: ask the descriptor instead of
+	naming editions.
+
+2026-12-30  David Walther
+
 	* filsys_detect.c, label.c, filsys_ops.h, filsys_engine.h,
 	filsys_common.h: unify detection and identification into
 	filsys_identify_disk(), filsys_detect_system_name(),
