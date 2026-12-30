@@ -262,10 +262,8 @@ def bo_label(bo):
 def fmt_sb_off(d):
     if d.get("name") == "pdp7" or d.get("name") == "v1":
         return 0
-    if d.get("name") == "ufs2":
-        return 65536
-    if d.get("name") == "ufs1":
-        return 8192
+    if d.get("sb_off"):
+        return int(d["sb_off"])
     if d.get("dyn_bsize"):
         return 512
     return int(d.get("bsize", 512))

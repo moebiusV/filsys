@@ -1134,6 +1134,29 @@ typedef struct {
     uint8_t data_off;                   /* added to isize for first data block (V6: 2) */
 } fl_layout;
 
+/* The layout a descriptor implies, for superblock fields packed or (pack4)
+ * aligned to 4 bytes.  The probes differ only in the byte order they read in
+ * and in the packing they found. */
+static fl_layout fl_layout_of(const filsys_desc_t *d, uint32_t bsize, int pack4,
+                              uint16_t (*g16)(const uint8_t *),
+                              uint32_t (*g32)(const uint8_t *))
+{
+    const uint8_t wid = d->daddr_wid;
+    const uint8_t nfree_wid = d->df_nfree_wid == 4 ? 4 : 2;
+    const uint16_t nfree_at = pack4 ? 8 : 2 + wid;
+    const uint16_t free_at = pack4 ? 12 : nfree_at + 2;
+    const fl_layout l = {
+        bsize, g16, g32,
+        (uint16_t)sb_fsize_off(pack4), nfree_at,
+        (uint16_t)(free_at + wid * d->nicfree), free_at,
+        d->nicfree, wid, nfree_wid,
+        (uint8_t)(nfree_wid == 4 || pack4 ? 4 : 2),
+        d->isize_count ? 1 : 3,         /* V6 counts i-list blocks, */
+        d->isize_count ? 2 : 0,         /* which begin at block 2 */
+    };
+    return l;
+}
+
 /* V6's root is inode 1, the first of the 32-byte inodes of block 2: allocated,
  * a directory, its first block (di_addr[0]) on the volume. */
 static int probe_v6_root_ok(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
@@ -1198,15 +1221,8 @@ static int probe_v7_family(filsys_edition_t *fmt, const filsys_io_t *io, uint64_
 {
     if (io->read(fmt, sb, bsize, (off_t)(base + (uint64_t)bsize)) != 0)
         return 0;
-    int pack4 = fmt->desc.pack4;
-    int nfree_wid = fmt->desc.df_nfree_wid == 4 ? 4 : 2;
-    const fl_layout l = {
-        (uint32_t)bsize, fmt->desc.bo->get16, fmt->desc.bo->get32,
-        (uint16_t)sb_fsize_off(pack4), (uint16_t)sb_nfree_off(pack4),
-        (uint16_t)sb_ninode_off(pack4, fmt->desc.nicfree), (uint16_t)sb_free_off(pack4),
-        (uint16_t)fmt->desc.nicfree, 4, (uint8_t)nfree_wid,
-        (uint8_t)(nfree_wid == 4 ? 4 : (pack4 ? 4 : 2)), 3, 0,
-    };
+    const fl_layout l = fl_layout_of(&fmt->desc, (uint32_t)bsize, fmt->desc.pack4,
+                                     fmt->desc.bo->get16, fmt->desc.bo->get32);
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
         return 0;
@@ -1261,12 +1277,7 @@ static int probe_sysv(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t bas
     int bsz = t == 1 ? 512 : t == 2 ? 1024 : t == 3 ? 2048 : 0;
     if (bsz == 0)
         return 0;
-    const fl_layout l = {
-        (uint32_t)bsz, g16, g32,
-        (uint16_t)sb_fsize_off(pack4), (uint16_t)sb_nfree_off(pack4),
-        (uint16_t)sb_ninode_off(pack4, fmt->desc.nicfree), (uint16_t)sb_free_off(pack4),
-        (uint16_t)fmt->desc.nicfree, 4, 4, 4, 3, 0,
-    };
+    const fl_layout l = fl_layout_of(&fmt->desc, (uint32_t)bsz, pack4, g16, g32);
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
         return 0;
@@ -1302,9 +1313,7 @@ static int probe_xenix(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t ba
         res->blocksize = 512;
         return 2;
     }
-    const fl_layout l = {
-        1024, g16, g32, 2, 6, 0x198, 8, V7_XEN_NICFREE, 4, 2, 2, 3, 0,
-    };
+    const fl_layout l = fl_layout_of(&fmt->desc, 1024, 0, g16, g32);
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
         return 0;
@@ -1325,9 +1334,7 @@ static int probe_bsd29(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t ba
 {
     if (io->read(fmt, sb, 1024, (off_t)(base + 1024)) != 0)
         return 0;
-    static const fl_layout l = {
-        1024, bo_get16le, bo_get32me, 2, 6, 208, 8, V7_NICFREE, 4, 2, 2, 3, 0,
-    };
+    const fl_layout l = fl_layout_of(&fmt->desc, 1024, 0, bo_get16le, bo_get32me);
     int r = probe_free_list(fmt, io, base, nbytes, &l, sb, res);
     if (!r)
         return 0;
@@ -1435,9 +1442,7 @@ static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
 {
     (void)bsize;
-    static const fl_layout l = {
-        512, bo_get16le, bo_get32le, 2, 4, 206, 6, V6_NICFREE, 2, 2, 2, 1, 2,
-    };
+    const fl_layout l = fl_layout_of(&fmt->desc, 512, 0, bo_get16le, bo_get32le);
     uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!sb)
         return 0;

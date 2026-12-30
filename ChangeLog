@@ -1,5 +1,12 @@
 2026-12-30  David Walther
 
+	* v7fs.c: add fl_layout_of(), and build the V7, System V, Xenix,
+	2.9BSD and V6 probe layouts from the descriptor.
+	* tools/judge/format-matrix.py: take the UFS superblock places from
+	sb_off.
+
+2026-12-30  David Walther
+
 	* ffsfs.c: move the extended-attribute magic, journal version,
 	fs_inodefmt -1 and fs_maxbsize -1 marks into ffs_sb_early[].
 	* tools/judge/format-matrix.py: read both tell tables, and ffs.h
