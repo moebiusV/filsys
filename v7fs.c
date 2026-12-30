@@ -309,10 +309,12 @@ int v7fs_write_block(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf)
 
 /* ---- superblock persistence --------------------------------------------- */
 
-int v7fs_super_write(filsys_edition_t *fs);
-
-static int v7fs_super_write_buf(filsys_edition_t *fs, uint8_t *sb)
+int v7fs_super_write(filsys_edition_t *fs)
 {
+    uint8_t *sb = filsys_scratch(fs, SC_SUPER_WRITE_SB, V7_MAXBSIZE);
+    if (!sb)
+        return -ENOMEM;
+
     if (fs->readonly)
         return 0;
     /* Read the current block to preserve the fields we don't maintain
@@ -387,20 +389,6 @@ static int v7fs_super_write_buf(filsys_edition_t *fs, uint8_t *sb)
     return 0;
 }
 
-/* v7fs_super_write proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int v7fs_super_write(filsys_edition_t *fs)
-{
-    uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!sb) {
-        filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
-        return -ENOMEM;
-    }
-    int r = v7fs_super_write_buf(fs, sb);
-    filsys_free(FILSYS_AL_BLOCK, sb, V7_MAXBSIZE);
-    return r;
-}
-
 /* The V8-family block allocator (alloc_v8bitmap.c): inode allocation is the
  * shared free-list cache, the block side is the bitmap. */
 const alloc_ops_t v8_bitmap_alloc_ops = {
@@ -413,10 +401,12 @@ const alloc_ops_t v8_bitmap_alloc_ops = {
 
 /* ---- inode io ---------------------------------------------------------- */
 
-int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip);
-
-static int v7fs_read_inode_buf(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip, uint8_t *raw)
+int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip)
 {
+    uint8_t *raw = filsys_scratch(fs, SC_READ_INODE_RAW, V7_MAXBSIZE);
+    if (!raw)
+        return -ENOMEM;
+
     if (ino == 0)
         return -EINVAL;
     filsys_bno_t bno = v7_itod(fs, ino);
@@ -446,24 +436,12 @@ static int v7fs_read_inode_buf(filsys_edition_t *fs, uint32_t ino, v7_inode_t *i
     return 0;
 }
 
-/* v7fs_read_inode proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip)
+int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip)
 {
-    uint8_t *raw = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!raw) {
-        filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
+    uint8_t *raw = filsys_scratch(fs, SC_WRITE_INODE_RAW, V7_MAXBSIZE);
+    if (!raw)
         return -ENOMEM;
-    }
-    int r = v7fs_read_inode_buf(fs, ino, ip, raw);
-    filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
-    return r;
-}
 
-int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip);
-
-static int v7fs_write_inode_buf(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip, uint8_t *raw)
-{
     if (ino == 0)
         return -EINVAL;
     /* Allocator state before reference: a block or inode allocated since the
@@ -502,20 +480,6 @@ static int v7fs_write_inode_buf(filsys_edition_t *fs, uint32_t ino, const v7_ino
     return v7fs_write_block(fs, bno, raw);
 }
 
-/* v7fs_write_inode proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip)
-{
-    uint8_t *raw = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
-    if (!raw) {
-        filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
-        return -ENOMEM;
-    }
-    int r = v7fs_write_inode_buf(fs, ino, ip, raw);
-    filsys_free(FILSYS_AL_BLOCK, raw, V7_MAXBSIZE);
-    return r;
-}
-
 /* ---- file data ---------------------------------------------------------- */
 
 /* A hole in a regular file reads as zeros.  A directory has none: the kernel
@@ -537,11 +501,12 @@ ssize_t filsys_dir_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size
 }
 
 static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
-                         off_t off, int holes_ok);
-
-static ssize_t file_read_buf(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
-                         off_t off, int holes_ok, uint8_t *blk)
+                         off_t off, int holes_ok)
 {
+    uint8_t *blk = filsys_scratch(fs, SC_FILE_READ_BLK, filsys_bufsize(fs));
+    if (!blk)
+        return -ENOMEM;
+
     if (off < 0)
         return -EINVAL;
     if ((uint64_t)off >= ip->size)
@@ -571,22 +536,6 @@ static ssize_t file_read_buf(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf,
         done += n;
     }
     return (ssize_t)done;
-}
-
-/* file_read proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
-static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, size_t size,
-                         off_t off, int holes_ok)
-{
-    size_t bufsz = filsys_bufsize(fs);
-    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
-    if (!blk) {
-        filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
-        return -ENOMEM;
-    }
-    ssize_t r = file_read_buf(fs, ip, buf, size, off, holes_ok, blk);
-    filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
-    return r;
 }
 
 ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off);
@@ -626,8 +575,7 @@ static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const
     return (ssize_t)done;
 }
 
-/* filsys_file_write proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+/* The block buffer is the mount's: a kernel stack is small. */
 ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *buf, size_t size, off_t off)
 {
     /* The count written is returned signed.  A 32-bit host can ask for more
@@ -635,12 +583,9 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
      * take it and read on past the caller's buffer. */
     if (size > (size_t)-1 / 2)
         return -EFBIG;
-    size_t bufsz = filsys_bufsize(fs);
-    uint8_t *blk = filsys_alloc(FILSYS_AL_BLOCK, bufsz, 0);
-    if (!blk) {
-        filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
+    uint8_t *blk = filsys_scratch(fs, SC_FILE_WRITE_BLK, filsys_bufsize(fs));
+    if (!blk)
         return -ENOMEM;
-    }
     /* Where the last block may be part of one, a write that grows the file
      * and reaches that block or past it, or one that fills a hole there,
      * works on a whole block and cuts it to size after.  A write inside the
@@ -665,9 +610,7 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
         int rc = io->grow_tail(fs, ip, (uint64_t)off + size);
         if (!rc) {
             tail = 0;
-            r = filsys_file_write_buf(fs, ip, buf, size, off, blk);
-            filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
-            return r;
+            return filsys_file_write_buf(fs, ip, buf, size, off, blk);
         }
         r = rc;
     }
@@ -683,7 +626,6 @@ ssize_t filsys_file_write(filsys_edition_t *fs, v7_inode_t *ip, const uint8_t *b
         if (rc && r >= 0)
             r = rc;
     }
-    filsys_free(FILSYS_AL_BLOCK, blk, bufsz);
     return r;
 }
 
@@ -724,7 +666,6 @@ int v7fs_check(filsys_edition_t *fs, v7_check_t *rep, int mode) {
  * Each op takes `void *` (the backend state).  The adapters forward to the
  * typed backend function; the `void *` argument converts implicitly to
  * filsys_edition_t*, so there is no cast anywhere. */
-
 
 static uint32_t v7fs_blocksize_op(const filsys_desc_t *fs) {
     return ((const filsys_edition_t *)fs)->desc.bsize;
@@ -1544,9 +1485,6 @@ int bsd211_check(filsys_edition_t *fs, v7_check_t *rep, int mode) {
 
 /* ---- 2.11BSD ops table: the shared V7 engine + variable-length dirents ---- */
 
-
-
-
 static const struct filsys_dir_ops dir_variable = {
     .dir_iter   = bsd211_dir_iter,
     .dir_add    = bsd211_dir_add,
@@ -1603,7 +1541,6 @@ static int v6_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *
  * walking the free-list chain and the i-list.  Used for the pack4, magic-free
  * editions (32V and System III), whose on-disk s_tfree/s_tinode are unmaintained
  * and so unreliable on foreign media.  Read-only: never mutates the image. */
-
 
 static int v6_read_inode_with(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip,
         uint8_t *raw) {
