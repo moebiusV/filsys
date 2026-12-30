@@ -270,8 +270,8 @@ static int read_logical(filsys_edition_t *fs, const filsys_io_t *inner,
     return 0;
 }
 
-static int load_bbt_with(filsys_edition_t *fs, struct unixpc_map *m, const char **why,
-        uint8_t *blk) {
+static int load_bbt(filsys_edition_t *fs, struct unixpc_map *m, const char **why) {
+    uint8_t blk[1024] = {0};
     if (m->vhb.bbt_len == 0)
         return 0;   /* no table: no sector is remapped */
     if (m->vhb.bbt_len > 8)
@@ -314,21 +314,10 @@ static int load_bbt_with(filsys_edition_t *fs, struct unixpc_map *m, const char 
     return 0;
 }
 
-static int load_bbt(filsys_edition_t *fs, struct unixpc_map *m, const char **why) {
-    struct {
-        uint8_t blk[1024];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = load_bbt_with(fs, m, why, b->blk);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 static const filsys_io_t unixpc_io;
 
-static int unixpc_bind_with(filsys_edition_t *fs, int slice, const char **why,
-        uint8_t *sec) {
+int unixpc_bind(filsys_edition_t *fs, int slice, const char **why) {
+    uint8_t sec[UNIXPC_VHB] = {0};
     if (!fs->io)
         fs->io = &filsys_io_file;
     const filsys_io_t *inner = fs->io;
@@ -374,17 +363,6 @@ static int unixpc_bind_with(filsys_edition_t *fs, int slice, const char **why,
     if (why)
         *why = NULL;
     return 0;
-}
-
-int unixpc_bind(filsys_edition_t *fs, int slice, const char **why) {
-    struct {
-        uint8_t sec[UNIXPC_VHB];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = unixpc_bind_with(fs, slice, why, b->sec);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 static int remap_lba(const struct unixpc_map *m, uint32_t phys, uint32_t *out,
@@ -485,8 +463,8 @@ static const filsys_io_t unixpc_io = {
     unixpc_read, unixpc_write, unixpc_release, unixpc_span
 };
 
-static int unixpc_slices_with(filsys_edition_t *fs, const char **why,
-        uint8_t *sec) {
+int unixpc_slices(filsys_edition_t *fs, const char **why) {
+    uint8_t sec[UNIXPC_VHB] = {0};
     const filsys_io_t *io = fs->io ? fs->io : &filsys_io_file;
     if (io->read(fs, sec, UNIXPC_VHB, 0))
         return -ENOENT;   /* too short to hold a label */
@@ -503,13 +481,3 @@ static int unixpc_slices_with(filsys_edition_t *fs, const char **why,
     return mask;
 }
 
-int unixpc_slices(filsys_edition_t *fs, const char **why) {
-    struct {
-        uint8_t sec[UNIXPC_VHB];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = unixpc_slices_with(fs, why, b->sec);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
