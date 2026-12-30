@@ -12,7 +12,6 @@ pdp7fs.c
 alloc_freelist.c
 alloc_v8bitmap.c
 dir_fixed.c
-dir_bsd211.c
 blocktree.c
 byteorder.c
 filsys.c
@@ -22,7 +21,7 @@ filsys_detect.c
 check.c
 ffsfs.c
 alloc_ffs.c
-dir_ffs.c
+dir_var.c
 ffs.h
 filsys.h
 filsys_sys.h

@@ -204,7 +204,7 @@ enum {
 
 /* Rounded record length: the 6-byte header plus the name plus its NUL, padded
  * to a 4-byte multiple (2.11BSD dirents are 4-byte aligned).  Shared by the
- * directory codec (dir_bsd211.c) and mkfs's root seeding, which must agree on
+ * directory codec (dir_var.c) and mkfs's root seeding, which must agree on
  * the encoding or one will mis-parse the other's records. */
 static inline uint32_t bsd211_dirsiz(uint16_t namlen) {
     return (7u + namlen + 3u) & ~3u;
@@ -554,8 +554,8 @@ int v7fs_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char 
 /* Remove an entry; 0 or -errno. */
 int v7fs_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name);
 
-/* 2.11BSD variable-length directory entries (dir_bsd211.c). */
-int bsd211_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **name,
+/* 2.11BSD variable-length directory entries (dir_var.c). */
+int var_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **name,
                     uint16_t *namlen, uint64_t *next_off);
 int bsd211_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name);
 int bsd211_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name);

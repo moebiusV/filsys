@@ -30,7 +30,7 @@ diff -ru a/sys/conf/GENERIC b/sys/conf/GENERIC
 diff -ru a/sys/conf/files b/sys/conf/files
 --- a/sys/conf/files
 +++ b/sys/conf/files
-@@ -717,6 +717,26 @@
+@@ -717,6 +717,25 @@
  file isofs/udf/udf_subr.c		udf
  file isofs/udf/udf_vfsops.c		udf
  file isofs/udf/udf_vnops.c		udf
@@ -43,7 +43,6 @@ diff -ru a/sys/conf/files b/sys/conf/files
 +file unixfs/engine/alloc_freelist.c	unixfs
 +file unixfs/engine/alloc_v8bitmap.c	unixfs
 +file unixfs/engine/dir_fixed.c	unixfs
-+file unixfs/engine/dir_bsd211.c	unixfs
 +file unixfs/engine/blocktree.c	unixfs
 +file unixfs/engine/byteorder.c	unixfs
 +file unixfs/engine/filsys.c	unixfs
@@ -53,7 +52,7 @@ diff -ru a/sys/conf/files b/sys/conf/files
 +file unixfs/engine/check.c		unixfs
 +file unixfs/engine/ffsfs.c	unixfs
 +file unixfs/engine/alloc_ffs.c	unixfs
-+file unixfs/engine/dir_ffs.c	unixfs
++file unixfs/engine/dir_var.c	unixfs
  file kern/clock_subr.c
  file kern/exec_conf.c
  file kern/exec_elf.c

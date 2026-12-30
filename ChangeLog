@@ -1,5 +1,15 @@
 2026-12-30  David Walther
 
+	* dir_var.c: new, from dir_bsd211.c and dir_ffs.c: one record
+	decoder and encoder, one iterator and one lookup for both.
+	A 2.11BSD listing now walks each chunk from its start, as the
+	FFS one does.
+	* dir_bsd211.c, dir_ffs.c: delete.
+	* v7fs.c, v7fs.h, Makefile.am, MANIFEST.kernel,
+	src/openbsd/registration.diff, README.md: follow.
+
+2026-12-30  David Walther
+
 	* dir_bsd211.c (bsd211_dir_add): grow only a directory whose
 	records are sound to its end.
 	* test_tools.c (bsd211_dir_framing): test it.

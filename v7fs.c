@@ -1464,7 +1464,7 @@ const struct filsys_ops v7fs_ops = {
     .max_file    = filsys_max_file_op,
 };
 
-/* ---- 2.11BSD inode state and check (dirs live in dir_bsd211.c) ------------ */
+/* ---- 2.11BSD inode state and check (dirs live in dir_var.c) ------------ */
 
 static uint8_t bsd211_inode_state(filsys_edition_t *fs, uint32_t ino, uint32_t mode) {
     (void)fs; (void)ino;
@@ -1486,7 +1486,7 @@ int bsd211_check(filsys_edition_t *fs, v7_check_t *rep, int mode) {
 /* ---- 2.11BSD ops table: the shared V7 engine + variable-length dirents ---- */
 
 static const struct filsys_dir_ops dir_variable = {
-    .dir_iter   = bsd211_dir_iter,
+    .dir_iter   = var_dir_iter,
     .dir_add    = bsd211_dir_add,
     .dir_remove = bsd211_dir_remove,
     .dir_lookup = bsd211_dir_lookup,

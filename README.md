@@ -975,7 +975,7 @@ against corrupting an image the emulator has open.
   `rim`), 8-word dirents, and on-disk free list.
 - `alloc_freelist.c` / `alloc_v8bitmap.c`: free-list and V8/V10 bitmap
   allocators.
-- `dir_fixed.c` / `dir_bsd211.c` / `dir_ffs.c`: fixed-width, 2.11BSD, and FFS
+- `dir_fixed.c` / `dir_var.c`: fixed-width, and the variable-length 2.11BSD and FFS
   directory codecs.
 - `label.c` / `unixpc.c`: declarative 13-format disk label table (`kinds[]`),
   multi-label probing (`filsys_label_probe_all()`), boot blocks, bad-block
