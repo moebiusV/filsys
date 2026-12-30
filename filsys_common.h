@@ -339,6 +339,7 @@ enum filsys_slot {
     SC_P7FS_BFREE_NW,
     SC_P7FS_IALLOC_WORDS,
     SC_P7FS_IFREE_WORDS,
+    SC_FFS_WRITE_INODE_DI,
     FILSYS_NSLOT
 };
 

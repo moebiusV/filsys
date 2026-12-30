@@ -1208,8 +1208,11 @@ int ffs_sectors(filsys_edition_t *fs, const filsys_inode_t *ip, uint64_t *out) {
     return 0;
 }
 
-static int ffs_write_inode_with(filsys_edition_t *fs, uint32_t ino, const filsys_inode_t *ip,
-        uint8_t *di) {
+static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inode_t *ip) {
+    uint8_t *di = filsys_scratch(fs, SC_FFS_WRITE_INODE_DI, FFS_DINODE);
+    if (!di)
+        return -ENOMEM;
+    memset(di, 0, FFS_DINODE);
     if (fs->readonly)
         return -EROFS;
     const byte_order_ops_t *bo = fs->desc.bo;
@@ -1291,17 +1294,6 @@ static int ffs_write_inode_with(filsys_edition_t *fs, uint32_t ino, const filsys
         rc = ffs_free_run(fs, xb[i], xn[i]);   /* after the inode no longer names them */
     if (!rc && wasdir != isdir)
         rc = ffs_count_dir(fs, ino, isdir ? 1 : -1);
-    return rc;
-}
-
-static int ffs_write_inode(filsys_edition_t *fs, uint32_t ino, const filsys_inode_t *ip) {
-    struct {
-        uint8_t di[FFS_DINODE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = ffs_write_inode_with(fs, ino, ip, b->di);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
     return rc;
 }
 
