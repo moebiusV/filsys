@@ -810,6 +810,11 @@ has that bit.  V9's own big-endian, 8192-byte form is not ambiguous.
 The superblocks are the same and the directories differ.  Where the root
 directory is empty or damaged it says neither, and the rest of the volume has
 to decide.
+.SS What a disk label settles
+A BSD disklabel records a type for each partition, and the MBR has types for
+XENIX alone.  Where the type names one of the readings left, and that reading
+has no more faults than any other, it is the one used.  A type the volume does
+not match is ignored.
 .SS UFS and the system that made it
 UFS1 and UFS2 are recognised by their magic numbers, but no system records
 its name in them.

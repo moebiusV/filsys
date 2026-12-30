@@ -92,8 +92,8 @@ typedef enum {
 } filsys_class_t;
 
 /* Result of a read-only superblock probe (the edition vtable's `probe` method).
- * `id` is the class the probe matched and `class` its name ("v7, sysiii or
- * sysvr1", "v8 or v10, bs=1024", ...), both set by filsys_probe_class(); the
+ * `id` is the class the probe matched and `class` its name ("v7 (sysvr1) or
+ * sysiii", "v8 or v10, bs=1024", ...), both set by filsys_probe_class(); the
  * resolver (filsys_detect) maps the class to a FILSYS_* edition + geometry.  isize/fsize/segs/why feed findfs's report:
  * why is set on a near-miss, NULL on a validated hit. */
 typedef struct {

@@ -296,8 +296,10 @@ int filsys_refuse_tie(const filsys_detect_t *det, int writing, const char *prog,
 typedef int (*filsys_opener_t)(void *ctx, filsys_t **out, const filsys_detect_t *c);
 /* Which of the candidates c[0..n) (filsys_detect_all_via; reordered) of edition
  * `filter`, or any with FILSYS_UNIX, the volume is: *det, with what is still
- * tied.  0; -ENOENT for no candidate; or -ENOMEM. */
+ * tied.  0; -ENOENT for no candidate; or -ENOMEM.  `hint`: the editions (bits 1 << FILSYS_*)
+ * a disk label names, preferred among readings with no more faults. */
 int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
+                    uint64_t hint,
                     filsys_opener_t opener, void *ctx);
 /* Whether what filsys_identify left is not safe to take. */
 int filsys_unsafe_tie(const filsys_detect_t *det, int writing);

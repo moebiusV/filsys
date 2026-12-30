@@ -1705,7 +1705,7 @@ static void test_identify_names_all(void) {
     memset(c, 0, sizeof c);
     for (int i = 0; i < 4; i++)
         c[i].edition = eds[i];
-    int rc = filsys_identify(&det, c, 4, FILSYS_UNIX, cannot_open, NULL);
+    int rc = filsys_identify(&det, c, 4, FILSYS_UNIX, 0, cannot_open, NULL);
     ok("identify: four readings, four names",
        !rc && det.neditions == 4 &&
        filsys_detect_editions(&det, names, sizeof names) == 4 &&

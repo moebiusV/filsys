@@ -99,6 +99,40 @@ static void label_protect_test(void) {
 
 /* A flat image whose block 0 is a PC boot sector (0xAA55, an entry that
  * looks sane) is still read flat when no slice holds a filesystem. */
+static void label_hint_test(void) {
+    const char *img = "test_matrix_hint.img";
+    static const struct { int type, edition, n; const char *what; } c[] = {
+        { 3, FILSYS_V7, 1, "a label's V7 settles a V7 or System III tie" },
+        { 4, FILSYS_SYSIII, 1, "a label's System V type settles it for System III" },
+        { 7, FILSYS_V7, 2, "a label type the volume does not match is ignored" },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        filsys_label_t spec;
+        memset(&spec, 0, sizeof spec);
+        spec.mask = 3;
+        spec.size[0] = 100;
+        spec.start[1] = 100;
+        spec.size[1] = 4000;
+        spec.type[1] = (uint16_t)c[i].type;
+        const char *why = NULL;
+        int made = fd >= 0 && ftruncate(fd, 4100 * 512) == 0 &&
+                   filsys_label_write(fd, "bsd211", &spec, &why) == 0;
+        char cmd[256], out[2048];
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 -S 1 %s 2>&1", img);
+        tool_out(cmd, out, sizeof out);
+        const uint8_t zero[6] = { 0 };      /* stale s_tfree and s_tinode */
+        made = made && pwrite(fd, zero, 6, 101 * 512 + 418) == 6;
+        filsys_detect_t d;
+        memset(&d, 0, sizeof d);
+        ok(c[i].what, made && filsys_survey(&d, img, 0, 1, NULL) == 0 &&
+                      d.edition == c[i].edition && d.neditions == c[i].n);
+        if (fd >= 0)
+            close(fd);
+        unlink(img);
+    }
+}
+
 static void label_flat_fallback_test(void) {
     const char *img = "test_matrix_bootsec.img";
     char cmd[256], out[2048];
@@ -1051,6 +1085,7 @@ static void label_kinds_tests(void) {
     label_e2e("bsd211", "test_matrix_l_bsd.img", 4 << 20,
               "-t bsd211 -s 0:0:4000 -s 1:4000:", "-v bsd211", FILSYS_BSD211, 0);
     label_protect_test();
+    label_hint_test();
     label_next_test();
     label_next_optical_test();
     next_fastlink_test();

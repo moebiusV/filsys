@@ -3098,7 +3098,31 @@ typedef struct {
     const char *path, *label;
     uint64_t offset;
     int slice;
+    filsys_label_t t;
+    uint64_t hint;
 } survey_t;
+
+/* The editions a slice's label names: a BSD disklabel's p_fstype (2.11BSD's
+ * and disklabel64's too), or an MBR type that is one format's own.  VTOC and
+ * Sun tags say what a slice is for, not its format. */
+static uint64_t label_hint(const filsys_label_t *t, int slice) {
+    static const uint64_t fstype[] = {
+        [2] = 1ull << FILSYS_V6,
+        [3] = 1ull << FILSYS_V7 | 1ull << FILSYS_32V,
+        [4] = 1ull << FILSYS_SYSIII | 1ull << FILSYS_SVR2 | 1ull << FILSYS_SVR4,
+        [5] = 1ull << FILSYS_BSD41 | 1ull << FILSYS_BSD29 | 1ull << FILSYS_BSD211,
+        [6] = 1ull << FILSYS_V8 | 1ull << FILSYS_V10,
+        [7] = 1ull << FILSYS_UFS1 | 1ull << FILSYS_UFS2,
+    };
+    unsigned type = t->type[slice];
+    if (!strcmp(t->kind, "mbr"))
+        return type == 0x02 || type == 0x03 ? 1ull << FILSYS_XENIX : 0;
+    if (strcmp(t->kind, "bsd") && strcmp(t->kind, "freebsd") &&
+        strcmp(t->kind, "openbsd") && strcmp(t->kind, "netbsd") &&
+        strcmp(t->kind, "dragonfly") && strcmp(t->kind, "bsd211"))
+        return 0;
+    return type < sizeof fstype / sizeof fstype[0] ? fstype[type] : 0;
+}
 
 static int survey_gather(survey_t *v) {
     int fd = open(v->path, O_RDONLY), n = 0;
@@ -3119,6 +3143,8 @@ static int survey_gather(survey_t *v) {
                                       v->ed.io_state, v->ed.imgsize, 0, v->ed.imgsize);
             filsys_io_release(&v->ed);
         }
+        if (filsys_label_read(fd, v->label, &v->t, &why) == 0)
+            v->hint = label_hint(&v->t, v->slice);
     }
     close(fd);
     return n;
@@ -3139,7 +3165,8 @@ int filsys_survey_as(filsys_detect_t *det, const char *path, uint64_t offset,
     v->offset = offset;
     v->slice = slice;
     v->label = label;
-    int rc = filsys_identify(det, v->c, survey_gather(v), filter, survey_open, v);
+    int n = survey_gather(v);
+    int rc = filsys_identify(det, v->c, n, filter, v->hint, survey_open, v);
     filsys_free(FILSYS_AL_SCRATCH, v, sizeof *v);
     return rc == -ENOENT ? 0 : rc;
 }

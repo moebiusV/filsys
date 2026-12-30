@@ -562,8 +562,8 @@ typedef struct {
 /* Walk c[0..n) and keep, in place, those nothing better is among.  Returns how
  * many stand.  One that could not be walked for want of means rules nothing
  * out, so then all that open stand. */
-static int eliminate(filsys_detect_t *c, int n, filsys_opener_t opener, void *ctx,
-                     walked_t *w) {
+static int eliminate(filsys_detect_t *c, int n, uint64_t hint,
+                     filsys_opener_t opener, void *ctx, walked_t *w) {
     int unwalked = 0, best = -1;
     for (int i = 0; i < n; i++) {
         filsys_t *k = NULL;
@@ -580,11 +580,20 @@ static int eliminate(filsys_detect_t *c, int n, filsys_opener_t opener, void *ct
             (w->impossible[i] == w->impossible[best] && w->faults[i] < w->faults[best]))
             best = i;
     }
+    /* A label that names a type settles it among readings with no more faults
+     * than any other, whatever the totals say (filsys_faults). */
+    uint64_t named = 0;
+    for (int i = 0; best >= 0 && !unwalked && i < n; i++)
+        if (w->ok[i] && ((hint >> c[i].edition) & 1) &&
+            w->impossible[i] == w->impossible[best] &&
+            w->faults[i] / 4 == w->faults[best] / 4)
+            named |= 1ull << i;
     int kept = 0, magic = 0;
     for (int i = 0; i < n; i++)     /* kept <= i: in place */
         if (best < 0 ||
-            (w->ok[i] && (unwalked || (w->impossible[i] == w->impossible[best] &&
-                                       w->faults[i] == w->faults[best])))) {
+            (named ? (int)((named >> i) & 1)
+                   : w->ok[i] && (unwalked || (w->impossible[i] == w->impossible[best] &&
+                                               w->faults[i] == w->faults[best])))) {
             magic |= c[i].conf == FILSYS_PROBE_MAGIC;
             c[kept++] = c[i];
         }
@@ -598,7 +607,7 @@ static int eliminate(filsys_detect_t *c, int n, filsys_opener_t opener, void *ct
 }
 
 int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
-                    filsys_opener_t opener, void *ctx) {
+                    uint64_t hint, filsys_opener_t opener, void *ctx) {
     if (filter != FILSYS_UNIX) {
         int kept = 0;
         for (int i = 0; i < n; i++)
@@ -614,7 +623,7 @@ int filsys_identify(filsys_detect_t *det, filsys_detect_t *c, int n, int filter,
         walked_t *w = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *w, 1);
         if (!w)
             return -ENOMEM;
-        n = eliminate(c, n, opener, ctx, w);
+        n = eliminate(c, n, hint, opener, ctx, w);
         filsys_free(FILSYS_AL_SCRATCH, w, sizeof *w);
         *det = c[0];
         det->neditions = 0;
@@ -748,7 +757,7 @@ int filsys_open_io_system(filsys_t **out, int edition, const filsys_io_t *io,
         j->t.system = system && ffs_system_by_name(system) >= 0 ? system : NULL;
         int n = filsys_detect_all_via(j->c, FILSYS_CANDIDATES, io, -1, io_state,
                                       size, 0, size);
-        int rc = filsys_identify(&j->det, j->c, n, edition, open_candidate, &j->t);
+        int rc = filsys_identify(&j->det, j->c, n, edition, 0, open_candidate, &j->t);
         const char *why = NULL;
         if (rc) {
             if (any)
