@@ -23,8 +23,11 @@
 /* Read block `bno` (64 words) out of the image's filesystem surface.  `fs->base`
  * is the byte offset of the surface itself, so this matches every other
  * backend's "-o offset=" convention. */
-static int read_words_with(p7fs_t *fs, filsys_bno_t bno, uint32_t *words,
-        uint8_t *raw) {
+static int read_words(p7fs_t *fs, filsys_bno_t bno, uint32_t *words) {
+    uint8_t *raw = filsys_scratch(fs, SC_READ_WORDS_RAW, P7_MAXBLOCKBYTES);
+    if (!raw)
+        return -ENOMEM;
+    memset(raw, 0, P7_MAXBLOCKBYTES);
     uint32_t bb = fs->desc.word->block_bytes;
     uint64_t pos = fs->base + (uint64_t)bno * bb;
     if (filsys_check_range(fs, pos, bb))
@@ -36,19 +39,11 @@ static int read_words_with(p7fs_t *fs, filsys_bno_t bno, uint32_t *words,
     return 0;
 }
 
-static int read_words(p7fs_t *fs, filsys_bno_t bno, uint32_t *words) {
-    struct {
-        uint8_t raw[P7_MAXBLOCKBYTES];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+static int write_words(p7fs_t *fs, filsys_bno_t bno, const uint32_t *words) {
+    uint8_t *raw = filsys_scratch(fs, SC_WRITE_WORDS_RAW, P7_MAXBLOCKBYTES);
+    if (!raw)
         return -ENOMEM;
-    int rc = read_words_with(fs, bno, words, b->raw);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int write_words_with(p7fs_t *fs, filsys_bno_t bno, const uint32_t *words,
-        uint8_t *raw) {
+    memset(raw, 0, P7_MAXBLOCKBYTES);
     for (uint32_t i = 0; i < P7_WSIZE; i++)
         fs->desc.word->put(raw, i, words[i]);
     uint32_t bb = fs->desc.word->block_bytes;
@@ -60,20 +55,12 @@ static int write_words_with(p7fs_t *fs, filsys_bno_t bno, const uint32_t *words,
     return 0;
 }
 
-static int write_words(p7fs_t *fs, filsys_bno_t bno, const uint32_t *words) {
-    struct {
-        uint8_t raw[P7_MAXBLOCKBYTES];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = write_words_with(fs, bno, words, b->raw);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 /* Persist the free-list head into block 0 word 0. */
-static int super_write_with(p7fs_t *fs,
-        uint32_t *sb) {
+static int super_write(p7fs_t *fs) {
+    uint32_t *sb = filsys_scratch(fs, SC_PDP7FS_SUPER_WRITE_SB, P7_WSIZE * sizeof *sb);
+    if (!sb)
+        return -ENOMEM;
+    memset(sb, 0, P7_WSIZE * sizeof *sb);
     if (read_words(fs, 0, sb))
         return -EIO;
     sb[0] = fs->freelist & P7_MAXWORD;
@@ -81,17 +68,6 @@ static int super_write_with(p7fs_t *fs,
         return -EIO;
     fs->fl_dirty = 0;
     return 0;
-}
-
-static int super_write(p7fs_t *fs) {
-    struct {
-        uint32_t sb[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = super_write_with(fs, b->sb);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* Sign-extend an 18-bit word into a signed 32-bit value. */
@@ -148,8 +124,11 @@ const word_codec_t *filsys_word_codec_by_name(const char *name) {
 }
 
 /* Read logical word `woff` of an inode's data (map through bmap). */
-static int inode_read_word_with(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t *out,
-        uint32_t *words) {
+static int inode_read_word(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t *out) {
+    uint32_t *words = filsys_scratch(fs, SC_INODE_READ_WORD_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
+        return -ENOMEM;
+    memset(words, 0, P7_WSIZE * sizeof *words);
     filsys_bno_t lbn = woff / P7_WSIZE;
     uint32_t idx = woff % P7_WSIZE;
     filsys_bno_t pbn;
@@ -165,21 +144,13 @@ static int inode_read_word_with(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint3
     return 0;
 }
 
-static int inode_read_word(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t *out) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = inode_read_word_with(fs, ip, woff, out, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 /* Write logical word `woff` of an inode's data (allocating the block if the
  * word lies in a hole). */
-static int inode_write_word_with(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t val,
-        uint32_t *words) {
+static int inode_write_word(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t val) {
+    uint32_t *words = filsys_scratch(fs, SC_INODE_WRITE_WORD_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
+        return -ENOMEM;
+    memset(words, 0, P7_WSIZE * sizeof *words);
     filsys_bno_t lbn = woff / P7_WSIZE;
     uint32_t idx = woff % P7_WSIZE;
     filsys_bno_t pbn;
@@ -191,17 +162,6 @@ static int inode_write_word_with(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint
         return -EIO;
     words[idx] = val;
     return write_words(fs, pbn, words);
-}
-
-static int inode_write_word(p7fs_t *fs, p7_inode_t *ip, uint32_t woff, uint32_t val) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = inode_write_word_with(fs, ip, woff, val, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* Unpack four name words (2 chars each) into a NUL-terminated, space-trimmed
@@ -298,8 +258,11 @@ int p7fs_sync(p7fs_t *fs) {
 
 /* ---- block / inode io -------------------------------------------------- */
 
-static int p7fs_read_block_with(p7fs_t *fs, filsys_bno_t bno, uint8_t *buf,
-        uint32_t *words) {
+int p7fs_read_block(p7fs_t *fs, filsys_bno_t bno, uint8_t *buf) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_READ_BLOCK_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
+        return -ENOMEM;
+    memset(words, 0, P7_WSIZE * sizeof *words);
     if (read_words(fs, bno, words))
         return -EIO;
     for (uint32_t i = 0; i < P7_WSIZE; i++)
@@ -307,35 +270,16 @@ static int p7fs_read_block_with(p7fs_t *fs, filsys_bno_t bno, uint8_t *buf,
     return 0;
 }
 
-int p7fs_read_block(p7fs_t *fs, filsys_bno_t bno, uint8_t *buf) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+int p7fs_write_block(p7fs_t *fs, filsys_bno_t bno, const uint8_t *buf) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_WRITE_BLOCK_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
         return -ENOMEM;
-    int rc = p7fs_read_block_with(fs, bno, buf, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int p7fs_write_block_with(p7fs_t *fs, filsys_bno_t bno, const uint8_t *buf,
-        uint32_t *words) {
+    memset(words, 0, P7_WSIZE * sizeof *words);
     if (fs->readonly)
         return -EROFS;
     for (uint32_t i = 0; i < P7_WSIZE; i++)
         words[i] = fs->desc.word->get(buf, i);
     return write_words(fs, bno, words);
-}
-
-int p7fs_write_block(p7fs_t *fs, filsys_bno_t bno, const uint8_t *buf) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = p7fs_write_block_with(fs, bno, buf, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 /* PDP-7's indirect-entry codec (the descriptor's ind_get/ind_put override):
@@ -350,8 +294,11 @@ void p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, filsys_bno
 
 /* Data-block codec: 64 words <-> bsize (128) logical bytes, two 7-bit ASCII
  * characters per word in the low bits of each 9-bit half. */
-static int p7fs_blk_get_with(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf,
-        uint32_t *words) {
+static int p7fs_blk_get(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_BLK_GET_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
+        return -ENOMEM;
+    memset(words, 0, P7_WSIZE * sizeof *words);
     p7fs_t *f = fs;
     if (read_words(f, bno, words))
         return -EIO;
@@ -362,18 +309,11 @@ static int p7fs_blk_get_with(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *bu
     return 0;
 }
 
-static int p7fs_blk_get(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+static int p7fs_blk_put(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_BLK_PUT_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
         return -ENOMEM;
-    int rc = p7fs_blk_get_with(fs, bno, buf, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-static int p7fs_blk_put_with(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf,
-        uint32_t *words) {
+    memset(words, 0, P7_WSIZE * sizeof *words);
     p7fs_t *f = fs;
     if (f->readonly)
         return -EROFS;
@@ -382,19 +322,11 @@ static int p7fs_blk_put_with(filsys_edition_t *fs, filsys_bno_t bno, const uint8
     return write_words(f, bno, words);
 }
 
-static int p7fs_blk_put(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+int p7fs_read_inode(p7fs_t *fs, uint32_t ino, p7_inode_t *ip) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_READ_INODE_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
         return -ENOMEM;
-    int rc = p7fs_blk_put_with(fs, bno, buf, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int p7fs_read_inode_with(p7fs_t *fs, uint32_t ino, p7_inode_t *ip,
-        uint32_t *words) {
+    memset(words, 0, P7_WSIZE * sizeof *words);
     if (ino == 0 || ino > P7_MAXINO)
         return -EINVAL;
     if (read_words(fs, p7_itod(ino), words))
@@ -422,19 +354,11 @@ static int p7fs_read_inode_with(p7fs_t *fs, uint32_t ino, p7_inode_t *ip,
     return 0;
 }
 
-int p7fs_read_inode(p7fs_t *fs, uint32_t ino, p7_inode_t *ip) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+int p7fs_write_inode(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_WRITE_INODE_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
         return -ENOMEM;
-    int rc = p7fs_read_inode_with(fs, ino, ip, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int p7fs_write_inode_with(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip,
-        uint32_t *words) {
+    memset(words, 0, P7_WSIZE * sizeof *words);
     if (ino == 0 || ino > P7_MAXINO)
         return -EINVAL;
     if (fs->readonly)
@@ -460,21 +384,16 @@ static int p7fs_write_inode_with(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip,
     return write_words(fs, p7_itod(ino), words);
 }
 
-int p7fs_write_inode(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = p7fs_write_inode_with(fs, ino, ip, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
 /* ---- allocation (free list) --------------------------------------------- */
 
-static int p7fs_balloc_with(p7fs_t *fs, filsys_bno_t *bno,
-        uint32_t *words, uint32_t *z) {
+int p7fs_balloc(p7fs_t *fs, filsys_bno_t *bno) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_BALLOC_WORDS, P7_WSIZE * sizeof *words);
+    uint32_t *z = filsys_scratch(fs, SC_P7FS_BALLOC_Z, P7_WSIZE * sizeof *z);
+    if (!words || !z) {
+        return -ENOMEM;
+    }
+    memset(words, 0, P7_WSIZE * sizeof *words);
+    memset(z, 0, P7_WSIZE * sizeof *z);
     if (fs->readonly)
         return -EROFS;
     uint32_t h = fs->freelist;
@@ -505,20 +424,14 @@ static int p7fs_balloc_with(p7fs_t *fs, filsys_bno_t *bno,
     return 0;
 }
 
-int p7fs_balloc(p7fs_t *fs, filsys_bno_t *bno) {
-    struct {
-        uint32_t words[P7_WSIZE];
-        uint32_t z[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+int p7fs_bfree(p7fs_t *fs, filsys_bno_t bno) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_BFREE_WORDS, P7_WSIZE * sizeof *words);
+    uint32_t *nw = filsys_scratch(fs, SC_P7FS_BFREE_NW, P7_WSIZE * sizeof *nw);
+    if (!words || !nw) {
         return -ENOMEM;
-    int rc = p7fs_balloc_with(fs, bno, b->words, b->z);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int p7fs_bfree_with(p7fs_t *fs, filsys_bno_t bno,
-        uint32_t *words, uint32_t *nw) {
+    }
+    memset(words, 0, P7_WSIZE * sizeof *words);
+    memset(nw, 0, P7_WSIZE * sizeof *nw);
     if (bno == 0 || fs->readonly)
         return 0;
     filsys_instr_bfree(bno);
@@ -548,20 +461,11 @@ static int p7fs_bfree_with(p7fs_t *fs, filsys_bno_t bno,
     return rc;
 }
 
-int p7fs_bfree(p7fs_t *fs, filsys_bno_t bno) {
-    struct {
-        uint32_t words[P7_WSIZE];
-        uint32_t nw[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
+int p7fs_ialloc(p7fs_t *fs, uint32_t *ino) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_IALLOC_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
         return -ENOMEM;
-    int rc = p7fs_bfree_with(fs, bno, b->words, b->nw);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static int p7fs_ialloc_with(p7fs_t *fs, uint32_t *ino,
-        uint32_t *words) {
+    memset(words, 0, P7_WSIZE * sizeof *words);
     if (fs->readonly)
         return -EROFS;
     for (uint32_t i = 1; i <= P7_MAXINO; i++) {
@@ -584,19 +488,11 @@ static int p7fs_ialloc_with(p7fs_t *fs, uint32_t *ino,
     return -ENOSPC;
 }
 
-int p7fs_ialloc(p7fs_t *fs, uint32_t *ino) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = p7fs_ialloc_with(fs, ino, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
-}
-
-static void p7fs_ifree_with(p7fs_t *fs, uint32_t ino,
-        uint32_t *words) {
+void p7fs_ifree(p7fs_t *fs, uint32_t ino) {
+    uint32_t *words = filsys_scratch(fs, SC_P7FS_IFREE_WORDS, P7_WSIZE * sizeof *words);
+    if (!words)
+        return;
+    memset(words, 0, P7_WSIZE * sizeof *words);
     if (ino == 0 || ino > P7_MAXINO || fs->readonly)
         return;
     if (read_words(fs, p7_itod(ino), words))
@@ -604,16 +500,6 @@ static void p7fs_ifree_with(p7fs_t *fs, uint32_t ino,
     memset(words + p7_itoo(ino), 0, P7_INODESZ * sizeof(uint32_t));
     write_words(fs, p7_itod(ino), words);
     filsys_instr_ifree(ino);
-}
-
-void p7fs_ifree(p7fs_t *fs, uint32_t ino) {
-    struct {
-        uint32_t words[P7_WSIZE];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return;
-    p7fs_ifree_with(fs, ino, b->words);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
 }
 
 /* ---- file data ----------------------------------------------------------
@@ -891,7 +777,6 @@ int p7fs_check(p7fs_t *fs, p7_check_t *rep, int mode) {
  * Each op takes `void *` (the backend state).  The adapters forward to the
  * typed backend function; the `void *` argument converts implicitly to
  * p7fs_t*, so there is no cast anywhere. */
-
 
 static uint32_t p7fs_blocksize_op(const filsys_desc_t *fs) { (void)fs; return P7_WSIZE * 2; }
 
