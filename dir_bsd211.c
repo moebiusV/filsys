@@ -156,8 +156,11 @@ int bsd211_dir_lookup(filsys_edition_t *fs, v7_inode_t *ip, const char *name, ui
     return rc;
 }
 
-static int bsd211_dir_add_with(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name,
-        uint8_t *chunk) {
+int bsd211_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name) {
+    uint8_t *chunk = filsys_scratch(fs, SC_BSD211_DIR_ADD_CHUNK, BSD211_DIRBLKSIZ);
+    if (!chunk)
+        return -ENOMEM;
+    memset(chunk, 0, BSD211_DIRBLKSIZ);
     size_t namlen = strlen(name);
     if (namlen == 0 || namlen > fs->desc.max_namlen)
         return -ENAMETOOLONG;
@@ -211,17 +214,6 @@ static int bsd211_dir_add_with(filsys_edition_t *fs, v7_inode_t *ip, uint32_t in
     memcpy(chunk + BSD211_DIRHDRSZ, name, namlen);
     ssize_t w = filsys_file_write(fs, ip, chunk, BSD211_DIRBLKSIZ, (off_t)end);
     return w < 0 ? (int)w : 0;
-}
-
-int bsd211_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name) {
-    struct {
-        uint8_t chunk[BSD211_DIRBLKSIZ];
-    } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
-    if (!b)
-        return -ENOMEM;
-    int rc = bsd211_dir_add_with(fs, ip, ino, name, b->chunk);
-    filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
-    return rc;
 }
 
 int bsd211_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name) {
