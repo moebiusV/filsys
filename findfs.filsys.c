@@ -119,16 +119,16 @@ static const filsys_io_t scan_io = { cached_read, no_write, NULL, NULL };
 /* ---- class -> canonical -v token ------------------------------------------ */
 
 const char *canonical_token(const char *class) {
-    if (!strncmp(class, "v1,", 3))         return "v1";
-    if (!strncmp(class, "v4,", 3))         return "v6";
-    if (!strncmp(class, "v7,", 3))         return "v7";
+    if (!strncmp(class, "v1 ", 3))         return "v1";
+    if (!strncmp(class, "v6 ", 3))         return "v6";
+    if (!strncmp(class, "v7 ", 3))         return "v7";
     if (!strncmp(class, "v8 or v10", 9))   return "v8";
     if (!strncmp(class, "v10,", 4))        return "v10";
     if (!strncmp(class, "sysvr2", 6))      return "sysvr2";
-    if (!strncmp(class, "32V", 3))         return "vax32";
+    if (!strncmp(class, "vax32 ", 6))      return "vax32";
     if (!strcmp(class, "Coherent"))        return "coherent";
     if (!strcmp(class, "Xenix"))           return "xenix";
-    if (!strcmp(class, "3BSD to 4.1BSD"))  return "bsd41";
+    if (!strncmp(class, "bsd41 ", 6))      return "bsd41";
     if (!strcmp(class, "UFS1"))            return "ufs1";
     if (!strcmp(class, "UFS2"))            return "ufs2";
     if (!strcmp(class, "2.9BSD"))          return "bsd29";

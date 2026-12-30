@@ -1,5 +1,12 @@
 2026-12-29  David Walther
 
+	* filsys_detect.c, findfs.filsys.c: name a shared format for its
+	parent, with the aliases in parentheses.
+	* filsys_names.c: accept sysvr3 and sysv3.
+	* filsys.5, README.md, NEWS: to match.
+
+2026-12-29  David Walther
+
 	* filsys.c (filsys_faults), check.c, check.h, v7fs.c, filsys_common.h:
 	superblock totals on disk that match the count break a tie between
 	editions.

@@ -22,8 +22,8 @@ below.
 
 ## Status
 
-- **18 filesystem editions**: pdp7, v1/v2/v3, v4/v5/v6/usgpg3, v7/sysvr1,
-  vax32, coherent, xenix, bsd41, bsd29, bsd211, sysiii, sysvr2/sysvr3, sysvr4,
+- **18 filesystem editions**: pdp7, v1 (v2, v3), v6 (v4, v5, usgpg3), v7 (sysvr1),
+  vax32, coherent, xenix, bsd41, bsd29, bsd211, sysiii, sysvr2 (sysvr3), sysvr4,
   v8, v9, v10, ufs1, ufs2; each with mount, fsck, mkfs, findfs and extract;
   16-, 18-, 32- and 64-bit; little-, big- and middle-endian.
 - **13 disk label formats** read and written: unixpc, 3b2, smi, bsd211, next,
@@ -246,7 +246,8 @@ mount.filsys -v <edition> -c <image>   # integrity check (no mount)
 `36`, `41` — is also accepted, and `v0`/`p7` spell the PDP-7.  `v1`, `v2` and `v3`
 are one on-disk format, and `v4` and `v5` are byte-identical to `v6`, so the
 seven pre-V7 editions collapse onto two code paths.  `usgpg3` (USG Program
-Generic Issue 3) resolves to `v6`, and `sysvr1` (System V Release 1) to `v7`,
+Generic Issue 3) resolves to `v6`, `sysvr1` (System V Release 1) to `v7`, and
+`sysvr3` to `sysvr2`,
 both verified against real media.  `-v` is **optional**: omitting it is the same
 as `-v unix`, which autodetects the edition (and, for the V8 family, the block
 size and free-space form) by probing the superblock.  `-v v10` narrows that to
@@ -860,8 +861,8 @@ the false positives a block-by-block sweep of file data produces:
 
 ```
 findfs.filsys -s 418 rp06-0.disk
-# found a v7, sysiii or sysvr1 filesystem at block 0 (byte 0), isize=202 fsize=5000, chain ok ...
-# found a v7, sysiii or sysvr1 filesystem at block 18392 (byte 9416704), isize=8189 fsize=322278, ...
+# found a v7 (sysvr1) or sysiii filesystem at block 0 (byte 0), isize=202 fsize=5000, chain ok ...
+# found a v7 (sysvr1) or sysiii filesystem at block 18392 (byte 9416704), isize=8189 fsize=322278, ...
 ```
 
 Mount any hit with `mount.filsys -o offset=<byte>`.
@@ -871,8 +872,8 @@ the root inode, walks the i-list (which rules out the wrong byte order), and
 then decides free-list vs bitmap by walking whichever representation survives
 against `s_tfree`.  It reports the **equivalence class** and the geometry it
 found (`found a v8 or v10, bs=1024 filesystem …`), honestly grouping the
-byte-identical editions (`v1, v2 or v3`, `v4, v5, v6 or usgpg3`,
-`v7, sysiii or sysvr1`); the copy-paste `mount.filsys` line underneath uses a
+byte-identical editions (`v1 (v2, v3)`, `v6 (v4, v5, usgpg3)`,
+`v7 (sysvr1) or sysiii`); the copy-paste `mount.filsys` line underneath uses a
 single canonical `-v` token (`v1`, `v6`, `v7`, `v8`, …).  By default it is
 **silent about the hypotheses it discarded**; pass `-V` to see each rejected
 candidate and the reason.

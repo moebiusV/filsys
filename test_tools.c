@@ -15,13 +15,13 @@ static const char *findfs_name(int edition) {
     case FILSYS_V1:       return "v1";
     case FILSYS_V6:       return "v6";
     case FILSYS_V7:       return "v7";
-    case FILSYS_32V:      return "32V";
+    case FILSYS_32V:      return "vax32";
     case FILSYS_COHERENT: return "Coherent";
     case FILSYS_XENIX:    return "Xenix";
-    case FILSYS_BSD41:    return "3BSD";
+    case FILSYS_BSD41:    return "bsd41";
     case FILSYS_BSD29:    return "2.9BSD";
     case FILSYS_BSD211:   return "2.11BSD";
-    case FILSYS_SYSIII:   return "32V";
+    case FILSYS_SYSIII:   return "vax32";
     case FILSYS_SVR2:     return "sysvr2";
     case FILSYS_SVR4:     return "sysvr4";
     case FILSYS_V8:       return "v8";
