@@ -283,6 +283,10 @@ typedef struct filsys_desc {
     int  (*sb_decode)(struct filsys_edition *fs, const uint8_t *sb);
     int  (*sb_encode)(struct filsys_edition *fs, uint8_t *sb);
     uint8_t     no_boot;            /* no boot block: the superblock is block 0 */
+    /* The free list's spacing, for the editions whose own mkfs and fsck lay
+     * it in groups from the end of the disk down (v7_spaced): mkfs's m and
+     * n, fsck's for a superblock whose own are unusable, and the largest n. */
+    uint16_t    mkfs_m, mkfs_n, fsck_m, fsck_n, max_n;
     uint8_t     dir_wide;           /* variable directory records with 32-bit
                                      * inode numbers, in blocks of bsize */
 } filsys_desc_t;

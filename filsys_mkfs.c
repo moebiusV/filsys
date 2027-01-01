@@ -772,8 +772,10 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
      * keeps them in s_dinfo[0..1], the gap and cylinder in 512-byte sectors:
      * its mkfs's STEPSIZE and CYLSIZE, 7 and 400, unless given (mkfs -S on a
      * UNIX PC disk gives the 3B1's own, from the label). */
-    fs->m = opts->m ? opts->m : v7_icheck_edition(fs) ? 3 : sysv_dinfo_edition(fs) ? 7 : 1;
-    fs->n = opts->n ? opts->n : v7_icheck_edition(fs) ? 500 : sysv_dinfo_edition(fs) ? 400 : 1;
+    fs->m = opts->m ? opts->m : v7_spaced(&fs->desc) ? fs->desc.mkfs_m
+          : v7_icheck_edition(fs) ? 3 : sysv_dinfo_edition(fs) ? 7 : 1;
+    fs->n = opts->n ? opts->n : v7_spaced(&fs->desc) ? fs->desc.mkfs_n
+          : v7_icheck_edition(fs) ? 500 : sysv_dinfo_edition(fs) ? 400 : 1;
     if (opts->via) {
         /* A slice of a labelled disk: write through its transport, at bytes
          * of the slice. */

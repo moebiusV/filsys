@@ -2,7 +2,11 @@ filsys 4.6.0 (unreleased)
 =========================
 
 New: the retrobsd edition, RetroBSD's volumes: detected, mounted, checked
-and made.
+and made.  
+Changed: mkfs.filsys and fsck.filsys lay the free list of 2.9BSD, 2.11BSD,
+System III, V8, V9, V10 and RetroBSD as those systems' own tools do, with
+their spacing, so low blocks are used first.  Before, a new volume was
+filled from its far end.
 
 New: filsys_next_data(), as lseek(2)'s SEEK_DATA.  extract.filsys uses it
 to step over holes, so a very sparse or wrongly sized file no longer takes

@@ -1923,6 +1923,7 @@ int main(void) {
         extract_tests();
         damaged_size_tests();
         retrobsd_tests();
+        allocation_order_tests();
         free_error_tests();
         dir_hole_test();
         readdir_randomized();

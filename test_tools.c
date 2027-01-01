@@ -959,6 +959,11 @@ void retrobsd_tests(void) {
                                               bo_get32le(sb + 8) == 4000);
     ok("retrobsd: root inode is the second of block 1",
        got && (bo_get16le(di) & 0170000) == 0040000 && bo_get32le(di + 12) == 1024);
+    /* as fsutil: lost+found in the first data block, the root in the second,
+     * nothing near the end (RetroBSD panics after reading its partition's last
+     * block) */
+    ok("retrobsd: the lowest blocks are used first",
+       got && bo_get32le(di + 16) == bo_get32le(sb + 4) + 1);
 
     filsys_detect_t d;
     ok("retrobsd: detected by its magic",
@@ -1040,12 +1045,17 @@ void retrobsd_tests(void) {
     }
     uint64_t paddr = 0, plen = 0;
     int type = 0;
-    ok("retrobsd: high blocks: a file in an indirect block past 65535",
-       filsys_create(fs, "/high", 0644, 0, 0, &ino) == 0 &&
-       filsys_write(fs, "/high", data, 20000, 0) == 20000 &&
-       filsys_bmap_ino(fs, ino, 19 * 1024, 1024, &paddr, &plen, &type) == 0 &&
+    /* blocks are handed out from the bottom, so fill the first 64 MB */
+    enum { CHUNK = 256 * 1024, CHUNKS = 265 };
+    int filled = filsys_create(fs, "/high", 0644, 0, 0, &ino) == 0;
+    for (int i = 0; filled && i < CHUNKS; i++)
+        filled = filsys_write(fs, "/high", data, CHUNK, (off_t)i * CHUNK) == CHUNK;
+    ok("retrobsd: high blocks: a file in indirect blocks past 65535",
+       filled &&
+       filsys_bmap_ino(fs, ino, (uint64_t)(CHUNKS - 1) * CHUNK, 1024, &paddr, &plen, &type) == 0 &&
        paddr / 1024 > 65535 &&
-       filsys_read(fs, "/high", back, 20000, 0) == 20000 && !memcmp(data, back, 20000));
+       filsys_read(fs, "/high", back, CHUNK, (off_t)(CHUNKS - 1) * CHUNK) == CHUNK &&
+       !memcmp(data, back, CHUNK));
     ok("retrobsd: high blocks: checks clean",
        filsys_invariants(fs, &rep) == 0 && rep.errors == 0);
     filsys_close(fs);
@@ -1054,6 +1064,43 @@ void retrobsd_tests(void) {
        fd >= 0 && pread(fd, kept, 4, 12) == 4 && !memcmp(kept, swapsz, 4));
     if (fd >= 0) close(fd);
     unlink(img);
+}
+
+/* A new volume hands out blocks in the order its own system's mkfs would: the
+ * free list laid from the end of the disk down, at that mkfs's spacing.  The
+ * numbers are those of the originals' bflist() for 4000 blocks. */
+void allocation_order_tests(void) {
+    static const struct { int edition; uint32_t want[4]; } t[] = {
+        { FILSYS_BSD29, { 166, 162, 167, 163 } },     /* 5, 10 */
+        { FILSYS_BSD211, { 166, 168, 170, 172 } },    /* 2, 100 */
+        { FILSYS_SYSIII, { 167, 170, 173, 176 } },    /* 3, 500 */
+        { FILSYS_V8, { 239, 242, 245, 248 } },        /* 3, 1000 */
+        { FILSYS_V10, { 239, 242, 245, 248 } },
+    };
+    const char *img = "test_matrix_order.img";
+    static const uint8_t data[4 * 1024];
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        filsys_desc_t desc = filsys_getformat(t[i].edition);
+        filsys_t *fs = NULL;
+        uint32_t ino = 0, got[4] = {0};
+        char what[96];
+        int made = mkfs_image(t[i].edition, img, 4000, NULL) == 0 &&
+                   filsys_open(&fs, t[i].edition, img, 0, 0, 0, 0, NULL) == 0 &&
+                   filsys_create(fs, "/f", 0644, 0, 0, &ino) == 0 &&
+                   filsys_write(fs, "/f", data, 4 * desc.bsize, 0) == (ssize_t)(4 * desc.bsize);
+        for (int b = 0; made && b < 4; b++) {
+            uint64_t paddr = 0, plen = 0;
+            int type = 0;
+            made = filsys_bmap_ino(fs, ino, (uint64_t)b * desc.bsize, desc.bsize,
+                                   &paddr, &plen, &type) == 0;
+            got[b] = (uint32_t)(paddr / desc.bsize);
+        }
+        if (fs)
+            filsys_close(fs);
+        snprintf(what, sizeof what, "%s: blocks handed out in its mkfs's order", desc.name);
+        ok(what, made && !memcmp(got, t[i].want, sizeof got));
+        unlink(img);
+    }
 }
 
 void damaged_size_tests(void) {

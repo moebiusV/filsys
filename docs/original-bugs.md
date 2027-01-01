@@ -85,7 +85,8 @@ these disks (the Linux driver, plan9port).
   reads 16 bits too.
 - **Cost:** once a file or directory with an indirect block uses blocks
   numbered 65536 or more (past 64 MB), `--check` reports the high half of each
-  number as a bad or duplicated block, and `--check --fix` clears the inode.
+  number as a bad or duplicated block, or crashes on it, and `--check --fix`
+  clears the inode.
   On a sound volume of 70,103 files it cleared every directory with an
   indirect block and left 3 files.
 - **filsys:** reads the 32-bit numbers (`blocktree.c`).  Proven by

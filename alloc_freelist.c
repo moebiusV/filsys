@@ -190,7 +190,9 @@ void v7fs_ifree(filsys_edition_t *fs, uint32_t ino) {
  * V7 and 32V interleave too, differently (v7_icheck_edition, v7_icheck_order):
  * the free list is laid down as their icheck -s lays it, from s_m and s_n.
  * (This comment used to say that V7 and 32V have no interleave; their icheck.c
- * says otherwise, and a disk repaired natively showed it.) */
+ * says otherwise, and a disk repaired natively showed it.)
+ *
+ * The editions of v7_spaced go the same way, as their mkfs.c and fsck.c do. */
 /* Whether block blk of the data band is free in the usage map. */
 static int map_free(const filsys_edition_t *f, const filsys_chkctx_t *cx, filsys_bno_t blk)
 {
@@ -209,12 +211,20 @@ static int map_free(const filsys_edition_t *f, const filsys_chkctx_t *cx, filsys
  * it, which leaves s_tfree one too high. */
 static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
 {
-    enum { MAXFN = 500 };
+    enum { MAXFN = 1000, V7_MAXFN = 500 };
     uint32_t n = f->n, m = f->m;
-    if (n < 1 || n > MAXFN)
-        n = MAXFN;
-    if (m < 1 || m > n)
-        m = 3;
+    if (v7_spaced(&f->desc)) {
+        /* their fsck: either one unusable replaces both */
+        if (m < 1 || m > n || n < 1 || n > f->desc.max_n) {
+            m = f->desc.fsck_m;
+            n = f->desc.fsck_n;
+        }
+    } else {
+        if (n < 1 || n > V7_MAXFN)
+            n = V7_MAXFN;
+        if (m < 1 || m > n)
+            m = 3;
+    }
     f->n = (uint16_t)n;
     f->m = (uint16_t)m;
     /* On the heap: MAXFN words and flags are too much for a kernel stack. */
@@ -360,7 +370,7 @@ static filsys_bno_t v7fs_makefree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx,
     f->fl.tfree = 0;
     f->fl.tinode = 0;
     uint32_t nfree = 0;
-    if (v7_icheck_edition(f)) {
+    if (v7_icheck_edition(f) || v7_spaced(&f->desc)) {
         nfree = v7_icheck_order(f, cx);
     } else if (sysv_dinfo_edition(f)) {
         nfree = sysv_fsck_order(f, cx);

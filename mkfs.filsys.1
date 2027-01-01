@@ -238,6 +238,21 @@ had them, and the free list is laid down in the order of their
 .BR "icheck \-s" .
 .IP
 For
+.BR bsd29 ,
+.BR bsd211 ,
+.BR sysiii ,
+.BR v8 ,
+.B v9
+and
+.B v10
+they are the same, in filesystem blocks, and default to what each system's own
+.B mkfs
+used: 5 and 10, 2 and 100, 3 and 500, and 3 and 1000 for the last three.
+.B retrobsd
+has no spacing.  In all of these, as in the originals, low blocks are handed out
+first.
+.IP
+For
 .B sysvr2
 and
 .B sysvr4

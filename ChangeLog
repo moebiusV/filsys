@@ -1,5 +1,17 @@
 2027-01-01  David Walther
 
+	* filsys_common.h (mkfs_m, mkfs_n, fsck_m, fsck_n, max_n): new;
+	filsys_format.c: the values of 2.9BSD, 2.11BSD, System III, V8 to
+	V10 and RetroBSD, from their mkfs.c and fsck.c.
+	* alloc_freelist.c (v7_icheck_order): lay their free lists too, from
+	the end of the disk down, as they do.
+	* v7fs.c, alloc_v8bitmap.c: load and store m and n.
+	* filsys_mkfs.c (filsys_mkfs): their defaults.
+	* mkfs.filsys.1, fsck.filsys.1: say so.
+	* test_tools.c, tools/judge/retrobsd.sh: check it.
+
+2027-01-01  David Walther
+
 	* filsys_engine.h (FILSYS_RETROBSD), filsys_names.c,
 	filsys_format.c: the retrobsd edition.
 	* v7fs.c (retrobsd_sb_decode, retrobsd_sb_encode,

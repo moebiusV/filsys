@@ -75,6 +75,21 @@ ok "filsys extracts the partition as it was" $?
 img=$work/ours.img
 "$top/mkfs.filsys" -v retrobsd "$img" 8192 >"$work/mkfs.log" 2>&1; ok "filsys makes a volume" $?
 [ -z "$(complaints "$img")" ]; ok "fsutil finds nothing wrong with it" $?
+# the free list of an empty volume: the superblock's entries and each chain
+# block's, as far as their counts go
+"$fsutil" --new --size=8192 "$work/empty-theirs.img" >"$work/empty.log" 2>&1
+word() { od -An -tu4 -j "$2" -N 4 "$1" | tr -d ' '; }
+same_list() {                           # same_list OURS THEIRS
+    at=16
+    while :; do
+        n=$(word "$1" $at)
+        cmp -s -n $((4 + 4 * n)) -i $at "$1" "$2" || return 1
+        next=$(word "$1" $((at + 4)))
+        [ "$next" -ne 0 ] || return 0
+        at=$((next * 1024))
+    done
+}
+same_list "$img" "$work/empty-theirs.img"; ok "the free list is laid out as fsutil lays it" $?
 
 # filsys writes, on its own volume and on fsutil's
 mkdir "$work/mnt"
@@ -118,6 +133,10 @@ mkdir "$work/fsu32" && cp "$work"/fsutil/*.c "$work"/fsutil/*.h "$work"/fsutil/M
 img=$work/large.img
 "$top/mkfs.filsys" -v retrobsd "$img" 100000 >"$work/mkfs-large.log" 2>&1
 if [ -x "$top/mount.filsys" ] && "$top/mount.filsys" "$img" "$work/mnt" >"$work/mount-large.log" 2>&1; then
+    # 66 MB first, so that what follows lies past block 65535
+    cp -a "$tree" "$work/want-large"
+    dd if=/dev/urandom of="$work/want-large/0-filler" bs=1M count=66 status=none
+    cp "$work/want-large/0-filler" "$work/mnt/"
     cp -a "$tree/." "$work/mnt/"
     fusermount3 -u "$work/mnt" 2>/dev/null || fusermount -u "$work/mnt" || umount "$work/mnt"
     sleep 1
@@ -125,8 +144,9 @@ if [ -x "$top/mount.filsys" ] && "$top/mount.filsys" "$img" "$work/mnt" >"$work/
     fsutil=$work/fsu32/fsutil
     [ -z "$(complaints "$img")" ]; ok "corrected fsutil finds nothing wrong past block 65535" $?
     fsutil=$stock
-    complaints "$img" | grep -q 'BAD I='; ok "the stock check still has OB-19" $?
-    fs_extract "$work/y-large" "$img" && same "$tree" "$work/y-large"
+    # it reports sound blocks as bad, or crashes on them
+    [ -n "$(complaints "$img")" ]; ok "the stock check still has OB-19" $?
+    fs_extract "$work/y-large" "$img" && same "$work/want-large" "$work/y-large"
     ok "fsutil extracts the large volume as written" $?
 else
     echo "skip past block 65535: mount.filsys cannot mount here ($work/mount-large.log)"

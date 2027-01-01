@@ -173,7 +173,9 @@ Release 2/3 and Release 4 (the one 4-byte-aligned s5fs layout, plus a magic and
 a block-size field; R4 additionally stores an s_state clean/dirty word, whose
 byte order is set with
 .BR \-a ;
-their
+bsd29, bsd211, sysiii, v8, v9 and v10 rebuild the free list spaced as their own
+.B fsck
+does, from the superblock's factors; their
 .B \-s
 lays the free list down as System V's
 .B "fsck \-s"

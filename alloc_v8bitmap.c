@@ -22,6 +22,8 @@ int v8_sb_decode(filsys_edition_t *fs, const uint8_t *sb) {
     fs->fmod   = sb[lo.fmod];
     fs->fl.tfree  = get32(sb + lo.tfree);
     fs->fl.tinode = get16(sb + lo.tinode);
+    fs->m = get16(sb + lo.dinfo);
+    fs->n = get16(sb + lo.dinfo + 2);
     if (fs->desc.freemap == V8_FREEMAP_LIST) {
         fs->fl.nfree = get16(sb + lo.nfree);
         for (int i = 0; i < fs->desc.nicfree; i++)
@@ -47,6 +49,8 @@ int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
     sb[lo.fmod] = (uint8_t)(fs->fmod != 0);
     put32(sb + lo.tfree, (uint32_t)fs->fl.tfree);
     put16(sb + lo.tinode, (uint16_t)fs->fl.tinode);
+    put16(sb + lo.dinfo, fs->m);
+    put16(sb + lo.dinfo + 2, fs->n);
     if (fs->desc.freemap == V8_FREEMAP_LIST) {
         put16(sb + lo.nfree, fs->fl.nfree);
         for (int i = 0; i < fs->desc.nicfree; i++)

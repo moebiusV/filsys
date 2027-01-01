@@ -132,6 +132,11 @@ static int v7fs_open_buf_with(filsys_edition_t *fs, const char *path, int readon
         fs->m = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10);
         fs->n = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12);
     }
+    if (v7_spaced(&fs->desc) && !fs->desc.sb_decode) {
+        int at = sb_time_off(fs->desc.pack4, fs->desc.nicfree) + (fs->desc.has_dinfo ? 4 : 10);
+        fs->m = fs->desc.bo->get16(sb + at);
+        fs->n = fs->desc.bo->get16(sb + at + 2);
+    }
     if (sysv_dinfo_edition(fs)) {   /* s_dinfo[0..1], right after s_time */
         fs->m = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 4);
         fs->n = fs->desc.bo->get16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 6);
@@ -463,6 +468,11 @@ int v7fs_super_write(filsys_edition_t *fs)
         if (v7_icheck_edition(fs)) {
             put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 10, fs->m);  /* s_m */
             put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 12, fs->n);  /* s_n */
+        }
+        if (v7_spaced(&fs->desc)) {
+            int at = sb_time_off(fs->desc.pack4, fs->desc.nicfree) + (fs->desc.has_dinfo ? 4 : 10);
+            put16(sb + at, fs->m);          /* s_m, fs_step, s_dinfo[0] */
+            put16(sb + at + 2, fs->n);      /* s_n, fs_cyl, s_dinfo[1] */
         }
         if (sysv_dinfo_edition(fs)) {
             put16(sb + sb_time_off(fs->desc.pack4, fs->desc.nicfree) + 4, fs->m);   /* s_dinfo[0] */
