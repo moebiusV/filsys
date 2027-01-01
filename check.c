@@ -485,7 +485,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
      * the pack4/magic-free s5fs forms recompute them (their on-disk words are
      * unmaintained), V6 has 16-bit words, V1/PDP-7 and the V8-family use other
      * allocators.  Compare the walked counts against the on-disk totals. */
-    if (fmt->alloc == &freelist_alloc_ops && !fmt->sb_decode &&
+    if (fmt->alloc == &freelist_alloc_ops && !sb_is_v8(fmt) &&
         !fmt->isize_count && (!fmt->pack4 || fmt->magic)) {
         /* cached counts, which a crash leaves stale: no survey rules a reading
          * out by them */

@@ -106,7 +106,7 @@ typedef struct {
     const char *packing;    /* PDP-7 word container codec name, or NULL */
     const char *note;       /* prose geometry note (findfs report), or NULL */
     int         bitmap;     /* 1 = free space is a bitmap (no chain), 0 = free list */
-    uint16_t    isize;      /* i-list size in blocks (findfs report) */
+    uint32_t    isize;      /* i-list size in blocks (findfs report) */
     filsys_bno_t    fsize;      /* volume size in blocks (findfs report) */
     uint32_t    segs;       /* free-list segments followed (findfs report) */
     const char *why;        /* near-miss rejection reason, or NULL */
@@ -134,7 +134,7 @@ typedef struct {
     uint16_t nfree;
     uint16_t ninode;
     filsys_bno_t *free;                  /* desc.nicfree entries (heap, at mount) */
-    uint16_t *inode;                 /* desc.nicinod entries (heap, at mount) */
+    uint32_t *inode;                 /* desc.nicinod entries (heap, at mount) */
     filsys_bno_t tfree;                  /* total free blocks (s_tfree) */
     filsys_bno_t disk_tfree;             /* s_tfree and s_tinode as read, */
     uint32_t disk_tinode;                /* 0 where the edition has none */
@@ -281,6 +281,9 @@ typedef struct filsys_desc {
      * layout (v8_sb_decode/v8_sb_encode). */
     int  (*sb_decode)(struct filsys_edition *fs, const uint8_t *sb);
     int  (*sb_encode)(struct filsys_edition *fs, uint8_t *sb);
+    uint8_t     no_boot;            /* no boot block: the superblock is block 0 */
+    uint8_t     dir_wide;           /* variable directory records with 32-bit
+                                     * inode numbers, in blocks of bsize */
 } filsys_desc_t;
 
 /* A mount's scratch blocks: a stack frame is too small for a block, so each
@@ -363,7 +366,7 @@ typedef struct filsys_edition {
     uint64_t   base;           /* byte offset of this filesystem within the file */
     uint64_t   imgsize;        /* backing file size (0 = unknown: mkfs/detect) */
     /* in-core superblock (kept in sync with block 1) */
-    uint16_t   isize;
+    uint32_t   isize;
     filsys_bno_t   fsize;
     uint32_t   maxino;         /* inode slots (V1 reads it; V7/V6 derive it) */
     uint32_t   freelist;       /* PDP-7 on-disk free-list head (block 0 word 0) */

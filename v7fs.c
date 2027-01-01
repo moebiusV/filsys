@@ -81,7 +81,7 @@ static int v7fs_open_buf_with(filsys_edition_t *fs, const char *path, int readon
          * logical block size (for 1K/2K blocks it lives inside logical block 0). */
         if (fs->io->read(fs, sb, 512, 512 + (off_t)fs->base))
             return open_fail(fs, -EIO);
-    } else if (v7fs_read_block(fs, V7_SUPERB, sb)) {
+    } else if (v7fs_read_block(fs, v7_superb(fs), sb)) {
         return open_fail(fs, -EIO);
     }
     uint16_t (*get16)(const uint8_t *) = fs->desc.bo->get16;
@@ -167,7 +167,7 @@ static int v7fs_open_buf_with(filsys_edition_t *fs, const char *path, int readon
     uint64_t limit = fs->io_state ? fs->imgsize : rawsize;
     uint64_t end = fs->base + (uint64_t)fs->fsize * fs->desc.bsize;
     if (!sized ||
-        fs->isize < (fs->desc.isize_count ? 1 : 2) ||
+        fs->isize < (fs->desc.isize_count ? 1 : v7_ilist(fs)) ||
         (fs->io_state ? end > limit : !filsys_fits_image(end, limit)) ||
         fs->fsize <= v7_data_first(fs))
         return open_fail(fs, -EINVAL);
@@ -322,7 +322,7 @@ int v7fs_super_write(filsys_edition_t *fs)
      * superblock at a fixed byte offset (512), not block 1. */
     if (fs->desc.dyn_bsize
             ? fs->io->read(fs, sb, 512, 512 + (off_t)fs->base)
-            : v7fs_read_block(fs, V7_SUPERB, sb))
+            : v7fs_read_block(fs, v7_superb(fs), sb))
         return -EIO;
     void (*put16)(uint8_t *, uint16_t) = fs->desc.bo->put16;
     void (*put32)(uint8_t *, uint32_t) = fs->desc.bo->put32;
@@ -383,7 +383,7 @@ int v7fs_super_write(filsys_edition_t *fs)
     }
     if (fs->desc.dyn_bsize
             ? fs->io->write(fs, sb, 512, 512 + (off_t)fs->base)
-            : v7fs_write_block(fs, V7_SUPERB, sb))
+            : v7fs_write_block(fs, v7_superb(fs), sb))
         return -EIO;
     fs->fl_dirty = 0;   /* the on-disk free list now matches the in-core one */
     return 0;
@@ -675,7 +675,7 @@ static void v7fs_statfs_op(filsys_edition_t *fs, filsys_statfs_t *st) {
     filsys_edition_t *v7 = fs;
     st->blocks = v7->fsize;
     st->bfree = st->bavail = v7->fl.tfree;
-    st->files = (v7->isize - 2) * v7_inopb(v7);
+    st->files = v7_maxinode(v7);
     st->ffree = v7->fl.tinode;
 }
 /* ---- read-only superblock probes (Fold 1) ---------------------------------
@@ -1408,7 +1408,7 @@ static int v7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
 {
     memset(res, 0, sizeof *res);
     res->freemap = -1;
-    if (fmt->desc.sb_decode)
+    if (sb_is_v8(&fmt->desc))
         return probe_v8(fmt, io, base, bsize, nbytes, res);
     uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!sb)

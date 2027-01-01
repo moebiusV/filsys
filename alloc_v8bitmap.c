@@ -38,11 +38,11 @@ int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
     const struct v8_sb_layout lo = v8_sb_layout(fs->desc.long_align);
     void (*put16)(uint8_t *, uint16_t) = fs->desc.bo->put16;
     void (*put32)(uint8_t *, uint32_t) = fs->desc.bo->put32;
-    put16(sb + lo.isize, fs->isize);
+    put16(sb + lo.isize, (uint16_t)fs->isize);
     put32(sb + lo.fsize, (uint32_t)fs->fsize);
     put16(sb + lo.ninode, fs->fl.ninode);
     for (int i = 0; i < V7_NICINOD; i++)
-        put16(sb + lo.inode + 2 * i, fs->fl.inode[i]);
+        put16(sb + lo.inode + 2 * i, (uint16_t)fs->fl.inode[i]);
     put32(sb + lo.time, (uint32_t)filsys_now());
     sb[lo.fmod] = (uint8_t)(fs->fmod != 0);
     put32(sb + lo.tfree, (uint32_t)fs->fl.tfree);

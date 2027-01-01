@@ -29,12 +29,19 @@ typedef struct {
     uint16_t namlen;
 } var_rec;
 
+/* UFS's records and RetroBSD's begin with a 32-bit inode number, so their
+ * header is 8 bytes and reclen is at 4; 2.11BSD's is 6, reclen at 2. */
+static int var_wide(const filsys_edition_t *fs) {
+    return fs->desc.is_ufs || fs->desc.dir_wide;
+}
+
 static size_t var_hdr(const filsys_edition_t *fs) {
-    return fs->desc.is_ufs ? FFS_DIRHDR : BSD211_DIRHDRSZ;
+    return var_wide(fs) ? FFS_DIRHDR : BSD211_DIRHDRSZ;
 }
 
 static size_t var_chunk(const filsys_edition_t *fs) {
-    return fs->desc.is_ufs ? fs->ffs.dirblk : BSD211_DIRBLKSIZ;
+    return fs->desc.is_ufs ? fs->ffs.dirblk
+         : fs->desc.dir_wide ? fs->desc.bsize : BSD211_DIRBLKSIZ;
 }
 
 /* Bytes an entry with a name of `len` needs: header, name, NUL, padding. */
@@ -54,10 +61,11 @@ static int var_record(const filsys_edition_t *fs, const uint8_t *c, size_t rel,
         return -1;
     const uint8_t *d = c + rel;
     size_t nul = 0;
-    if (fs->desc.is_ufs) {
+    if (var_wide(fs)) {
         r->ino = fs->desc.bo->get32(d);
         r->reclen = fs->desc.bo->get16(d + 4);
-        r->namlen = fs->ffs.newfmt ? d[7] : fs->desc.bo->get16(d + 6);
+        r->namlen = fs->desc.is_ufs && fs->ffs.newfmt ? d[7] : fs->desc.bo->get16(d + 6);
+        nul = !fs->desc.is_ufs;
     } else {
         r->ino = fs->desc.bo->get16(d);
         r->reclen = fs->desc.bo->get16(d + 2);
@@ -72,14 +80,14 @@ static int var_record(const filsys_edition_t *fs, const uint8_t *c, size_t rel,
 }
 
 static void var_set_reclen(const filsys_edition_t *fs, uint8_t *d, uint32_t n) {
-    fs->desc.bo->put16(d + (fs->desc.is_ufs ? 4 : 2), (uint16_t)n);
+    fs->desc.bo->put16(d + (var_wide(fs) ? 4 : 2), (uint16_t)n);
 }
 
 static void var_put(const filsys_edition_t *fs, uint8_t *d, uint32_t ino,
                     uint32_t reclen, const char *name, size_t len, uint8_t type) {
-    if (fs->desc.is_ufs) {
+    if (var_wide(fs)) {
         fs->desc.bo->put32(d, ino);
-        if (fs->ffs.newfmt) {
+        if (fs->desc.is_ufs && fs->ffs.newfmt) {
             d[6] = type;
             d[7] = (uint8_t)len;
         } else {
@@ -102,7 +110,7 @@ static void var_drop(const filsys_edition_t *fs, uint8_t *c, size_t prev,
         var_set_reclen(fs, c + prev, (uint32_t)(rel - prev) + reclen);
         return;
     }
-    if (fs->desc.is_ufs)
+    if (var_wide(fs))
         fs->desc.bo->put32(c + rel, 0);
     else
         fs->desc.bo->put16(c + rel, 0);
@@ -216,7 +224,7 @@ static int bsd211_slurp(filsys_edition_t *fs, v7_inode_t *ip, uint8_t **out, siz
 static int bsd211_next(const filsys_edition_t *fs, const uint8_t *buf, size_t n,
                        size_t *off, var_rec *r) {
     size_t at = *off + r->reclen;
-    size_t end = (at / BSD211_DIRBLKSIZ + 1) * BSD211_DIRBLKSIZ;
+    size_t end = (at / var_chunk(fs) + 1) * var_chunk(fs);
     if (var_record(fs, buf, at, end < n ? end : n, r) ||
         r->namlen > fs->desc.max_namlen)
         return 0;
@@ -231,10 +239,10 @@ int bsd211_dir_lookup(filsys_edition_t *fs, v7_inode_t *ip, const char *name, ui
 }
 
 int bsd211_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const char *name) {
-    uint8_t *chunk = filsys_scratch(fs, SC_BSD211_DIR_ADD_CHUNK, BSD211_DIRBLKSIZ);
+    uint8_t *chunk = filsys_scratch(fs, SC_BSD211_DIR_ADD_CHUNK, (uint32_t)var_chunk(fs));
     if (!chunk)
         return -ENOMEM;
-    memset(chunk, 0, BSD211_DIRBLKSIZ);
+    memset(chunk, 0, var_chunk(fs));
     size_t namlen = strlen(name);
     if (namlen == 0 || namlen > fs->desc.max_namlen)
         return -ENAMETOOLONG;
@@ -273,11 +281,11 @@ int bsd211_dir_add(filsys_edition_t *fs, v7_inode_t *ip, uint32_t ino, const cha
      * the new entry, whose record fills the chunk.  It goes at the end of the
      * directory, which is where the last valid record of a sound one ends, on
      * a chunk boundary; a damaged directory is not grown over the damage. */
-    if (end != ip->size || end % BSD211_DIRBLKSIZ)
+    if (end != ip->size || end % var_chunk(fs))
         return -EIO;
-    memset(chunk, 0, BSD211_DIRBLKSIZ);
-    var_put(fs, chunk, ino, BSD211_DIRBLKSIZ, name, namlen, 0);
-    ssize_t w = filsys_file_write(fs, ip, chunk, BSD211_DIRBLKSIZ, (off_t)end);
+    memset(chunk, 0, var_chunk(fs));
+    var_put(fs, chunk, ino, var_chunk(fs), name, namlen, 0);
+    ssize_t w = filsys_file_write(fs, ip, chunk, var_chunk(fs), (off_t)end);
     return w < 0 ? (int)w : 0;
 }
 
@@ -294,10 +302,10 @@ int bsd211_dir_remove(filsys_edition_t *fs, v7_inode_t *ip, const char *name) {
     var_rec r = {0};
     size_t off = 0, prev = 0;
     while (bsd211_next(fs, buf, n, &off, &r)) {
-        if (off % BSD211_DIRBLKSIZ == 0)
+        if (off % var_chunk(fs) == 0)
             prev = off;
         if (r.ino == 0 || r.namlen != namlen ||
-            memcmp(buf + off + BSD211_DIRHDRSZ, name, namlen) != 0) {
+            memcmp(buf + off + var_hdr(fs), name, namlen) != 0) {
             prev = off;
             continue;
         }

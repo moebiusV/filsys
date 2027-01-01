@@ -165,7 +165,7 @@ static int resolve_class(const filsys_probe_t *res, int filter,
  * per volume rather than fixed by the edition. */
 static int edition_bsizes(const filsys_format_t *f, int sizes[3]) {
     filsys_desc_t d = filsys_getformat(f->edition);
-    if (!d.sb_decode) {
+    if (!sb_is_v8(&d)) {
         sizes[0] = (int)d.bsize;
         return 1;
     }

@@ -158,7 +158,7 @@ int v7fs_ialloc(filsys_edition_t *fs, uint32_t *ino) {
             if (fs->desc.ops->inode->read_inode(fs, in, &ip))
                 return -EIO;   /* a mid-scan read error must propagate, not truncate */
             if (!inode_live(fs, ip.mode))
-                fs->fl.inode[fs->fl.ninode++] = (uint16_t)in;
+                fs->fl.inode[fs->fl.ninode++] = in;
         }
         if (fs->fl.ninode == 0)
             return -ENOSPC;
@@ -174,7 +174,7 @@ void v7fs_ifree(filsys_edition_t *fs, uint32_t ino) {
     filsys_instr_ifree(ino);
     if (fs->fl.ninode >= fs->desc.nicinod)
         return;   /* the kernel forgets it; ialloc's scan finds it again */
-    fs->fl.inode[fs->fl.ninode++] = (uint16_t)ino;
+    fs->fl.inode[fs->fl.ninode++] = ino;
 }
 
 /* Rebuild the free list from the block-usage map (icheck -s).  Returns the

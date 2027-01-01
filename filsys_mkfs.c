@@ -259,13 +259,18 @@ static uint32_t seed_bsd211(filsys_edition_t *fs) {
     return 3;
 }
 
+/* s_isize is a 16-bit field, but where a volume has no boot block. */
+static uint32_t isize_mask(const filsys_edition_t *fs) {
+    return fs->desc.no_boot ? ~0u : 0xFFFFu;
+}
+
 static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
                        filsys_bno_t blocks, const void *boot) {
     uint8_t sb[V7_MAXBSIZE] = {0};
     uint8_t zb[V7_MAXBSIZE] = {0};
     uint32_t ipb = fs->desc.bsize / fs->desc.inode_size;
     fs->readonly = 0;
-    fs->isize = fmt->isize(blocks, ipb) & 0xFFFFu;   /* s_isize is a 16-bit field */
+    fs->isize = fmt->isize(blocks, ipb) & isize_mask(fs);
     fs->fsize = blocks;
 
     /* The out-of-superblock bitmap's blocks sit at the tail as metadata; work
@@ -310,12 +315,12 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
             fs->desc.bo->put32(sb + fs->desc.magic_off + 4, st);   /* s_type */
             fs->io->write(fs, sb, 512, 512 + (off_t)fs->base);
         } else {
-            fs->desc.ops->write_block(fs, V7_SUPERB, sb);
+            fs->desc.ops->write_block(fs, v7_superb(fs), sb);
         }
     }
 
     memset(zb, 0, V7_MAXBSIZE);
-    for (uint32_t b = 2; b < v7_data_first(fs); b++)
+    for (uint32_t b = v7_ilist(fs); b < v7_data_first(fs); b++)
         fs->desc.ops->write_block(fs, b, zb);
     if (mkfs_nbad && v7_data_first(fs) + mkfs_nbad + 2 >= fs->desc.ops->data_end(fs))
         return fail("%u bad blocks leave no room for the filesystem\n", mkfs_nbad);
@@ -670,7 +675,7 @@ static int bad_list(filsys_edition_t *fs, const struct mkfs_fmt *hook,
     /* where the data area starts: the i-list size the hook will choose */
     uint32_t ipb = fs->desc.bsize / fs->desc.inode_size;
     uint32_t saved = fs->isize;
-    fs->isize = hook->isize(blocks, ipb) & 0xFFFFu;
+    fs->isize = hook->isize(blocks, ipb) & isize_mask(fs);
     filsys_bno_t df = v7_data_first(fs);
     fs->isize = saved;
     for (uint32_t i = 0; i < mkfs_nbad; i++) {

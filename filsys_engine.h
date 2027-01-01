@@ -133,7 +133,7 @@ typedef struct {
     uint8_t     label_system; /* UFS: single filsys_flavor_t set only by label/MBR type */
     uint8_t     bitmap;       /* 1 = free space is a bitmap, 0 = free list */
     uint8_t     readonly;     /* 1 = readable only, not writable */
-    uint16_t    isize;        /* i-list size in blocks (findfs report) */
+    uint32_t    isize;        /* i-list size in blocks (findfs report) */
     filsys_bno_t fsize;       /* volume size in blocks (findfs report) */
     uint32_t    segs;         /* free-list segments followed (findfs report) */
     const char *class_name;   /* equivalence-class label for reporting */

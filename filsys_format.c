@@ -500,7 +500,7 @@ static const char *bo_endian_name(const byte_order_ops_t *bo) {
 static off_t magic_byte_offset(const filsys_desc_t *fmt) {
     if (fmt->dyn_bsize)
         return 512 + (off_t)fmt->magic_off;
-    return (off_t)fmt->bsize + fmt->magic_off;
+    return (off_t)(fmt->no_boot ? 0 : fmt->bsize) + fmt->magic_off;
 }
 
 int filsys_arch_layout(filsys_desc_t *fmt, const char *arch, const char **why) {

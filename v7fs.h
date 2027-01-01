@@ -396,6 +396,9 @@ int v7fs_super_write(filsys_edition_t *fs);
  * the free-list/inode cache counts exceed their depths (mis-decoded block 1). */
 int v8_sb_decode(filsys_edition_t *fs, const uint8_t *sb);
 int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb);
+/* The Eighth to Tenth Editions, whose block size and free-space form are a
+ * volume's own. */
+static inline int sb_is_v8(const filsys_desc_t *d) { return d->sb_decode == v8_sb_decode; }
 /* Load the V8-family free-space bitmap into fs->v8_bits (bit i set = free). */
 int v8_bitmap_load(filsys_edition_t *fs, const uint8_t *sb);
 
@@ -418,12 +421,16 @@ int v7fs_write_block(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf)
 static inline uint32_t v7_nindir(const filsys_edition_t *fs) { return fs->desc.nindir; }
 static inline uint32_t v7_inopb(const filsys_edition_t *fs)  { return fs->desc.bsize / fs->desc.inode_size; }
 /* itod / itoo: inode number -> block and offset. */
-static inline uint32_t v7_itod(const filsys_edition_t *fs, uint32_t ino) { return 2 + (ino - 1) / v7_inopb(fs); }
+/* The superblock follows the boot block, where there is one, and the i-list
+ * follows the superblock. */
+static inline uint32_t v7_superb(const filsys_edition_t *fs) { return fs->desc.no_boot ? 0 : V7_SUPERB; }
+static inline uint32_t v7_ilist(const filsys_edition_t *fs)  { return v7_superb(fs) + 1; }
+static inline uint32_t v7_itod(const filsys_edition_t *fs, uint32_t ino) { return v7_ilist(fs) + (ino - 1) / v7_inopb(fs); }
 static inline uint32_t v7_itoo(const filsys_edition_t *fs, uint32_t ino) { return (ino - 1) % v7_inopb(fs); }
 
 /* First data block and last inode: V6's s_isize counts i-list blocks (data
  * starts at isize+2, max inode = isize * inodes/block); V7's s_isize is itself
- * the first data block (max inode = (isize-2) * inodes/block). */
+ * the first data block (max inode = (isize - the i-list's start) * inodes/block). */
 static inline filsys_bno_t v7_data_first(const filsys_edition_t *fs) {
     return fs->isize + (fs->desc.isize_count ? 2u : 0u);
 }
@@ -448,7 +455,7 @@ static inline int sysv_dinfo_edition(const filsys_edition_t *fs) {
     return fs->desc.freemap == V8_FREEMAP_LIST && fs->desc.has_dinfo && fs->desc.magic;
 }
 static inline uint32_t v7_maxinode(const filsys_edition_t *fs) {
-    return (uint32_t)(fs->isize - (fs->desc.isize_count ? 0u : 2u)) * v7_inopb(fs);
+    return (uint32_t)(fs->isize - (fs->desc.isize_count ? 0u : v7_ilist(fs))) * v7_inopb(fs);
 }
 
 /* An on-disk block address in a free-list or indirect block: 2-byte LE for V6,

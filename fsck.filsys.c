@@ -313,7 +313,8 @@ int fsck_filsys(const char *prog, int argc, char **argv)
             det_geom.blocksize = det.blocksize;
             det_geom.freemap = det.freemap;
             det_geom.byteorder = det.byteorder ? strdup(det.byteorder) : NULL;
-            have_det_geom = filsys_getformat(edition).sb_decode != NULL;
+            filsys_desc_t found = filsys_getformat(edition);
+            have_det_geom = sb_is_v8(&found);
         }
     }
 

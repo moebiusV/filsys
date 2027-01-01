@@ -297,7 +297,7 @@ int filsys_fl_alloc(filsys_edition_t *fs, const filsys_desc_t *desc) {
             return -ENOMEM;
     }
     if (desc->nicinod) {
-        fs->fl.inode = filsys_alloc(FILSYS_AL_MOUNT, desc->nicinod * sizeof(uint16_t), 1);
+        fs->fl.inode = filsys_alloc(FILSYS_AL_MOUNT, desc->nicinod * sizeof *fs->fl.inode, 1);
         if (!fs->fl.inode) {
             filsys_free(FILSYS_AL_MOUNT, fs->fl.free, desc->nicfree * sizeof *fs->fl.free);
             fs->fl.free = NULL;
@@ -327,7 +327,7 @@ void filsys_scratch_free(filsys_edition_t *fs) {
 void filsys_fl_free(filsys_edition_t *fs) {
     filsys_scratch_free(fs);
     filsys_free(FILSYS_AL_MOUNT, fs->fl.free, fs->desc.nicfree * sizeof *fs->fl.free);
-    filsys_free(FILSYS_AL_MOUNT, fs->fl.inode, fs->desc.nicinod * sizeof(uint16_t));
+    filsys_free(FILSYS_AL_MOUNT, fs->fl.inode, fs->desc.nicinod * sizeof *fs->fl.inode);
     fs->fl.free = NULL;
     fs->fl.inode = NULL;
 }
@@ -460,7 +460,7 @@ static int open_disk(filsys_t **out, int edition, const char *path, int readonly
     int named = name_system(&fmt, system, errmsg);
     if (named)
         return named;
-    if (fmt.sb_decode) {
+    if (sb_is_v8(&fmt)) {
         filsys_geom_t g = { 0, -1, NULL };
         if (geom)
             g = *geom;
@@ -716,7 +716,7 @@ static int open_io_as(filsys_t **out, int edition, const filsys_geom_t *found,
     int named = name_system(&fmt, system, errmsg);
     if (named)
         return named;
-    if (fmt.sb_decode) {
+    if (sb_is_v8(&fmt)) {
         int grc = filsys_apply_geom(&fmt, edition, found, errmsg);
         if (grc)
             return grc;
