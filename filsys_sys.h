@@ -14,7 +14,7 @@
  * A kernel has those few things under other names, so the one test below
  * picks the OpenBSD kernel's headers when _KERNEL is defined, Linux's when
  * __KERNEL__ is (each kernel's own build defines it) and libc's otherwise.  It is the engine's only
- * conditional include (docs/openbsd-native-fs/).
+ * conditional include (docs/native-drivers.md).
  *
  * SPDX-License-Identifier: ISC */
 #ifndef FILSYS_SYS_H

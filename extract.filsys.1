@@ -64,7 +64,7 @@ see
 .BR disklabel.filsys (1).
 .TP
 .BI \-P " packing"
-The PDP-7 word packing: rb09, packed18 or rim.
+The PDP-7 word packing: rb09, packed18 or rim.  The codec currently unpacks/packs two 7-bit ASCII characters per 18-bit word (losing 4 bits/word and clamping bytes above 127 on write).
 .TP
 .BI \-a " arch"
 The CPU whose byte order the filesystem has.

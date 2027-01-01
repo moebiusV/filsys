@@ -36,7 +36,7 @@ filesystem on disk.
   and no root**).
 - **Two native kernel drivers in-tree** (`src/linux/` and `src/openbsd/`):
   mount, read, write, remount, and `exec` straight off Unix disk images,
-  compiling the exact same libc-free 29-file engine (`MANIFEST.kernel`) with
+  compiling the exact same libc-free 28-file engine (`MANIFEST.kernel`) with
   every stack frame under 512 bytes.  Remaining native ports (FreeBSD, NetBSD,
   Haiku, Plan 9, QNX) are planned for filsys 5.0.
 - **Engineered not to eat your disks**: soft-updates write ordering, `fsync(2)`
@@ -59,7 +59,7 @@ filesystem on disk.
   DragonFly (read-only before 6.6); plus 4 host word-size and byte-order
   targets in CI (`amd64`, `s390x`, `m68k`, `armhf`).
 - **2 native kernel drivers** in the tree (`src/linux/` and `src/openbsd/`):
-  read, write, remount, and exec; both compile the same 29-file libc-free
+  read, write, remount, and exec; both compile the same 28-file libc-free
   engine listed in `MANIFEST.kernel`, no stack frame over 512 bytes.
 - **Current release**: 4.5.0 (4.6.0 in development on `main`).
 
@@ -101,7 +101,7 @@ Home: <https://github.com/moebiusV/filsys>
 | 4.4BSD | `ufs1`, `-T 44bsd` | read, write, `mkfs`, `fsck` | 4.4BSD disklabel |
 | FreeBSD 2.2 to 4.4 | `ufs1`, `-T freebsd22` | read, write, `mkfs`, `fsck` | FreeBSD disklabel |
 | FreeBSD 4.5 to 4.11 | `ufs1`, `-T freebsd45` | read, write, `mkfs`, `fsck` | FreeBSD disklabel |
-| FreeBSD 5 and later | `ufs1`, `ufs2`, `-T freebsd` | `ufs1` as above; `ufs2` read, write, `mkfs`, `fsck` without repair | FreeBSD disklabel |
+| FreeBSD 5 and later | `ufs1`, `ufs2`, `-T freebsd` | `ufs1` as above; `ufs2` read, write, `mkfs`, `fsck` | FreeBSD disklabel |
 | OpenBSD | `ufs1`, `ufs2`, `-T openbsd` | as FreeBSD 5 | OpenBSD disklabel |
 | NetBSD | `ufs1`, `ufs2`, `-T netbsd` | as FreeBSD 5 | NetBSD disklabel |
 | DragonFly BSD | `ufs1`, `-T freebsd45` | read, write, `mkfs`, `fsck`; HAMMER is not read | disklabel64 |
@@ -153,7 +153,7 @@ letter or a directory; CI mounts the V7 disk and runs `test.ps1` on every push
 (see "Windows" below).  Under WSL2 the Linux build works too.  macOS builds against macFUSE's fuse3 and runs `make
 check` in CI, but a live mount needs
 macFUSE's kernel extension, which requires a System Settings approval and
-reboot that no CI runner can grant, so its mount test runs in a local VM.  Over SSH,
+reboot that no CI runner can grant, so its mount test runs in a local VM.  For the two in-tree native kernel drivers (`src/linux/` and `src/openbsd/`), GitHub Actions compiles the Linux `unixfs` module while full mount/read/write/remount/`exec` verification runs locally in KVM Linux and OpenBSD guests before release.  Over SSH,
 macOS also refuses to read a FUSE mount ("Operation not permitted") until
 "Allow full disk access for remote users" is on (System Settings, General,
 Sharing, Remote Login).
@@ -310,7 +310,7 @@ are listed, for `-o system=` of `mount.filsys` or `-T` of `fsck.filsys`.
 | `-v bsd29`| 2.9BSD format (V7 inode, 1 KB blocks, 4+3 addresses) |
 | `-v bsd211`| 2.11BSD format (32-bit inode, variable 63-char dirs) |
 | `-v ufs1`| Berkeley Fast File System, UFS1: the 4.2BSD form (also 4.3BSD, SunOS) and the 4.4BSD form, either byte order.  Mount, extract and findfs; writing and fsck for both forms of cylinder group, mkfs for the 4.4BSD form |
-| `-v ufs2`| UFS2, the Fast File System with 64-bit addresses: mkfs (`-T` names the BSD to imitate), mount, extract, findfs (names the BSD that last wrote it), and fsck without repair |
+| `-v ufs2`| UFS2, the Fast File System with 64-bit addresses: mkfs (`-T` names the BSD to imitate), mount, extract, findfs (names the BSD that last wrote it), and fsck (resolving duplicate blocks under indirect blocks remains open across editions) |
 | `-v sysiii`| System III format (32V's on-disk layout; PDP-11 packed form via `-a pdp11`) |
 | `-v sysvr2`| System V Release 2/3 (s5fs: 4-byte-aligned fields with magic at 504, or 2-byte-aligned on 68k/UNIX PC and middle-endian PDP-11 with magic at 496; all detected from the magic) |
 | `-v sysvr4`| System V Release 4 (same layout + an `s_state` clean/dirty word) |
@@ -508,10 +508,12 @@ free-list walk, link-count cross-check) and adds repair — `-s` rebuilds the
 free list, `-r` copies out duplicate blocks (`salv -a`), `-p`/`-y` fix the safe
 subset, `-i` prompts on each fix, and `-N`/`-C` are `ncheck`/`clri`.
 
-Like the original `fsck`, a volume that already looks clean (its `s_fmod` flag
-is clear) is skipped — a plain `fsck.filsys -v v7 image.dk` on a clean image
-prints "filesystem clean; skipped" and does nothing.  Pass **`-f`** to force the
-check regardless: `fsck.filsys -v v7 -f image.dk`.  `-g blocksize=,freemap=,byteorder=`
+In auto-fix modes (`-p`, `-y`, `-i`), a volume that already looks clean
+(its `s_fmod` flag is clear) is skipped unless **`-f`** is given, printing
+"filesystem clean; skipped".  A plain read-only report `fsck.filsys` always
+runs the full check, because a clear flag only means cleanly unmounted, not
+internally consistent.  Pass **`-f`** with `-p`/`-y`/`-i` to force the check
+regardless: `fsck.filsys -v v7 -p -f image.dk`.  `-g blocksize=,freemap=,byteorder=`
 names the V8-family geometry the same way `mount.filsys`'s `-o` does.
 
 These checker features are the classic **BSD `fsck`** design — the multi-phase
@@ -598,8 +600,9 @@ and V8-family codecs).
   only one whose sources survive.  V10 further adds an *out-of-superblock*
   bitmap for volumes too large for the in-superblock map.  filsys implements
   the family from the published kernel sources (`usr/src/cmd/mkfs.c`,
-  `sys/sys/filsys.h`, `filsys.c`); the on-disk layout has not yet been
-  cross-checked against surviving V8/V9/V10 media.
+  `sys/sys/filsys.h`, `filsys.c`); V8 is tested against a disk written and checked by V8 on SIMH VAX-11/780,
+  and V9 against V9's own `mkfs`/`fsck` under SunOS 4.1.1 (TME); only V10 has
+  not yet been cross-checked against surviving V10 media.
 
 ### Format table
 
@@ -676,13 +679,13 @@ disk image holds:
 | V7 | 8 GB (2²⁴ blocks × 512 B) | 65,536 | ~1.08 GB (triple indirect) |
 | 32V | 8 GB | 65,536 | ~1.08 GB |
 | System III | 8 GB | 65,536 | ~1.08 GB |
-| System V (R2/R4) | 16 GB | 65,536 | ~16.1 GB (triple indirect) |
+| System V (R2/R4) | 16 GB | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
 | Coherent | 8 GB | 65,536 | ~1.08 GB |
-| Xenix (early) | 16 GB (2²⁴ blocks × 1024 B) | 65,536 | ~16.1 GB (triple indirect) |
-| 2.9BSD | 16 GB | 65,536 | ~16.1 GB (triple indirect) |
-| 2.11BSD | 4 TB (2³² blocks × 1024 B) | 65,536 | ~16.1 GB (triple indirect) |
-| V8 / V10 | 16 GB (2²⁴ blocks × 1024 B), or 64 GB (2²⁴ × 4096 B) | 65,536 (16-bit i-number) | ~16 GB (triple indirect) |
-| V9 | 128 GB (2²⁴ blocks × 8192 B) | 65,536 | ~128 GB (triple indirect) |
+| Xenix (early) | 16 GB (2²⁴ blocks × 1024 B) | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| 2.9BSD | 16 GB | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| 2.11BSD | 4 TB (2³² blocks × 1024 B) | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| V8 / V10 | 16 GB (2²⁴ blocks × 1024 B), or 64 GB (2²⁴ × 4096 B) | 65,536 (16-bit i-number) | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16 GB) |
+| V9 | 128 GB (2²⁴ blocks × 8192 B) | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~128 GB) |
 
 The PDP-7's real RB09 disk held only 8000 blocks (2 MB) per surface; 64 MB is
 the 18-bit block-number ceiling.  V1's 16-bit block numbers could address 32 MB,
@@ -992,7 +995,7 @@ against corrupting an image the emulator has open.
   `disklabel.filsys.c`, `extract.filsys.c`: the six tools, all sharing the
   library's single detection and descriptor path.
 - `src/linux/` & `src/openbsd/`: native kernel drivers compiling the same
-  libc-free 29-file engine listed in `MANIFEST.kernel`.
+  libc-free 28-file engine listed in `MANIFEST.kernel`.
 - `test_matrix.c`, `test_check.c`, `test_faults.c`, `test_label.c`,
   `test_tools.c`, `test_ufs.c`, `test_unixpc.c`, `test_oracle.c`: regression,
   confusion-matrix, fault-injection, crash-prefix, property, and oracle tests.
@@ -1034,15 +1037,14 @@ against corrupting an image the emulator has open.
   and a small in-memory model, then requires the image to be fsck-clean and every
   surviving file to read back at its modelled size.  A hand-written matrix only
   finds bugs someone thought to write a case for; this finds a different class.
-- **`tmpfile(3)` does not work on a filsys mount on Linux.**  With
-  `hard_remove` the kernel answers `fstat(2)` on an unlinked-but-still-open
-  descriptor with `-ESTALE` *before* `getattr` is ever dispatched, so there is
-  nothing filsys can route.  `tmpfile(3)` relies on exactly that (unlink at
-  open, then work through the fd), so it fails with `ESTALE`.  `ftruncate(2)`
-  on the same descriptor *does* work — the FUSE3 `truncate` callback carries
-  `fi->fh`, which reaches the inode without the (gone) name — and `fstat`
-  succeeds again once `ftruncate` has refreshed the inode.  This is pinned by
-  `test_fuse_unlink_open` (see `test.sh`).
+- **High-level FUSE adapter (`fuseops.c` / FUSE2) `tmpfile(3)` caveat:**
+  Linux `mount.filsys` uses the low-level inode-keyed adapter (`fuseops_ll.c`,
+  no `hard_remove`), where `tmpfile(3)` works.  Under the high-level path
+  adapter with `hard_remove`, the kernel answers `fstat(2)` on an
+  unlinked-but-still-open descriptor with `-ESTALE` *before* `getattr` is
+  dispatched, so `tmpfile(3)` fails with `ESTALE`.  On fuse3 path builds,
+  `ftruncate(2)` on the same descriptor still works via `fi->fh` (pinned by
+  `test_fuse_unlink_open` in `test.sh`).
 - The `-c` integrity check walks the free list and the inode table and
   reports out-of-range block numbers, cycles, and unreadable inodes.
 - The triple-indirect path is exercised by `v7_triple_indirect` in
@@ -1298,9 +1300,9 @@ his.
 **Jay Logue**'s [retro-fuse](https://github.com/jaylogue/retro-fuse) did this
 first: a FUSE driver for V6/V7/2.9BSD/2.11BSD that incorporates the *genuine*
 kernel source, lightly modernized to run in userspace, rather than
-reimplementing the formats.  filsys is a clean-room reimplementation with a very
+reimplementing the formats.  filsys is an independent from-scratch reimplementation with a very
 different architecture — one `filsys_desc_t` descriptor and a single
-`filsys_ops` vtable across fifteen editions, plus an in-process `fsck` — and
+`filsys_ops` vtable across eighteen editions, plus an in-process `fsck` — and
 wider coverage (PDP-7 through V10, 32V, Coherent, Xenix, System III/V), where
 retro-fuse ships four separate per-edition C APIs and no in-process checker.
 `docs/comparison.md` runs retro-fuse's four editions and

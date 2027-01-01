@@ -3,7 +3,7 @@ unixfs: early UNIX file systems in the OpenBSD kernel
 
 This directory is a native OpenBSD file system driver, unixfs, for the disks
 filsys reads: it mounts them through the kernel's VFS, without FUSE.  It is
-phases 1 and 2 of the design in docs/openbsd-native-fs/: read and write
+phases 1 and 2 of the design in docs/native-drivers.md: read and write
 (test.sh here is its test), every edition the engine reads, from the PDP-7
 and First Edition formats to Berkeley's UFS1 and UFS2.  Without -v,
 mount_unixfs lets the driver find the edition.

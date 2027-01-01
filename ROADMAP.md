@@ -1,6 +1,6 @@
 # Roadmap
 
-filsys is at 4.5.0 (4.6.0 unreleased).  Version numbers follow [Semantic Versioning](https://semver.org/)
+filsys is at 4.5.0 (4.6.0 unreleased; 4.x is pre-5.0 consolidation).  Version policy is in
 per [VERSIONING.md](VERSIONING.md).
 
 ## Shipped
@@ -23,7 +23,7 @@ version (mount, `mkfs`, `fsck`, `findfs`), then the kernel drivers.
 ## 5.0.0
 
 Native drivers.  The major number marks the move beyond FUSE (VERSIONING.md);
-the design is in `docs/openbsd-native-fs/`.
+the architecture is in `docs/native-drivers.md`.
 
 - **OpenBSD** (`src/openbsd/`) and **Linux** (`src/linux/`) read and write,
   and programs run from the disks.
@@ -55,36 +55,20 @@ releases from 3BSD to 4.1BSD (`bsd41`) are done.  UFS1 (`ufs1`) and UFS2
 (`ufs2`) are read, written and checked, and made (`mkfs`) in the 4.4BSD form
 of cylinder group; NeXT's UFS1 is read and written, and Solaris's is read
 only.
-Still to do (details tbd):
+Remaining FFS / UFS work:
 
-- **The Fast File System** (FFS, also called UFS): 4.1cBSD, 4.2BSD, 4.3BSD
-  and SunOS, 4.4BSD, and FreeBSD, OpenBSD, NetBSD and DragonFly, in both the
-  UFS1 and UFS2 forms and either byte order.
-
-The order of work:
-
-1. Widen the engine, with no FFS code yet: 15 block addresses of 64 bits,
-   wider owner, link count and size fields, blocks up to 64 KB, a length on
-   block I/O, the file's new size passed to `bmap`, and fragment-sized units
-   in the checker.  Every existing format and test keeps passing at each step.
-2. UFS1, read-only.
-3. Writing, checked by the native `fsck` of SunOS and the BSDs.  Done for
-   both forms of cylinder group.  The 4.2BSD form (SunOS, 4.3BSD) has been
-   judged only by OpenBSD's `fsck_ffs`, on converted volumes, and it does not
-   check the rotational tables: a volume and a kernel of the period are still
-   to be tried.  The OpenBSD kernel driver's writing is tested
-   (src/openbsd/test.sh).
-4. `mkfs` and `fsck`.  Done for the 4.4BSD form, and `fsck` for the 4.2BSD
-   form, which `mkfs` does not make yet.  Still to do (details tbd):
-   resolving duplicates met under indirect blocks, on any edition.
-5. UFS2 and the modern systems' features.  Done for UFS2.  An image with a journal that
-   cannot be replayed, or a feature filsys does not know, is not written to;
-   check hashes (FreeBSD's crc32c on the superblock, groups and inodes) are
-   maintained or the volume stays read-only.
-6. Solaris UFS (OpenIndiana and the other illumos systems, SunOS before them):
-   the 4.2BSD form of cylinder group, written, checked and made, with the same
-   rule for its logging and shadow inodes; details tbd.  Read, and checked
-   with its log counted, so far.
+- **4.2/4.3BSD and SunOS period validation:** the 4.2BSD form of cylinder
+  group has been checked with OpenBSD's `fsck_ffs` on converted volumes (which
+  does not validate rotational tables); test against genuine period kernels
+  and media.
+- **4.2BSD-form `mkfs`:** `mkfs.filsys` currently emits the 4.4BSD form only.
+- **Solaris UFS** (OpenIndiana/illumos, SunOS): currently read and checked with
+  its log counted; write, repair, and `mkfs` remain (keeping read-only refusal
+  for unsupported logging/shadow inodes).
+- **Indirect-block duplicate resolution** in `fsck` across editions.
+- **OpenIndiana and NetBSD i386** `tools/judge` checks.
+- Journals that cannot be replayed or unknown features stay read-only;
+  FreeBSD crc32c check hashes are maintained or the volume stays read-only.
 
 Every step is tested against the native tools of each modern system in the
 prebsd mirror where UFS applies (FreeBSD and its derivatives, NetBSD,

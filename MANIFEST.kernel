@@ -1,4 +1,4 @@
-# MANIFEST.kernel -- the engine a kernel driver compiles (docs/openbsd-native-fs/):
+# MANIFEST.kernel -- the engine a kernel driver compiles (docs/native-drivers.md):
 # the edition codecs, the allocators, the directory formats, the block tree, the
 # checker, the byte orders, the mount core, the format table and the edition names, with their
 # headers.  Nothing

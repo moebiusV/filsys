@@ -297,7 +297,7 @@ int filsys_open_disk_system(filsys_t **out, int edition, const char *path,
  * functions, and `size` is how many bytes the transport holds.  The engine
  * opens no file, takes no lock and never calls fsync; io->release, if set, is
  * called when the filesystem is closed (or the open fails).  This is how a
- * kernel driver mounts (docs/openbsd-native-fs/).  0 or -errno, *errmsg as for
+ * kernel driver mounts (docs/native-drivers.md).  0 or -errno, *errmsg as for
  * filsys_open_arch. */
 /* A volume opened with no edition named, which the editions that fit would
  * write differently: it may not be remounted to write. */

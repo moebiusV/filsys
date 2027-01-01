@@ -395,7 +395,7 @@ static filsys_bno_t v7fs_makefree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx,
 }
 
 /* v7fs_makefree proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 filsys_bno_t v7fs_makefree(filsys_edition_t *fs, filsys_chkctx_t *cx)
 {
     uint32_t *maptab = filsys_alloc(FILSYS_AL_SCRATCH, (V7_COH_MAXINTN) * sizeof(uint32_t), 0);
@@ -477,7 +477,7 @@ static void v7_walk_free_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
 }
 
 /* v7_walk_free proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 void v7_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_check_t *rep)
 {
     filsys_bno_t *cur = filsys_alloc(FILSYS_AL_SCRATCH, (V8_NICFREE_LARGE) * sizeof *cur, 0);
@@ -529,7 +529,7 @@ static void v7_count_free_buf(filsys_edition_t *fs, filsys_bno_t *nblk, uint32_t
 }
 
 /* v7_count_free proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 void v7_count_free(filsys_edition_t *fs, filsys_bno_t *nblk, uint32_t *nino)
 {
     filsys_bno_t *cur = filsys_alloc(FILSYS_AL_SCRATCH, (V8_NICFREE_LARGE) * sizeof *cur, 0);

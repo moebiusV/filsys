@@ -121,7 +121,7 @@ static void filsys_mark_tree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, fils
 }
 
 /* filsys_mark_tree proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 void filsys_mark_tree(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_bno_t blk, int level)
 {
     size_t bufsz = filsys_bufsize(fs);
@@ -292,7 +292,7 @@ static int collect_subtree_buf(filsys_edition_t *fs, filsys_bno_t blk, int level
 }
 
 /* collect_subtree proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 static int collect_subtree(filsys_edition_t *fs, filsys_bno_t blk, int level, filsys_blklist_t *b)
 {
     size_t bufsz = filsys_bufsize(fs);
@@ -348,7 +348,7 @@ static int collect_subtree_from_buf(filsys_edition_t *fs, filsys_bno_t blk, int 
 }
 
 /* collect_subtree_from proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 static int collect_subtree_from(filsys_edition_t *fs, filsys_bno_t blk, int level,
                                 filsys_bno_t skip, filsys_blklist_t *b)
 {
@@ -630,7 +630,7 @@ static int count_indirect_buf(filsys_edition_t *fs, filsys_bno_t blk, int levels
 }
 
 /* count_indirect proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 static int count_indirect(filsys_edition_t *fs, filsys_bno_t blk, int levels, uint64_t *out)
 {
     size_t bufsz = filsys_bufsize(fs);

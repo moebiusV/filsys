@@ -56,7 +56,9 @@ autodetect).  Family aliases
 .BR 4bsd )
 are accepted too.
 .B pdp7
-is the word-addressed PDP-7;
+is the word-addressed PDP-7 (note: the 18-bit word codec currently packs two
+7-bit ASCII characters per word, dropping 4 bits/word and clamping bytes above
+127 on write; a lossless raw 18-bit mode is queued);
 .BR v1 ,
 .B v2
 and
@@ -1540,21 +1542,27 @@ Their work lives at:
 .I https://www.tuhs.org/
 (The Unix Heritage Society).
 .SH NOTES
+On Linux,
+.BR mount.filsys (1)
+uses the low-level inode-keyed adapter (no
+.IR hard_remove ),
+where
 .BR tmpfile (3)
-does not work on a filsys mount under Linux.  With
-.I hard_remove
+works.  Under the high-level path adapter (FUSE2 /
+.I fuseops.c
+with
+.IR hard_remove ),
 the kernel answers
 .BR fstat (2)
 on an unlinked-but-still-open descriptor with
 .B ESTALE
 before
 .B getattr
-is ever dispatched, so nothing filsys does can route it;
+is dispatched, so
 .BR tmpfile (3)
-depends on exactly that sequence (unlink at open, then work through the
-descriptor) and fails.
+fails there.
 .BR ftruncate (2)
-on the same descriptor does work \-\- the FUSE3
+on the same descriptor still works on fuse3 path builds \-\- the FUSE3
 .B truncate
 callback carries
 .IR fi\->fh ,

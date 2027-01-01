@@ -134,7 +134,7 @@ these disks (the Linux driver, plan9port).
   `B_ERROR`.
 - **Cost:** a disk error during a write is dropped: the caller is told it
   succeeded and the data is not on the disk.  Measured in
-  `docs/retro-fuse-comparison.md`: success reported at all 396 fault
+  `docs/comparison.md`: success reported at all 396 fault
   positions of one write.
 - **filsys:** every write returns its error; a failed write frees the blocks
   it took and leaves the inode as it was, and `filsys_close` never returns 0

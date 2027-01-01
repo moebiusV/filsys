@@ -6,7 +6,7 @@
  * this driver is the VFS side: the mount, the vnodes and their operations, and
  * the kernel arms of the engine's seams (unixfs_kern.c).
  *
- * Phases 1 and 2 (docs/openbsd-native-fs/06-phases-and-risks.md): read and
+ * Phases 1 and 2 (docs/native-drivers.md): read and
  * write, the editions the engine mounts on a transport (V6, V7 and the V7
  * family).
  *

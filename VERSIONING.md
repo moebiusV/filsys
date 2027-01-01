@@ -1,6 +1,6 @@
 # Versioning
 
-filsys follows [Semantic Versioning](https://semver.org/) 2.0.0.
+The 4.x series is pre-5.0 consolidation; strict [Semantic Versioning](https://semver.org/) 2.0.0 applies from the `5.0.0` ABI freeze onward.
 
 ## The public contract
 
@@ -10,11 +10,12 @@ therefore stable by contract; a change to how an existing image is decoded is a
 breaking change.  Internal headers (`filsys_ops.h`, `v7fs.h`, and the per-backend
 headers) are not part of the contract and may change without a version bump.
 
-- **MAJOR (x)** — any backward-incompatible change: a change to a `filsys.h`
-  symbol's signature or semantics, a removed symbol, a change to a `filsys.h`
-  struct's layout, or a change to how an existing on-disk format is decoded.
-- **MINOR (y)** — backward-compatible additions: a new function, a new enum
-  value, a new field on a `filsys.h` struct.
+- **MAJOR (x)** — any backward-incompatible API or ABI change: a change to a
+  `filsys.h` symbol's signature or semantics, a removed symbol, any change to
+  a public `filsys.h` struct's layout (including adding a field), or a change
+  to how an existing on-disk format is decoded.
+- **MINOR (y)** — backward-compatible additions: a new function or a new enum
+  value (without changing existing public struct layouts).
 - **PATCH (z)** — backward-compatible bug fixes only.
 
 ## Version history
@@ -60,7 +61,7 @@ already cut under this policy; the live version is the one in `configure.ac`,
 
 The major number 5 is kept for when filsys moves beyond FUSE and adds native
 driver support (kernel drivers and the other native ports of
-`docs/openbsd-native-fs/`).  Until then a backward-incompatible change to
+`docs/native-drivers.md`).  Until then a backward-incompatible change to
 `filsys.h` is released as a 4.x minor, against the MAJOR rule above: 4.2.0
 removed `filsys_readdir`, `filsys_open_ino` and `filsys_fill_stat` and moved
 the on-disk types into `filsys_engine.h` (NEWS, 4.2.0).

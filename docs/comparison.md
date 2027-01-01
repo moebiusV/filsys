@@ -8,10 +8,6 @@ old UNIX filesystems:
 - [FUSE-sysv](https://codefloe.com/mk2s/FUSE-sysv.git).  It is a new program,
   written in Zig, for the System V filesystem of the AT&T UNIX PC (3B1).
 
-It replaces the earlier `docs/retro-fuse-comparison.md`.  That document
-tested only V7 and left most of its tests for a "Wave 2".  This one runs every
-test on all four retro-fuse editions, and adds FUSE-sysv.
-
 Each verdict below comes from a run.  The command and the output it rests on
 are given with it.  Where something could not be run, the document says so
 and says why.  A defect is claimed only where there is an input that

@@ -231,7 +231,7 @@ static int v7fs_open_buf(filsys_edition_t *fs, const char *path, int readonly,
 }
 
 /* v7fs_open proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 int v7fs_open(filsys_edition_t *fs, const char *path, int readonly,
               const filsys_desc_t *proto, uint64_t offset)
 {
@@ -801,7 +801,7 @@ static int probe_v8_ilist_ok_buf(filsys_edition_t *fmt, const filsys_io_t *io,
 }
 
 /* probe_v8_ilist_ok proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 static int probe_v8_ilist_ok(filsys_edition_t *fmt, const filsys_io_t *io,
                              uint64_t base, int bsize, filsys_bno_t isize,
                              filsys_bno_t fsize, int le, uint32_t maxino, const char **why)
@@ -861,7 +861,7 @@ static int probe_v8_bitmap_count_buf(filsys_edition_t *fmt, const filsys_io_t *i
 }
 
 /* probe_v8_bitmap_count proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 static int probe_v8_bitmap_count(filsys_edition_t *fmt, const filsys_io_t *io,
                                  const uint8_t *sb, uint64_t base, int bsize,
                                  filsys_bno_t isize, filsys_bno_t fsize, int le, int form,
@@ -1365,7 +1365,7 @@ static int probe_v8_buf(filsys_edition_t *fmt, const filsys_io_t *io,
 }
 
 /* probe_v8 proper: the block buffers on the heap, not the stack
- * (a kernel stack is small; see docs/openbsd-native-fs/). */
+ * (a kernel stack is small; see docs/native-drivers.md). */
 static int probe_v8(filsys_edition_t *fmt, const filsys_io_t *io,
                     uint64_t base, int bsize, uint64_t nbytes, filsys_probe_t *res)
 {
