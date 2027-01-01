@@ -537,11 +537,10 @@ static int run(int argc, char **argv) {
     for (uint64_t base512 = 0; base512 < nblocks; base512 += (uint64_t)stride) {
         uint64_t base = (uint64_t)base512 * BSIZE;
         if (base < skip_end) {
-            /* Jump to the end of the filesystem just found, so that the next
-             * one is probed where it starts: the loop's += stride comes after
-             * this, and a filesystem beginning right at the end of the last
-             * (System V R2's /usr after its root) was skipped by one block. */
+            /* Jump to the first offset of the stride at or past the end of
+             * the filesystem just found; the loop's += stride comes after. */
             uint64_t next = (skip_end + BSIZE - 1) / BSIZE;
+            next = (next + (uint64_t)stride - 1) / (uint64_t)stride * (uint64_t)stride;
             if (next > base512 + (uint64_t)stride)
                 base512 = next - (uint64_t)stride;
             continue;

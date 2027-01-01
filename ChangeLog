@@ -1,5 +1,9 @@
 2027-01-01  David Walther
 
+	* findfs.filsys.c: after a volume is found, go on from a multiple
+	of the -s stride; a later volume on the stride could be missed.
+	* test_tools.c: test it.
+
 	* badblocks_list.c, tests/comparison/opscript.c: regenerated with
 	hbnf 0ec0d45; they compile as strict C17 with glibc 2.36.
 	* hbnf_skalibs.c, hbnf_skalibs.h: new, hbnf's runtime, unchanged.

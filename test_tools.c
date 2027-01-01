@@ -1181,4 +1181,28 @@ void test_confusion_matrix(void) {
                  d.edition == FILSYS_PDP7 && d.packing && !strcmp(d.packing, pack[i]));
         unlink(img);
     }
+
+    /* 11. findfs -s: the skip past a volume found stays on the stride grid. */
+    {
+        const char *two = "test_matrix_second.img";
+        unlink(img);
+        int made = mkfs_image(FILSYS_V7, img, 1000, NULL) == 0 &&
+                   mkfs_image(FILSYS_V7, two, 1000, NULL) == 0;
+        int from = made ? open(two, O_RDONLY) : -1;
+        int to = made ? open(img, O_RDWR) : -1;
+        made = from >= 0 && to >= 0;
+        for (int b = 0; made && b < 1000; b++) {
+            uint8_t blk[512];
+            made = pread(from, blk, sizeof blk, (off_t)b * 512) == (ssize_t)sizeof blk &&
+                   pwrite(to, blk, sizeof blk, (off_t)(1254 + b) * 512) == (ssize_t)sizeof blk;
+        }
+        if (from >= 0) close(from);
+        if (to >= 0) close(to);
+        run_fmt(out, sizeof out, "./findfs.filsys -s 418 %s 2>&1", img);
+        ok("regression: findfs -s finds a second volume on the stride",
+           made && strstr(out, "at block 0 ") != NULL &&
+           strstr(out, "at block 1254 ") != NULL);
+        unlink(two);
+        unlink(img);
+    }
 }
