@@ -85,6 +85,12 @@ static filsys_bno_t isize_sysv(filsys_bno_t blocks, uint32_t ipb)
     return isz + 2;   /* s_isize is the first data block */
 }
 
+/* RetroBSD's fsutil: an inode for every 16 blocks, whole i-list blocks. */
+static filsys_bno_t isize_retrobsd(filsys_bno_t blocks, uint32_t ipb)
+{
+    return 1 + (blocks / 16 + ipb - 1) / ipb;
+}
+
 static filsys_bno_t isize_v6(filsys_bno_t blocks, uint32_t ipb)
 {
     (void)ipb;
@@ -195,6 +201,52 @@ static uint32_t seed_v6(filsys_edition_t *fs) {
 
 /* bsd211_dirsiz lives in v7fs.h: mkfs and the directory codec must encode
  * records identically. */
+
+/* One of RetroBSD's directory records (a 32-bit inode number, reclen,
+ * namlen and the NUL-padded name); its length. */
+static uint32_t retro_dirent(uint8_t *d, uint32_t ino, uint32_t reclen, const char *name) {
+    size_t len = strlen(name);
+    uint32_t need = (uint32_t)(8 + len + 1 + 3) & ~3u;
+    bo_put32le(d, ino);
+    bo_put16le(d + 4, (uint16_t)(reclen ? reclen : need));
+    bo_put16le(d + 6, (uint16_t)len);
+    memcpy(d + 8, name, len);
+    return need;
+}
+
+/* RetroBSD, as its fsutil makes it: the empty inode 1, lost+found and the
+ * root.  No swap area. */
+static uint32_t seed_retrobsd(filsys_edition_t *fs) {
+    uint8_t lf[BSD211_BSIZE] = {0};
+    uint8_t rd[BSD211_BSIZE] = {0};
+    filsys_inode_t ip;
+
+    seed_badino(fs, BSD211_IFREG);
+
+    filsys_bno_t lfb, rb;
+    fs->desc.alloc->balloc(fs, &lfb);
+    uint32_t off = retro_dirent(lf, BSD211_LOSTFOUNDINO, 0, ".");
+    retro_dirent(lf + off, BSD211_ROOTINO, BSD211_BSIZE - off, "..");
+    fs->desc.ops->write_block(fs, lfb, lf);
+    memset(&ip, 0, sizeof ip);
+    ip.ino = BSD211_LOSTFOUNDINO;
+    ip.mode = BSD211_IFDIR | 0777;
+    ip.nlink = 2;
+    ip.size = BSD211_BSIZE;
+    ip.addr[0] = lfb;
+    fs->desc.ops->inode->write_inode(fs, BSD211_LOSTFOUNDINO, &ip);
+
+    fs->desc.alloc->balloc(fs, &rb);
+    off = retro_dirent(rd, BSD211_ROOTINO, 0, ".");
+    off += retro_dirent(rd + off, BSD211_ROOTINO, 0, "..");
+    retro_dirent(rd + off, BSD211_LOSTFOUNDINO, BSD211_BSIZE - off, "lost+found");
+    fs->desc.ops->write_block(fs, rb, rd);
+    ip.ino = BSD211_ROOTINO;
+    ip.nlink = 3;
+    ip.addr[0] = rb;
+    fs->desc.ops->inode->write_inode(fs, BSD211_ROOTINO, &ip);
+    return 3;
+}
 
 static uint32_t seed_bsd211(filsys_edition_t *fs) {
     uint8_t lf[BSD211_BSIZE] = {0};
@@ -800,10 +852,12 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
         const struct mkfs_fmt v6_hook = { isize_v6, seed_v6 };
         const struct mkfs_fmt v8_hook = { isize_v8, seed_v7 };
         const struct mkfs_fmt bsd211_hook = { isize_v7, seed_bsd211 };
+        const struct mkfs_fmt retro_hook = { isize_retrobsd, seed_retrobsd };
         const struct mkfs_fmt sysv_hook = { isize_sysv, seed_v7 };
         const struct mkfs_fmt *hook =
             (edition == FILSYS_V6) ? &v6_hook :
             (edition == FILSYS_BSD211) ? &bsd211_hook :
+            (edition == FILSYS_RETROBSD) ? &retro_hook :
             (edition == FILSYS_V8 || edition == FILSYS_V9 || edition == FILSYS_V10) ? &v8_hook :
             (edition == FILSYS_SVR2 || edition == FILSYS_SVR4) ? &sysv_hook :
             &v7_hook;
@@ -811,6 +865,9 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
             (uint64_t)opts->blocks * fs->desc.bsize > opts->via->imgsize)
             return fail("%u blocks do not fit in the slice (%llu bytes)\n",
                         opts->blocks, (unsigned long long)opts->via->imgsize);
+        if (opts->boot && fs->desc.no_boot)
+            return fail("%s has no boot block: its superblock is block 0\n",
+                        fs->desc.name);
         rc = bad_list(fs, hook, opts);
         if (rc == 0)
             rc = mkfs_common(fs, hook, opts->blocks, opts->boot);

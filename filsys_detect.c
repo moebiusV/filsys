@@ -89,6 +89,7 @@ static const struct {
     [FILSYS_CLASS_UFS1] = { "UFS1", { FILSYS_UFS1, -1 }, 0, -1, 0 },
     [FILSYS_CLASS_UFS2] = { "UFS2", { FILSYS_UFS2, -1 }, 0, -1, 0 },
     [FILSYS_CLASS_PDP7] = { "PDP-7", { FILSYS_PDP7, -1 }, 0, -1, 0 },
+    [FILSYS_CLASS_RETROBSD] = { "RetroBSD", { FILSYS_RETROBSD, -1 }, 1024, -1, 0 },
 };
 
 void filsys_probe_class(filsys_probe_t *res, filsys_class_t id) {

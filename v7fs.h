@@ -396,6 +396,29 @@ int v7fs_super_write(filsys_edition_t *fs);
  * the free-list/inode cache counts exceed their depths (mis-decoded block 1). */
 int v8_sb_decode(filsys_edition_t *fs, const uint8_t *sb);
 int v8_sb_encode(filsys_edition_t *fs, uint8_t *sb);
+/* RetroBSD's struct fs: 1024 bytes of 32-bit words in block 0. */
+enum {
+    RETRO_MAGIC1  = 0x3c3c5346,     /* "FS<<" */
+    RETRO_MAGIC2  = 0x53463e3e,     /* ">>FS" */
+    RETRO_NICFREE = 200,
+    RETRO_NICINOD = 32,
+    RETRO_ISIZE   = 4,
+    RETRO_FSIZE   = 8,
+    RETRO_SWAPSZ  = 12,
+    RETRO_NFREE   = 16,
+    RETRO_FREE    = 20,
+    RETRO_NINODE  = 820,
+    RETRO_INODE   = 824,
+    RETRO_FMOD    = 956,
+    RETRO_TIME    = 968,
+    RETRO_TFREE   = 972,
+    RETRO_TINODE  = 976,
+    RETRO_END     = 1020,           /* the second magic word */
+};
+int retrobsd_sb_decode(filsys_edition_t *fs, const uint8_t *sb);
+int retrobsd_sb_encode(filsys_edition_t *fs, uint8_t *sb);
+static inline int sb_is_retrobsd(const filsys_desc_t *d) { return d->sb_decode == retrobsd_sb_decode; }
+
 /* The Eighth to Tenth Editions, whose block size and free-space form are a
  * volume's own. */
 static inline int sb_is_v8(const filsys_desc_t *d) { return d->sb_decode == v8_sb_decode; }

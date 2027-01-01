@@ -34,6 +34,7 @@ enum {
     FILSYS_BSD41 = 41,   /* 3BSD to 4.1BSD: 32V's superblock, 1024-byte blocks */
     FILSYS_UFS1  = 42,   /* Berkeley FFS, 4.2BSD and 4.4BSD forms */
     FILSYS_UFS2  = 43,   /* Berkeley FFS with 64-bit addresses and 256-byte inodes */
+    FILSYS_RETROBSD = 44, /* RetroBSD (2.11BSD on PIC32): little-endian, 32-bit inode numbers and ids */
     FILSYS_UNIX   = 40    /* not a format: autodetect across every edition (a -v mode) */
 };
 

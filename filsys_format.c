@@ -210,6 +210,26 @@ static const filsys_desc_t bsd211 = {
     .iflnk = BSD211_IFLNK, .ifsock = BSD211_IFSOCK,
 };
 
+/* RetroBSD (sys/include/fs.h, inode.h, dir.h): 2.11BSD made 32-bit and
+ * little-endian, its superblock in block 0 with a magic word at each end. */
+static const filsys_desc_t retrobsd = {
+    .ops = &bsd211fs_ops, .alloc = &freelist_alloc_ops,
+    .state_size = sizeof(filsys_edition_t), .name = "retrobsd",
+    .no_resolve_dups = 1, .no_boot = 1, .dir_wide = 1,
+    .uid_max = UINT32_MAX - 1,      /* u_int; all ones is chown's "no change" */
+    .bsize = BSD211_BSIZE, .bo = &bo_le,
+    .nicfree = RETRO_NICFREE, .nicinod = RETRO_NICINOD,
+    .inode_size = BSD211_INODESZ, .ndaddr = BSD211_NDADDR, .niaddr = BSD211_NIADDR,
+    .addr_width = 4, .daddr_wid = 4, .df_nfree_wid = 4, .nindir = BSD211_NINDIR, .has_fmod = 0,
+    .sb_decode = retrobsd_sb_decode, .sb_encode = retrobsd_sb_encode,
+    .magic = RETRO_MAGIC1, .magic_off = 0,
+    .rootino = BSD211_ROOTINO, .badino = V7_BADFIN,
+    .link_max = 32767, .max_namlen = BSD211_MAXNAMLEN, .dirent_size = 0,
+    .ifmt = BSD211_IFMT, .ifdir = BSD211_IFDIR, .ifreg = BSD211_IFREG,
+    .ifchr = BSD211_IFCHR, .ifblk = BSD211_IFBLK,
+    .iflnk = BSD211_IFLNK, .ifsock = BSD211_IFSOCK,
+};
+
 /* The V8-family (Eighth/Ninth/Tenth Edition) is the V7 inode/dir/bmap engine
  * with a rearranged superblock (v8_sb_decode/v8_sb_encode), a larger block size
  * (1K/8K), and IFLNK symlinks.  The V8 prototype is the 1K free-list form; v9
@@ -275,6 +295,7 @@ filsys_desc_t filsys_getformat(int edition) {
     case FILSYS_V1:     return v1;
     case FILSYS_V6:     return v6;
     case FILSYS_BSD211: return bsd211;
+    case FILSYS_RETROBSD: return retrobsd;
     case FILSYS_V7:     return v7;
     case FILSYS_UFS1:   return ufs1;
     case FILSYS_UFS2:   return ufs2;

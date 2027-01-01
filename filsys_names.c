@@ -36,6 +36,7 @@ static const char *const ufs1_alias[]     = { "ufs", "ffs", NULL };
 static const char *const ufs2_alias[]     = { "ffs2", NULL };
 static const char *const bsd29_alias[]    = { "35", NULL };
 static const char *const bsd211_alias[]   = { "36", NULL };
+static const char *const retrobsd_alias[] = { "retro", "44", NULL };
 static const char *const sysiii_alias[]   = { "sys3", NULL };
 static const char *const sysvr2_alias[]   = { "sys5", "s5", "sysv2", "sysv", "sysvax", "sysv386", "sysvr3", "sysv3", NULL };
 static const char *const sysvr4_alias[]   = { "svr4", "sysv4", "s5r4", NULL };
@@ -56,6 +57,7 @@ static const filsys_format_t formats[] = {
     { FILSYS_UFS2,     "ufs2",     ufs2_alias },
     { FILSYS_BSD29,    "bsd29",    bsd29_alias },
     { FILSYS_BSD211,   "bsd211",   bsd211_alias },
+    { FILSYS_RETROBSD, "retrobsd", retrobsd_alias },
     { FILSYS_SYSIII,   "sysiii",   sysiii_alias },
     { FILSYS_SVR2,     "sysvr2",   sysvr2_alias },
     { FILSYS_SVR4,     "sysvr4",   sysvr4_alias },

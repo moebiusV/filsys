@@ -307,6 +307,99 @@ int v7fs_write_block(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *buf)
     return fs->io->write(fs, buf, fs->desc.bsize, (off_t)off);
 }
 
+/* ---- RetroBSD's superblock ----------------------------------------------
+ * The swap area (fs_swapsz) is inode 4's ordinary blocks, and the field is
+ * kept as read, as is everything else filsys has no use for. */
+
+int retrobsd_sb_decode(filsys_edition_t *fs, const uint8_t *sb) {
+    uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
+    uint32_t nfree = get32(sb + RETRO_NFREE), ninode = get32(sb + RETRO_NINODE);
+    if (get32(sb) != RETRO_MAGIC1 || get32(sb + RETRO_END) != RETRO_MAGIC2 ||
+        nfree > RETRO_NICFREE || ninode > RETRO_NICINOD)
+        return -EINVAL;
+    fs->isize = get32(sb + RETRO_ISIZE);
+    fs->fsize = get32(sb + RETRO_FSIZE);
+    fs->fl.nfree = (uint16_t)nfree;
+    for (int i = 0; i < RETRO_NICFREE; i++)
+        fs->fl.free[i] = get32(sb + RETRO_FREE + 4 * i);
+    fs->fl.ninode = (uint16_t)ninode;
+    for (int i = 0; i < RETRO_NICINOD; i++)
+        fs->fl.inode[i] = get32(sb + RETRO_INODE + 4 * i);
+    fs->fmod = get32(sb + RETRO_FMOD) != 0;
+    fs->time = get32(sb + RETRO_TIME);
+    fs->fl.tfree = get32(sb + RETRO_TFREE);
+    fs->fl.tinode = get32(sb + RETRO_TINODE);
+    fs->fl.disk_tfree = fs->fl.tfree;
+    fs->fl.disk_tinode = fs->fl.tinode;
+    fs->fl.disk_time = fs->time;
+    fs->fl.has_totals = 1;
+    return 0;
+}
+
+int retrobsd_sb_encode(filsys_edition_t *fs, uint8_t *sb) {
+    void (*put32)(uint8_t *, uint32_t) = fs->desc.bo->put32;
+    put32(sb, RETRO_MAGIC1);
+    put32(sb + RETRO_ISIZE, fs->isize);
+    put32(sb + RETRO_FSIZE, (uint32_t)fs->fsize);
+    put32(sb + RETRO_NFREE, fs->fl.nfree);
+    for (int i = 0; i < RETRO_NICFREE; i++)
+        put32(sb + RETRO_FREE + 4 * i, (uint32_t)fs->fl.free[i]);
+    put32(sb + RETRO_NINODE, fs->fl.ninode);
+    for (int i = 0; i < RETRO_NICINOD; i++)
+        put32(sb + RETRO_INODE + 4 * i, fs->fl.inode[i]);
+    put32(sb + RETRO_FMOD, fs->fmod != 0);
+    put32(sb + RETRO_TIME, (uint32_t)filsys_now());
+    put32(sb + RETRO_TFREE, (uint32_t)fs->fl.tfree);
+    put32(sb + RETRO_TINODE, fs->fl.tinode);
+    put32(sb + RETRO_END, RETRO_MAGIC2);
+    return 0;
+}
+
+/* RetroBSD's struct dinode has 32-bit ids, so its size and addresses lie four
+ * bytes further on than 2.11BSD's.  A device's number is the second address
+ * (the first is I_dummy); in core it is addr[0], as everywhere. */
+static int retro_is_device(uint32_t mode) {
+    return (mode & BSD211_IFMT) == BSD211_IFCHR || (mode & BSD211_IFMT) == BSD211_IFBLK;
+}
+
+static void retrobsd_inode_decode(const filsys_edition_t *fs, const uint8_t *d,
+                                  v7_inode_t *ip) {
+    uint32_t (*get32)(const uint8_t *) = fs->desc.bo->get32;
+    ip->mode  = fs->desc.bo->get16(d + 0);
+    ip->nlink = (int16_t)fs->desc.bo->get16(d + 2);
+    ip->uid   = get32(d + 4);
+    ip->gid   = get32(d + 8);
+    ip->size  = get32(d + 12);
+    for (int i = 0; i < BSD211_NIADDR; i++)
+        ip->addr[i] = get32(d + 16 + 4 * i);
+    if (retro_is_device(ip->mode)) {
+        ip->addr[0] = ip->addr[1];
+        ip->addr[1] = 0;
+    }
+    ip->atime = get32(d + 52);
+    ip->mtime = get32(d + 56);
+    ip->ctime = get32(d + 60);
+}
+
+static void retrobsd_inode_encode(const filsys_edition_t *fs, uint8_t *d,
+                                  const v7_inode_t *ip) {
+    void (*put32)(uint8_t *, uint32_t) = fs->desc.bo->put32;
+    int dev = retro_is_device(ip->mode);
+    fs->desc.bo->put16(d + 0, (uint16_t)ip->mode);
+    fs->desc.bo->put16(d + 2, (uint16_t)ip->nlink);
+    put32(d + 4, (uint32_t)ip->uid);
+    put32(d + 8, (uint32_t)ip->gid);
+    put32(d + 12, (uint32_t)ip->size);
+    for (int i = 0; i < BSD211_NIADDR; i++)
+        put32(d + 16 + 4 * i, dev ? (i == 1 ? (uint32_t)ip->addr[0] : 0)
+                                  : (uint32_t)ip->addr[i]);
+    if (!ip->mode)
+        memset(d + 44, 0, 8);   /* di_reserved and di_flags die with the file */
+    put32(d + 52, filsys_time32(ip->atime));
+    put32(d + 56, filsys_time32(ip->mtime));
+    put32(d + 60, filsys_time32(ip->ctime));
+}
+
 /* ---- superblock persistence --------------------------------------------- */
 
 int v7fs_super_write(filsys_edition_t *fs)
@@ -421,6 +514,10 @@ int v7fs_read_inode(filsys_edition_t *fs, uint32_t ino, v7_inode_t *ip)
     uint32_t (*get24)(const uint8_t *) = fs->desc.bo->get24;
     memset(ip, 0, sizeof(*ip));
     ip->ino   = ino;
+    if (sb_is_retrobsd(&fs->desc)) {
+        retrobsd_inode_decode(fs, d, ip);
+        return 0;
+    }
     ip->mode  = get16(d + 0);
     ip->nlink = (int16_t)get16(d + 2);   /* a signed word */
     ip->uid   = get16(d + 4);
@@ -463,6 +560,10 @@ int v7fs_write_inode(filsys_edition_t *fs, uint32_t ino, const v7_inode_t *ip)
     void (*put16)(uint8_t *, uint16_t) = fs->desc.bo->put16;
     void (*put32)(uint8_t *, uint32_t) = fs->desc.bo->put32;
     void (*put24)(uint8_t *, uint32_t) = fs->desc.bo->put24;
+    if (sb_is_retrobsd(&fs->desc)) {
+        retrobsd_inode_encode(fs, d, ip);
+        return v7fs_write_block(fs, bno, raw);
+    }
     put16(d + 0, (uint16_t)ip->mode);
     put16(d + 2, (uint16_t)ip->nlink);
     put16(d + 4, (uint16_t)ip->uid);
@@ -1401,6 +1502,48 @@ static int probe_v6(filsys_edition_t *fmt, const filsys_io_t *io,
     return r;
 }
 
+/* RetroBSD: two magic words, then the counts, the free list and the root. */
+static int probe_retrobsd(filsys_edition_t *fmt, const filsys_io_t *io, uint64_t base,
+                          uint64_t nbytes, filsys_probe_t *res, uint8_t *sb)
+{
+    if (io->read(fmt, sb, BSD211_BSIZE, (off_t)base) != 0 ||
+        bo_get32le(sb) != RETRO_MAGIC1 || bo_get32le(sb + RETRO_END) != RETRO_MAGIC2)
+        return 0;
+    uint32_t isz = bo_get32le(sb + RETRO_ISIZE), fsz = bo_get32le(sb + RETRO_FSIZE);
+    uint32_t nfree = bo_get32le(sb + RETRO_NFREE);
+    uint32_t head = bo_get32le(sb + RETRO_FREE);
+    const char *why = NULL;
+    uint32_t segs = 0;
+
+    res->blocksize = BSD211_BSIZE;
+    res->conf = FILSYS_PROBE_MAGIC;
+    filsys_probe_class(res, FILSYS_CLASS_RETROBSD);
+    res->isize = isz;
+    res->fsize = fsz;
+    if (isz < 2 || isz >= fsz || nfree > RETRO_NICFREE ||
+        bo_get32le(sb + RETRO_NINODE) > RETRO_NICINOD ||
+        !filsys_fits_image(base + (uint64_t)fsz * BSD211_BSIZE, nbytes))
+        why = "superblock counts are impossible";
+    for (uint32_t i = 0; !why && i < nfree; i++) {
+        uint32_t b = bo_get32le(sb + RETRO_FREE + 4 * i);
+        if (b && (b < isz || b >= fsz))
+            why = "a free block lies outside the volume";
+    }
+    if (!why && probe_walk_chain(fmt, io, head, isz, fsz, base, BSD211_BSIZE,
+                                 RETRO_NICFREE, 4, bo_get16le, bo_get32le, 4, 4,
+                                 &segs, &why) >= 0)
+        why = NULL;
+    /* inode 2, the second of the i-list's first block */
+    uint8_t di[16];
+    if (!why && (io->read(fmt, di, sizeof di, (off_t)(base + BSD211_BSIZE + BSD211_INODESZ)) ||
+                 (bo_get16le(di) & BSD211_IFMT) != BSD211_IFDIR || !bo_get32le(di + 12) ||
+                 bo_get32le(di + 12) % BSD211_BSIZE))
+        why = "root inode is not a directory";
+    res->segs = segs;
+    res->why = why;
+    return why ? 2 : 1;
+}
+
 /* The V7-family dispatcher: route on the descriptor's magic / sb_decode / block
  * size.  One probe serves V7/32V/Coherent/Xenix/2.9BSD/SysIII/SysV/V8/V9/V10. */
 static int v7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
@@ -1413,7 +1556,8 @@ static int v7_probe(filsys_edition_t *fmt, const filsys_io_t *io,
     uint8_t *sb = filsys_alloc(FILSYS_AL_BLOCK, V7_MAXBSIZE, 0);
     if (!sb)
         return 0;
-    int r = fmt->desc.magic == V7_XEN_MAGIC ? probe_xenix(fmt, io, base, nbytes, res, sb)
+    int r = sb_is_retrobsd(&fmt->desc) ? probe_retrobsd(fmt, io, base, nbytes, res, sb)
+          : fmt->desc.magic == V7_XEN_MAGIC ? probe_xenix(fmt, io, base, nbytes, res, sb)
           : fmt->desc.magic == V7_SYSV_MAGIC ? probe_sysv(fmt, io, base, nbytes, res, sb)
           : fmt->desc.bsize == 1024 && !fmt->desc.pack4
               ? probe_bsd29(fmt, io, base, nbytes, res, sb)

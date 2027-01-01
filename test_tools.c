@@ -21,6 +21,7 @@ static const char *findfs_name(int edition) {
     case FILSYS_BSD41:    return "bsd41";
     case FILSYS_BSD29:    return "2.9BSD";
     case FILSYS_BSD211:   return "2.11BSD";
+    case FILSYS_RETROBSD: return "RetroBSD";
     case FILSYS_SYSIII:   return "sysiii";
     case FILSYS_SVR2:     return "sysvr2";
     case FILSYS_SVR4:     return "sysvr4";
@@ -934,6 +935,96 @@ void extract_tests(void) {
        strstr(out, "rc=1") &&
        !strstr(out, "planted") && access("../zz", F_OK) != 0);
     run_fmt(out, sizeof out, "rm -rf %s test_matrix_outside", dir);
+    unlink(img);
+}
+
+/* RetroBSD: a volume of its own, unlike 2.11BSD's in every record. */
+void retrobsd_tests(void) {
+    const char *img = "test_matrix_retro.img";
+    filsys_t *fs = NULL;
+    const char *why = NULL;
+    static uint8_t data[300 * 1024], back[sizeof data];
+    for (size_t i = 0; i < sizeof data; i++)
+        data[i] = (uint8_t)(i * 7 + i / 1024);
+
+    ok("retrobsd: mkfs", mkfs_image(FILSYS_RETROBSD, img, 4000, NULL) == 0);
+    uint8_t sb[1024] = {0}, di[64] = {0};
+    int fd = open(img, O_RDONLY);
+    int got = fd >= 0 && pread(fd, sb, sizeof sb, 0) == sizeof sb &&
+              pread(fd, di, sizeof di, 1024 + 64) == sizeof di;
+    if (fd >= 0) close(fd);
+    ok("retrobsd: superblock in block 0, between its magic words",
+       got && !memcmp(sb, "FS<<", 4) && !memcmp(sb + 1020, ">>FS", 4));
+    ok("retrobsd: i-list as fsutil sizes it", got && bo_get32le(sb + 4) == 17 &&
+                                              bo_get32le(sb + 8) == 4000);
+    ok("retrobsd: root inode is the second of block 1",
+       got && (bo_get16le(di) & 0170000) == 0040000 && bo_get32le(di + 12) == 1024);
+
+    filsys_detect_t d;
+    ok("retrobsd: detected by its magic",
+       filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL, FILSYS_UNIX, NULL,
+                            &why) == 0 &&
+       d.edition == FILSYS_RETROBSD && d.blocksize == 1024 && d.fsize == 4000);
+
+    if (filsys_open(&fs, FILSYS_RETROBSD, img, 0, 0, 0, 0, NULL)) {
+        ok("retrobsd: open", 0);
+        unlink(img);
+        return;
+    }
+    uint32_t dir = 0, ino = 0, dev = 0;
+    filsys_inode_t ip;
+    int made = filsys_mkdir(fs, "/dir", 0755, 0, 0) == 0 &&
+               filsys_create(fs, "/dir/a-name-of-more-than-fourteen", 0644, 0, 0, &ino) == 0 &&
+               filsys_write(fs, "/dir/a-name-of-more-than-fourteen", data, sizeof data, 0) ==
+                   (ssize_t)sizeof data &&
+               filsys_symlink(fs, "dir/a-name-of-more-than-fourteen", "/ln") == 0 &&
+               filsys_mknod(fs, "/tty", S_IFCHR | 0600, 0x305, 0, 0) == 0 &&
+               filsys_chown(fs, "/tty", 70000, 80000) == 0;
+    ok("retrobsd: directory, file, link, device and 32-bit ids made", made);
+    for (int i = 0; i < 100; i++) {     /* more than one directory block */
+        char name[64];
+        snprintf(name, sizeof name, "/dir/entry-%03d-long-enough", i);
+        made &= filsys_create(fs, name, 0644, 0, 0, &ino) == 0;
+    }
+    for (int i = 0; i < 100; i += 2) {
+        char name[64];
+        snprintf(name, sizeof name, "/dir/entry-%03d-long-enough", i);
+        made &= filsys_unlink(fs, name, 0) == 0;
+    }
+    made &= filsys_rename(fs, "/dir/entry-001-long-enough", "/moved", 0, 0) == 0;
+    ok("retrobsd: a directory of several blocks added to and removed from", made);
+    filsys_close(fs);
+
+    int raw = 0;
+    fd = open(img, O_RDONLY);
+    for (int n = 2; fd >= 0 && n <= 16 * 16 && pread(fd, di, sizeof di, 1024 + 64 * (n - 1)) == 64; n++)
+        if ((bo_get16le(di) & 0170000) == 0020000)
+            raw = bo_get32le(di + 16) == 0 && bo_get32le(di + 20) == 0x305 &&
+                  bo_get32le(di + 4) == 70000 && bo_get32le(di + 8) == 80000;
+    if (fd >= 0) close(fd);
+    ok("retrobsd: device number in the second address, ids in 32 bits", raw);
+
+    if (filsys_open(&fs, FILSYS_RETROBSD, img, 1, 0, 0, 0, NULL)) {
+        ok("retrobsd: reopen", 0);
+        unlink(img);
+        return;
+    }
+    ok("retrobsd: file read back",
+       filsys_lookup(fs, "/dir", &dir, &ip) == 0 &&
+       filsys_lookup(fs, "/dir/a-name-of-more-than-fourteen", &ino, &ip) == 0 &&
+       ip.size == sizeof data &&
+       filsys_read(fs, "/dir/a-name-of-more-than-fourteen", back, sizeof back, 0) ==
+           (ssize_t)sizeof data && !memcmp(data, back, sizeof data));
+    ok("retrobsd: device and ids read back",
+       filsys_lookup(fs, "/tty", &dev, &ip) == 0 && ip.addr[0] == 0x305 &&
+       ip.uid == 70000 && ip.gid == 80000);
+    ok("retrobsd: renamed and removed names",
+       filsys_lookup(fs, "/moved", &ino, &ip) == 0 &&
+       filsys_lookup(fs, "/dir/entry-002-long-enough", &ino, &ip) == -ENOENT &&
+       filsys_lookup(fs, "/dir/entry-003-long-enough", &ino, &ip) == 0);
+    filsys_check_t rep;
+    ok("retrobsd: checks clean", filsys_invariants(fs, &rep) == 0 && rep.errors == 0);
+    filsys_close(fs);
     unlink(img);
 }
 

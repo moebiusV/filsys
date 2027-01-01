@@ -952,7 +952,8 @@ static void test_zero_image(void) {
     static const int eds[] = {
         FILSYS_PDP7, FILSYS_V1, FILSYS_V6, FILSYS_V7, FILSYS_V8, FILSYS_V9,
         FILSYS_V10, FILSYS_32V, FILSYS_COHERENT, FILSYS_XENIX, FILSYS_BSD29,
-        FILSYS_BSD211, FILSYS_BSD41, FILSYS_SYSIII, FILSYS_SVR2, FILSYS_SVR4
+        FILSYS_BSD211, FILSYS_BSD41, FILSYS_SYSIII, FILSYS_SVR2, FILSYS_SVR4,
+        FILSYS_RETROBSD
     };
     char path[] = "test_matrix_zero_XXXXXX";
     int fd = mkstemp(path);
@@ -1015,7 +1016,8 @@ static void test_detect_devices(void) {
  * file is kept for a holder that still has it open.  Left allocated it was a
  * directory no name reached. */
 static void test_rename_over_dir_deferred(void) {
-    static const int eds[] = { FILSYS_V6, FILSYS_V7, FILSYS_BSD211, FILSYS_V10 };
+    static const int eds[] = { FILSYS_V6, FILSYS_V7, FILSYS_BSD211, FILSYS_V10,
+                               FILSYS_RETROBSD };
     const char *img = "test_matrix_redir.img";
     for (size_t i = 0; i < sizeof(eds) / sizeof(eds[0]); i++) {
         filsys_t *fs = NULL;
@@ -1042,7 +1044,7 @@ static void test_rename_over_dir_deferred(void) {
 static void test_mkfs_used_disk(void) {
     static const int eds[] = {
         FILSYS_V6, FILSYS_V7, FILSYS_32V, FILSYS_BSD41, FILSYS_BSD29, FILSYS_BSD211,
-        FILSYS_V8, FILSYS_V10
+        FILSYS_V8, FILSYS_V10, FILSYS_RETROBSD
     };
     const char *img = "test_matrix_used.img";
     for (size_t i = 0; i < sizeof(eds) / sizeof(eds[0]); i++) {
@@ -1087,7 +1089,7 @@ static void test_mkfs_used_disk(void) {
 static void test_fsck_dangling_entry(void) {
     static const int eds[] = {
         FILSYS_PDP7, FILSYS_V1, FILSYS_V6, FILSYS_V7, FILSYS_32V, FILSYS_BSD211,
-        FILSYS_V8, FILSYS_V10, FILSYS_UFS1
+        FILSYS_V8, FILSYS_V10, FILSYS_UFS1, FILSYS_RETROBSD
     };
     const char *img = "test_matrix_dang.img";
     for (size_t i = 0; i < sizeof eds / sizeof eds[0]; i++) {
@@ -1655,6 +1657,7 @@ static void test_open_io_detects(void) {
         { FILSYS_V7, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_32V, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_BSD29, 2000, {0, -1, NULL}, 0, NULL }, { FILSYS_BSD211, 2000, {0, -1, NULL}, 0, NULL },
+        { FILSYS_RETROBSD, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_SVR2, 2000, {0, -1, NULL}, 0, NULL }, { FILSYS_SVR4, 2000, {0, -1, NULL}, 0, NULL },
         { FILSYS_V8, 2000, {4096, FILSYS_FREEMAP_BITMAP, le}, 0, NULL },
         { FILSYS_V9, 1000, {8192, FILSYS_FREEMAP_LIST, be}, 1, NULL },
@@ -1919,6 +1922,7 @@ int main(void) {
         active_partition_tests();
         extract_tests();
         damaged_size_tests();
+        retrobsd_tests();
         free_error_tests();
         dir_hole_test();
         readdir_randomized();
