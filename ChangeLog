@@ -1,3 +1,13 @@
+2027-01-01  David Walther
+
+	* badblocks_list.c, tests/comparison/opscript.c: regenerated with
+	hbnf 0ec0d45; they compile as strict C17 with glibc 2.36.
+	* hbnf_skalibs.c, hbnf_skalibs.h: new, hbnf's runtime, unchanged.
+	* Makefile.am, Makefile.in, src/openbsd/sbin/fsck_unixfs/Makefile,
+	src/openbsd/sbin/newfs_unixfs/Makefile,
+	tests/comparison/retrofuse/build.sh: build them.
+	* tools/regen-parsers.sh, grammars/badblocks.hbnf: say so.
+
 2026-12-30  David Walther
 
 	* dir_var.c: new, from dir_bsd211.c and dir_ffs.c: one record

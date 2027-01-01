@@ -11,7 +11,8 @@ TOP=$(cd "$HERE/../../.." && pwd)
 CF="-std=c17 -g -O1 -Wall -D_GNU_SOURCE -I$HERE/.. -I$TOP"
 cc $CF -c "$HERE/../opscript.c" -o "$OUT/opscript.o"
 cc $CF -c "$TOP/hbnf_conf.c" -o "$OUT/hbnf_conf.o"
-PARSER="$OUT/opscript.o $OUT/hbnf_conf.o"
+cc $CF -c "$TOP/hbnf_skalibs.c" -o "$OUT/hbnf_skalibs.o"
+PARSER="$OUT/opscript.o $OUT/hbnf_conf.o $OUT/hbnf_skalibs.o"
 cc $CF -c "$HERE/rfposix.c" -o "$OUT/rfposix.o"
 cc -o "$OUT/rfposix" "$OUT/rfposix.o" $PARSER
 echo "built $OUT/rfposix"

@@ -272,14 +272,16 @@ am_fsck_filsys_OBJECTS = fsck_filsys-fsck_main.$(OBJEXT) \
 	fsck_filsys-fsck.filsys.$(OBJEXT) \
 	fsck_filsys-filsys_getopt.$(OBJEXT) \
 	fsck_filsys-badblocks_list.$(OBJEXT) \
-	fsck_filsys-hbnf_conf.$(OBJEXT)
+	fsck_filsys-hbnf_conf.$(OBJEXT) \
+	fsck_filsys-hbnf_skalibs.$(OBJEXT)
 fsck_filsys_OBJECTS = $(am_fsck_filsys_OBJECTS)
 fsck_filsys_LINK = $(CCLD) $(fsck_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am_mkfs_filsys_OBJECTS = mkfs_filsys-mkfs.filsys.$(OBJEXT) \
 	mkfs_filsys-filsys_getopt.$(OBJEXT) \
 	mkfs_filsys-badblocks_list.$(OBJEXT) \
-	mkfs_filsys-hbnf_conf.$(OBJEXT)
+	mkfs_filsys-hbnf_conf.$(OBJEXT) \
+	mkfs_filsys-hbnf_skalibs.$(OBJEXT)
 mkfs_filsys_OBJECTS = $(am_mkfs_filsys_OBJECTS)
 mkfs_filsys_LINK = $(CCLD) $(mkfs_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
@@ -351,6 +353,7 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/fsck_filsys-fsck.filsys.Po \
 	./$(DEPDIR)/fsck_filsys-fsck_main.Po \
 	./$(DEPDIR)/fsck_filsys-hbnf_conf.Po \
+	./$(DEPDIR)/fsck_filsys-hbnf_skalibs.Po \
 	./$(DEPDIR)/label_incore_none.Po \
 	./$(DEPDIR)/label_incore_openbsd.Po \
 	./$(DEPDIR)/libfilsys_a-alloc_ffs.Po \
@@ -381,6 +384,7 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/mkfs_filsys-badblocks_list.Po \
 	./$(DEPDIR)/mkfs_filsys-filsys_getopt.Po \
 	./$(DEPDIR)/mkfs_filsys-hbnf_conf.Po \
+	./$(DEPDIR)/mkfs_filsys-hbnf_skalibs.Po \
 	./$(DEPDIR)/mkfs_filsys-mkfs.filsys.Po \
 	./$(DEPDIR)/mount_filsys-fuse_core.Po \
 	./$(DEPDIR)/mount_filsys-fuseops.Po \
@@ -890,11 +894,11 @@ findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;
 # hbnf is not needed to build: see make regen-parsers below)
-mkfs_filsys_SOURCES = mkfs.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
+mkfs_filsys_SOURCES = mkfs.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h hbnf_skalibs.c hbnf_skalibs.h
 mkfs_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
 mkfs_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
-fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
+fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h hbnf_skalibs.c hbnf_skalibs.h
 fsck_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
 fsck_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
@@ -1249,6 +1253,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-fsck.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-fsck_main.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-hbnf_conf.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/fsck_filsys-hbnf_skalibs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/label_incore_none.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/label_incore_openbsd.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-alloc_ffs.Po@am__quote@ # am--include-marker
@@ -1279,6 +1284,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mkfs_filsys-badblocks_list.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mkfs_filsys-filsys_getopt.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mkfs_filsys-hbnf_conf.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mkfs_filsys-hbnf_skalibs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mkfs_filsys-mkfs.filsys.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuse_core.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/mount_filsys-fuseops.Po@am__quote@ # am--include-marker
@@ -1917,6 +1923,20 @@ fsck_filsys-hbnf_conf.obj: hbnf_conf.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-hbnf_conf.obj `if test -f 'hbnf_conf.c'; then $(CYGPATH_W) 'hbnf_conf.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_conf.c'; fi`
 
+fsck_filsys-hbnf_skalibs.o: hbnf_skalibs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -MT fsck_filsys-hbnf_skalibs.o -MD -MP -MF $(DEPDIR)/fsck_filsys-hbnf_skalibs.Tpo -c -o fsck_filsys-hbnf_skalibs.o `test -f 'hbnf_skalibs.c' || echo '$(srcdir)/'`hbnf_skalibs.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/fsck_filsys-hbnf_skalibs.Tpo $(DEPDIR)/fsck_filsys-hbnf_skalibs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='hbnf_skalibs.c' object='fsck_filsys-hbnf_skalibs.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-hbnf_skalibs.o `test -f 'hbnf_skalibs.c' || echo '$(srcdir)/'`hbnf_skalibs.c
+
+fsck_filsys-hbnf_skalibs.obj: hbnf_skalibs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -MT fsck_filsys-hbnf_skalibs.obj -MD -MP -MF $(DEPDIR)/fsck_filsys-hbnf_skalibs.Tpo -c -o fsck_filsys-hbnf_skalibs.obj `if test -f 'hbnf_skalibs.c'; then $(CYGPATH_W) 'hbnf_skalibs.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_skalibs.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/fsck_filsys-hbnf_skalibs.Tpo $(DEPDIR)/fsck_filsys-hbnf_skalibs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='hbnf_skalibs.c' object='fsck_filsys-hbnf_skalibs.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(fsck_filsys_CFLAGS) $(CFLAGS) -c -o fsck_filsys-hbnf_skalibs.obj `if test -f 'hbnf_skalibs.c'; then $(CYGPATH_W) 'hbnf_skalibs.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_skalibs.c'; fi`
+
 mkfs_filsys-mkfs.filsys.o: mkfs.filsys.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(mkfs_filsys_CFLAGS) $(CFLAGS) -MT mkfs_filsys-mkfs.filsys.o -MD -MP -MF $(DEPDIR)/mkfs_filsys-mkfs.filsys.Tpo -c -o mkfs_filsys-mkfs.filsys.o `test -f 'mkfs.filsys.c' || echo '$(srcdir)/'`mkfs.filsys.c
 @am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/mkfs_filsys-mkfs.filsys.Tpo $(DEPDIR)/mkfs_filsys-mkfs.filsys.Po
@@ -1972,6 +1992,20 @@ mkfs_filsys-hbnf_conf.obj: hbnf_conf.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='hbnf_conf.c' object='mkfs_filsys-hbnf_conf.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(mkfs_filsys_CFLAGS) $(CFLAGS) -c -o mkfs_filsys-hbnf_conf.obj `if test -f 'hbnf_conf.c'; then $(CYGPATH_W) 'hbnf_conf.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_conf.c'; fi`
+
+mkfs_filsys-hbnf_skalibs.o: hbnf_skalibs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(mkfs_filsys_CFLAGS) $(CFLAGS) -MT mkfs_filsys-hbnf_skalibs.o -MD -MP -MF $(DEPDIR)/mkfs_filsys-hbnf_skalibs.Tpo -c -o mkfs_filsys-hbnf_skalibs.o `test -f 'hbnf_skalibs.c' || echo '$(srcdir)/'`hbnf_skalibs.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/mkfs_filsys-hbnf_skalibs.Tpo $(DEPDIR)/mkfs_filsys-hbnf_skalibs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='hbnf_skalibs.c' object='mkfs_filsys-hbnf_skalibs.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(mkfs_filsys_CFLAGS) $(CFLAGS) -c -o mkfs_filsys-hbnf_skalibs.o `test -f 'hbnf_skalibs.c' || echo '$(srcdir)/'`hbnf_skalibs.c
+
+mkfs_filsys-hbnf_skalibs.obj: hbnf_skalibs.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(mkfs_filsys_CFLAGS) $(CFLAGS) -MT mkfs_filsys-hbnf_skalibs.obj -MD -MP -MF $(DEPDIR)/mkfs_filsys-hbnf_skalibs.Tpo -c -o mkfs_filsys-hbnf_skalibs.obj `if test -f 'hbnf_skalibs.c'; then $(CYGPATH_W) 'hbnf_skalibs.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_skalibs.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/mkfs_filsys-hbnf_skalibs.Tpo $(DEPDIR)/mkfs_filsys-hbnf_skalibs.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='hbnf_skalibs.c' object='mkfs_filsys-hbnf_skalibs.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(mkfs_filsys_CFLAGS) $(CFLAGS) -c -o mkfs_filsys-hbnf_skalibs.obj `if test -f 'hbnf_skalibs.c'; then $(CYGPATH_W) 'hbnf_skalibs.c'; else $(CYGPATH_W) '$(srcdir)/hbnf_skalibs.c'; fi`
 
 mount_filsys-mount.filsys.o: mount.filsys.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -MT mount_filsys-mount.filsys.o -MD -MP -MF $(DEPDIR)/mount_filsys-mount.filsys.Tpo -c -o mount_filsys-mount.filsys.o `test -f 'mount.filsys.c' || echo '$(srcdir)/'`mount.filsys.c
@@ -2891,6 +2925,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck_main.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_conf.Po
+	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_skalibs.Po
 	-rm -f ./$(DEPDIR)/label_incore_none.Po
 	-rm -f ./$(DEPDIR)/label_incore_openbsd.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_ffs.Po
@@ -2921,6 +2956,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/mkfs_filsys-badblocks_list.Po
 	-rm -f ./$(DEPDIR)/mkfs_filsys-filsys_getopt.Po
 	-rm -f ./$(DEPDIR)/mkfs_filsys-hbnf_conf.Po
+	-rm -f ./$(DEPDIR)/mkfs_filsys-hbnf_skalibs.Po
 	-rm -f ./$(DEPDIR)/mkfs_filsys-mkfs.filsys.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuse_core.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops.Po
@@ -3006,6 +3042,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck.filsys.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-fsck_main.Po
 	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_conf.Po
+	-rm -f ./$(DEPDIR)/fsck_filsys-hbnf_skalibs.Po
 	-rm -f ./$(DEPDIR)/label_incore_none.Po
 	-rm -f ./$(DEPDIR)/label_incore_openbsd.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-alloc_ffs.Po
@@ -3036,6 +3073,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/mkfs_filsys-badblocks_list.Po
 	-rm -f ./$(DEPDIR)/mkfs_filsys-filsys_getopt.Po
 	-rm -f ./$(DEPDIR)/mkfs_filsys-hbnf_conf.Po
+	-rm -f ./$(DEPDIR)/mkfs_filsys-hbnf_skalibs.Po
 	-rm -f ./$(DEPDIR)/mkfs_filsys-mkfs.filsys.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuse_core.Po
 	-rm -f ./$(DEPDIR)/mount_filsys-fuseops.Po

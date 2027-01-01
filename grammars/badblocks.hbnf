@@ -10,7 +10,7 @@
 ;
 ;     hbnf grammars/badblocks.hbnf --backend=c > badblocks_list.c
 ;
-; and the runtime it links, hbnf's runtime/hbnf_conf.c and hbnf_conf.h, are copied unchanged.
+; and the runtime it links, hbnf's runtime/hbnf_conf.[ch] and hbnf_skalibs.[ch], are copied unchanged.
 ;
 ; The format is the output of badblocks(8) (e2fsprogs), which mke2fs -l reads: block numbers in
 ; decimal, one to a line (a statement ends at the end of its line); blank lines are skipped and

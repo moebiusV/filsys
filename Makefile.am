@@ -137,12 +137,12 @@ findfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
 # the -l bad-block list is read by a parser generated from grammars/badblocks.hbnf (committed;
 # hbnf is not needed to build: see make regen-parsers below)
-mkfs_filsys_SOURCES = mkfs.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
+mkfs_filsys_SOURCES = mkfs.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h hbnf_skalibs.c hbnf_skalibs.h
 mkfs_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
 mkfs_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 mkfs_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 
-fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h
+fsck_filsys_SOURCES = fsck_main.c fsck.filsys.c filsys_getopt.c filsys_getopt.h badblocks_list.c badblocks_list.h hbnf_conf.c hbnf_conf.h hbnf_skalibs.c hbnf_skalibs.h
 fsck_filsys_LDADD = libfilsys.a $(SKALIBS_LDADD)
 fsck_filsys_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
 fsck_filsys_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
