@@ -6,7 +6,8 @@
  *
  *   the transport (filsys_io_t): byte reads and writes of the disk through the
  *	buffer cache, in fixed UNIXFS_IOSIZE pieces;
- *   filsys_alloc/filsys_free: malloc(9), sleeping (M_WAITOK);
+ *   filsys_alloc/filsys_free: malloc(9), sleeping (M_WAITOK), NULL and no
+ *	panic for a size the kernel will not give (M_CANFAIL);
  *   filsys_now: gettime(9);
  *   filsys_host_*, filsys_dev_size: the host's files, which a kernel mount
  *	never opens (the transport is bound before the engine sees the disk),
@@ -135,7 +136,8 @@ unixfs_disk_size(struct vnode *devvp, struct proc *p, uint64_t *size)
 void *
 filsys_alloc(filsys_alloc_kind_t kind, size_t n, int zero)
 {
-	return malloc(n ? n : 1, M_TEMP, M_WAITOK | (zero ? M_ZERO : 0));
+	return malloc(n ? n : 1, M_TEMP,
+	    M_WAITOK | M_CANFAIL | (zero ? M_ZERO : 0));
 }
 
 void

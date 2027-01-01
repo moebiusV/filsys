@@ -1,5 +1,10 @@
 2027-01-01  David Walther
 
+	* src/openbsd/sys/unixfs/unixfs_kern.c (filsys_alloc): M_CANFAIL;
+	a size past what malloc(9) gives is NULL, not a panic.
+	* tools/check-kernel-includes.sh: hold the Linux driver to 512
+	bytes of stack frame.
+
 	* findfs.filsys.c: after a volume is found, go on from a multiple
 	of the -s stride; a later volume on the stride could be missed.
 	* test_tools.c: test it.
