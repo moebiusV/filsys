@@ -395,16 +395,14 @@ int filsys_is_clean(filsys_edition_t *fs) {
 
 uint64_t filsys_max_file_op(const filsys_desc_t *fs) {
     /* The block-mapping capacity (direct + single + double + triple indirect),
-     * capped first by the decoded size field -- a 32-bit value
-     * (filsys_inode_t.size), so no edition can address a file past UINT32_MAX
-     * even where the block-mapping capacity is larger (the V7-family
-     * triple-indirect and the V8/V9/V10 large-block layouts) -- and then by a
-     * narrower on-disk size field where one exists (V6 24-bit, V1 16-bit).
-     * Word-addressed PDP-7 keeps its own constant. */
+     * capped first at INT32_MAX -- these editions' kernels keep off_t in a
+     * signed long and read a larger size as negative, whatever the block map
+     * reaches -- and then by a narrower on-disk size field where one exists
+     * (V6 24-bit, V1 16-bit).  UFS and word-addressed PDP-7 have their own. */
     uint64_t n = fs->nindir;
     uint64_t cap = (fs->ndaddr + n + n * n + n * n * n) * (uint64_t)fs->bsize;
-    if (cap > UINT32_MAX)
-        cap = UINT32_MAX;
+    if (cap > INT32_MAX)
+        cap = INT32_MAX;
     if (fs->size_bits) {
         uint64_t field = (1ULL << fs->size_bits) - 1;
         if (cap > field)

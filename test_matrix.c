@@ -443,6 +443,9 @@ static void run(const struct fmt *f) {
         filsys_create(fs, "/big", 0644, 0, 0, NULL);
         ok("oversized write EFBIG",
            filsys_write(fs, "/big", &one, 1, (off_t)f->maxfile) == -EFBIG);
+        /* The old kernels' off_t is a signed long; UFS's is 64 bits. */
+        ok("file ceiling fits the period off_t",
+           filsys_getformat(f->edition).is_ufs || f->maxfile <= INT32_MAX);
         filsys_unlink(fs, "/big", 0);
     }
 
@@ -453,9 +456,7 @@ static void run(const struct fmt *f) {
         char one = 'x';
         filsys_create(fs, "/big", 0644, 0, 0, NULL);
         ok("write off=-1 EINVAL", filsys_write(fs, "/big", &one, 1, -1) == -EINVAL);
-        /* At offset 1, not 0: on a 32-bit host SIZE_MAX is V8's whole
-         * 32-bit ceiling, so a write of it at 0 is in bounds (and reads 4 GiB
-         * from `one`).  At 1 it passes the ceiling on every host, and the
+        /* At offset 1: SIZE_MAX passes every ceiling from there, and the
          * sum wraps both a uint32_t and, on 64-bit hosts, a uint64_t. */
         ok("write size=SIZE_MAX EFBIG",
            filsys_write(fs, "/big", &one, (size_t)-1, 1) == -EFBIG);

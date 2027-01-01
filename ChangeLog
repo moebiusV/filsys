@@ -1,5 +1,10 @@
 2027-01-01  David Walther
 
+	* filsys_format.c (filsys_max_file_op): cap at INT32_MAX, not
+	UINT32_MAX.
+	* test_matrix.c: test it for every edition but UFS.
+	* README.md: follow.
+
 	* src/openbsd/sys/unixfs/unixfs_kern.c (filsys_alloc): M_CANFAIL;
 	a size past what malloc(9) gives is NULL, not a panic.
 	* tools/check-kernel-includes.sh: hold the Linux driver to 512

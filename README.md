@@ -679,13 +679,13 @@ disk image holds:
 | V7 | 8 GB (2²⁴ blocks × 512 B) | 65,536 | ~1.08 GB (triple indirect) |
 | 32V | 8 GB | 65,536 | ~1.08 GB |
 | System III | 8 GB | 65,536 | ~1.08 GB |
-| System V (R2/R4) | 16 GB | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| System V (R2/R4) | 16 GB | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
 | Coherent | 8 GB | 65,536 | ~1.08 GB |
-| Xenix (early) | 16 GB (2²⁴ blocks × 1024 B) | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
-| 2.9BSD | 16 GB | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
-| 2.11BSD | 4 TB (2³² blocks × 1024 B) | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
-| V8 / V10 | 16 GB (2²⁴ blocks × 1024 B), or 64 GB (2²⁴ × 4096 B) | 65,536 (16-bit i-number) | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~16 GB) |
-| V9 | 128 GB (2²⁴ blocks × 8192 B) | 65,536 | 4 GB / 2 GB signed `off_t` (32-bit `di_size`; triple indirect reaches ~128 GB) |
+| Xenix (early) | 16 GB (2²⁴ blocks × 1024 B) | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| 2.9BSD | 16 GB | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| 2.11BSD | 4 TB (2³² blocks × 1024 B) | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| V8 / V10 | 16 GB (2²⁴ blocks × 1024 B), or 64 GB (2²⁴ × 4096 B) | 65,536 (16-bit i-number) | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16 GB) |
+| V9 | 128 GB (2²⁴ blocks × 8192 B) | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~128 GB) |
 
 The PDP-7's real RB09 disk held only 8000 blocks (2 MB) per surface; 64 MB is
 the 18-bit block-number ceiling.  V1's 16-bit block numbers could address 32 MB,
