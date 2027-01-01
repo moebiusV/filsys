@@ -125,7 +125,9 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 # missing prerequisite, so an explicitly-enabled run cannot pass silently.
 @ENABLE_ORACLE_TESTS_TRUE@am__append_8 = test_oracle
 @ENABLE_ORACLE_TESTS_TRUE@am__append_9 = test_oracle
-@ENABLE_FUZZING_TRUE@noinst_PROGRAMS = filsys-fuzz$(EXEEXT)
+@ENABLE_FUZZING_TRUE@noinst_PROGRAMS = filsys-fuzz$(EXEEXT) \
+@ENABLE_FUZZING_TRUE@	filsys-fuzz-write$(EXEEXT) \
+@ENABLE_FUZZING_TRUE@	filsys-fuzz-seeds$(EXEEXT)
 subdir = .
 ACLOCAL_M4 = $(top_srcdir)/aclocal.m4
 am__aclocal_m4_deps = $(top_srcdir)/configure.ac
@@ -257,12 +259,27 @@ am_extract_filsys_OBJECTS = extract_filsys-extract.filsys.$(OBJEXT)
 extract_filsys_OBJECTS = $(am_extract_filsys_OBJECTS)
 extract_filsys_LINK = $(CCLD) $(extract_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
-am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c
+am__filsys_fuzz_SOURCES_DIST = fuzz/filsys-fuzz.c fuzz/stage.c
 @ENABLE_FUZZING_TRUE@am_filsys_fuzz_OBJECTS =  \
-@ENABLE_FUZZING_TRUE@	fuzz/filsys_fuzz-filsys-fuzz.$(OBJEXT)
+@ENABLE_FUZZING_TRUE@	fuzz/filsys_fuzz-filsys-fuzz.$(OBJEXT) \
+@ENABLE_FUZZING_TRUE@	fuzz/filsys_fuzz-stage.$(OBJEXT)
 filsys_fuzz_OBJECTS = $(am_filsys_fuzz_OBJECTS)
 @ENABLE_FUZZING_TRUE@filsys_fuzz_DEPENDENCIES = libfilsys.a
 filsys_fuzz_LINK = $(CCLD) $(filsys_fuzz_CFLAGS) $(CFLAGS) \
+	$(AM_LDFLAGS) $(LDFLAGS) -o $@
+am__filsys_fuzz_seeds_SOURCES_DIST = fuzz/filsys-fuzz-seeds.c
+@ENABLE_FUZZING_TRUE@am_filsys_fuzz_seeds_OBJECTS = fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.$(OBJEXT)
+filsys_fuzz_seeds_OBJECTS = $(am_filsys_fuzz_seeds_OBJECTS)
+@ENABLE_FUZZING_TRUE@filsys_fuzz_seeds_DEPENDENCIES = libfilsys.a
+filsys_fuzz_seeds_LINK = $(CCLD) $(filsys_fuzz_seeds_CFLAGS) $(CFLAGS) \
+	$(AM_LDFLAGS) $(LDFLAGS) -o $@
+am__filsys_fuzz_write_SOURCES_DIST = fuzz/filsys-fuzz-write.c \
+	fuzz/stage.c
+@ENABLE_FUZZING_TRUE@am_filsys_fuzz_write_OBJECTS = fuzz/filsys_fuzz_write-filsys-fuzz-write.$(OBJEXT) \
+@ENABLE_FUZZING_TRUE@	fuzz/filsys_fuzz_write-stage.$(OBJEXT)
+filsys_fuzz_write_OBJECTS = $(am_filsys_fuzz_write_OBJECTS)
+@ENABLE_FUZZING_TRUE@filsys_fuzz_write_DEPENDENCIES = libfilsys.a
+filsys_fuzz_write_LINK = $(CCLD) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
 am_findfs_filsys_OBJECTS = findfs_filsys-findfs.filsys.$(OBJEXT)
 findfs_filsys_OBJECTS = $(am_findfs_filsys_OBJECTS)
@@ -411,7 +428,11 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	compat/skalibs/$(DEPDIR)/libskalibs_a-stralloc_zero.Po \
 	compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po \
 	compat/win/$(DEPDIR)/libfilsys_a-posix.Po \
-	fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
+	fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po \
+	fuzz/$(DEPDIR)/filsys_fuzz-stage.Po \
+	fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po \
+	fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po \
+	fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
 am__mv = mv -f
 AM_V_lt = $(am__v_lt_@AM_V@)
 am__v_lt_ = $(am__v_lt_@AM_DEFAULT_V@)
@@ -432,6 +453,7 @@ am__v_CCLD_1 =
 SOURCES = $(libfilsys_a_SOURCES) $(libskalibs_a_SOURCES) \
 	$(disklabel_filsys_SOURCES) $(EXTRA_disklabel_filsys_SOURCES) \
 	$(extract_filsys_SOURCES) $(filsys_fuzz_SOURCES) \
+	$(filsys_fuzz_seeds_SOURCES) $(filsys_fuzz_write_SOURCES) \
 	$(findfs_filsys_SOURCES) $(fsck_filsys_SOURCES) \
 	$(mkfs_filsys_SOURCES) $(mount_filsys_SOURCES) \
 	$(test_fuse_unlink_open_SOURCES) $(test_matrix_SOURCES) \
@@ -440,7 +462,9 @@ DIST_SOURCES = $(am__libfilsys_a_SOURCES_DIST) \
 	$(am__libskalibs_a_SOURCES_DIST) \
 	$(am__disklabel_filsys_SOURCES_DIST) \
 	$(EXTRA_disklabel_filsys_SOURCES) $(extract_filsys_SOURCES) \
-	$(am__filsys_fuzz_SOURCES_DIST) $(findfs_filsys_SOURCES) \
+	$(am__filsys_fuzz_SOURCES_DIST) \
+	$(am__filsys_fuzz_seeds_SOURCES_DIST) \
+	$(am__filsys_fuzz_write_SOURCES_DIST) $(findfs_filsys_SOURCES) \
 	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
 	$(am__mount_filsys_SOURCES_DIST) \
 	$(am__test_fuse_unlink_open_SOURCES_DIST) \
@@ -906,17 +930,36 @@ dist_man_MANS = filsys.3 filsys.5 disklabel.filsys.1 mount.filsys.1 findfs.filsy
 
 # tests/comparison: the comparison drivers (docs/comparison.md), not built by make; their script
 # parser is generated from grammars/opscript.hbnf and documented in tests/comparison/opscript.5.
-EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf tests/comparison \
-	tools/regen-parsers.sh tools/check-kernel-includes.sh tools/check-ufs.sh test.sh \
-	tools/judge/age-images.sh tools/judge/compare.sh tools/judge/damage.sh tools/judge/format-matrix.py tools/judge/freebsd-hash.sh tools/judge/freecounts-guest.sh tools/judge/gen-images.sh tools/judge/next-label.c tools/judge/next-label.sh tools/judge/run-guest.sh tools/judge/snapshot.sh tools/judge/fixclock.c \
-	tools/ci-local/Dockerfile tools/ci-local/run.sh tools/ci-local/binfmt.sh fetch.sh VERSIONING.md ROADMAP.md \
-	MANIFEST.kernel tools/check-kernel-engine.sh tools/openbsd-drop.sh \
-	src/openbsd/README src/openbsd/registration.diff src/openbsd/test.sh \
-	src/linux/README src/linux/Kbuild src/linux/unixfs.h src/linux/unixfs.5 \
-	src/linux/unixfs_super.c src/linux/unixfs_inode.c src/linux/unixfs_kern.c \
+
+# The libFuzzer harnesses (fuzz/): the read path, the write path, and the
+# program that makes their seed corpus.  Built only with --enable-fuzzing, and
+# never installed.  The per-target CFLAGS *replace* the global CFLAGS, so they
+# carry -fsanitize=fuzzer plus the address/undefined sanitizers; the library is
+# instrumented by the same sanitizers passed in the global CFLAGS at configure
+# time (see configure.ac).
+EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c \
+	test.ps1 grammars/badblocks.hbnf grammars/opscript.hbnf \
+	tests/comparison tools/regen-parsers.sh \
+	tools/check-kernel-includes.sh tools/check-ufs.sh test.sh \
+	tools/judge/age-images.sh tools/judge/compare.sh \
+	tools/judge/damage.sh tools/judge/format-matrix.py \
+	tools/judge/freebsd-hash.sh tools/judge/freecounts-guest.sh \
+	tools/judge/gen-images.sh tools/judge/next-label.c \
+	tools/judge/next-label.sh tools/judge/run-guest.sh \
+	tools/judge/snapshot.sh tools/judge/fixclock.c \
+	tools/ci-local/Dockerfile tools/ci-local/run.sh \
+	tools/ci-local/binfmt.sh fetch.sh VERSIONING.md ROADMAP.md \
+	MANIFEST.kernel tools/check-kernel-engine.sh \
+	tools/openbsd-drop.sh src/openbsd/README \
+	src/openbsd/registration.diff src/openbsd/test.sh \
+	src/linux/README src/linux/Kbuild src/linux/unixfs.h \
+	src/linux/unixfs.5 src/linux/unixfs_super.c \
+	src/linux/unixfs_inode.c src/linux/unixfs_kern.c \
 	src/linux/test.sh tools/linux-drop.sh tools/wine-test.sh \
-	src/openbsd/sys/unixfs/unixfs.h src/openbsd/sys/unixfs/unixfs_kern.c \
-	src/openbsd/sys/unixfs/unixfs_vfsops.c src/openbsd/sys/unixfs/unixfs_vnops.c \
+	src/openbsd/sys/unixfs/unixfs.h \
+	src/openbsd/sys/unixfs/unixfs_kern.c \
+	src/openbsd/sys/unixfs/unixfs_vfsops.c \
+	src/openbsd/sys/unixfs/unixfs_vnops.c \
 	src/openbsd/sbin/mount_unixfs/Makefile \
 	src/openbsd/sbin/mount_unixfs/mount_unixfs.c \
 	src/openbsd/sbin/mount_unixfs/mount_unixfs.8 \
@@ -930,10 +973,11 @@ EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c test.ps1 g
 	src/openbsd/sbin/fsck_unixfs/config.h \
 	src/openbsd/sbin/fsck_unixfs/fsck_unixfs.c \
 	src/openbsd/sbin/fsck_unixfs/fsck_unixfs.8 \
-	conformance/fuse-conformance.c conformance/fuse-conformance-fuse2.c \
+	conformance/fuse-conformance.c \
+	conformance/fuse-conformance-fuse2.c \
 	conformance/conformance-client.c conformance/run.sh \
-	fuzz/filsys-fuzz.c
-
+	fuzz/filsys-fuzz.c fuzz/filsys-fuzz-write.c \
+	fuzz/filsys-fuzz-seeds.c fuzz/stage.c fuzz/stage.h
 test_matrix_SOURCES = test_matrix.c test_matrix.h test_check.c test_faults.c \
 	test_label.c test_tools.c test_ufs.c test_unixpc.c
 
@@ -954,10 +998,28 @@ AM_TESTS_ENVIRONMENT = $(SLOW_TESTS_ENV) $(FUSE_TEST_ENV)
 @ENABLE_ORACLE_TESTS_TRUE@test_oracle_SOURCES = test_oracle.c
 @ENABLE_ORACLE_TESTS_TRUE@test_oracle_LDADD = libfilsys.a
 @ENABLE_ORACLE_TESTS_TRUE@test_oracle_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
-@ENABLE_FUZZING_TRUE@filsys_fuzz_SOURCES = fuzz/filsys-fuzz.c
+@ENABLE_FUZZING_TRUE@fuzz_cflags = -std=c17 -Wall -Wextra -Wshadow \
+@ENABLE_FUZZING_TRUE@	-O1 -g -fsanitize=fuzzer,address,undefined \
+@ENABLE_FUZZING_TRUE@	-fno-sanitize-recover=undefined -fno-omit-frame-pointer
+
+@ENABLE_FUZZING_TRUE@filsys_fuzz_SOURCES = fuzz/filsys-fuzz.c fuzz/stage.c
 @ENABLE_FUZZING_TRUE@filsys_fuzz_LDADD = libfilsys.a
-@ENABLE_FUZZING_TRUE@filsys_fuzz_CFLAGS = -std=c17 -Wall -Wextra -Wshadow \
-@ENABLE_FUZZING_TRUE@	-O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer
+@ENABLE_FUZZING_TRUE@filsys_fuzz_CFLAGS = $(fuzz_cflags)
+@ENABLE_FUZZING_TRUE@filsys_fuzz_write_SOURCES = fuzz/filsys-fuzz-write.c fuzz/stage.c
+@ENABLE_FUZZING_TRUE@filsys_fuzz_write_LDADD = libfilsys.a
+@ENABLE_FUZZING_TRUE@filsys_fuzz_write_CFLAGS = $(fuzz_cflags)
+@ENABLE_FUZZING_TRUE@filsys_fuzz_seeds_SOURCES = fuzz/filsys-fuzz-seeds.c
+@ENABLE_FUZZING_TRUE@filsys_fuzz_seeds_LDADD = libfilsys.a
+@ENABLE_FUZZING_TRUE@filsys_fuzz_seeds_CFLAGS = -std=c17 -Wall -Wextra -Wshadow \
+@ENABLE_FUZZING_TRUE@	-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+
+
+# `make fuzz` seeds a corpus and runs each target for FUZZ_TIME seconds.  It
+# needs the sanitizer-instrumented library (configure CFLAGS) for full
+# coverage.  What the fuzzers find is kept in tmp/corpus-*.
+FUZZ_TIME = 60
+FUZZ_RUN = -max_total_time=$(FUZZ_TIME) -max_len=262144 -timeout=25 \
+	-print_final_stats=1
 
 all: config.h
 	$(MAKE) $(AM_MAKEFLAGS) all-am
@@ -1202,10 +1264,26 @@ fuzz/$(DEPDIR)/$(am__dirstamp):
 	@: >>fuzz/$(DEPDIR)/$(am__dirstamp)
 fuzz/filsys_fuzz-filsys-fuzz.$(OBJEXT): fuzz/$(am__dirstamp) \
 	fuzz/$(DEPDIR)/$(am__dirstamp)
+fuzz/filsys_fuzz-stage.$(OBJEXT): fuzz/$(am__dirstamp) \
+	fuzz/$(DEPDIR)/$(am__dirstamp)
 
 filsys-fuzz$(EXEEXT): $(filsys_fuzz_OBJECTS) $(filsys_fuzz_DEPENDENCIES) $(EXTRA_filsys_fuzz_DEPENDENCIES) 
 	@rm -f filsys-fuzz$(EXEEXT)
 	$(AM_V_CCLD)$(filsys_fuzz_LINK) $(filsys_fuzz_OBJECTS) $(filsys_fuzz_LDADD) $(LIBS)
+fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.$(OBJEXT):  \
+	fuzz/$(am__dirstamp) fuzz/$(DEPDIR)/$(am__dirstamp)
+
+filsys-fuzz-seeds$(EXEEXT): $(filsys_fuzz_seeds_OBJECTS) $(filsys_fuzz_seeds_DEPENDENCIES) $(EXTRA_filsys_fuzz_seeds_DEPENDENCIES) 
+	@rm -f filsys-fuzz-seeds$(EXEEXT)
+	$(AM_V_CCLD)$(filsys_fuzz_seeds_LINK) $(filsys_fuzz_seeds_OBJECTS) $(filsys_fuzz_seeds_LDADD) $(LIBS)
+fuzz/filsys_fuzz_write-filsys-fuzz-write.$(OBJEXT):  \
+	fuzz/$(am__dirstamp) fuzz/$(DEPDIR)/$(am__dirstamp)
+fuzz/filsys_fuzz_write-stage.$(OBJEXT): fuzz/$(am__dirstamp) \
+	fuzz/$(DEPDIR)/$(am__dirstamp)
+
+filsys-fuzz-write$(EXEEXT): $(filsys_fuzz_write_OBJECTS) $(filsys_fuzz_write_DEPENDENCIES) $(EXTRA_filsys_fuzz_write_DEPENDENCIES) 
+	@rm -f filsys-fuzz-write$(EXEEXT)
+	$(AM_V_CCLD)$(filsys_fuzz_write_LINK) $(filsys_fuzz_write_OBJECTS) $(filsys_fuzz_write_LDADD) $(LIBS)
 
 findfs.filsys$(EXEEXT): $(findfs_filsys_OBJECTS) $(findfs_filsys_DEPENDENCIES) $(EXTRA_findfs_filsys_DEPENDENCIES) 
 	@rm -f findfs.filsys$(EXEEXT)
@@ -1312,6 +1390,10 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@compat/win/$(DEPDIR)/libfilsys_a-posix.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz-stage.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po@am__quote@ # am--include-marker
 
 $(am__depfiles_remade):
 	@$(MKDIR_P) $(@D)
@@ -1838,6 +1920,62 @@ fuzz/filsys_fuzz-filsys-fuzz.obj: fuzz/filsys-fuzz.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/filsys-fuzz.c' object='fuzz/filsys_fuzz-filsys-fuzz.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz-filsys-fuzz.obj `if test -f 'fuzz/filsys-fuzz.c'; then $(CYGPATH_W) 'fuzz/filsys-fuzz.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/filsys-fuzz.c'; fi`
+
+fuzz/filsys_fuzz-stage.o: fuzz/stage.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz-stage.o -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz-stage.Tpo -c -o fuzz/filsys_fuzz-stage.o `test -f 'fuzz/stage.c' || echo '$(srcdir)/'`fuzz/stage.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz-stage.Tpo fuzz/$(DEPDIR)/filsys_fuzz-stage.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/stage.c' object='fuzz/filsys_fuzz-stage.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz-stage.o `test -f 'fuzz/stage.c' || echo '$(srcdir)/'`fuzz/stage.c
+
+fuzz/filsys_fuzz-stage.obj: fuzz/stage.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz-stage.obj -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz-stage.Tpo -c -o fuzz/filsys_fuzz-stage.obj `if test -f 'fuzz/stage.c'; then $(CYGPATH_W) 'fuzz/stage.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/stage.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz-stage.Tpo fuzz/$(DEPDIR)/filsys_fuzz-stage.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/stage.c' object='fuzz/filsys_fuzz-stage.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz-stage.obj `if test -f 'fuzz/stage.c'; then $(CYGPATH_W) 'fuzz/stage.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/stage.c'; fi`
+
+fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.o: fuzz/filsys-fuzz-seeds.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_seeds_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.o -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Tpo -c -o fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.o `test -f 'fuzz/filsys-fuzz-seeds.c' || echo '$(srcdir)/'`fuzz/filsys-fuzz-seeds.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Tpo fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/filsys-fuzz-seeds.c' object='fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_seeds_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.o `test -f 'fuzz/filsys-fuzz-seeds.c' || echo '$(srcdir)/'`fuzz/filsys-fuzz-seeds.c
+
+fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.obj: fuzz/filsys-fuzz-seeds.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_seeds_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.obj -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Tpo -c -o fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.obj `if test -f 'fuzz/filsys-fuzz-seeds.c'; then $(CYGPATH_W) 'fuzz/filsys-fuzz-seeds.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/filsys-fuzz-seeds.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Tpo fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/filsys-fuzz-seeds.c' object='fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_seeds_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz_seeds-filsys-fuzz-seeds.obj `if test -f 'fuzz/filsys-fuzz-seeds.c'; then $(CYGPATH_W) 'fuzz/filsys-fuzz-seeds.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/filsys-fuzz-seeds.c'; fi`
+
+fuzz/filsys_fuzz_write-filsys-fuzz-write.o: fuzz/filsys-fuzz-write.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz_write-filsys-fuzz-write.o -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Tpo -c -o fuzz/filsys_fuzz_write-filsys-fuzz-write.o `test -f 'fuzz/filsys-fuzz-write.c' || echo '$(srcdir)/'`fuzz/filsys-fuzz-write.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Tpo fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/filsys-fuzz-write.c' object='fuzz/filsys_fuzz_write-filsys-fuzz-write.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz_write-filsys-fuzz-write.o `test -f 'fuzz/filsys-fuzz-write.c' || echo '$(srcdir)/'`fuzz/filsys-fuzz-write.c
+
+fuzz/filsys_fuzz_write-filsys-fuzz-write.obj: fuzz/filsys-fuzz-write.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz_write-filsys-fuzz-write.obj -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Tpo -c -o fuzz/filsys_fuzz_write-filsys-fuzz-write.obj `if test -f 'fuzz/filsys-fuzz-write.c'; then $(CYGPATH_W) 'fuzz/filsys-fuzz-write.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/filsys-fuzz-write.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Tpo fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/filsys-fuzz-write.c' object='fuzz/filsys_fuzz_write-filsys-fuzz-write.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz_write-filsys-fuzz-write.obj `if test -f 'fuzz/filsys-fuzz-write.c'; then $(CYGPATH_W) 'fuzz/filsys-fuzz-write.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/filsys-fuzz-write.c'; fi`
+
+fuzz/filsys_fuzz_write-stage.o: fuzz/stage.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz_write-stage.o -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Tpo -c -o fuzz/filsys_fuzz_write-stage.o `test -f 'fuzz/stage.c' || echo '$(srcdir)/'`fuzz/stage.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Tpo fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/stage.c' object='fuzz/filsys_fuzz_write-stage.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz_write-stage.o `test -f 'fuzz/stage.c' || echo '$(srcdir)/'`fuzz/stage.c
+
+fuzz/filsys_fuzz_write-stage.obj: fuzz/stage.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -MT fuzz/filsys_fuzz_write-stage.obj -MD -MP -MF fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Tpo -c -o fuzz/filsys_fuzz_write-stage.obj `if test -f 'fuzz/stage.c'; then $(CYGPATH_W) 'fuzz/stage.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/stage.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Tpo fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuzz/stage.c' object='fuzz/filsys_fuzz_write-stage.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(filsys_fuzz_write_CFLAGS) $(CFLAGS) -c -o fuzz/filsys_fuzz_write-stage.obj `if test -f 'fuzz/stage.c'; then $(CYGPATH_W) 'fuzz/stage.c'; else $(CYGPATH_W) '$(srcdir)/fuzz/stage.c'; fi`
 
 findfs_filsys-findfs.filsys.o: findfs.filsys.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(findfs_filsys_CFLAGS) $(CFLAGS) -MT findfs_filsys-findfs.filsys.o -MD -MP -MF $(DEPDIR)/findfs_filsys-findfs.filsys.Tpo -c -o findfs_filsys-findfs.filsys.o `test -f 'findfs.filsys.c' || echo '$(srcdir)/'`findfs.filsys.c
@@ -2984,6 +3122,10 @@ distclean: distclean-am
 	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po
 	-rm -f compat/win/$(DEPDIR)/libfilsys_a-posix.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-stage.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
 	-rm -f Makefile
 distclean-am: clean-am distclean-compile distclean-generic \
 	distclean-hdr distclean-tags
@@ -3101,6 +3243,10 @@ maintainer-clean: maintainer-clean-am
 	-rm -f compat/skalibs/$(DEPDIR)/libskalibs_a-subgetopt.Po
 	-rm -f compat/win/$(DEPDIR)/libfilsys_a-posix.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-filsys-fuzz.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz-stage.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po
+	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
 	-rm -f Makefile
 maintainer-clean-am: distclean-am maintainer-clean-generic
 
@@ -3182,12 +3328,12 @@ check-local: check-TESTS
 	    grep -q '^:test-result: SKIP' $$b.trs && echo "skip $$t: `grep -v '^SKIP\|^$$' $$b.log | tail -1`"; \
 	    grep -E '^ *skip' $$b.log | sed 's/^ *//' | sort -u; \
 	done; true
-
-# Convenience target: run the harness for 60 s.  `make fuzz` needs the
-# sanitizer-instrumented library (configure CFLAGS) for full coverage.
 .PHONY: fuzz
-fuzz: filsys-fuzz
-	./filsys-fuzz -max_total_time=60 -print_final_stats=1
+fuzz: filsys-fuzz filsys-fuzz-write filsys-fuzz-seeds
+	$(MKDIR_P) tmp/corpus-read tmp/corpus-write
+	./filsys-fuzz-seeds tmp/seeds-read tmp/seeds-write
+	TMPDIR=tmp ./filsys-fuzz $(FUZZ_RUN) tmp/corpus-read tmp/seeds-read
+	TMPDIR=tmp ./filsys-fuzz-write $(FUZZ_RUN) tmp/corpus-write tmp/seeds-write
 
 # Check every checksum the packaging pins (sha256, sha512, blake2s, size)
 # against the release's tarball, made again here: from the tag v$(VERSION) if

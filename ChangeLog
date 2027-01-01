@@ -1,5 +1,16 @@
 2027-01-01  David Walther
 
+	* fuzz/filsys-fuzz-write.c: new: the write path and fsck's repairs.
+	* fuzz/filsys-fuzz-seeds.c: new: a seed corpus of every edition
+	and disk label.
+	* fuzz/stage.c, fuzz/stage.h: new, from filsys-fuzz.c: pad an image
+	with zeros, or place it at an offset.
+	* fuzz/filsys-fuzz.c: walk the tree of what it opens.
+	* Makefile.am, Makefile.in: build them; `make fuzz' runs both.
+	* .github/workflows/linux.yml: run both, seeded, with inputs of
+	256 KiB; fail on undefined behaviour and keep what is found.
+	* README.md: say so.
+
 	* filsys.h, filsys.c (filsys_next_data): new.
 	* blocktree.c (filsys_seek_data), v7fs.h, filsys_common.h: the walk
 	under it, over empty indirect trees.

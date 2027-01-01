@@ -68,3 +68,6 @@ conformance/log.txt
 # --- local notes (never pushed to the remote) ---
 docs/
 qemu-images/
+/filsys-fuzz
+/filsys-fuzz-write
+/filsys-fuzz-seeds

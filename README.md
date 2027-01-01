@@ -1053,8 +1053,12 @@ against corrupting an image the emulator has open.
 - The on-disk `fsize` and every inode's `size` are validated against the real
   image size and the data area **before any allocation**, so a corrupt image
   cannot trigger a multi-gigabyte `malloc` or an unbounded loop.  (libFuzzer +
-  ASan/UBSan found this class of bug before it shipped; the read path fuzzes
-  clean.  `clang --analyze` is quiet; `gcc -fanalyzer` reports one false
+  ASan/UBSan found this class of bug before it shipped.  `make fuzz` seeds a
+  corpus of every edition and disk label and runs the read and write paths,
+  fsck's repairs among them; build for it with `CC=clang`,
+  `CFLAGS="-g -fsanitize=fuzzer-no-link,address,undefined
+  -fno-sanitize-recover=undefined"` and
+  `--enable-fuzzing`.  `clang --analyze` is quiet; `gcc -fanalyzer` reports one false
   positive — it cannot see through the `fs->io->read` / `fs->word->get`
   indirection in `pdp7fs.c`'s `read_words` to prove all 64 slots are filled.)
 

@@ -156,16 +156,27 @@ jobs:
           git clone --depth 1 --filter=blob:none --sparse https://github.com/openbsd/src ../openbsd-src
           (cd ../openbsd-src && git sparse-checkout set sys/sys sys/lib/libkern sys/uvm sys/arch/amd64/include)
           make check-kernel-engine OPENBSD_SYS=../openbsd-src/sys
-      - name: libFuzzer read-path fuzz (60 s)
+      - name: libFuzzer fuzz, read and write paths (60 s each)
         run: |
           make distclean 2>/dev/null || true
           # -fsanitize=fuzzer-no-link instruments the *library* with coverage
           # counters but leaves main() to the harness's own -fsanitize=fuzzer.
           ./configure CC=clang \
-            CFLAGS="-O1 -g -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer" \
+            CFLAGS="-O1 -g -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
             --enable-fuzzing
-          make -j4 filsys-fuzz
-          ./filsys-fuzz -max_total_time=60 -print_final_stats=1
+          # seeds a corpus of every edition and disk label, then runs both
+          make -j4 fuzz
+      - name: Keep what the fuzzers found
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: |
+            crash-*
+            leak-*
+            oom-*
+            timeout-*
+          if-no-files-found: ignore
 
   # The simh oracle: mutate a V7 image (hard-link a directory), boot it under
   # simh, and require the *historical* icheck/dcheck to agree.  This closes the

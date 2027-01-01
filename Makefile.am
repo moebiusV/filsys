@@ -275,24 +275,43 @@ test_oracle_LDADD = libfilsys.a
 test_oracle_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 endif
 
-# The libFuzzer read-path harness (fuzz/filsys-fuzz.c).  Built only with
-# --enable-fuzzing, and never installed.  The per-target CFLAGS *replace* the
-# global CFLAGS, so they carry -fsanitize=fuzzer plus the address/undefined
-# sanitizers; the library is instrumented by the same sanitizers passed in the
-# global CFLAGS at configure time (see configure.ac).
+# The libFuzzer harnesses (fuzz/): the read path, the write path, and the
+# program that makes their seed corpus.  Built only with --enable-fuzzing, and
+# never installed.  The per-target CFLAGS *replace* the global CFLAGS, so they
+# carry -fsanitize=fuzzer plus the address/undefined sanitizers; the library is
+# instrumented by the same sanitizers passed in the global CFLAGS at configure
+# time (see configure.ac).
+EXTRA_DIST += fuzz/filsys-fuzz-write.c \
+	fuzz/filsys-fuzz-seeds.c fuzz/stage.c fuzz/stage.h
 if ENABLE_FUZZING
-noinst_PROGRAMS = filsys-fuzz
-filsys_fuzz_SOURCES = fuzz/filsys-fuzz.c
+noinst_PROGRAMS = filsys-fuzz filsys-fuzz-write filsys-fuzz-seeds
+fuzz_cflags = -std=c17 -Wall -Wextra -Wshadow \
+	-O1 -g -fsanitize=fuzzer,address,undefined \
+	-fno-sanitize-recover=undefined -fno-omit-frame-pointer
+filsys_fuzz_SOURCES = fuzz/filsys-fuzz.c fuzz/stage.c
 filsys_fuzz_LDADD = libfilsys.a
-filsys_fuzz_CFLAGS = -std=c17 -Wall -Wextra -Wshadow \
-	-O1 -g -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer
+filsys_fuzz_CFLAGS = $(fuzz_cflags)
+filsys_fuzz_write_SOURCES = fuzz/filsys-fuzz-write.c fuzz/stage.c
+filsys_fuzz_write_LDADD = libfilsys.a
+filsys_fuzz_write_CFLAGS = $(fuzz_cflags)
+filsys_fuzz_seeds_SOURCES = fuzz/filsys-fuzz-seeds.c
+filsys_fuzz_seeds_LDADD = libfilsys.a
+filsys_fuzz_seeds_CFLAGS = -std=c17 -Wall -Wextra -Wshadow \
+	-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
 endif
 
-# Convenience target: run the harness for 60 s.  `make fuzz` needs the
-# sanitizer-instrumented library (configure CFLAGS) for full coverage.
+# `make fuzz` seeds a corpus and runs each target for FUZZ_TIME seconds.  It
+# needs the sanitizer-instrumented library (configure CFLAGS) for full
+# coverage.  What the fuzzers find is kept in tmp/corpus-*.
+FUZZ_TIME = 60
+FUZZ_RUN = -max_total_time=$(FUZZ_TIME) -max_len=262144 -timeout=25 \
+	-print_final_stats=1
 .PHONY: fuzz
-fuzz: filsys-fuzz
-	./filsys-fuzz -max_total_time=60 -print_final_stats=1
+fuzz: filsys-fuzz filsys-fuzz-write filsys-fuzz-seeds
+	$(MKDIR_P) tmp/corpus-read tmp/corpus-write
+	./filsys-fuzz-seeds tmp/seeds-read tmp/seeds-write
+	TMPDIR=tmp ./filsys-fuzz $(FUZZ_RUN) tmp/corpus-read tmp/seeds-read
+	TMPDIR=tmp ./filsys-fuzz-write $(FUZZ_RUN) tmp/corpus-write tmp/seeds-write
 
 # Check every checksum the packaging pins (sha256, sha512, blake2s, size)
 # against the release's tarball, made again here: from the tag v$(VERSION) if
