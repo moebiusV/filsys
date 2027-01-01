@@ -12,7 +12,7 @@
 set -u
 
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 2; }
-editions=${*:-v6 v7 vax32 bsd29 bsd211 sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix ufs1 ufs2}
+editions=${*:-v6 v7 vax32 bsd29 bsd211 retrobsd sysiii sysvr2 sysvr4 v8 v9 v10 coherent xenix ufs1 ufs2}
 work=$(mktemp -d /tmp/unixfs-test.XXXXXXXXXX) || exit 2
 mnt=$work/mnt
 img=$work/disk

@@ -41,7 +41,7 @@ does not mount; it walks the free list and the inode table and reports any
 integrity problems on standard output.
 .SH OPTIONS
 .TP
-.B \-v <pdp7|v1|v6|v7|v8|v9|v10|vax32|coherent|xenix|bsd41|ufs1|ufs2|bsd29|bsd211|sysiii|sysvr2|sysvr4|unix>
+.B \-v <pdp7|v1|v6|v7|v8|v9|v10|vax32|coherent|xenix|bsd41|ufs1|ufs2|bsd29|bsd211|retrobsd|sysiii|sysvr2|sysvr4|unix>
 Select the on-disk edition (default
 .BR unix ,
 autodetect).  Family aliases
@@ -90,6 +90,8 @@ and
 .B bsd211
 select 2.9BSD and 2.11BSD (1024-byte blocks; bsd29 keeps V7's 24-bit addresses,
 bsd211 widens them to 32 bits and uses variable-length directory entries).
+.B retrobsd
+selects RetroBSD, 2.11BSD carried to the PIC32.
 .B ufs1
 (also
 .BR ufs ,
@@ -762,6 +764,21 @@ count.  2.11BSD widens each address to a full 4 bytes, adds a
 field, and replaces the fixed 14-character directory entry with variable-length
 entries of up to 63 characters (DIRBLKSIZ 512 framing inside the 1024-byte
 blocks); it also adds symbolic links (IFLNK).
+.SS RetroBSD
+2.11BSD made little-endian and 32-bit, with 1024-byte blocks.  The superblock
+is block 0, so there is no boot block, and the i-list starts at block 1.  The
+superblock starts with the magic word
+.B FS<<
+and ends, at byte 1020, with
+.BR >>FS ;
+its free-block cache holds 200 numbers and its free-inode cache 32.  An inode
+has 32-bit owner and group and 7 32-bit addresses, and a device's number is the
+second address.  Directory entries have a 32-bit i-number, and directory blocks
+are 1024 bytes.  The swap area a volume may keep
+.RI ( fs_swapsz )
+is the blocks of inode 4, and is left as it is;
+.B mkfs.filsys
+makes none.  On a disk with an MBR the partition type is 0xB7.
 .SS Reserved i-numbers
 .I V4, V5, V6:
 i-number 1 is the root directory; no bad-block file exists.

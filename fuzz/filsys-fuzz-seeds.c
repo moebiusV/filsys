@@ -151,6 +151,7 @@ static const struct {
     { "vax32", FILSYS_32V, NULL, 0 },       { "coherent", FILSYS_COHERENT, NULL, 0 },
     { "xenix", FILSYS_XENIX, NULL, 0 },     { "bsd41", FILSYS_BSD41, NULL, 0 },
     { "bsd29", FILSYS_BSD29, NULL, 0 },     { "bsd211", FILSYS_BSD211, NULL, 0 },
+    { "retrobsd", FILSYS_RETROBSD, NULL, 0 },
     { "sysiii", FILSYS_SYSIII, NULL, 0 },   { "sysvr2", FILSYS_SVR2, NULL, 0 },
     { "sysvr2-68k", FILSYS_SVR2, "68k", 0 },{ "sysvr4", FILSYS_SVR4, NULL, 0 },
     { "ufs1", FILSYS_UFS1, NULL, 0 },

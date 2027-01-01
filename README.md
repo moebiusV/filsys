@@ -5,7 +5,7 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 Fifty-seven years of Unix filesystems in one C17 library, six tools, and two
 native kernel drivers.  Mount, create, check, repair, scan, label, or extract
 **Research Unix** (1969 PDP-7 through Tenth Edition), **32V**, **Coherent**,
-early **Xenix**, **2.9BSD**, **2.11BSD**, **System III**, **System V**
+early **Xenix**, **2.9BSD**, **2.11BSD**, **RetroBSD**, **System III**, **System V**
 (VAX, 3B2, 68k, PDP-11, and the AT&T UNIX PC / 3B1 / 7300), **BSD FFS / UFS1 /
 UFS2** (4.2BSD through FreeBSD 15, OpenBSD 8, NetBSD 11, DragonFly 6.4, and
 Solaris), and **NeXTSTEP / OpenStep / Darwin 0.x** — on Linux, Windows
@@ -14,7 +14,7 @@ MidnightBSD, GhostBSD, and DragonFly.
 
 Linux removed its own `sysv`/`v7` driver in 6.15 (2025) after a 23-year-old
 locking bug — and it never supported PDP-7 through V6, 32V, System III, or
-V8–V10, and never had `mkfs`, `fsck`, or `findfs`.  filsys covers all **18
+V8–V10, and never had `mkfs`, `fsck`, or `findfs`.  filsys covers all **19
 editions** across **16-, 18-, 32-, and 64-bit** layouts in **little-, big-, and
 middle-endian** byte order, runs natively on 32- and 64-bit hosts of both
 endiannesses, and checks every write against the exact kernel rules of the
@@ -42,13 +42,13 @@ filesystem on disk.
 - **Engineered not to eat your disks**: soft-updates write ordering, `fsync(2)`
   durability, exhaustive crash-prefix recovery verification, I/O fault
   injection, property-based model checking, libFuzzer + ASan/UBSan, advisory
-  extent locking, and 18 bugs of the original Unix/BSD/UNIX PC kernels fixed
+  extent locking, and 19 bugs of the original Unix, BSD and UNIX PC systems fixed
   ([docs/original-bugs.md](docs/original-bugs.md)).
 
 ## Status
 
-- **18 filesystem editions**: pdp7, v1 (v2, v3), v6 (v4, v5, usgpg3), v7 (sysvr1),
-  vax32, coherent, xenix, bsd41, bsd29, bsd211, sysiii, sysvr2 (sysvr3), sysvr4,
+- **19 filesystem editions**: pdp7, v1 (v2, v3), v6 (v4, v5, usgpg3), v7 (sysvr1),
+  vax32, coherent, xenix, bsd41, bsd29, bsd211, retrobsd, sysiii, sysvr2 (sysvr3), sysvr4,
   v8, v9, v10, ufs1, ufs2; each with mount, fsck, mkfs, findfs, and extract;
   16-, 18-, 32-, and 64-bit; little-, big-, and middle-endian.
 - **13 disk label formats** read and written: unixpc, 3b2, smi, bsd211, next,
@@ -97,6 +97,7 @@ Home: <https://github.com/moebiusV/filsys>
 | 3BSD, 4.0BSD, 4.1BSD (VAX) | `bsd41` | read, write, `mkfs`, `fsck` | none: partitions are in the kernel |
 | 2.9BSD (PDP-11) | `bsd29` | read, write, `mkfs`, `fsck` | none |
 | 2.11BSD (PDP-11) | `bsd211` | read, write, `mkfs`, `fsck` | 2.11BSD disklabel |
+| RetroBSD (PIC32) | `retrobsd` | read, write, `mkfs`, `fsck` | MBR, type 0xB7 |
 | 4.2BSD, 4.3BSD, SunOS | `ufs1`, 4.2BSD form | read, write, `fsck`; no `mkfs` | Sun SMI label (SunOS) |
 | 4.4BSD | `ufs1`, `-T 44bsd` | read, write, `mkfs`, `fsck` | 4.4BSD disklabel |
 | FreeBSD 2.2 to 4.4 | `ufs1`, `-T freebsd22` | read, write, `mkfs`, `fsck` | FreeBSD disklabel |
@@ -265,7 +266,7 @@ mount.filsys -v <edition> -c <image>   # integrity check (no mount)
 `-v` takes the Unix edition: `pdp7` (the word-addressed PDP-7), `v1`/`v2`/`v3`,
 `v4`/`v5`/`v6`, `v7`, `v8` (Eighth Edition), `v9` (Ninth Edition), `v10`
 (Tenth Edition), `vax32` (32V), `coherent` (Mark Williams Co.), `xenix`
-(early V7-derived Xenix), `bsd41` (3BSD to 4.1BSD), `bsd29` (2.9BSD), `bsd211` (2.11BSD), `sysiii` (System III),
+(early V7-derived Xenix), `bsd41` (3BSD to 4.1BSD), `bsd29` (2.9BSD), `bsd211` (2.11BSD), `retrobsd` (RetroBSD), `sysiii` (System III),
 `sysvr2` (System V Release 2), or `sysvr4` (System V Release 4).  A bare number — `0`,
 `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `10`, `32`, `33`, `34`, `35`,
 `36`, `41` — is also accepted, and `v0`/`p7` spell the PDP-7.  `v1`, `v2` and `v3`
@@ -309,6 +310,7 @@ are listed, for `-o system=` of `mount.filsys` or `-T` of `fsck.filsys`.
 | `-v bsd41`| 3BSD to 4.1BSD on the VAX (32V's layout, 1 KB blocks, 178-entry free cache) |
 | `-v bsd29`| 2.9BSD format (V7 inode, 1 KB blocks, 4+3 addresses) |
 | `-v bsd211`| 2.11BSD format (32-bit inode, variable 63-char dirs) |
+| `-v retrobsd`| RetroBSD format (little-endian, superblock in block 0, 32-bit i-numbers and ids) |
 | `-v ufs1`| Berkeley Fast File System, UFS1: the 4.2BSD form (also 4.3BSD, SunOS) and the 4.4BSD form, either byte order.  Mount, extract and findfs; writing and fsck for both forms of cylinder group, mkfs for the 4.4BSD form |
 | `-v ufs2`| UFS2, the Fast File System with 64-bit addresses: mkfs (`-T` names the BSD to imitate), mount, extract, findfs (names the BSD that last wrote it), and fsck (resolving duplicate blocks under indirect blocks remains open across editions) |
 | `-v sysiii`| System III format (32V's on-disk layout; PDP-11 packed form via `-a pdp11`) |
@@ -620,6 +622,7 @@ and V8-family codecs).
 | Xenix (early) | 1024 | 64 B (16/block) | 13 × 24-bit (LE) | free list (100-entry) | 32-bit | 2 | inode 1 | 16 B |
 | 2.9BSD | 1024 | 64 B (16/block) | 7 × 24-bit (ME) | free list | 32-bit | 2 | inode 1 | 16 B |
 | 2.11BSD | 1024 | 64 B (16/block) | 7 × 32-bit (ME) | free list | 32-bit | 2 | inode 1 | variable (≤ 63-char) |
+| RetroBSD | 1024 | 64 B (16/block) | 7 × 32-bit (LE) | free list (200-entry) | 32-bit | 2 | inode 1 | variable (≤ 63-char), 32-bit i-number |
 | V8 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap | 32-bit | 2 | inode 1 | 16 B |
 | V9 (Sun-3; VAX as V8) | 8192 | 64 B (128/block) | 13 × 24-bit (BE) | free list or bitmap | 32-bit | 2 | inode 1 | 16 B |
 | V10 | 1024 / 4096 | 64 B (16/64 per block) | 13 × 24-bit (LE) | free list or bitmap (or tail-blocks) | 32-bit | 2 | inode 1 | 16 B |
@@ -684,6 +687,7 @@ disk image holds:
 | Xenix (early) | 16 GB (2²⁴ blocks × 1024 B) | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
 | 2.9BSD | 16 GB | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
 | 2.11BSD | 4 TB (2³² blocks × 1024 B) | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
+| RetroBSD | 4 TB (2³² blocks × 1024 B) | 2³² (32-bit i-number) | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16.1 GB) |
 | V8 / V10 | 16 GB (2²⁴ blocks × 1024 B), or 64 GB (2²⁴ × 4096 B) | 65,536 (16-bit i-number) | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~16 GB) |
 | V9 | 128 GB (2²⁴ blocks × 8192 B) | 65,536 | 2 GB (signed `off_t`) (32-bit `di_size`; triple indirect reaches ~128 GB) |
 
@@ -938,7 +942,9 @@ Previous emulator mounts and `fsck`s clean on disks labelled by
 8, FreeBSD 15, and DragonFly 6.4.2 install images are identified with zero flags
 and round-trip their labels byte for byte.  V8 is tested on a disk written and
 checked by V8 itself on SIMH VAX-11/780 (<https://github.com/timnewsham/myv8>);
-V9 is checked against V9's own `mkfs`/`fsck` under SunOS 4.1.1 (TME).  All 18
+V9 is checked against V9's own `mkfs`/`fsck` under SunOS 4.1.1 (TME).  RetroBSD
+is checked both ways against its own `fsutil` (`tools/judge/retrobsd.sh`), not
+against its kernel.  All 19
 editions, 6 UFS1 flavors, and 13 label kinds are additionally exercised by
 `test_matrix` and `tools/judge/snapshot.sh`.
 
@@ -1079,6 +1085,7 @@ cost, the code and the test, in [docs/original-bugs.md](docs/original-bugs.md).
 - [OB-1](docs/original-bugs.md#ob-1) 2.11BSD `bad144(8)`, `isbad()`: an unsorted table leaves bad sectors unreplaced; filsys sorts it and replaces every one.
 - [OB-18](docs/original-bugs.md#ob-18) 2.11BSD `rename(2)`: replacing a directory leaves the parent one link high, and `rmdir` then refuses it; filsys lowers it.
 - [OB-2](docs/original-bugs.md#ob-2) 2.11BSD `xp.c`: reads the bad-sector table through partition `h`, wrong if `h` is not the whole drive; filsys reads it at its place on the disk.
+- [OB-19](docs/original-bugs.md#ob-19) RetroBSD `fsutil --check`: reads indirect blocks as 16-bit, so past 64 MB `--fix` clears sound files; filsys reads 32 bits.
 - [OB-3](docs/original-bugs.md#ob-3) UNIX PC 3.51 `gd.c`: a bad-block table chain that loops back hangs the open for ever; filsys refuses it.
 - [OB-4](docs/original-bugs.md#ob-4) UNIX PC 3.51 `gd.c`: two bad sectors may share one spare, each overwriting the other; filsys refuses it.
 - [OB-5](docs/original-bugs.md#ob-5) UNIX PC 3.51 `gd.c`: a bad sector may be replaced by a sector itself listed bad; filsys refuses it.
@@ -1216,7 +1223,7 @@ carrying a 23-year-old locking bug, and had no way to create one or check one.
 
 Mainline Linux supported **one** Research Unix edition (V7), guessed at it,
 had no `mkfs`, no `fsck`, no `findfs`, carried a 23-year-old locking bug, and
-removed it in 6.15.  filsys delivers **18 editions**, **13 disk labels** with
+removed it in 6.15.  filsys delivers **19 editions**, **13 disk labels** with
 boot blocks and bad-block remapping, zero-flag forensic autodetection, `mkfs`,
 `fsck`, `findfs`, zero-mount `extract`, 11 tested FUSE platforms — **and** two
 clean native kernel drivers (`src/linux/` and `src/openbsd/`) sharing one
@@ -1306,7 +1313,7 @@ first: a FUSE driver for V6/V7/2.9BSD/2.11BSD that incorporates the *genuine*
 kernel source, lightly modernized to run in userspace, rather than
 reimplementing the formats.  filsys is an independent from-scratch reimplementation with a very
 different architecture — one `filsys_desc_t` descriptor and a single
-`filsys_ops` vtable across eighteen editions, plus an in-process `fsck` — and
+`filsys_ops` vtable across nineteen editions, plus an in-process `fsck` — and
 wider coverage (PDP-7 through V10, 32V, Coherent, Xenix, System III/V), where
 retro-fuse ships four separate per-edition C APIs and no in-process checker.
 `docs/comparison.md` runs retro-fuse's four editions and

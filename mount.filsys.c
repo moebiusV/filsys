@@ -14,9 +14,9 @@
  * to autodetect).  See filsys(5) for the on-disk layouts.
  *
  * Usage:
- *     mount.filsys -v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211> [-o offset=N[,version=N][,uid=N,gid=N,...]]
+ *     mount.filsys -v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211|retrobsd> [-o offset=N[,version=N][,uid=N,gid=N,...]]
  *                    [-r] [-f] [-d] <image> <mountpoint>
- *     mount.filsys -v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211> [-o offset=N] -c <image>   # integrity check
+ *     mount.filsys -v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211|retrobsd> [-o offset=N] -c <image>   # integrity check
  *
  * `-o offset=N` mounts a filesystem that lives at byte offset N within the
  * file (a partition of a larger disk image), instead of one at block 0.

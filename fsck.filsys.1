@@ -5,7 +5,7 @@ fsck.filsys \- filesystem storage and directory consistency check
 .SH SYNOPSIS
 .B fsck.filsys
 .RB [ \-v
-.IR <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211|sysiii|sysvr2|sysvr4> ]
+.IR <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211|retrobsd|sysiii|sysvr2|sysvr4> ]
 .RB [ \-o
 .IR block ]
 .RB [ \-S
@@ -166,7 +166,8 @@ interleave, which
 rebuilds); xenix selects SCO Xenix (little-endian, 1024-byte blocks, a
 100-entry free cache, and a magic validated at open); bsd29 and bsd211 select
 2.9BSD and 2.11BSD (1024-byte blocks; bsd211 widens the inode addresses to 32
-bits and uses variable-length directory entries); sysiii selects System III
+bits and uses variable-length directory entries); retrobsd selects RetroBSD;
+sysiii selects System III
 (V7's on-disk layout under its own name); sysvr2 and sysvr4 select System V
 Release 2/3 and Release 4 (the one 4-byte-aligned s5fs layout, plus a magic and
 a block-size field; R4 additionally stores an s_state clean/dirty word, whose
@@ -236,11 +237,11 @@ read, as with
 .BR \-l .
 Worth doing on a real disk; an image file reads whole.
 .TP
-.BI \-v " <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211|sysiii|sysvr2|sysvr4>"
+.BI \-v " <pdp7|v1|v2|v3|v4|v5|v6|v7|vax32|coherent|xenix|bsd41|bsd29|bsd211|retrobsd|sysiii|sysvr2|sysvr4>"
 Filesystem edition.  pdp7 is the word-addressed PDP-7; v1, v2 and v3 are one
 format (First through Third Edition); v4, v5 and v6 are byte-identical (the V6
 format); v7 is V7; vax32 is 32V; coherent is the Coherent format; xenix is SCO
-Xenix; bsd41 is 3BSD to 4.1BSD; bsd29 is 2.9BSD; bsd211 is 2.11BSD; sysiii is System III; sysvr2 is
+Xenix; bsd41 is 3BSD to 4.1BSD; bsd29 is 2.9BSD; bsd211 is 2.11BSD; retrobsd is RetroBSD; sysiii is System III; sysvr2 is
 System V Release 2; sysvr4 is System V Release 4.
 Required (there is no default).  A bare number
 .RB ( 0 ,

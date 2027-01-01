@@ -16,6 +16,7 @@ behaviour; the source file is named relative to its own tree.  The trees:
   <http://bitsavers.org/bits/ATT/unixPC/system_software_3.51/>.
 - AT&T System V Release 4 (i386): <https://github.com/calmsacibis995/svr4-src>.
 - Research V7: the TUHS Unix Tree.
+- RetroBSD: <https://github.com/RetroBSD/retrobsd>, commit e7a6580.
 
 At the end are the behaviours filsys keeps although they look like flaws,
 because data on real disks depends on them, and bugs in later readers of
@@ -71,6 +72,25 @@ these disks (the Linux driver, plan9port).
   revectors the wrong sectors, or none.
 - **filsys:** reads the table at its absolute place on the disk, whatever the
   partitions are.  `label.c`, `bsd211_bad144`.
+
+## RetroBSD
+
+<a id="ob-19"></a>
+### OB-19  fsutil's check reads indirect blocks as 16-bit numbers
+
+- **Original:** `scan_indirect_block()` in `tools/fsutil/check.c` steps
+  through an indirect block two bytes at a time.  A block number is a
+  `daddr_t`, 32 bits, 256 to the block (`sys/include/fs.h`, `NINDIR`;
+  `tools/fsutil/file.c` reads them so).  The block listing in `fsutil.c`
+  reads 16 bits too.
+- **Cost:** once a file or directory with an indirect block uses blocks
+  numbered 65536 or more (past 64 MB), `--check` reports the high half of each
+  number as a bad or duplicated block, and `--check --fix` clears the inode.
+  On a sound volume of 70,103 files it cleared every directory with an
+  indirect block and left 3 files.
+- **filsys:** reads the 32-bit numbers (`blocktree.c`).  Proven by
+  `retrobsd_tests` in `test_tools.c`, and by `tools/judge/retrobsd.sh`
+  against a copy of `check.c` with the two lines corrected.
 
 ## AT&T UNIX PC (3B1) 3.51
 

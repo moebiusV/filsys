@@ -194,7 +194,8 @@ static int var_dir_lookup(filsys_edition_t *fs, filsys_inode_t *ip,
 /* ---- 2.11BSD: add and remove hold the directory whole --------------------- */
 
 /* No sound directory is near this: 65535 inodes of 72-byte records are under
- * 5 MB. */
+ * 5 MB.  RetroBSD's i-numbers go further, and 16 MB still holds over 200,000
+ * of the longest names. */
 enum { BSD211_MAXDIRSZ = 16 * 1024 * 1024 };
 
 /* A directory's size is the image's word: check it before it sizes an

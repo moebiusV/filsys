@@ -1,5 +1,26 @@
 2027-01-01  David Walther
 
+	* filsys_engine.h (FILSYS_RETROBSD), filsys_names.c,
+	filsys_format.c: the retrobsd edition.
+	* v7fs.c (retrobsd_sb_decode, retrobsd_sb_encode,
+	retrobsd_inode_decode, retrobsd_inode_encode, probe_retrobsd):
+	new.
+	* v7fs.h: its superblock's offsets and magic words.
+	* filsys_detect.c, filsys_common.h: its class.
+	* filsys_mkfs.c (isize_retrobsd, seed_retrobsd): new; refuse a
+	boot block where block 0 is the superblock.
+	* fsck.filsys.c (run): name the edition that cannot resolve
+	duplicates.
+	* test_tools.c (retrobsd_tests): new; test_matrix.c: the edition in
+	the lists.
+	* tools/judge/retrobsd.sh: new: both ways against fsutil.
+	* fuzz/filsys-fuzz-seeds.c, src/linux/, src/openbsd/: add it.
+	* docs/original-bugs.md (OB-19): fsutil's check reads indirect
+	blocks as 16-bit numbers.
+	* filsys.5, the tool man pages, README.md, NEWS: say so.
+
+2027-01-01  David Walther
+
 	* filsys_mkfs.c (filsys_mkfs): with no size given, make the
 	largest V1 volume that fits the slice.
 	* mkfs.filsys.c (run): leave that size to it.

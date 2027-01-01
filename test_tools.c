@@ -1025,6 +1025,34 @@ void retrobsd_tests(void) {
     filsys_check_t rep;
     ok("retrobsd: checks clean", filsys_invariants(fs, &rep) == 0 && rep.errors == 0);
     filsys_close(fs);
+
+    /* Blocks numbered past 65535, which an indirect block holds in 32 bits
+     * (OB-19), on a volume with a swap size, which is not ours to change. */
+    uint8_t swapsz[4] = { 7, 0, 0, 0 }, kept[4] = {0};
+    made = mkfs_image(FILSYS_RETROBSD, img, 70000, NULL) == 0;
+    fd = open(img, O_RDWR);
+    made &= fd >= 0 && pwrite(fd, swapsz, 4, 12) == 4;
+    if (fd >= 0) close(fd);
+    if (!made || filsys_open(&fs, FILSYS_RETROBSD, img, 0, 0, 0, 0, NULL)) {
+        ok("retrobsd: high blocks: made", 0);
+        unlink(img);
+        return;
+    }
+    uint64_t paddr = 0, plen = 0;
+    int type = 0;
+    ok("retrobsd: high blocks: a file in an indirect block past 65535",
+       filsys_create(fs, "/high", 0644, 0, 0, &ino) == 0 &&
+       filsys_write(fs, "/high", data, 20000, 0) == 20000 &&
+       filsys_bmap_ino(fs, ino, 19 * 1024, 1024, &paddr, &plen, &type) == 0 &&
+       paddr / 1024 > 65535 &&
+       filsys_read(fs, "/high", back, 20000, 0) == 20000 && !memcmp(data, back, 20000));
+    ok("retrobsd: high blocks: checks clean",
+       filsys_invariants(fs, &rep) == 0 && rep.errors == 0);
+    filsys_close(fs);
+    fd = open(img, O_RDONLY);
+    ok("retrobsd: the swap size is kept",
+       fd >= 0 && pread(fd, kept, 4, 12) == 4 && !memcmp(kept, swapsz, 4));
+    if (fd >= 0) close(fd);
     unlink(img);
 }
 

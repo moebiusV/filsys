@@ -4,7 +4,7 @@
  * filesystem on a disk image.
  *
  * Usage:
- *     fsck.filsys [-v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211>] [-o block] [-P packing] [-s] [-r] [-p] [-f] [-n] image
+ *     fsck.filsys [-v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211|retrobsd>] [-o block] [-P packing] [-s] [-r] [-p] [-f] [-n] image
  *     fsck.filsys [-v <edition>] [-o block] -N ino image
  *     fsck.filsys [-v <edition>] [-o block] -C ino image
  *
@@ -507,7 +507,8 @@ int fsck_filsys(const char *prog, int argc, char **argv)
     } else if (clri) {
         err = filsys_clri(&fs, ino);
     } else if (resolve && fs.desc.no_resolve_dups) {
-        fprintf(stderr, "fsck.filsys: resolving duplicates is not supported on bsd211\n");
+        fprintf(stderr, "fsck.filsys: resolving duplicates is not supported on %s\n",
+                fs.desc.name);
         fs.desc.ops->close(&fs);
         filsys_fl_free(&fs);
         return 2;

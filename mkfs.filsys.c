@@ -4,7 +4,7 @@
  * disk image.
  *
  * Usage:
- *     mkfs.filsys [-v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211>] [-o block] [-b boot]
+ *     mkfs.filsys [-v <pdp7|v1|v6|v7|vax32|coherent|xenix|bsd29|bsd211|retrobsd>] [-o block] [-b boot]
  *                 [-m m] [-n n] image [blocks]
  *
  * Builds a fresh filesystem: a superblock, a zeroed i-list, a free-block list,

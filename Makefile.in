@@ -945,7 +945,7 @@ EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c \
 	tools/judge/damage.sh tools/judge/format-matrix.py \
 	tools/judge/freebsd-hash.sh tools/judge/freecounts-guest.sh \
 	tools/judge/gen-images.sh tools/judge/next-label.c \
-	tools/judge/next-label.sh tools/judge/run-guest.sh \
+	tools/judge/next-label.sh tools/judge/retrobsd.sh tools/judge/run-guest.sh \
 	tools/judge/snapshot.sh tools/judge/fixclock.c \
 	tools/ci-local/Dockerfile tools/ci-local/run.sh \
 	tools/ci-local/binfmt.sh fetch.sh VERSIONING.md ROADMAP.md \
