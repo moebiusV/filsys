@@ -1,5 +1,8 @@
 2027-01-01  David Walther
 
+	* test_tools.c (damaged_size_tests): do not count on a hole of a
+	few megabytes; macOS may allocate it.
+
 	* fuzz/filsys-fuzz-write.c: new: the write path and fsck's repairs.
 	* fuzz/filsys-fuzz-seeds.c: new: a seed corpus of every edition
 	and disk label.
