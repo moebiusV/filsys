@@ -1,5 +1,12 @@
 2027-01-01  David Walther
 
+	* ffs_mkfs.c (ffs_mkfs): leave the boot area of a slice that
+	begins with its disk label; mkfs.filsys -S failed there with
+	"write error".
+	(drop_ufs1): new: clear a UFS1 superblock from under a UFS2.
+	* label.c (filsys_label_guards): new.
+	* mkfs.filsys.1: say so.
+
 	* test_tools.c (damaged_size_tests): do not count on a hole of a
 	few megabytes; macOS may allocate it.
 

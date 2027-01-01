@@ -1123,6 +1123,14 @@ static int win_read(filsys_edition_t *fs, void *buf, size_t n, off_t off) {
     return rc ? rc : win_xfer(fs, w, buf, n, w->off + (uint64_t)off, 0);
 }
 
+static int guarded(const struct window *w, uint64_t off, uint64_t len) {
+    uint64_t a = w->off + off, b = a + len;
+    for (int i = 0; i < w->nprot; i++)
+        if (a < w->prot_end[i] && w->prot_off[i] < b)
+            return 1;
+    return 0;
+}
+
 static int win_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off) {
     const struct window *w = fs->io_state;
     int rc = win_check(w, n, off);
@@ -1130,11 +1138,9 @@ static int win_write(filsys_edition_t *fs, const void *buf, size_t n, off_t off)
         return rc;
     if (fs->readonly)
         return -EROFS;
-    uint64_t a = w->off + (uint64_t)off, b = a + n;
-    for (int i = 0; i < w->nprot; i++)
-        if (a < w->prot_end[i] && w->prot_off[i] < b)
-            return -EROFS;   /* the label or its tables */
-    return win_xfer(fs, w, (void *)buf, n, a, 1);
+    if (guarded(w, (uint64_t)off, n))
+        return -EROFS;   /* the label or its tables */
+    return win_xfer(fs, w, (void *)buf, n, w->off + (uint64_t)off, 1);
 }
 
 static const filsys_io_t window_io;
@@ -1159,6 +1165,10 @@ static int win_span(const filsys_edition_t *fs, uint64_t *off, uint64_t *len) {
 }
 
 static const filsys_io_t window_io = { win_read, win_write, win_release, win_span };
+
+int filsys_label_guards(const filsys_edition_t *fs, uint64_t off, uint64_t len) {
+    return fs->io == &window_io && guarded(fs->io_state, off, len);
+}
 
 /* ---- the kinds -------------------------------------------------------- */
 

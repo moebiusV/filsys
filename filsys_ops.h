@@ -225,6 +225,9 @@ int filsys_label_slices(filsys_edition_t *fs, const char **kind, const char **wh
  * fs->io offsets are bytes of the slice and fs->imgsize is its length; undo
  * with filsys_io_release.  -ENOENT: no label; else 0 or -errno with *why. */
 int filsys_label_bind(filsys_edition_t *fs, int slice, const char **why);
+/* Whether any of these bytes of a bound slice are the label's, which no
+ * write may touch. */
+int filsys_label_guards(const filsys_edition_t *fs, uint64_t off, uint64_t len);
 
 /* Choose the slice to use on the image open on fd.  *slice in: a slice the
  * user named, or FILSYS_SLICE_NONE.  A named slice must exist.  With none

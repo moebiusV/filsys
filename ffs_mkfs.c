@@ -553,6 +553,17 @@ static void root_dir(const byte_order_ops_t *bo, uint8_t *d, uint32_t size, int 
     }
 }
 
+/* A UFS1 superblock where a UFS2 volume keeps its boot area would be found
+ * first: clear one, as FreeBSD's newfs does. */
+static int drop_ufs1(filsys_edition_t *fs, const uint8_t *zero) {
+    uint8_t magic[4];
+    if (fs->io->read(fs, magic, 4, (off_t)(fs->base + BOOT + 1372)))
+        return -EIO;
+    if (bo_le.get32(magic) != FFS_UFS1_MAGIC && bo_be.get32(magic) != FFS_UFS1_MAGIC)
+        return 0;
+    return put(fs, zero, 4096, BOOT);
+}
+
 int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
              int flavor, const char **why) {
     int ufs2 = fs->desc.magic == FFS_UFS2_MAGIC;
@@ -601,9 +612,14 @@ int ffs_mkfs(filsys_edition_t *fs, uint64_t sectors, uint32_t bsize,
     cx.bmap = filsys_alloc(FILSYS_AL_SCRATCH, mapsize, 1);
     int rc = blk && sb && cx.bmap ? 0 : -ENOMEM;
 
-    /* nothing left of what was there before the first group's header */
-    for (uint32_t at = 0; !rc && at < g.boot + SBAREA; at += 4096)
+    /* Nothing left of what was there before the first group's header.  A
+     * slice that begins with its disk label has the label and the bootstrap
+     * in the boot area: that stays, as under BSD's newfs. */
+    uint32_t from = filsys_label_guards(fs, fs->base, g.boot) ? g.boot : 0;
+    for (uint32_t at = from; !rc && at < g.boot + SBAREA; at += 4096)
         rc = put(fs, blk, 4096, at);
+    if (!rc && from && ufs2)
+        rc = drop_ufs1(fs, blk);
     /* every group: an empty header block and empty inodes */
     for (uint32_t cg = 0; !rc && cg < g.ncg; cg++) {
         uint64_t start = (uint64_t)cg * g.fpg;

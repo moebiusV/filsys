@@ -6,6 +6,10 @@ to step over holes, so a very sparse or wrongly sized file no longer takes
 hours, and it cuts off a file that yields far more data than the volume
 holds.  fsck.filsys reports a size its format cannot hold.
 
+Fixed: mkfs.filsys -S failed with "write error" when making UFS in a
+slice that begins with its disk label, such as partition a at the start of a
+FreeBSD slice or of a Sun disk.
+
 Fixed: on UFS, a read or write 2^32 blocks or more into a file went to a
 block near its start, so such a write destroyed data there.
 

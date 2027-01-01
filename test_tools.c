@@ -1252,6 +1252,50 @@ void test_confusion_matrix(void) {
         unlink(img);
     }
 
+    /* A UFS slice that begins with its disk label: the label and the boot
+     * code round it stay, and no UFS1 superblock is left under a UFS2. */
+    static const struct { const char *label, *spec; uint64_t at; } front[] = {
+        { "freebsd", "-s 0:63:40000",             63 },
+        { "smi",     "-g 400/4/17 -s 0:0:27200",  0 },
+    };
+    for (size_t i = 0; i < 2 * sizeof front / sizeof front[0]; i++) {
+        size_t l = i / 2;
+        int two = i % 2;                  /* ufs1, then ufs2 over it */
+        off_t boot = (off_t)(front[l].at + 2) * 512;
+        if (!two) {
+            unlink(img);
+            int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+            int made = fd >= 0 && ftruncate(fd, 20 << 20) == 0;
+            snprintf(cmd, sizeof cmd, "./disklabel.filsys -t %s %s %s 2>&1",
+                     front[l].label, front[l].spec, img);
+            tool_out(cmd, out, sizeof out);
+            if (!made || pwrite(fd, "bootcode", 8, boot) != 8)
+                ok("regression: labelled disk for UFS made", 0);
+            if (fd >= 0) close(fd);
+        }
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v ufs%d -S 0 %s 2>&1 && "
+                 "./fsck.filsys -n -S 0 %s 2>&1; echo rc=$?", two + 1, img, img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "regression: ufs%d in a slice at its %s label",
+                 two + 1, front[l].label);
+        ok(what, strstr(out, "errors=0") != NULL && strstr(out, "rc=0") != NULL);
+        filsys_detect_t d;
+        snprintf(what, sizeof what, "regression: ufs%d over the %s label is detected",
+                 two + 1, front[l].label);
+        ok(what, filsys_identify_disk(&d, img, 0, 0, NULL, FILSYS_UNIX, NULL, &why) == 0 &&
+                 d.edition == (two ? FILSYS_UFS2 : FILSYS_UFS1));
+        char code[8] = "";
+        int fd = open(img, O_RDONLY);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys %s 2>&1", img);
+        tool_out(cmd, out, sizeof out);
+        snprintf(what, sizeof what, "regression: ufs%d keeps the %s label and boot code",
+                 two + 1, front[l].label);
+        ok(what, fd >= 0 && pread(fd, code, 8, boot) == 8 && !memcmp(code, "bootcode", 8) &&
+                 strstr(out, "disk label") != NULL);
+        if (fd >= 0) close(fd);
+        if (two) unlink(img);
+    }
+
     /* 10. All PDP-7 packings and V8/V9/V10 geometries round-trip through detect. */
     static const char *const pack[] = { "rb09", "packed18", "rim" };
     for (size_t i = 0; i < 3; i++) {
