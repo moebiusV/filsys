@@ -5,6 +5,8 @@ A program that uses filsys_engine.h must be rebuilt: filsys_detect_t is larger.
 
 - findfs -s no longer leaves the stride after the first volume it finds, so
   it finds the later ones.
+- System V R2 and R4 and UFS volumes are detected with their block size, so
+  findfs skips over them and no longer probes every block inside.
 - An open volume keeps its block buffers.  One thread at a time may use it,
   reads included (filsys(3)).
 - A 2.11BSD directory with a damaged record at the start of a chunk is no

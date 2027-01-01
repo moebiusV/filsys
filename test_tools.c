@@ -1205,4 +1205,24 @@ void test_confusion_matrix(void) {
         unlink(two);
         unlink(img);
     }
+
+    /* 12. Where the class fixes no block size, the one probed is reported:
+     * findfs reckons a volume's end as fsize * blocksize. */
+    static const struct { int ed; const char *name; } sized[] = {
+        { FILSYS_SVR2, "sysvr2" }, { FILSYS_SVR4, "sysvr4" },
+        { FILSYS_UFS1, "ufs1" },   { FILSYS_UFS2, "ufs2" },
+    };
+    for (size_t i = 0; i < sizeof sized / sizeof sized[0]; i++) {
+        unlink(img);
+        struct stat st;
+        filsys_detect_t d;
+        int made = mkfs_image(sized[i].ed, img, 2000, NULL) == 0 &&
+                   stat(img, &st) == 0 &&
+                   filsys_identify_disk(&d, img, 0, FILSYS_SLICE_NONE, NULL,
+                                        FILSYS_UNIX, NULL, &why) == 0;
+        uint64_t len = made ? (uint64_t)d.fsize * d.blocksize : 0;
+        snprintf(what, sizeof what, "regression: %s detected with its block size", sized[i].name);
+        ok(what, made && len <= (uint64_t)st.st_size && len > (uint64_t)st.st_size / 2);
+        unlink(img);
+    }
 }

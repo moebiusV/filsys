@@ -111,7 +111,8 @@ static int resolve_class(const filsys_probe_t *res, int filter,
     }
     const char *class = classes[id].name;
     int candidates[3] = { classes[id].edition[0], classes[id].edition[1], -1 };
-    uint32_t blocksize = classes[id].blocksize;
+    uint32_t blocksize = classes[id].blocksize ? classes[id].blocksize
+                                               : res->blocksize;
     int freemap = classes[id].freemap < 0 ? res->freemap : classes[id].freemap;
     const char *byteorder = classes[id].how & CL_BYTEORDER ? NULL : res->byteorder;
     if ((classes[id].how & CL_V9_IF_LE) && byteorder && !strcmp(byteorder, "le"))
