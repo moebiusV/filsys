@@ -517,7 +517,7 @@ static ssize_t file_read(filsys_edition_t *fs, v7_inode_t *ip, uint8_t *buf, siz
 
     size_t done = 0;
     while (done < size) {
-        filsys_bno_t lbn  = (uint32_t)filsys_div((unsigned long long)(off + (off_t)done), fs->desc.bsize);
+        filsys_bno_t lbn  = filsys_div((unsigned long long)(off + (off_t)done), fs->desc.bsize);
         uint32_t boff = filsys_mod((unsigned long long)(off + (off_t)done), fs->desc.bsize);
         filsys_bno_t pbn;
         if (fs->desc.ops->inode->bmap(fs, ip, lbn, 0, &pbn))
@@ -547,7 +547,7 @@ static ssize_t filsys_file_write_buf(filsys_edition_t *fs, v7_inode_t *ip, const
 
     size_t done = 0;
     while (done < size) {
-        filsys_bno_t lbn  = (uint32_t)filsys_div((unsigned long long)(off + (off_t)done), fs->desc.bsize);
+        filsys_bno_t lbn  = filsys_div((unsigned long long)(off + (off_t)done), fs->desc.bsize);
         uint32_t boff = filsys_mod((unsigned long long)(off + (off_t)done), fs->desc.bsize);
         filsys_bno_t pbn;
         int rc = fs->desc.ops->inode->bmap(fs, ip, lbn, 1, &pbn);

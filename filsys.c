@@ -2015,7 +2015,7 @@ int filsys_bmap_ino(filsys_t *fs, uint32_t ino, uint64_t off, uint64_t len,
     int rc = read_inode(fs, ino, &ip);
     if (rc) return rc;
     uint32_t bsize = fs->ops->blocksize(&fs->fs->desc);
-    filsys_bno_t lbn = (uint32_t)filsys_div((unsigned long long)off, bsize);
+    filsys_bno_t lbn = filsys_div((unsigned long long)off, bsize);
     uint32_t boff = filsys_mod((unsigned long long)off, bsize);
 
     filsys_bno_t bno;

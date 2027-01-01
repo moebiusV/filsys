@@ -1,5 +1,9 @@
 2027-01-01  David Walther
 
+	* v7fs.c (file_read, file_write), filsys.c (filsys_bmap_ino): keep
+	all of a logical block number; it was cut to 32 bits.
+	* test_matrix.c: test it.
+
 	* filsys_format.c (filsys_max_file_op): cap at INT32_MAX, not
 	UINT32_MAX.
 	* test_matrix.c: test it for every edition but UFS.

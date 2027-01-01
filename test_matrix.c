@@ -469,6 +469,24 @@ static void run(const struct fmt *f) {
         filsys_unlink(fs, "/big", 0);
     }
 
+    /* A block number past 32 bits must not wrap onto the file's first blocks. */
+    {
+        uint32_t ino = 0;
+        filsys_stat_t st;
+        char a = 0, z = 0;
+        int made = filsys_create(fs, "/wide", 0644, 0, 0, &ino) == 0 &&
+                   filsys_write(fs, "/wide", "a", 1, 0) == 1 &&
+                   filsys_stat_ino(fs, ino, &st) == 0;
+        if (made && f->maxfile / st.blksize > UINT32_MAX) {
+            off_t far = (off_t)st.blksize << 32;
+            ok("write past 2^32 blocks",
+               filsys_write(fs, "/wide", "z", 1, far) == 1 &&
+               filsys_read(fs, "/wide", &a, 1, 0) == 1 && a == 'a' &&
+               filsys_read(fs, "/wide", &z, 1, far) == 1 && z == 'z');
+        }
+        filsys_unlink(fs, "/wide", 0);
+    }
+
     /* Truncate cycles: write large, then shrink/grow/zero; the freed indirect
      * blocks must all return to the free list (fsck below reports missing=0). */
     {

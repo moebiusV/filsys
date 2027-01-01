@@ -1,6 +1,9 @@
 filsys 4.6.0 (unreleased)
 =========================
 
+Fixed: on UFS, a read or write 2^32 blocks or more into a file went to a
+block near its start, so such a write destroyed data there.
+
 Writes and truncates on the pre-UFS editions now stop at 2 GiB - 1, the
 largest size their kernels' signed off_t holds (EFBIG past it; before, 4 GiB
 - 1).  Larger files already on a volume still read.
