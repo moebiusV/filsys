@@ -1,5 +1,10 @@
 2027-01-01  David Walther
 
+	* filsys_mkfs.c (filsys_mkfs): with no size given, make the
+	largest V1 volume that fits the slice.
+	* mkfs.filsys.c (run): leave that size to it.
+	* mkfs.filsys.1: say so.
+
 	* ffs_mkfs.c (ffs_mkfs): leave the boot area of a slice that
 	begins with its disk label; mkfs.filsys -S failed there with
 	"write error".

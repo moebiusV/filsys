@@ -1252,6 +1252,29 @@ void test_confusion_matrix(void) {
         unlink(img);
     }
 
+    /* With no size given, V1 takes the most that fits its slice: a multiple of
+     * 16 blocks, no more than its superblock can map. */
+    static const struct { unsigned sects, blocks; } v1fit[] = {
+        { 4001, 4000 }, { 40000, 6528 },
+    };
+    for (size_t i = 0; i < sizeof v1fit / sizeof v1fit[0]; i++) {
+        unlink(img);
+        int fd = open(img, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        int made = fd >= 0 && ftruncate(fd, (off_t)(64 + v1fit[i].sects) * 512) == 0;
+        if (fd >= 0) close(fd);
+        snprintf(cmd, sizeof cmd, "./disklabel.filsys -t mbr -s 1:64:%u %s 2>&1 && "
+                 "./mkfs.filsys -v v1 -S 1 %s 2>&1 && "
+                 "./fsck.filsys -n -S 1 %s 2>&1; echo rc=$?", v1fit[i].sects, img, img, img);
+        tool_out(cmd, out, sizeof out);
+        filsys_detect_t d;
+        snprintf(what, sizeof what, "regression: v1 takes %u blocks of a slice of %u",
+                 v1fit[i].blocks, v1fit[i].sects);
+        ok(what, made && strstr(out, "errors=0") != NULL && strstr(out, "rc=0") != NULL &&
+                 filsys_identify_disk(&d, img, 0, 1, NULL, FILSYS_UNIX, NULL, &why) == 0 &&
+                 d.edition == FILSYS_V1 && d.fsize == v1fit[i].blocks);
+        unlink(img);
+    }
+
     /* A UFS slice that begins with its disk label: the label and the boot
      * code round it stay, and no UFS1 superblock is left under a UFS2. */
     static const struct { const char *label, *spec; uint64_t at; } front[] = {

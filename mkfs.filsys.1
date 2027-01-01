@@ -201,8 +201,8 @@ The size of a
 .B pdp7
 volume is fixed, and the slice must hold it.  A
 .B v1
-size is rounded up to a multiple of 16 blocks, at most 6528, and must then
-fit in the slice: give one for a slice of another size.  Not with
+size is a multiple of 16 blocks, at most 6528: by default the largest that
+fits the slice, and a size given is rounded up and must then fit.  Not with
 .BR \-o .
 .TP
 .BI \-L " label"

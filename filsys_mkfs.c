@@ -777,11 +777,18 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
         rc = mkfs_pdp7(fs, fs->desc.word);
         *written = (uint64_t)P7_NBLOCKS * fs->desc.word->block_bytes;
     } else if (edition == FILSYS_V1) {
-        uint64_t need = (uint64_t)((opts->blocks + 15) & ~15u) * V1_BSIZE;
+        filsys_bno_t blocks = opts->blocks;
+        if (!blocks && opts->via) {     /* the largest volume that fits */
+            uint64_t fit = opts->via->imgsize / V1_BSIZE & ~(uint64_t)15;
+            if (fit > v1_max_fsize())
+                fit = v1_max_fsize();
+            blocks = fit ? (filsys_bno_t)fit : 16;    /* none: say so below */
+        }
+        uint64_t need = (uint64_t)((blocks + 15) & ~15u) * V1_BSIZE;
         if (opts->via && need > opts->via->imgsize)
             return fail("%u blocks do not fit in the slice (%llu bytes)\n",
-                        opts->blocks, (unsigned long long)opts->via->imgsize);
-        rc = mkfs_v1(fs, opts->blocks);
+                        blocks, (unsigned long long)opts->via->imgsize);
+        rc = mkfs_v1(fs, blocks);
         *written = (uint64_t)fs->fsize * V1_BSIZE;
     } else {
         const struct mkfs_fmt v7_hook = { isize_v7, seed_v7 };
