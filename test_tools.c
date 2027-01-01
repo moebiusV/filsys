@@ -1292,6 +1292,13 @@ void test_confusion_matrix(void) {
                  two + 1, front[l].label);
         ok(what, fd >= 0 && pread(fd, code, 8, boot) == 8 && !memcmp(code, "bootcode", 8) &&
                  strstr(out, "disk label") != NULL);
+        if (two) {
+            /* the magic of the UFS1 superblock, little-endian as made here */
+            uint8_t magic[4] = {0};
+            ok("regression: no UFS1 superblock is left under the UFS2",
+               fd >= 0 && pread(fd, magic, 4, (off_t)front[l].at * 512 + 8192 + 1372) == 4 &&
+               memcmp(magic, "\x54\x19\x01\x00", 4));
+        }
         if (fd >= 0) close(fd);
         if (two) unlink(img);
     }
