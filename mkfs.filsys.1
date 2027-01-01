@@ -196,12 +196,14 @@ of the disk label on
 .BR disklabel.filsys (1)).
 The size defaults to the slice's, and the image is not grown.  A UFS
 volume in a slice that begins with its disk label leaves the label and the
-rest of the boot area as they are.  Not with
-.BR \-o ,
-nor for
+rest of the boot area as they are.
+The size of a
+.B pdp7
+volume is fixed, and the slice must hold it.  A
 .B v1
-or
-.BR pdp7 .
+size is rounded up to a multiple of 16 blocks, at most 6528, and must then
+fit in the slice: give one for a slice of another size.  Not with
+.BR \-o .
 .TP
 .BI \-L " label"
 With
