@@ -33,7 +33,9 @@ finds them.
 .PP
 Files, directories, symbolic links, hard links and named pipes are made, with
 their access and modification times.  Holes, and runs of zeros, are left as
-holes.  Everything belongs to the user running the program, its owner can
+holes.
+A file whose block map yields far more data than the volume holds is damaged:
+it is reported and cut off.  Everything belongs to the user running the program, its owner can
 read and write it (and enter the directories), and the set-user-id,
 set-group-id and sticky bits are dropped; see
 .BR \-p .

@@ -163,6 +163,13 @@ static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
         }
         if (st == FILSYS_IN_ICHR || st == FILSYS_IN_IBLK)
             continue;   /* device inode: addr[0] is a device number, not a block */
+        /* Reported only: which is wrong, the size or the reader, is for a
+         * person to say. */
+        if (ip.size > o->max_file(&fs->desc)) {
+            if (!fs->quiet) printf("inode %u size %llu is more than this format holds\n",
+                                   ino, (unsigned long long)ip.size);
+            rep->errors++;
+        }
         cx.ino = ino;
         filsys_bno_t were = cx.bad_blocks;
         filsys_mark_blocks(fs, &ip, ino, &cx);

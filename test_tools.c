@@ -937,6 +937,87 @@ void extract_tests(void) {
     unlink(img);
 }
 
+void damaged_size_tests(void) {
+    const char *img = "test_matrix_sizes.img", *dir = "test_matrix_sizes.out";
+    char out[2048], p[128];
+    filsys_t *fs = NULL;
+    uint32_t ino = 0;
+    run_fmt(out, sizeof out, "rm -rf %s", dir);
+
+    /* Holes are stepped over, not read: 16 GiB of them. */
+    const off_t mid = (off_t)5 << 20, far = (off_t)1 << 34;
+    int made = mkfs_image(FILSYS_UFS2, img, 2000, NULL) == 0 &&
+               filsys_open(&fs, FILSYS_UFS2, img, 0, 0, 0, 0, NULL) == 0;
+    made = made && filsys_create(fs, "/holes", 0644, 0, 0, NULL) == 0 &&
+           filsys_write(fs, "/holes", "a", 1, 0) == 1 &&
+           filsys_write(fs, "/holes", "m", 1, mid) == 1 &&
+           filsys_write(fs, "/holes", "end", 3, far) == 3;
+    if (fs) filsys_close(fs);
+    run_fmt(out, sizeof out, "./extract.filsys %s %s 2>&1; echo rc=$?", img, dir);
+    snprintf(p, sizeof p, "%s/holes", dir);
+    struct stat st;
+    char a = 0, m = 0, e[3] = {0};
+    int fd = open(p, O_RDONLY);
+    ok("extract: a file that is mostly hole",
+       made && strstr(out, "rc=0") && fd >= 0 && fstat(fd, &st) == 0 &&
+       st.st_size == far + 3 && st.st_blocks < 2048 &&
+       pread(fd, &a, 1, 0) == 1 && a == 'a' && pread(fd, &m, 1, mid) == 1 &&
+       m == 'm' && pread(fd, e, 3, far) == 3 && !memcmp(e, "end", 3));
+    if (fd >= 0)
+        close(fd);
+    run_fmt(out, sizeof out, "rm -rf %s", dir);
+
+    /* A double indirect block naming one block over and over: 16384 blocks of
+     * file on a volume of 200. */
+    fs = NULL;
+    filsys_inode_t ip;
+    made = mkfs_image(FILSYS_V7, img, 200, NULL) == 0 &&
+           filsys_open(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL) == 0;
+    made = made && filsys_create(fs, "/bomb", 0644, 0, 0, &ino) == 0 &&
+           filsys_write(fs, "/bomb", "x", 1, (off_t)138 * 512) == 1 &&
+           filsys_truncate(fs, "/bomb", (off_t)(138 + 16384) * 512) == 0 &&
+           filsys_read_inode(fs, ino, &ip) == 0;
+    if (fs) filsys_close(fs);
+    uint8_t blk[512];
+    filsys_bno_t at = made ? ip.addr[11] : 0;
+    fd = made ? open(img, O_RDWR) : -1;
+    made = fd >= 0;
+    for (int level = 0; made && level < 2; level++) {
+        made = at && pread(fd, blk, sizeof blk, (off_t)at * 512) == (ssize_t)sizeof blk;
+        for (int i = 4; made && i < 512; i += 4)
+            memcpy(blk + i, blk, 4);
+        made = made && pwrite(fd, blk, sizeof blk, (off_t)at * 512) == (ssize_t)sizeof blk;
+        /* a PDP-11 long: the high word first, each little-endian */
+        at = (filsys_bno_t)(blk[2] | blk[3] << 8) | (filsys_bno_t)(blk[0] | blk[1] << 8) << 16;
+    }
+    if (fd >= 0)
+        close(fd);
+    run_fmt(out, sizeof out, "./extract.filsys -v v7 %s %s 2>&1; echo rc=$?", img, dir);
+    ok("extract: more data than the volume holds is cut off",
+       made && strstr(out, "more data than the volume holds") && strstr(out, "rc=1"));
+    run_fmt(out, sizeof out, "rm -rf %s", dir);
+
+    /* A size past what the block map reaches: fsck says so, and leaves it. */
+    fs = NULL;
+    made = mkfs_image(FILSYS_V7, img, 200, NULL) == 0 &&
+           filsys_open(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL) == 0;
+    made = made && filsys_create(fs, "/long", 0644, 0, 0, &ino) == 0;
+    if (fs) filsys_close(fs);
+    static const uint8_t huge[4] = { 0xff, 0x7f, 0xff, 0xff }; /* 0x7fffffff */
+    uint8_t back[4] = {0};
+    const off_t size_at = 1024 + (off_t)(ino - 1) * 64 + 8;
+    fd = made ? open(img, O_RDWR) : -1;
+    made = fd >= 0 && pwrite(fd, huge, 4, size_at) == 4;
+    run_fmt(out, sizeof out, "./fsck.filsys -f -y -v v7 %s 2>&1; echo rc=$?", img);
+    ok("fsck: a size the format cannot hold is reported",
+       made && strstr(out, "is more than this format holds"));
+    ok("fsck: and left as it is",
+       made && pread(fd, back, 4, size_at) == 4 && !memcmp(back, huge, 4));
+    if (fd >= 0)
+        close(fd);
+    unlink(img);
+}
+
 /* Confusion matrix and regression tests covering non-default arches, V8/V9/V10
  * geometries, PDP-7 packings, UFS flavors, and every detection bug fixed by
  * unifying identification in the library. */

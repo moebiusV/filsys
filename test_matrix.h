@@ -204,6 +204,8 @@ void mkfs_number_tests(void);
 /* tool_out of a command made from a format. */
 __attribute__((format(printf, 3, 4)))
 void run_fmt(char *out, size_t n, const char *fmt, ...);
+/* extract and fsck on holes, and on sizes and block maps no system wrote. */
+void damaged_size_tests(void);
 /* disklabel.filsys -a: the MBR's active partition. */
 void active_partition_tests(void);
 /* extract.filsys: the tree comes out as it is on the disk, and an image built

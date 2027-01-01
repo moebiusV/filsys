@@ -55,6 +55,7 @@ struct extract {
     genalloc       later;    /* struct later */
     char           path[PATH_ROOM];
     unsigned long  files, dirs, links, symlinks, devices, errors, unowned;
+    uint64_t       room;     /* the most one file's data can take to read */
 };
 
 static const char usage[] =
@@ -125,22 +126,38 @@ static void set_meta(struct extract *x, int fd, const filsys_stat_t *st, int isd
         fail(x, strerror(errno));
 }
 
-/* The file's bytes.  Zeros are not written, so holes stay holes; a part that
- * cannot be read is left as zeros and reported. */
+/* The file's bytes.  Zeros are not written, so holes stay holes, and what
+ * reads as zeros or not at all is asked about, to step over a long hole.  A
+ * part that cannot be read is left as zeros and reported.  A block map naming
+ * blocks over and over is given up on once it has yielded far more than the
+ * volume holds. */
 static void copy_data(struct extract *x, int fd, uint32_t ino, uint64_t size) {
     static const uint8_t zero[512];
     uint8_t buf[512];
     int damaged = 0;
-    for (uint64_t off = 0; off < size; off += sizeof buf) {
+    uint64_t off = 0, taken = 0;
+    while (off < size) {
+        if (taken > x->room) {
+            fail(x, "damaged: more data than the volume holds: cut off");
+            break;
+        }
         size_t want = size - off < sizeof buf ? (size_t)(size - off) : sizeof buf;
         ssize_t r = filsys_read_ino(x->fs, ino, buf, want, (off_t)off);
-        if (r != (ssize_t)want) {
+        taken += want;
+        int data = r == (ssize_t)want && memcmp(buf, zero, want);
+        if (r != (ssize_t)want)
             damaged = 1;
-            continue;
-        }
-        if (memcmp(buf, zero, want) && pwrite(fd, buf, want, (off_t)off) != (ssize_t)want) {
+        else if (data && pwrite(fd, buf, want, (off_t)off) != (ssize_t)want) {
             fail(x, errno ? strerror(errno) : "short write");
             return;
+        }
+        off += want;
+        if (!data && off < size) {
+            off_t next = (off_t)off;
+            if (filsys_next_data(x->fs, ino, (off_t)off, &next))
+                damaged = 1;
+            if ((uint64_t)next > off)
+                off = (uint64_t)next;
         }
     }
     if (ftruncate(fd, (off_t)size) != 0)
@@ -487,6 +504,10 @@ int main(int argc, char **argv) {
         return 2;
     }
     filsys_set_disk_owners(x.fs, x.preserve);
+    /* Data and the look past each hole: eight times the volume covers both,
+     * even in PDP-7 blocks of 128 bytes. */
+    filsys_statfs_t vol;
+    x.room = filsys_statfs(x.fs, &vol) ? UINT64_MAX : 8 * vol.blocks * vol.bsize + 65536;
     uint32_t top = filsys_rootino(x.fs);
     struct seen *s = seen_of(&x, top);
     if (s)

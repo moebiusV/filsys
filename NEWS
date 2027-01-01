@@ -1,6 +1,11 @@
 filsys 4.6.0 (unreleased)
 =========================
 
+New: filsys_next_data(), as lseek(2)'s SEEK_DATA.  extract.filsys uses it
+to step over holes, so a very sparse or wrongly sized file no longer takes
+hours, and it cuts off a file that yields far more data than the volume
+holds.  fsck.filsys reports a size its format cannot hold.
+
 Fixed: on UFS, a read or write 2^32 blocks or more into a file went to a
 block near its start, so such a write destroyed data there.
 

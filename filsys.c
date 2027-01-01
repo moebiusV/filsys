@@ -1135,6 +1135,37 @@ ssize_t filsys_read_ino(filsys_t *fs, uint32_t ino, void *buf, size_t size, off_
     return file_read(fs, &ip, (uint8_t *)buf, size, off);
 }
 
+int filsys_next_data(filsys_t *fs, uint32_t ino, off_t off, off_t *next) {
+    *next = off;
+    filsys_inode_t ip;
+    int rc = read_inode(fs, ino, &ip);
+    if (rc) return rc;
+    if (off < 0 || mode_is_device(fs->fs, &ip))
+        return -EINVAL;
+    *next = (off_t)ip.size;
+    if ((uint64_t)off >= ip.size)
+        return 0;
+    /* a short symlink kept in the inode is all data */
+    ssize_t done = 0;
+    if (fs->inode->inline_read &&
+        fs->inode->inline_read(fs->fs, &ip, (uint8_t *)&done, 0, off, &done)) {
+        *next = off;
+        return done < 0 ? (int)done : 0;
+    }
+    uint32_t bsize = fs->ops->blocksize(&fs->fs->desc);
+    filsys_bno_t at = 0;
+    rc = filsys_seek_data(fs->fs, &ip, filsys_div((uint64_t)off, bsize),
+                          filsys_div(ip.size - 1, bsize) + 1, &at);
+    if (rc == 0 || rc == -ENOMEM)
+        return rc;
+    uint64_t pos = (uint64_t)at * bsize;
+    if (pos < (uint64_t)off)
+        pos = (uint64_t)off;
+    if (pos < ip.size)
+        *next = (off_t)pos;
+    return rc < 0 ? rc : 0;
+}
+
 ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t size, off_t off) {
     filsys_inode_t ip;
     int rc = read_inode(fs, ino, &ip);

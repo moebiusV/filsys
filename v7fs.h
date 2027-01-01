@@ -624,6 +624,12 @@ int filsys_itrunc_from(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t fi
  * one bmap for every edition: the slot topology comes from filsys_slot_level,
  * the indirect-entry width from ind_get/ind_put, and allocation from
  * fs->alloc->balloc. */
+/* The first mapped logical block at or past `lbn` and below `end`: 1 with it in
+ * *at, 0 if there is none, -EIO for an indirect block that cannot be read, with
+ * *at the first block past what it covers, or -ENOMEM. */
+int filsys_seek_data(filsys_edition_t *fs, const filsys_inode_t *ip, filsys_bno_t lbn,
+                     filsys_bno_t end, filsys_bno_t *at);
+
 int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int create,
                 filsys_bno_t *bno);
 

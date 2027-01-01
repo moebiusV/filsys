@@ -148,6 +148,12 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
  * names the inode, so these bypass the path lookup that would return ENOENT. */
 int filsys_stat_ino(filsys_t *fs, uint32_t ino, filsys_stat_t *st);
 int filsys_truncate_ino(filsys_t *fs, uint32_t ino, off_t size);
+/* Where a file's next stored data is, as lseek(2)'s SEEK_DATA: *next is the
+ * first offset at or past `off` in an allocated block (`off` itself if it is in
+ * one), or the file's size if there is none.  An empty indirect tree is stepped
+ * over whole.  Returns 0 or -errno; -EIO is an indirect block that cannot be
+ * read, and *next is then the first offset past what it covers. */
+int filsys_next_data(filsys_t *fs, uint32_t ino, off_t off, off_t *next);
 /* filsys_bmap_ino's *type: the mapped extent is a hole (reads back as zero) or
  * a physical run. */
 enum {

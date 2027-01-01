@@ -487,6 +487,31 @@ static void run(const struct fmt *f) {
         filsys_unlink(fs, "/wide", 0);
     }
 
+    /* filsys_next_data over the deepest hole the format has. */
+    {
+        char one = 'x';
+        uint32_t ino = 0;
+        filsys_stat_t st;
+        off_t end = (off_t)f->maxfile, next = -1;
+        int made = filsys_create(fs, "/sp", 0644, 0, 0, &ino) == 0 &&
+                   filsys_write(fs, "/sp", &one, 1, end - 1) == 1 &&
+                   filsys_stat_ino(fs, ino, &st) == 0;
+        off_t bs = made ? (off_t)st.blksize : 1;
+        ok("next_data: over a hole to the last block",
+           made && filsys_next_data(fs, ino, 0, &next) == 0 &&
+           next == (end - 1) / bs * bs);
+        ok("next_data: inside data",
+           made && filsys_next_data(fs, ino, end - 1, &next) == 0 && next == end - 1);
+        made = made && filsys_truncate(fs, "/sp", 0) == 0 &&
+               filsys_write(fs, "/sp", &one, 1, 0) == 1 &&
+               filsys_truncate(fs, "/sp", end) == 0 &&
+               filsys_stat_ino(fs, ino, &st) == 0; /* PDP-7 may say one less */
+        ok("next_data: no more data is the size",
+           made && filsys_next_data(fs, ino, 0, &next) == 0 && next == 0 &&
+           filsys_next_data(fs, ino, bs, &next) == 0 && next == (off_t)st.size);
+        filsys_unlink(fs, "/sp", 0);
+    }
+
     /* Truncate cycles: write large, then shrink/grow/zero; the freed indirect
      * blocks must all return to the free list (fsck below reports missing=0). */
     {
@@ -1893,6 +1918,7 @@ int main(void) {
         mkfs_number_tests();
         active_partition_tests();
         extract_tests();
+        damaged_size_tests();
         free_error_tests();
         dir_hole_test();
         readdir_randomized();

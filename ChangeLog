@@ -1,5 +1,14 @@
 2027-01-01  David Walther
 
+	* filsys.h, filsys.c (filsys_next_data): new.
+	* blocktree.c (filsys_seek_data), v7fs.h, filsys_common.h: the walk
+	under it, over empty indirect trees.
+	* extract.filsys.c (copy_data): step over holes; give up on a file
+	that yields far more data than the volume holds.
+	* check.c (own_pass): report a size past what the format holds.
+	* filsys.3, extract.filsys.1, fsck.filsys.1: say so.
+	* test_matrix.c, test_matrix.h, test_tools.c: test them.
+
 	* v7fs.c (file_read, file_write), filsys.c (filsys_bmap_ino): keep
 	all of a logical block number; it was cut to 32 bits.
 	* test_matrix.c: test it.

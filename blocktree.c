@@ -519,6 +519,63 @@ int filsys_bmap(filsys_edition_t *fs, filsys_inode_t *ip, filsys_bno_t lbn, int 
     return create ? -EFBIG : 0;
 }
 
+/* filsys_seek_data below the indirect block `blk`, whose entries each cover
+ * `span` blocks and whose first covers `base`.  buf holds a block for this
+ * level and each below it; the recursion is `level` deep, three at most. */
+static int seek_tree(filsys_edition_t *fs, filsys_bno_t blk, int level,
+                     filsys_bno_t base, uint64_t span, filsys_bno_t lbn,
+                     filsys_bno_t end, uint8_t *buf, filsys_bno_t *at)
+{
+    if (fs->desc.ops->read_block(fs, blk, buf)) {
+        *at = base + span * fs->desc.nindir;
+        return -EIO;
+    }
+    uint32_t i = lbn > base ? (uint32_t)filsys_div(lbn - base, (uint32_t)span) : 0;
+    for (; i < fs->desc.nindir; i++) {
+        filsys_bno_t first = base + span * i;
+        if (first >= end)
+            break;
+        filsys_bno_t nb = ind_get(fs, buf, i);
+        if (nb == 0)
+            continue;
+        if (level == 0) {
+            *at = first;
+            return 1;
+        }
+        int r = seek_tree(fs, nb, level - 1, first,
+                          filsys_div(span, fs->desc.nindir), lbn, end,
+                          buf + filsys_bufsize(fs), at);
+        if (r)
+            return r;
+    }
+    return 0;
+}
+
+int filsys_seek_data(filsys_edition_t *fs, const filsys_inode_t *ip, filsys_bno_t lbn,
+                     filsys_bno_t end, filsys_bno_t *at)
+{
+    uint8_t *buf = filsys_scratch(fs, SC_SEEK_DATA_BUF, 3 * filsys_bufsize(fs));
+    if (!buf)
+        return -ENOMEM;
+    uint64_t base = 0;
+    for (int slot = 0; slot < fs->desc.niaddr && base < end; slot++) {
+        int level = filsys_slot_level(fs, ip->mode, slot);
+        uint64_t span = level < 0 ? 1u : slot_span(fs, level);
+        if (lbn < base + span && ip->addr[slot]) {
+            if (level < 0) {
+                *at = base;
+                return 1;
+            }
+            int r = seek_tree(fs, ip->addr[slot], level, base,
+                              filsys_div(span, fs->desc.nindir), lbn, end, buf, at);
+            if (r)
+                return r;
+        }
+        base += span;
+    }
+    return 0;
+}
+
 /* Collect every block of an inode (truncate to length 0) into *b.  The caller
  * persists the inode (now with a zeroed addr[]), then filsys_blklist_drain. */
 int filsys_itrunc(filsys_edition_t *fs, filsys_inode_t *ip, filsys_blklist_t *b)

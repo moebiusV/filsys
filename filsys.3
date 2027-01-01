@@ -152,6 +152,21 @@ maps a range of a file to bytes of the image.  File data is read with
 .BR filsys_read ()
 or, by inode number,
 .BR filsys_read_ino ().
+.BR filsys_next_data ()
+is
+.BR lseek (2)'s
+.BR SEEK_DATA :
+it sets
+.I *next
+to the first offset at or past
+.I off
+that is in an allocated block, or to the file's size if there is none.
+An empty indirect tree is stepped over whole, however large.
+It returns
+.B \-EIO
+for an indirect block that cannot be read, with
+.I *next
+past what that block covers.
 .PP
 A directory is read with
 .BR filsys_dir_seek (),

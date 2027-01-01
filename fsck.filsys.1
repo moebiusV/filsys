@@ -69,7 +69,9 @@ or
 an inode of unknown type or with an impossible block number is cleared, and
 the file is lost;
 .B \-p
-leaves it.  Blocks past the end of a file are dropped, a damaged directory
+leaves it.  A file whose size is more than its format can hold is reported and left as it
+is.
+Blocks past the end of a file are dropped, a damaged directory
 block is cut at its last good entry, and "." and ".." are corrected.
 .B \-r
 copies the second claim on a block or a tail of fragments, where an inode
