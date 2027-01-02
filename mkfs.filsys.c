@@ -55,8 +55,6 @@ static const char *prog = "mkfs.filsys";
 
 enum { A_MAGIC1 = 0407 };  /* V7 normal a.out magic (boot block) */
 
-static int fd;
-
 static void die(const char *fmt, ...)
 {
     va_list ap;
@@ -64,26 +62,6 @@ static void die(const char *fmt, ...)
     vfprintf(stderr, fmt, ap);
     va_end(ap);
     exit(1);
-}
-
-/* A block device can't be resized (ftruncate returns EINVAL); its size is fixed
- * by the device itself.  Only grow a regular-file image. */
-static int image_is_regular(void)
-{
-    struct stat st;
-    return fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
-}
-
-/* Open the image read-write.  A block (or character) device -- and an existing
- * regular file -- opens directly; only a missing path is created as a regular
- * file.  The device is never truncated: its size is fixed by the device, and
- * O_TRUNC on one is at best ignored and at worst rejected. */
-static int open_image(const char *path)
-{
-    int f = open(path, O_RDWR);
-    if (f < 0 && errno == ENOENT)
-        f = open(path, O_RDWR | O_CREAT, 0666);
-    return f;
 }
 
 /* Read a PDP-11 a.out (V7 magic 0407) boot program into `buf` (at least
@@ -109,35 +87,6 @@ static int read_boot(const char *path, uint8_t *buf)
         die("%s: short boot\n", path);
     close(f);
     return 0;
-}
-
-/* Open (or create) the image, then work out the filesystem size in blocks: an
- * explicit `blocks` argument, else the image's own size, else a default. */
-static filsys_bno_t resolve_blocks(const char *path, uint64_t base, uint32_t bsize,
-                               filsys_bno_t blocks)
-{
-    fd = open_image(path);
-    if (fd < 0)
-        die("%s: cannot open/create: %s\n", path, strerror(errno));
-
-    if (blocks == 0) {
-        uint64_t sz = 0;
-        if (filsys_dev_size(fd, &sz) == 0 && sz >= base + bsize)
-            blocks = (uint32_t)((sz - base) / bsize);
-        if (blocks < 16)
-            blocks = 4000;      /* small usable volume */
-    }
-
-    /* A file grows to the size asked; a device cannot, and writes past its
-     * end would be lost. */
-    struct stat st;
-    uint64_t dsize = 0;
-    if (fstat(fd, &st) == 0 && !S_ISREG(st.st_mode) &&
-        filsys_dev_size(fd, &dsize) == 0 &&
-        (base > dsize || (uint64_t)blocks * bsize > dsize - base))
-        die("%s: %llu blocks of %u bytes do not fit on the device\n", path,
-            blocks, bsize);
-    return blocks;
 }
 
 /* Parse a -g geometry spec ("blocksize=4096,freemap=bitmap,byteorder=be") into
@@ -197,28 +146,7 @@ static uint64_t number(const char *what, const char *s, uint64_t max) {
     return v;
 }
 
-/* The flavour of the BSD this program runs on, for a UFS volume made without
- * -T; anywhere else OpenBSD's (0 stands for that).  DragonFly keeps FreeBSD 4.5's
- * form, and has no UFS2. */
-static int host_flavor(int edition) {
-#if defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
-    (void)edition;
-    return FILSYS_FLAVOR_FREEBSD;
-#elif defined(__NetBSD__)
-    (void)edition;
-    return FILSYS_FLAVOR_NETBSD;
-#elif defined(__OpenBSD__)
-    (void)edition;
-    return FILSYS_FLAVOR_OPENBSD;
-#elif defined(__DragonFly__)
-    return edition == FILSYS_UFS1 ? FILSYS_FLAVOR_FREEBSD45 : 0;
-#else
-    (void)edition;
-    return 0;
-#endif
-}
-
-static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edition_t *ed, filsys_label_t *lab, filsys_mkfs_opts_t *sopts, filsys_mkfs_opts_t *opts) {
+static int run(int argc, char **argv, uint8_t *boot, filsys_mkfs_opts_t *opts) {
     /* newfs_unixfs, when built into OpenBSD. */
     const char *slash = strrchr(argv[0], '/');
     prog = slash ? slash + 1 : argv[0];
@@ -278,14 +206,8 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
         case 'l': badfile = l.arg; break;
         case 'c': scan = 1; break;
         case 'T':
-            if (!strcmp(l.arg, "44bsd")) flavor = FILSYS_FLAVOR_44BSD;
-            else if (!strcmp(l.arg, "openbsd")) flavor = FILSYS_FLAVOR_OPENBSD;
-            else if (!strcmp(l.arg, "netbsd")) flavor = FILSYS_FLAVOR_NETBSD;
-            else if (!strcmp(l.arg, "freebsd")) flavor = FILSYS_FLAVOR_FREEBSD;
-            else if (!strcmp(l.arg, "freebsd22")) flavor = FILSYS_FLAVOR_FREEBSD22;
-            else if (!strcmp(l.arg, "freebsd45")) flavor = FILSYS_FLAVOR_FREEBSD45;
-            else if (!strcmp(l.arg, "nextstep")) flavor = FILSYS_FLAVOR_NEXTSTEP;
-            else {
+            flavor = filsys_flavor_by_name(l.arg);
+            if (!flavor) {
                 fprintf(stderr, "%s: -T is 44bsd, openbsd, netbsd, freebsd, freebsd22, freebsd45 or nextstep, not '%s'\n", prog, l.arg);
                 return 1;
             }
@@ -315,11 +237,6 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
         blocks = (uint32_t)number("block count", operand[1], UINT32_MAX);
 
     filsys_desc_t fmt = filsys_getformat(edition);
-    if (flavor == 0 && fmt.is_ufs)
-        flavor = host_flavor(edition);
-    /* Resolve the geometry spec and the -B block size the way the library will,
-     * so the byte offset and default block count are computed in the final
-     * block size. */
     filsys_geom_t geom = {0, -1, NULL};
     if (geom_spec) {
         const char *gerr = NULL;
@@ -339,95 +256,16 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
             return 1;
         }
     }
-    /* UFS counts its size in sectors, whatever its block size */
-    uint32_t bsize = user_bsize && !fmt.is_ufs ? user_bsize : fmt.bsize;
     uint64_t base = offblock * 512;    /* -o counts 512-byte blocks */
 
-    /* A slice of a labelled disk (-S): the label says where it is and how
-     * long; the image is not grown, and the size defaults to the slice. */
     if (label && slice == FILSYS_SLICE_NONE) {
         fprintf(stderr, "%s: -L names the label of the slice -S gives\n", prog);
         return 1;
     }
-    if (slice != FILSYS_SLICE_NONE) {
-        if (off_set) {
-            fprintf(stderr, "%s: -S cannot be combined with -o\n", prog);
-            return 1;
-        }
-        fd = open(path, O_RDWR);
-        if (fd < 0)
-            die("%s: %s\n", path, strerror(errno));
-        memset(ed, 0, sizeof *ed);
-        ed->fd = fd;
-        ed->io = &filsys_io_file;
-        ed->label = label;
-        const char *why = NULL;
-        if (filsys_label_bind(ed, slice, &why))
-            die("%s: slice %d: %s\n", path, slice, why ? why : "cannot open");
-        /* V1's default is not the slice's size: the library picks it */
-        if (blocks == 0 && !fmt.word && edition != FILSYS_V1)
-            blocks = (uint32_t)(ed->imgsize / bsize);
-        /* On a UNIX PC disk the 3B1's mkfs -a takes the free list's spacing
-         * from the label (its mkfsdflt): a gap of 1, 2 on a floppy, and the
-         * cylinder's data sectors, (sectors per track, even) times heads. */
-        const char *lwhy = NULL;
-        if (filsys_label_read(fd, label, lab, &lwhy) == 0 && !strcmp(lab->kind, "unixpc")) {
-            if (m == 0)
-                m = lab->floppy ? 2 : 1;
-            if (n == 0)
-                n = (uint16_t)((lab->sects & ~1u) * lab->heads);
-        }
-        memset(sopts, 0, sizeof *sopts);
-        sopts->blocks = blocks;
-        sopts->bsize = user_bsize;
-        sopts->packing = packing;
-        sopts->arch = arch;
-        sopts->flavor = flavor;
-        sopts->geom = (geom_spec ? &geom : NULL);
-        sopts->m = m;
-        sopts->n = n;
-        sopts->via = ed;
-        sopts->bad = bad.block;
-        sopts->nbad = (uint32_t)bad.n;
-        sopts->scan = scan;
-        if (bootfile) {
-            read_boot(bootfile, sboot);
-            sopts->boot = sboot;
-        }
-        uint64_t swritten = 0;
-        const char *err = NULL;
-        int rc = filsys_mkfs(edition, &filsys_io_file, fd, 0, sopts, &swritten, &err);
-        filsys_io_release(ed);
-        close(fd);
-        if (rc) {
-            fprintf(stderr, "%s: %s: %s", prog, path, err ? err : "failed");
-            return 1;
-        }
-        printf("%s: filesystem written in slice %d\n", path, slice);
-        return 0;
+    if (slice != FILSYS_SLICE_NONE && off_set) {
+        fprintf(stderr, "%s: -S cannot be combined with -o\n", prog);
+        return 1;
     }
-
-    /* The word-addressed PDP-7 has a fixed RB09 geometry; blocks/bsize do not
-     * apply.  Resolve the codec for the size computation. */
-    if (fmt.word) {
-        const word_codec_t *word = fmt.word;
-        if (packing && !(word = filsys_word_codec_by_name(packing))) {
-            fprintf(stderr, "%s: unknown packing '%s'\n", prog, packing);
-            return 1;
-        }
-        fd = open_image(path);
-        if (fd < 0)
-            die("%s: cannot open/create: %s\n", path, strerror(errno));
-        uint64_t size = (uint64_t)P7_NBLOCKS * word->block_bytes;
-        if (image_is_regular() && ftruncate(fd, (off_t)(base + size)) < 0)
-            die("%s: ftruncate: %s\n", path, strerror(errno));
-    } else {
-        blocks = resolve_blocks(path, base, bsize, blocks);
-        if (image_is_regular() &&
-            ftruncate(fd, (off_t)(base + (uint64_t)blocks * bsize)) < 0)
-            die("%s: ftruncate: %s\n", path, strerror(errno));
-    }
-
     if (bootfile)
         read_boot(bootfile, boot);
 
@@ -445,33 +283,31 @@ static int run(int argc, char **argv, uint8_t *sboot, uint8_t *boot, filsys_edit
     opts->nbad = (uint32_t)bad.n;
     opts->scan = scan;
 
-    uint64_t written = 0;
     const char *err = NULL;
-    if (filsys_mkfs(edition, &filsys_io_file, fd, base, opts, &written, &err)) {
-        fprintf(stderr, "%s: %s: %s", prog, path, err ? err : "failed");
-        close(fd);
-        return 1;
-    }
-
-    /* V1 rounds the volume up to a whole word; PDP-7's geometry is fixed, so the
-     * actual size can differ from the pre-grown size.  Snap the image to it. */
-    if (image_is_regular() && written && written != base + (uint64_t)blocks * bsize)
-        if (ftruncate(fd, (off_t)(base + written)) < 0)
-            die("%s: ftruncate: %s\n", path, strerror(errno));
-
-    close(fd);
+    int rc = filsys_mkfs_image(edition, path, base, slice, label, opts, &err);
     badblocks_list_free(&bad);
-    printf("%s: filesystem written\n", path);
+    if (rc == FILSYS_MKFS_IMAGE)
+        fprintf(stderr, "%s\n", err);
+    else if (rc == FILSYS_MKFS_ASKED)
+        fprintf(stderr, "%s: %s\n", prog, err);
+    else if (rc)
+        fprintf(stderr, "%s: %s: %s", prog, path, err ? err : "failed");
+    if (rc)
+        return 1;
+    if (slice != FILSYS_SLICE_NONE)
+        printf("%s: filesystem written in slice %d\n", path, slice);
+    else
+        printf("%s: filesystem written\n", path);
     return 0;
 }
 
 int main(int argc, char **argv) {
-    struct { uint8_t sboot[V7_MAXBSIZE]; uint8_t boot[V7_MAXBSIZE]; filsys_edition_t ed; filsys_label_t lab; filsys_mkfs_opts_t sopts; filsys_mkfs_opts_t opts; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
+    struct { uint8_t boot[V7_MAXBSIZE]; filsys_mkfs_opts_t opts; } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
     if (!b) {
         perror(argv[0]);
         return 1;
     }
-    int rc = run(argc, argv, b->sboot, b->boot, &b->ed, &b->lab, &b->sopts, &b->opts);
+    int rc = run(argc, argv, b->boot, &b->opts);
     filsys_free(FILSYS_AL_SCRATCH, b, sizeof *b);
     return rc;
 }

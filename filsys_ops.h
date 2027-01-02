@@ -388,6 +388,21 @@ int filsys_mkfs(int edition, const filsys_io_t *io, int fd, uint64_t base,
                 const filsys_mkfs_opts_t *opts, uint64_t *written,
                 const char **errmsg);
 
+/* A UFS flavour by the name mkfs -T takes ("openbsd", "nextstep"), or 0. */
+int filsys_flavor_by_name(const char *name);
+
+/* filsys_mkfs on the image or device at `path`: at byte `base`, or in slice
+ * `slice` of its label (FILSYS_SLICE_NONE: none).  A file is made if need be
+ * and grown; o->blocks 0 takes the slice's or the file's size.  o is filled
+ * with what was chosen.  0; or, with *why: -1 as filsys_mkfs says, or one of
+ * these. */
+enum {
+    FILSYS_MKFS_IMAGE = -2,    /* the image: *why begins with its path */
+    FILSYS_MKFS_ASKED = -3,    /* what was asked for */
+};
+int filsys_mkfs_image(int edition, const char *path, uint64_t base, int slice,
+                      const char *label, filsys_mkfs_opts_t *o, const char **why);
+
 /* Directory-format sub-vtable: the ops that differ with the on-disk directory
  * entry layout (fixed 16-byte V7 entries vs variable-length 2.11BSD entries vs
  * the 10-byte V1 entries).  The rest of the directory machinery (dir_lookup) is

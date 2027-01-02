@@ -1,5 +1,12 @@
 2027-01-02  David Walther
 
+	* filsys_mkfs.c (filsys_mkfs_image, filsys_flavor_by_name): new; the
+	opening, sizing and slice binding of mkfs.filsys.
+	* mkfs.filsys.c: use them.
+	* filsys_ops.h, filsys_engine.h (FILSYS_TEXT_MAKE): declare them.
+
+2027-01-02  David Walther
+
 	* filsys_sys.h (filsys_say): declare it here, kprintf in the OpenBSD
 	kernel; filsys_common.h: no longer here.
 
