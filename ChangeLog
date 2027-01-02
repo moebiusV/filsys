@@ -1,5 +1,10 @@
 2027-01-02  David Walther
 
+	* fuse_core.c: include unistd.h, which filsys.h no longer brings in;
+	the BSD and macOS builds failed on R_OK.
+
+2027-01-02  David Walther
+
 	* public.c: new; options, identification, disk labels and making a
 	volume behind opaque handles.
 	* filsys.h: declare them.
