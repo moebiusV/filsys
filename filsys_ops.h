@@ -15,11 +15,11 @@
 #ifndef FILSYS_OPS_H
 #define FILSYS_OPS_H
 
+#include "filsys_sys.h"   /* first: filsys.h takes its types from it */
+
 #include "filsys.h"
 #include "v7fs.h"
 #include "check.h"
-
-#include "filsys_sys.h"
 
 /* fsck check modes passed to the per-edition *_check functions.  A bitmask so
  * salvage (rebuild the free list) and preen (auto-fix the safe subset) are

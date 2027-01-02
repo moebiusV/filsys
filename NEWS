@@ -8,6 +8,10 @@ System III, V8, V9, V10 and RetroBSD as those systems' own tools do, with
 their spacing, so low blocks are used first.  Before, a new volume was
 filled from its far end.
 
+Changed: filsys/filsys.h is the only installed header.  The types a program
+used from filsys_engine.h are in it; filsys_engine.h and filsys_sys.h are no
+longer installed.  A program that included either must include filsys.h.
+
 New: PDP-7 files can be read and written without loss of bits:
 mount.filsys -o codec=simh32 or codec=raw18, extract.filsys -c, and
 filsys_choose_codec().  The default is the 7-bit text of before.  The kernel

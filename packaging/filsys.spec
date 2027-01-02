@@ -31,7 +31,7 @@ Provides:       %{name}-static = %{version}-%{release}
 
 %description    devel
 The filsys access library without FUSE: the static library libfilsys.a, the
-headers filsys/filsys.h and filsys/filsys_engine.h, and filsys.pc.
+header filsys/filsys.h, and filsys.pc.
 
 %prep
 %autosetup

@@ -49,6 +49,6 @@ Description: Research Unix filesystem image access library (development files)
  images (PDP-7 through V10, plus 32V, Coherent, Xenix, 2.9/2.11BSD, System III,
  and System V), independent of FUSE.
  .
- This package installs the static library (libfilsys.a), the public headers
- (filsys/filsys.h and filsys/filsys_engine.h), and the pkg-config metadata
+ This package installs the static library (libfilsys.a), the public header
+ (filsys/filsys.h), and the pkg-config metadata
  (filsys.pc), so another program can link ancient-filesystem access directly.

@@ -10,6 +10,8 @@ top=${srcdir:-.}
 bad=0
 for f in $(grep -v '^#' "$top/MANIFEST.kernel"); do
     [ "$f" = filsys_sys.h ] && continue
+    # the installed header: its includes are skipped after filsys_sys.h
+    [ "$f" = filsys.h ] && continue
     if grep -Hn '^ *# *include *<' "$top/$f"; then
         bad=1
     fi

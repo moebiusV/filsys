@@ -1,5 +1,15 @@
 2027-01-02  David Walther
 
+	* filsys.h: take the public types from filsys_engine.h, and include
+	the system's headers when filsys_sys.h has not.
+	* filsys_engine.h: what is left is the engine's; include filsys.h.
+	* filsys_ops.h: include filsys_sys.h first.
+	* Makefile.am, Makefile.in, packaging: install filsys.h alone.
+	* tools/check-kernel-includes.sh: allow filsys.h its includes.
+	* docs/public-api.md: new; the 5.0.0 public API.
+
+2027-01-02  David Walther
+
 	* pdp7fs.c (p7_data_codec): text7, simh32 and raw18 file data, in
 	place of the one 7-bit codec; sizes and directories go through it.
 	* filsys.c (filsys_choose_codec): new.

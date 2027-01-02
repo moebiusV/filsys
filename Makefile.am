@@ -62,14 +62,14 @@ else
 SKALIBS_LDADD = $(SKALIBS_LIBS)
 SKALIBS_DEP =
 endif
-libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h check_query.c instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_var.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h
+libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_engine.h filsys_sys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h check_query.c instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_var.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h
 if WINDOWS
 libfilsys_a_SOURCES += compat/win/posix.c
 endif
 EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h compat/win/sys/uio.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
-filsysinclude_HEADERS = filsys.h filsys_engine.h filsys_sys.h
+filsysinclude_HEADERS = filsys.h
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = filsys.pc
 

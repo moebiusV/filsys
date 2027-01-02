@@ -5,8 +5,6 @@
 @bin bin/mkfs.filsys
 include/filsys/
 include/filsys/filsys.h
-include/filsys/filsys_engine.h
-include/filsys/filsys_sys.h
 @static-lib lib/libfilsys.a
 lib/pkgconfig/filsys.pc
 @man man/man1/disklabel.filsys.1
