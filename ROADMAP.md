@@ -27,6 +27,8 @@ the architecture is in `docs/native-drivers.md`.
 
 - **OpenBSD** (`src/openbsd/`) and **Linux** (`src/linux/`) read and write,
   and programs run from the disks.
+  They show a PDP-7 file as 7-bit text only; a mount option for the
+  `simh32` and `raw18` codecs of `mount.filsys` is not written yet.
 - **FreeBSD, NetBSD, Haiku** (native and FUSE), **Plan 9** (a server) and
   **QNX** (a resource manager); details pending.  macOS stays on FUSE.
 - **UFS2 extended attributes**, read and written through the native drivers.

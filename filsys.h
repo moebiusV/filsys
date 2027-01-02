@@ -79,6 +79,12 @@ int filsys_close(filsys_t *fs);
  * named ("netbsd", as mkfs.filsys -T), before anything is written.  -EINVAL: no
  * such system, or not UFS; -EPERM: the volume's format rules it out. */
 int filsys_choose_system(filsys_t *fs, const char *name);
+/* How a PDP-7 file's 18-bit words are read and written as bytes: "text7",
+ * the default, two 7-bit characters a word; "simh32", a word in 4 bytes,
+ * little-endian; "raw18", the words packed with no gap.  The last two keep
+ * every bit, and a file in them is a whole number of words.  Chosen before
+ * anything is read.  -EINVAL: no such codec, or not the PDP-7. */
+int filsys_choose_codec(filsys_t *fs, const char *name);
 /* Flush the superblock (and pending metadata) without closing. */
 int filsys_sync(filsys_t *fs);
 int filsys_is_readonly(const filsys_t *fs);

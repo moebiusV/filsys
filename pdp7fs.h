@@ -64,6 +64,15 @@ typedef struct word_codec {
     uint32_t  block_bytes;    /* container bytes per block */
 } word_codec_t;
 
+/* A file data codec: how a file's words appear as its bytes (text7, the
+ * default, simh32 or raw18); NULL for a name that is none. */
+const p7_data_codec_t *filsys_data_codec_by_name(const char *name);
+/* 0, or -EINVAL if bytes to be written at `off` hold what no word can. */
+int filsys_data_codec_takes(const p7_data_codec_t *c, const uint8_t *buf,
+                            size_t n, uint64_t off);
+/* The bytes of one block in it. */
+uint32_t filsys_data_codec_bytes(const p7_data_codec_t *c);
+
 extern const word_codec_t word_rb09;       /* SimH RB09: 4-byte LE slot, 256 B */
 extern const word_codec_t word_packed18;   /* packed 18-bit, no gap, 144 B */
 extern const word_codec_t word_rim;        /* paper-tape RIM: 3 x 6-bit, 192 B */

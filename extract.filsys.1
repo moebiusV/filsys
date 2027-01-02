@@ -15,6 +15,8 @@ extract.filsys \- copy a filesystem out of a disk image into a directory
 .IR label ]
 .RB [ \-P
 .IR packing ]
+.RB [ \-c
+.IR codec ]
 .RB [ \-a
 .IR arch ]
 .RB [ \-pV ]
@@ -66,7 +68,14 @@ see
 .BR disklabel.filsys (1).
 .TP
 .BI \-P " packing"
-The PDP-7 word packing: rb09, packed18 or rim.  The codec currently unpacks/packs two 7-bit ASCII characters per 18-bit word (losing 4 bits/word and clamping bytes above 127 on write).
+The PDP-7 word packing of the image: rb09, packed18 or rim.
+.TP
+.BI \-c " codec"
+How a PDP-7 file's words are written out: text7 (the default), simh32 or
+raw18, as the
+.B codec=
+option of
+.BR mount.filsys (1).
 .TP
 .BI \-a " arch"
 The CPU whose byte order the filesystem has.

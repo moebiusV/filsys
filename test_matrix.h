@@ -158,6 +158,7 @@ void findfs_self_detect(void);
  * quarter of random data passes.  A filesystem on surface 1 is at its own
  * offset, not at 0, and a root inode must be a directory's in full. */
 void pdp7_misdetect_tests(void);
+void pdp7_codec_tests(void);
 void test_confusion_matrix(void);
 /* V8-family bitmap free-space forms: drive the in-superblock and
  * out-of-superblock bitmaps through write/read/truncate/fsck, the same cycle

@@ -1563,3 +1563,122 @@ void test_confusion_matrix(void) {
         unlink(img);
     }
 }
+
+/* filsys_choose_codec: a file's words as text, as 4-byte slots and packed.
+ * The last two give back every byte of a whole number of words, and a file
+ * written in one reads in the others as the same words. */
+static filsys_t *codec_open(const char *img, const char *packing, const char *codec,
+                            int readonly) {
+    filsys_t *fs = NULL;
+    if (filsys_open(&fs, FILSYS_PDP7, img, readonly, 0, 0, 0, packing))
+        return NULL;
+    if (filsys_choose_codec(fs, codec)) {
+        filsys_close(fs);
+        return NULL;
+    }
+    return fs;
+}
+
+/* Word i of the pattern: all 18 bits are used. */
+static uint32_t codec_word(uint32_t i) {
+    return i == 0 ? 0777777 : (i * 2654435761u) & 0777777;
+}
+
+static void codec_fill(uint8_t *buf, int raw, uint32_t words) {
+    memset(buf, 0, (size_t)words * 4);
+    for (uint32_t i = 0; i < words; i++)
+        if (raw)
+            bo_put18packed(buf, i, codec_word(i));
+        else
+            bo_le.put32(buf + 4 * i, codec_word(i));
+}
+
+static int codec_holds(filsys_t *fs, const char *path, const uint8_t *want, size_t n) {
+    static uint8_t got[8192];
+    uint32_t ino = 0;
+    filsys_inode_t ip;
+    return fs && filsys_lookup(fs, path, &ino, &ip) == 0 && ip.size == n &&
+           filsys_read_ino(fs, ino, got, sizeof got, 0) == (ssize_t)n && !memcmp(got, want, n);
+}
+
+void pdp7_codec_tests(void) {
+    static const char *const packings[] = { "rb09", "packed18", "rim" };
+    static uint8_t data[8192], text[2048];
+    const char *img = "test_matrix_codec.img";
+    char cmd[256], out[1024], what[128];
+    enum { WORDS = 1024 };
+    for (int p = 0; p < 3; p++) {
+        for (int raw = 0; raw < 2; raw++) {
+            const char *codec = raw ? "raw18" : "simh32";
+            size_t n = raw ? WORDS * 9 / 4 : WORDS * 4;
+            unlink(img);
+            snprintf(cmd, sizeof cmd, "./mkfs.filsys -v pdp7 -P %s %s >/dev/null 2>&1",
+                     packings[p], img);
+            tool_out(cmd, out, sizeof out);
+            codec_fill(data, raw, WORDS);
+            filsys_t *fs = codec_open(img, packings[p], codec, 0);
+            uint32_t ino = 0;
+            int wrote = fs && filsys_create(fs, "/f", 0644, 0, 0, &ino) == 0 &&
+                        filsys_write(fs, "/f", data, n, 0) == (ssize_t)n;
+            if (fs)
+                wrote = filsys_close(fs) == 0 && wrote;
+            fs = codec_open(img, packings[p], codec, 1);
+            snprintf(what, sizeof what, "codec %s, %s: every bit comes back", codec, packings[p]);
+            ok(what, wrote && codec_holds(fs, "/f", data, n) && filsys_check(fs) == 0);
+            if (fs)
+                filsys_close(fs);
+            /* the same file read as text: the low 7 bits of each half */
+            for (uint32_t i = 0; i < WORDS; i++) {
+                text[2 * i] = (uint8_t)((codec_word(i) >> 9) & 0x7f);
+                text[2 * i + 1] = (uint8_t)(codec_word(i) & 0x7f);
+            }
+            /* a last word whose low half is 0 ends an odd count of bytes */
+            size_t tn = (codec_word(WORDS - 1) & 0x1ff) ? 2 * WORDS : 2 * WORDS - 1;
+            fs = codec_open(img, packings[p], "text7", 1);
+            snprintf(what, sizeof what, "codec %s, %s: read as text7", codec, packings[p]);
+            ok(what, codec_holds(fs, "/f", text, tn));
+            if (fs)
+                filsys_close(fs);
+        }
+    }
+    /* raw18 sizes of a few words, the padding bits of the last byte clear */
+    unlink(img);
+    tool_out("./mkfs.filsys -v pdp7 test_matrix_codec.img >/dev/null 2>&1", out, sizeof out);
+    filsys_t *fs = codec_open(img, NULL, "raw18", 0);
+    int good = fs != NULL;
+    for (uint32_t words = 1; good && words <= 9; words++) {
+        char path[8];
+        uint32_t ino = 0;
+        size_t n = (words * 9 + 3) / 4;
+        snprintf(path, sizeof path, "/w%u", words);
+        codec_fill(data, 1, words);
+        good = filsys_create(fs, path, 0644, 0, 0, &ino) == 0 &&
+               filsys_write(fs, path, data, n, 0) == (ssize_t)n &&
+               filsys_chmod(fs, path, 0600) == 0 &&     /* the inode rewritten */
+               codec_holds(fs, path, data, n);
+    }
+    ok("codec raw18: 1 to 9 words keep their size", good);
+    if (fs)
+        filsys_close(fs);
+    /* simh32 will not cut a value to fit */
+    fs = codec_open(img, NULL, "simh32", 0);
+    uint32_t ino = 0;
+    static const uint8_t big[4] = { 0, 0, 4, 0 };       /* 01000000 */
+    ok("codec simh32: a value over 18 bits is refused",
+       fs && filsys_create(fs, "/big", 0644, 0, 0, &ino) == 0 &&
+       filsys_write(fs, "/big", big, sizeof big, 0) == -EINVAL &&
+       filsys_write(fs, "/big", big + 2, 1, 6) == -EINVAL &&
+       filsys_check(fs) == 0);
+    ok("codec: an unknown name is refused", fs && filsys_choose_codec(fs, "six") == -EINVAL);
+    if (fs)
+        filsys_close(fs);
+    unlink(img);
+    tool_out("./mkfs.filsys -v v7 test_matrix_codec.img 2000 >/dev/null 2>&1", out, sizeof out);
+    fs = NULL;
+    ok("codec: the PDP-7 only",
+       filsys_open(&fs, FILSYS_V7, img, 1, 0, 0, 0, NULL) == 0 &&
+       filsys_choose_codec(fs, "raw18") == -EINVAL);
+    if (fs)
+        filsys_close(fs);
+    unlink(img);
+}

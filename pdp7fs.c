@@ -292,8 +292,99 @@ void p7_ind_put(const filsys_edition_t *fs, uint8_t *buf, uint32_t i, filsys_bno
     fs->desc.word->put(buf, i, (uint32_t)v);
 }
 
-/* Data-block codec: 64 words <-> bsize (128) logical bytes, two 7-bit ASCII
- * characters per word in the low bits of each 9-bit half. */
+/* ---- file data codecs -----------------------------------------------------
+ * How a file's 18-bit words appear as its bytes; the block of 64 words is the
+ * mount's bsize bytes.  text7, the default, is two 7-bit ASCII characters a
+ * word, in the low bits of each 9-bit half: text reads as text, four bits a
+ * word are not seen.  The others keep every bit.  simh32 is a word in a
+ * 4-byte little-endian slot, as simh's disk images have it; raw18 packs the
+ * words with no gap, the first bit the first byte's highest. */
+struct p7_data_codec {
+    const char *name;
+    uint32_t block_bytes;
+    void (*get)(const uint32_t *words, uint8_t *buf);
+    int (*put)(uint32_t *words, const uint8_t *buf);   /* 0 or -EINVAL */
+};
+
+static void text7_get(const uint32_t *words, uint8_t *buf) {
+    for (uint32_t i = 0; i < P7_WSIZE; i++) {
+        buf[2 * i]     = (uint8_t)((words[i] >> 9) & 0x7f);
+        buf[2 * i + 1] = (uint8_t)(words[i] & 0x7f);
+    }
+}
+static int text7_put(uint32_t *words, const uint8_t *buf) {
+    for (uint32_t i = 0; i < P7_WSIZE; i++)
+        words[i] = ((uint32_t)(buf[2 * i] & 0x7f) << 9) | (uint32_t)(buf[2 * i + 1] & 0x7f);
+    return 0;
+}
+
+static void simh32_get(const uint32_t *words, uint8_t *buf) {
+    for (uint32_t i = 0; i < P7_WSIZE; i++)
+        bo_le.put32(buf + 4 * i, words[i]);
+}
+static int simh32_put(uint32_t *words, const uint8_t *buf) {
+    for (uint32_t i = 0; i < P7_WSIZE; i++) {
+        words[i] = bo_le.get32(buf + 4 * i);
+        if (words[i] > P7_MAXWORD)
+            return -EINVAL;     /* no word holds it */
+    }
+    return 0;
+}
+
+static void raw18_get(const uint32_t *words, uint8_t *buf) {
+    for (uint32_t i = 0; i < P7_WSIZE; i++)
+        bo_put18packed(buf, i, words[i]);
+}
+static int raw18_put(uint32_t *words, const uint8_t *buf) {
+    for (uint32_t i = 0; i < P7_WSIZE; i++)
+        words[i] = bo_get18packed(buf, i);
+    return 0;
+}
+
+static const p7_data_codec_t data_codecs[] = {
+    { "text7",  P7_WSIZE * 2,      text7_get,  text7_put  },
+    { "simh32", P7_WSIZE * 4,      simh32_get, simh32_put },
+    { "raw18",  P7_WSIZE * 18 / 8, raw18_get,  raw18_put  },
+};
+
+const p7_data_codec_t *filsys_data_codec_by_name(const char *name) {
+    for (size_t i = 0; i < sizeof data_codecs / sizeof data_codecs[0]; i++)
+        if (!strcmp(name, data_codecs[i].name))
+            return &data_codecs[i];
+    return NULL;
+}
+
+/* Whether a byte fits depends only on where in its word it falls, so a write
+ * is refused whole, before a block is allocated for it. */
+int filsys_data_codec_takes(const p7_data_codec_t *c, const uint8_t *buf,
+                            size_t n, uint64_t off) {
+    if (c->put != simh32_put)
+        return 0;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t at = (uint32_t)(off + i) & 3;
+        if ((at == 2 && buf[i] > P7_MAXWORD >> 16) || (at == 3 && buf[i]))
+            return -EINVAL;
+    }
+    return 0;
+}
+
+uint32_t filsys_data_codec_bytes(const p7_data_codec_t *c) {
+    return c->block_bytes;
+}
+
+static const p7_data_codec_t *data_codec(const filsys_edition_t *fs) {
+    return fs->data_codec ? fs->data_codec : &data_codecs[0];
+}
+
+/* The fewest words whose bytes cover `size` of them, and the bytes of `n`
+ * words; the second undone by the first. */
+static uint32_t words_in(const filsys_edition_t *fs, uint64_t size) {
+    return size ? (uint32_t)filsys_div((size - 1) * P7_WSIZE, fs->desc.bsize) + 1 : 0;
+}
+static uint64_t bytes_of(const filsys_edition_t *fs, uint32_t n) {
+    return filsys_div((uint64_t)n * fs->desc.bsize + P7_WSIZE - 1, P7_WSIZE);
+}
+
 static int p7fs_blk_get(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf) {
     uint32_t *words = filsys_scratch(fs, SC_P7FS_BLK_GET_WORDS, P7_WSIZE * sizeof *words);
     if (!words)
@@ -302,10 +393,7 @@ static int p7fs_blk_get(filsys_edition_t *fs, filsys_bno_t bno, uint8_t *buf) {
     p7fs_t *f = fs;
     if (read_words(f, bno, words))
         return -EIO;
-    for (uint32_t i = 0; i < P7_WSIZE; i++) {
-        buf[2 * i]     = (uint8_t)((words[i] >> 9) & 0x7f);
-        buf[2 * i + 1] = (uint8_t)(words[i] & 0x7f);
-    }
+    data_codec(fs)->get(words, buf);
     return 0;
 }
 
@@ -317,8 +405,9 @@ static int p7fs_blk_put(filsys_edition_t *fs, filsys_bno_t bno, const uint8_t *b
     p7fs_t *f = fs;
     if (f->readonly)
         return -EROFS;
-    for (uint32_t i = 0; i < P7_WSIZE; i++)
-        words[i] = ((uint32_t)(buf[2 * i] & 0x7f) << 9) | (uint32_t)(buf[2 * i + 1] & 0x7f);
+    int rc = data_codec(fs)->put(words, buf);
+    if (rc)
+        return rc;
     return write_words(f, bno, words);
 }
 
@@ -338,15 +427,17 @@ int p7fs_read_inode(p7fs_t *fs, uint32_t ino, p7_inode_t *ip) {
     ip->nlink = -sign18(d[9]);              /* stored negative */
     ip->uid   = (uint16_t)sign18(d[8]);
     ip->gid   = 0;                  /* no gid */
-    ip->size  = d[10] * 2;          /* words -> bytes (two chars per word) */
+    ip->size  = bytes_of(fs, d[10]);
     for (int i = 0; i < P7_NIADDR; i++)
         ip->addr[i] = d[1 + i];
     /* mkfs7 stores the size in words and NUL-pads the low half of the last word
      * for an odd byte count; recover the byte-exact size for regular files
-     * (directories are always a whole number of 8-word dirents). */
-    if (!(ip->mode & (P7_IDIR | P7_ISPEC)) && ip->size > 0) {
+     * (directories are always a whole number of 8-word dirents).  Read as
+     * words (simh32, raw18), a file is the words it has. */
+    if (data_codec(fs) == &data_codecs[0] &&
+        !(ip->mode & (P7_IDIR | P7_ISPEC)) && ip->size > 0) {
         uint32_t lastw;
-        if (inode_read_word(fs, ip, (uint32_t)(ip->size / 2 - 1), &lastw) == 0 &&
+        if (inode_read_word(fs, ip, d[10] - 1, &lastw) == 0 &&
             (lastw & 0x1ff) == 0)
             ip->size--;
     }
@@ -379,7 +470,7 @@ int p7fs_write_inode(p7fs_t *fs, uint32_t ino, const p7_inode_t *ip) {
         d[1 + i] = ip->addr[i] & P7_MAXWORD;
     d[8]  = (uint16_t)ip->uid & P7_MAXWORD;
     d[9]  = (uint32_t)(-(int32_t)ip->nlink) & P7_MAXWORD;   /* stored negative */
-    d[10] = ((ip->size + 1) / 2) & P7_MAXWORD;              /* bytes -> words (round up) */
+    d[10] = words_in(fs, ip->size) & P7_MAXWORD;            /* bytes -> words (round up) */
     /* d[11] (uniq) is left untouched */
     return write_words(fs, p7_itod(ino), words);
 }
@@ -537,7 +628,7 @@ int p7fs_dir_iter(filsys_iter_state_t *st, uint32_t *ino, const char **name,
         return 1;
     }
 
-    uint32_t ndirents = (ip->size / 2) / P7_DIRENTSZ;
+    uint32_t ndirents = words_in(fs, ip->size) / P7_DIRENTSZ;
     for (uint32_t d = (uint32_t)(tok - 2); d < ndirents; d++) {
         uint32_t base = d * P7_DIRENTSZ;
         uint32_t dino;
@@ -573,7 +664,7 @@ int p7fs_dir_add(p7fs_t *fs, p7_inode_t *ip, uint32_t ino, const char *name) {
     if (fs->readonly)
         return -EROFS;
 
-    uint32_t nwords = ip->size / 2;
+    uint32_t nwords = words_in(fs, ip->size);
     size_t ndirents = nwords / P7_DIRENTSZ;
 
     /* pack the name (space-padded to 8) into four 2-char words */
@@ -608,14 +699,14 @@ int p7fs_dir_add(p7fs_t *fs, p7_inode_t *ip, uint32_t ino, const char *name) {
     if (inode_write_word(fs, ip, (uint32_t)slot + 5, ino & P7_MAXWORD))   /* uniq */
         return -EIO;
 
-    ip->size = nwords * 2;
+    ip->size = bytes_of(fs, nwords);
     return p7fs_write_inode(fs, ip->ino, ip);
 }
 
 int p7fs_dir_remove(p7fs_t *fs, p7_inode_t *ip, const char *name) {
     if (fs->readonly)
         return -EROFS;
-    uint32_t nwords = ip->size / 2;
+    uint32_t nwords = words_in(fs, ip->size);
     size_t ndirents = nwords / P7_DIRENTSZ;
     for (size_t d = 0; d < ndirents; d++) {
         uint32_t base = (uint32_t)(d * P7_DIRENTSZ);
@@ -640,7 +731,7 @@ int p7fs_dir_lookup(p7fs_t *fs, p7_inode_t *ip, const char *name, uint32_t *ino)
     /* "." and ".." are synthesized by the iterator; a lookup must agree. */
     if (!strcmp(name, "."))  { *ino = ip->ino;      return 0; }
     if (!strcmp(name, "..")) { *ino = P7_ROOTINO;   return 0; }
-    uint32_t nwords = ip->size / 2;
+    uint32_t nwords = words_in(fs, ip->size);
     size_t ndirents = nwords / P7_DIRENTSZ;
     for (size_t d = 0; d < ndirents; d++) {
         uint32_t base = (uint32_t)(d * P7_DIRENTSZ);
@@ -778,11 +869,10 @@ int p7fs_check(p7fs_t *fs, p7_check_t *rep, int mode) {
  * typed backend function; the `void *` argument converts implicitly to
  * p7fs_t*, so there is no cast anywhere. */
 
-static uint32_t p7fs_blocksize_op(const filsys_desc_t *fs) { (void)fs; return P7_WSIZE * 2; }
+static uint32_t p7fs_blocksize_op(const filsys_desc_t *fs) { return fs->bsize; }
 
 static uint64_t p7fs_max_file_op(const filsys_desc_t *fs) {
-    (void)fs;
-    return (uint64_t)P7_NIADDR * P7_NINDIR * P7_WSIZE * 2;   /* 7*64*64*2 bytes */
+    return (uint64_t)P7_NIADDR * P7_NINDIR * fs->bsize;   /* 7*64 blocks */
 }
 
 static void p7fs_statfs_op(filsys_edition_t *fs, filsys_statfs_t *st) {
@@ -928,7 +1018,7 @@ const struct filsys_ops p7fs_ops = {
     .name        = "pdp7",
     .dir         = &dir_pdp7,
     .inode       = &inode_pdp7,
-    .blocksize   = p7fs_blocksize_op,   /* 64 words x 2 chars = 128 bytes */
+    .blocksize   = p7fs_blocksize_op,   /* 64 words in the data codec's bytes */
     .probe       = p7_probe,
     .open        = p7fs_open,
     .close       = p7fs_close,

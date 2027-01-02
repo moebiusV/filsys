@@ -51,7 +51,7 @@
 
 static void usage(const char *p) {
     fprintf(stderr,
-            "usage: %s -v <%s> [-o offset=N[,version=N][,packing=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
+            "usage: %s -v <%s> [-o offset=N[,version=N][,packing=NAME][,codec=NAME][,arch=NAME][,uid=N][,gid=N]]\n"
             "                [-o slice=N][,label=KIND][,owners=disk][,noperm][,system=NAME] [-r] [-f] [-d] [-F]\n"
             "                <image> <mountpoint>\n"
             "       %s -v <edition> [-o offset=N] -c <image>   # integrity check\n",
@@ -93,6 +93,7 @@ int main(int argc, char *argv[]) {
     const char *system_name = NULL;     /* -o system=: of the UFS systems, this one */
     unsigned systems = 0;               /* those the volume could be from */
     char *packing = NULL; /* PDP-7 word container codec (rb09|packed18|rim); strdup'd, owned */
+    char *codec = NULL;   /* PDP-7 file data codec (text7|simh32|raw18) */
     char *label = NULL;   /* the disk-label kind named (label.c), or NULL: found; owned */
     char *arch = NULL;    /* CPU arch: overrides the edition's byte order (3b2/68k = BE); owned */
     filsys_geom_t geom = {0, -1, NULL}; /* V8-family -o blocksize/freemap/byteorder overrides */
@@ -171,6 +172,8 @@ int main(int argc, char *argv[]) {
                     noperm = 1;
                 } else if (!strncmp(tok, "packing=", 8)) {
                     packing = strdup(tok + 8);   /* copy: opts is freed below */
+                } else if (!strncmp(tok, "codec=", 6)) {
+                    codec = strdup(tok + 6);     /* copy: opts is freed below */
                 } else if (!strncmp(tok, "arch=", 5)) {
                     arch = strdup(tok + 5);      /* copy: opts is freed below */
                 } else if (!strncmp(tok, "blocksize=", 10)) {
@@ -335,6 +338,13 @@ int main(int argc, char *argv[]) {
                 errmsg ? errmsg : strerror(-rc));
         return 1;
     }
+    if (codec && filsys_choose_codec(k, codec)) {
+        fprintf(stderr, "filsys: codec=%s: text7, simh32 or raw18, and the PDP-7 only\n",
+                codec);
+        filsys_close(k);
+        return 1;
+    }
+    free(codec);
 
     if (check) {
         int crc = filsys_check(k);

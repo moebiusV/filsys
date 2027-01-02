@@ -59,7 +59,7 @@ struct extract {
 };
 
 static const char usage[] =
-    "usage: extract.filsys [-v edition] [-o block | -S slice] [-L label] [-P packing]\n"
+    "usage: extract.filsys [-v edition] [-o block | -S slice] [-L label] [-P packing] [-c codec]\n"
     "                      [-a arch] [-p] [-V] image directory\n"
     "  -o: the filesystem starts at this 512-byte block of the image\n"
     "  -p: keep the disk's owners (as root), set-id bits and exact modes\n"
@@ -419,13 +419,13 @@ int main(int argc, char **argv) {
     static struct extract x;
     int edition = FILSYS_UNIX, slice = FILSYS_SLICE_NONE, off_set = 0, c;
     uint64_t offset = 0;
-    const char *label = NULL, *packing = NULL, *arch = NULL;
+    const char *label = NULL, *packing = NULL, *arch = NULL, *codec = NULL;
     const char *operand[2] = {NULL, NULL};
     int noperand = 0;
     subgetopt l = SUBGETOPT_ZERO;
     char const *const *args = (char const *const *)argv;
     for (;;) {
-        c = subgetopt_r(argc, args, ":v:o:S:L:P:a:pV", &l);
+        c = subgetopt_r(argc, args, ":v:o:S:L:P:c:a:pV", &l);
         if (c == -1) {
             /* after "--" there are only operands */
             int rest = l.ind > 1 && !strcmp(args[l.ind - 1], "--");
@@ -471,6 +471,7 @@ int main(int argc, char **argv) {
         }
         case 'L': label = l.arg; break;
         case 'P': packing = l.arg; break;
+        case 'c': codec = l.arg; break;
         case 'a': arch = l.arg; break;
         case 'p': x.preserve = 1; break;
         case 'V': x.verbose = 1; break;
@@ -497,6 +498,12 @@ int main(int argc, char **argv) {
         return 2;
     filsys_sandbox_tree(operand[0], operand[1], !x.preserve);
     x.fs = open_image(operand[0], edition, offset, slice, label, packing, arch, off_set);
+    if (x.fs && codec && filsys_choose_codec(x.fs, codec)) {
+        fprintf(stderr, "extract.filsys: -c %s: text7, simh32 or raw18, and the PDP-7 only\n",
+                codec);
+        filsys_close(x.fs);
+        x.fs = NULL;
+    }
     if (!x.fs) {
         close(x.root);
         if (made)

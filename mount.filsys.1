@@ -146,7 +146,17 @@ and
 override the reported ownership;
 .B packing=
 selects the PDP-7 word container codec (rb09, packed18 or rim) for a dump
-that is not in simh's 4-byte-slot convention.  The PDP-7 codec currently packs two 7-bit ASCII characters per 18-bit word, losing 4 bits/word and clamping bytes above 127 on write.  Any other option (for example
+that is not in simh's 4-byte-slot convention;
+.B codec=
+selects how a PDP-7 file's 18-bit words appear as bytes:
+.BR text7 ,
+the default, two 7-bit ASCII characters a word, so that text reads as text and
+four bits a word are not seen;
+.BR simh32 ,
+each word in four bytes, little-endian, refusing a value over 0777777; or
+.BR raw18 ,
+the words packed with no gap, nine bytes for four of them.  The last two keep
+every bit, and a file in them is a whole number of words.  Any other option (for example
 .BR allow_other )
 is passed through to FUSE; where mount.filsys uses libfuse 3's low-level API
 (Linux, the FreeBSD family, macFUSE and OpenBSD 8.0), only the options of a

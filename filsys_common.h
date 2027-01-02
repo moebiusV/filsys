@@ -20,6 +20,7 @@
 
 struct filsys_ops;       /* forward: the per-backend vtable (see filsys_ops.h) */
 struct word_codec;       /* forward: PDP-7's 18-bit-word container codec (pdp7fs.h) */
+typedef struct p7_data_codec p7_data_codec_t;   /* and its file data codecs */
 struct filsys_edition;   /* forward: the per-mount state (defined below) */
 
 /* Engine-wide bounds the in-core types are sized by.  The names keep the V7/V8
@@ -382,6 +383,7 @@ typedef struct filsys_edition {
     filsys_bno_t   fsize;
     uint32_t   maxino;         /* inode slots (V1 reads it; V7/V6 derive it) */
     uint32_t   freelist;       /* PDP-7 on-disk free-list head (block 0 word 0) */
+    const p7_data_codec_t *data_codec;  /* PDP-7 file data; NULL = text7 */
     union {                     /* allocator state: free-list cache or bitmap */
         freelist_state fl;
         bitmap_state   bm;

@@ -96,6 +96,15 @@ are the owner reported for every file.
 chooses how PDP\-7 words are held
 .RB ( rb09 ", " packed18 " or " rim );
 NULL is the default, and other editions ignore it.
+How a PDP\-7 file's words appear as bytes is chosen apart, before anything is
+read, with
+.BR filsys_choose_codec ():
+"text7" (the default), "simh32" or "raw18", as the
+.B codec=
+option of
+.BR mount.filsys (1);
+.B \-EINVAL
+is another name or another edition.
 .BR filsys_open_arch ()
 also takes the machine that wrote the volume, the geometry of the V8 family
 (a

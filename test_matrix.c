@@ -1931,6 +1931,7 @@ int main(void) {
         dir_link_semantics();
         findfs_self_detect();
         pdp7_misdetect_tests();
+        pdp7_codec_tests();
         test_confusion_matrix();
         transport_mount_tests();
         query_eof_declines();

@@ -1001,6 +1001,17 @@ void filsys_set_disk_owners(filsys_t *fs, int on) {
     fs->disk_owners = on != 0;
 }
 
+int filsys_choose_codec(filsys_t *fs, const char *name) {
+    if (!fs->fs->desc.word)
+        return -EINVAL;
+    const p7_data_codec_t *c = filsys_data_codec_by_name(name);
+    if (!c)
+        return -EINVAL;
+    fs->fs->data_codec = c;
+    fs->fs->desc.bsize = filsys_data_codec_bytes(c);
+    return 0;
+}
+
 static void report_nothing(void *arg, const char *text) {
     (void)arg;
     (void)text;
@@ -1205,6 +1216,9 @@ ssize_t filsys_write_ino(filsys_t *fs, uint32_t ino, const void *buf, size_t siz
      * it would be read back as entries naming arbitrary inodes. */
     if (mode_is_dir(fs->fs, &ip))
         return -EISDIR;
+    if (fs->fs->data_codec &&
+        filsys_data_codec_takes(fs->fs->data_codec, buf, size, (uint64_t)off))
+        return -EINVAL;
     if ((ip.flags & FILSYS_FL_IMMUTABLE) ||
         ((ip.flags & FILSYS_FL_APPEND) && (uint64_t)off != ip.size))
         return -EPERM;

@@ -8,6 +8,11 @@ System III, V8, V9, V10 and RetroBSD as those systems' own tools do, with
 their spacing, so low blocks are used first.  Before, a new volume was
 filled from its far end.
 
+New: PDP-7 files can be read and written without loss of bits:
+mount.filsys -o codec=simh32 or codec=raw18, extract.filsys -c, and
+filsys_choose_codec().  The default is the 7-bit text of before.  The kernel
+drivers show text only.
+
 New: filsys_set_report() sends a volume's messages (the check's report and
 warnings) to a function instead of standard output.  In the kernel drivers
 they are logged with a "unixfs:" prefix.

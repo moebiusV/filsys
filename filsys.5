@@ -56,9 +56,11 @@ autodetect).  Family aliases
 .BR 4bsd )
 are accepted too.
 .B pdp7
-is the word-addressed PDP-7 (note: the 18-bit word codec currently packs two
-7-bit ASCII characters per word, dropping 4 bits/word and clamping bytes above
-127 on write; a lossless raw 18-bit mode is queued);
+is the word-addressed PDP-7, whose files are shown as text unless another data
+codec is chosen (see
+.B codec=
+in
+.BR mount.filsys (1));
 .BR v1 ,
 .B v2
 and

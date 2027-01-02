@@ -1,5 +1,15 @@
 2027-01-02  David Walther
 
+	* pdp7fs.c (p7_data_codec): text7, simh32 and raw18 file data, in
+	place of the one 7-bit codec; sizes and directories go through it.
+	* filsys.c (filsys_choose_codec): new.
+	* pdp7fs.h, filsys_common.h, filsys.h: declare it.
+	* mount.filsys.c (-o codec=), extract.filsys.c (-c): choose it.
+	* filsys.3, filsys.5, mount.filsys.1, extract.filsys.1, NEWS: say so.
+	* test_tools.c (pdp7_codec_tests): new.
+
+2027-01-02  David Walther
+
 	* filsys.c (filsys_say, filsys_set_report): new; a volume's messages
 	go to its report sink, formatted in a scratch block.
 	* check.c, alloc_ffs.c, ffsfs.c, alloc_freelist.c, blocktree.c,
