@@ -436,11 +436,9 @@ static inline size_t filsys_bufsize(const filsys_edition_t *fs) {
     return fs->desc.bsize > V7_MAXBSIZE ? fs->desc.bsize : (size_t)V7_MAXBSIZE;
 }
 
-/* A message about this volume, as printf forms it, to its report sink; nothing
- * while fs->quiet.  FILSYS_SAY_LEN holds the longest, ncheck's path. */
+/* What filsys_say() (filsys_sys.h) forms its message in: the longest is
+ * ncheck's path. */
 enum { FILSYS_SAY_LEN = 1280 };
-void filsys_say(struct filsys_edition *fs, const char *fmt, ...)
-    __attribute__((__format__(__printf__, 2, 3)));
 
 /* Slot `slot`'s block, of at least `n` bytes, or NULL; and all of them freed. */
 void *filsys_scratch(struct filsys_edition *fs, int slot, size_t n);

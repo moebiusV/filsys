@@ -20,6 +20,11 @@
 #ifndef FILSYS_SYS_H
 #define FILSYS_SYS_H
 
+/* filsys_say(): a message about a volume, formed as printf forms it, to its
+ * report sink; nothing while the volume is quiet.  Declared in each arm below,
+ * because OpenBSD's kernel calls its format kprintf. */
+struct filsys_edition;
+
 #ifdef _KERNEL
 #include <sys/param.h>      /* the types, NULL */
 #include <sys/systm.h>      /* printf, snprintf, memcpy; libkern's mem and str */
@@ -27,6 +32,8 @@
 #include <sys/stat.h>       /* S_IF* */
 #include <sys/stdarg.h>
 #include <sys/stdint.h>     /* the fixed-width types and their limits */
+void filsys_say(struct filsys_edition *fs, const char *fmt, ...)
+    __attribute__((__format__(__kprintf__, 2, 3)));
 #elif defined(__KERNEL__)
 #include <linux/errno.h>
 #include <linux/kernel.h>   /* snprintf */
@@ -42,6 +49,8 @@ static const int64_t INT64_MIN = S64_MIN;
 static const int64_t INT64_MAX = S64_MAX;
 static const uint32_t UINT32_MAX = U32_MAX;
 static const uint64_t UINT64_MAX = U64_MAX;
+void filsys_say(struct filsys_edition *fs, const char *fmt, ...)
+    __attribute__((__format__(__printf__, 2, 3)));
 #else
 #include <errno.h>
 #include <stdarg.h>
@@ -52,6 +61,8 @@ static const uint64_t UINT64_MAX = U64_MAX;
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+void filsys_say(struct filsys_edition *fs, const char *fmt, ...)
+    __attribute__((__format__(__printf__, 2, 3)));
 #ifdef _WIN32
 /* mingw-w64 lacks these; its own file-type bits have the Unix values. */
 typedef unsigned int uid_t;

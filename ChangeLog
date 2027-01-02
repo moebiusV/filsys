@@ -1,5 +1,10 @@
 2027-01-02  David Walther
 
+	* filsys_sys.h (filsys_say): declare it here, kprintf in the OpenBSD
+	kernel; filsys_common.h: no longer here.
+
+2027-01-02  David Walther
+
 	* filsys.h: take the public types from filsys_engine.h, and include
 	the system's headers when filsys_sys.h has not.
 	* filsys_engine.h: what is left is the engine's; include filsys.h.
