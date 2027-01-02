@@ -214,8 +214,9 @@ static uint32_t v7_icheck_order(filsys_edition_t *f, filsys_chkctx_t *cx)
     enum { MAXFN = 1000, V7_MAXFN = 500 };
     uint32_t n = f->n, m = f->m;
     if (v7_spaced(&f->desc)) {
-        /* their fsck: either one unusable replaces both */
-        if (m < 1 || m > n || n < 1 || n > f->desc.max_n) {
+        /* their fsck: either one unusable replaces both.  mkfs has already
+         * applied its own rule (filsys_mkfs). */
+        if (!cx->mkfs && (m < 1 || m > n || n < 1 || n > f->desc.max_n)) {
             m = f->desc.fsck_m;
             n = f->desc.fsck_n;
         }

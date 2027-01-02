@@ -285,8 +285,9 @@ typedef struct filsys_desc {
     uint8_t     no_boot;            /* no boot block: the superblock is block 0 */
     /* The free list's spacing, for the editions whose own mkfs and fsck lay
      * it in groups from the end of the disk down (v7_spaced): mkfs's m and
-     * n, fsck's for a superblock whose own are unusable, and the largest n. */
-    uint16_t    mkfs_m, mkfs_n, fsck_m, fsck_n, max_n;
+     * n, fsck's for a superblock whose own are unusable, the largest n fsck
+     * takes, and mkfs's MAXFN, to which it cuts a larger one. */
+    uint16_t    mkfs_m, mkfs_n, fsck_m, fsck_n, max_n, mkfs_max;
     uint8_t     dir_wide;           /* variable directory records with 32-bit
                                      * inode numbers, in blocks of bsize */
 } filsys_desc_t;

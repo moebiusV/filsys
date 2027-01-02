@@ -248,6 +248,15 @@ and
 they are the same, in filesystem blocks, and default to what each system's own
 .B mkfs
 used: 5 and 10, 2 and 100, 3 and 500, and 3 and 1000 for the last three.
+As their
+.B mkfs
+did, an
+.I n
+too large is cut to its limit (500, 750 for bsd211, or 1000), and an
+.I m
+larger than
+.I n
+becomes 3.
 .B retrobsd
 has no spacing.  In all of these, as in the originals, low blocks are handed out
 first.

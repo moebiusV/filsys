@@ -93,6 +93,7 @@ typedef struct {
     filsys_bno_t  bad_blocks;    /* out-of-range block references */
     uint32_t  errors;
     uint32_t  ino;           /* current inode, for messages */
+    int       mkfs;          /* the caller is mkfs: m and n are as it takes them */
 } filsys_chkctx_t;
 
 #endif /* CHECK_H */

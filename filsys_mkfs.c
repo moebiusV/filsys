@@ -410,6 +410,7 @@ static int mkfs_common(filsys_edition_t *fs, const struct mkfs_fmt *fmt,
     memset(&cx, 0, sizeof cx);
     cx.bmap = bmap;
     cx.nblk = nblk;
+    cx.mkfs = 1;
     fs->desc.ops->makefree(fs, &cx);
     filsys_free(FILSYS_AL_SCRATCH, bmap, (size_t)(nblk + 7) / 8);
 
@@ -776,6 +777,13 @@ static int mkfs_run(int edition, const filsys_io_t *io, int fd, uint64_t base,
           : v7_icheck_edition(fs) ? 3 : sysv_dinfo_edition(fs) ? 7 : 1;
     fs->n = opts->n ? opts->n : v7_spaced(&fs->desc) ? fs->desc.mkfs_n
           : v7_icheck_edition(fs) ? 500 : sysv_dinfo_edition(fs) ? 400 : 1;
+    if (v7_spaced(&fs->desc)) {
+        /* their mkfs.c's rule for -m and -n */
+        if (fs->n >= fs->desc.mkfs_max)
+            fs->n = fs->desc.mkfs_max;
+        if (fs->m > fs->n)
+            fs->m = fs->desc.mkfs_max > 1 ? 3 : 1;      /* RetroBSD: no spacing */
+    }
     if (opts->via) {
         /* A slice of a labelled disk: write through its transport, at bytes
          * of the slice. */

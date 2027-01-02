@@ -1068,14 +1068,20 @@ void retrobsd_tests(void) {
 
 /* A new volume hands out blocks in the order its own system's mkfs would: the
  * free list laid from the end of the disk down, at that mkfs's spacing.  The
- * numbers are those of the originals' bflist() for 4000 blocks. */
+ * numbers are what the originals' own bflist() and alloc() give for 4000
+ * blocks, with their defaults and with an -m and -n they would not take. */
 void allocation_order_tests(void) {
-    static const struct { int edition; uint32_t want[4]; } t[] = {
-        { FILSYS_BSD29, { 166, 162, 167, 163 } },     /* 5, 10 */
-        { FILSYS_BSD211, { 166, 168, 170, 172 } },    /* 2, 100 */
-        { FILSYS_SYSIII, { 167, 170, 173, 176 } },    /* 3, 500 */
-        { FILSYS_V8, { 239, 242, 245, 248 } },        /* 3, 1000 */
-        { FILSYS_V10, { 239, 242, 245, 248 } },
+    static const struct { int edition; uint32_t want[4]; const char *mn; } t[] = {
+        { FILSYS_BSD29, { 166, 162, 167, 163 }, NULL },     /* 5, 10 */
+        { FILSYS_BSD211, { 166, 168, 170, 172 }, NULL },    /* 2, 100 */
+        { FILSYS_SYSIII, { 167, 170, 173, 176 }, NULL },    /* 3, 500 */
+        { FILSYS_V8, { 239, 242, 245, 248 }, NULL },        /* 3, 1000 */
+        { FILSYS_V10, { 239, 242, 245, 248 }, NULL },
+        { FILSYS_BSD29, { 165, 168, 164, 167 }, "-m 50 -n 10" },      /* m > n: 3 */
+        { FILSYS_SYSIII, { 165, 168, 164, 167 }, "-m 50 -n 10" },
+        { FILSYS_BSD211, { 186, 195, 204, 213 }, "-m 9 -n 2000" },   /* n cut to 750 */
+        { FILSYS_BSD211, { 168, 171, 174, 177 }, "-m 3 -n 600" },    /* more than fsck takes */
+        { FILSYS_V8, { 251, 260, 269, 278 }, "-m 9 -n 2000" },       /* n cut to 1000 */
     };
     const char *img = "test_matrix_order.img";
     static const uint8_t data[4 * 1024];
@@ -1083,8 +1089,14 @@ void allocation_order_tests(void) {
         filsys_desc_t desc = filsys_getformat(t[i].edition);
         filsys_t *fs = NULL;
         uint32_t ino = 0, got[4] = {0};
-        char what[96];
-        int made = mkfs_image(t[i].edition, img, 4000, NULL) == 0 &&
+        char what[96], cmd[256];
+        snprintf(cmd, sizeof cmd, "./mkfs.filsys -v %s %s %s 4000 >/dev/null 2>&1",
+                 desc.name, t[i].mn ? t[i].mn : "", img);
+        unlink(img);
+        int fd = open(img, O_WRONLY | O_CREAT, 0644);
+        if (fd >= 0)
+            close(fd);
+        int made = fd >= 0 && system(cmd) == 0 &&
                    filsys_open(&fs, t[i].edition, img, 0, 0, 0, 0, NULL) == 0 &&
                    filsys_create(fs, "/f", 0644, 0, 0, &ino) == 0 &&
                    filsys_write(fs, "/f", data, 4 * desc.bsize, 0) == (ssize_t)(4 * desc.bsize);
@@ -1097,7 +1109,8 @@ void allocation_order_tests(void) {
         }
         if (fs)
             filsys_close(fs);
-        snprintf(what, sizeof what, "%s: blocks handed out in its mkfs's order", desc.name);
+        snprintf(what, sizeof what, "%s %s: blocks handed out in its mkfs's order", desc.name,
+                 t[i].mn ? t[i].mn : "defaults");
         ok(what, made && !memcmp(got, t[i].want, sizeof got));
         unlink(img);
     }

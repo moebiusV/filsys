@@ -1,5 +1,14 @@
 2027-01-01  David Walther
 
+	* filsys_mkfs.c: take unusable -m and -n as the editions' own mkfs.c
+	does, not as their fsck.c does.
+	* filsys_common.h (mkfs_max), filsys_format.c: their MAXFN.
+	* check.h (mkfs), alloc_freelist.c (v7_icheck_order): keep fsck's
+	fallback for fsck.
+	* mkfs.filsys.1: say so.
+
+2027-01-01  David Walther
+
 	* tools/judge/retrobsd-guest.sh: new; RetroBSD, booted by prebsd,
 	checks, mounts and changes a volume filsys made.
 	* Makefile.am, Makefile.in (EXTRA_DIST), README.md: add it.

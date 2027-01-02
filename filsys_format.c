@@ -201,7 +201,7 @@ static const filsys_desc_t bsd211 = {
     .no_resolve_dups = 1,
     .bsize = BSD211_BSIZE, .bo = &bo_me,
     /* 2.11BSD mkfs.c, and fsck's STEPSIZE, CYLSIZE and MAXCYL */
-    .mkfs_m = 2, .mkfs_n = 100, .fsck_m = 7, .fsck_n = 400, .max_n = 500,
+    .mkfs_m = 2, .mkfs_n = 100, .fsck_m = 7, .fsck_n = 400, .max_n = 500, .mkfs_max = 750,
     .nicfree = BSD211_NICFREE, .nicinod = BSD211_NICINOD,
     .inode_size = BSD211_INODESZ, .ndaddr = BSD211_NDADDR, .niaddr = BSD211_NIADDR,
     .addr_width = 4, .daddr_wid = 4, .df_nfree_wid = 2, .nindir = BSD211_NINDIR, .fmod_back = 3, .has_fmod = 0,
@@ -219,7 +219,7 @@ static const filsys_desc_t retrobsd = {
     .state_size = sizeof(filsys_edition_t), .name = "retrobsd",
     .no_resolve_dups = 1, .no_boot = 1, .dir_wide = 1,
     /* fsutil and fsck.c: no spacing, from the last block down */
-    .mkfs_m = 1, .mkfs_n = 1, .fsck_m = 1, .fsck_n = 1, .max_n = 1,
+    .mkfs_m = 1, .mkfs_n = 1, .fsck_m = 1, .fsck_n = 1, .max_n = 1, .mkfs_max = 1,
     .uid_max = UINT32_MAX - 1,      /* u_int; all ones is chown's "no change" */
     .bsize = BSD211_BSIZE, .bo = &bo_le,
     .nicfree = RETRO_NICFREE, .nicinod = RETRO_NICINOD,
@@ -244,7 +244,7 @@ static const filsys_desc_t v8 = {
     .detect_geom = 1,
     .bsize = 1024, .bo = &bo_le,
     /* V8, V9 and V10 mkfs.c, and their fsck.c */
-    .mkfs_m = 3, .mkfs_n = 1000, .fsck_m = 9, .fsck_n = 400, .max_n = 1000,
+    .mkfs_m = 3, .mkfs_n = 1000, .fsck_m = 9, .fsck_n = 400, .max_n = 1000, .mkfs_max = 1000,
     .nicfree = V8_NICFREE_SMALL, .nicinod = V7_NICINOD,
     .inode_size = V7_INODESZ, .ndaddr = V7_NDADDR, .niaddr = V7_NIADDR,
     .addr_width = 3, .daddr_wid = 4, .df_nfree_wid = 4, .has_fmod = 1, .nindir = 1024 / 4,
@@ -355,7 +355,7 @@ filsys_desc_t filsys_getformat(int edition) {
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
         f.name = "bsd29"; f.bsize = 1024; f.ndaddr = 4; f.niaddr = 7; f.nindir = 1024 / 4;
         /* 2.9BSD mkfs.c, and its fsck.c */
-        f.mkfs_m = 5; f.mkfs_n = 10; f.fsck_m = 9; f.fsck_n = 400; f.max_n = 500;
+        f.mkfs_m = 5; f.mkfs_n = 10; f.fsck_m = 9; f.fsck_n = 400; f.max_n = 500; f.mkfs_max = 500;
         return f;
     }
     case FILSYS_SYSIII: {
@@ -369,7 +369,7 @@ filsys_desc_t filsys_getformat(int edition) {
         filsys_desc_t f; memcpy(&f, &v7, sizeof f);
         f.name = "sysiii"; f.ififo = V7_IFIFO; f.bo = &bo_le; f.pack4 = 1; f.has_dinfo = 1;
         /* System III mkfs.c, and its fsck.c */
-        f.mkfs_m = 3; f.mkfs_n = 500; f.fsck_m = 9; f.fsck_n = 400; f.max_n = 500;
+        f.mkfs_m = 3; f.mkfs_n = 500; f.fsck_m = 9; f.fsck_n = 400; f.max_n = 500; f.mkfs_max = 500;
         return f;
     }
     case FILSYS_SVR2: {
