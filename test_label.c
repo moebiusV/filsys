@@ -1189,6 +1189,7 @@ static void label_kinds_tests(void) {
     mkfs_badblock_tests();
     sysv_xenix_state_tests();
     fsck_badblock_tests();
+    report_sink_tests();
     label_remap_tests();
 }
 

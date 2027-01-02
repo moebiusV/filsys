@@ -715,7 +715,7 @@ static void p7_chk_walk_free_with(filsys_edition_t *fs, filsys_chkctx_t *cx, fil
     filsys_bno_t head = f->freelist, guard = 0;
     while (head && guard++ < P7_NBLOCKS) {
         if (read_words(f, head, fl)) {
-            printf("free-list block %llu unreadable\n", head);
+            filsys_say(fs, "free-list block %llu unreadable\n", head);
             rep->errors++;
             break;
         }
@@ -728,7 +728,7 @@ static void p7_chk_walk_free_with(filsys_edition_t *fs, filsys_chkctx_t *cx, fil
             if (b == 0)
                 continue;
             if (b < P7_DATASTART || b >= P7_KDATA) {
-                printf("free block %u out of range\n", b);
+                filsys_say(fs, "free block %u out of range\n", b);
                 rep->errors++;
                 continue;
             }
@@ -745,7 +745,7 @@ static void p7_chk_walk_free_with(filsys_edition_t *fs, filsys_chkctx_t *cx, fil
         rep->free_blocks++;
         uint8_t m = (uint8_t)(1u << (off & 7));
         if (cx->bmap[off >> 3] & m) {
-            printf("block %u used and free\n", b);
+            filsys_say(fs, "block %u used and free\n", b);
             cx->dup_blocks++;
             rep->errors++;
         } else {
@@ -761,7 +761,7 @@ static void p7_chk_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
     } *b = filsys_alloc(FILSYS_AL_SCRATCH, sizeof *b, 1);
     if (!b)
         {
-        printf("free list not walked: out of memory\n");
+        filsys_say(fs, "free list not walked: out of memory\n");
         rep->errors++;
         return;
     }

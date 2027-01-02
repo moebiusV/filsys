@@ -264,6 +264,7 @@ void mkfs_badblock_tests(void);
  * 512-byte Xenix filsys cannot read. */
 void sysv_xenix_state_tests(void);
 void fsck_badblock_tests(void);
+void report_sink_tests(void);
 void unixpc_tests(void);
 /* FreeBSD refuses a volume whose CGSIZE is over its block size: the header,
  * UFS1's tables, the two maps and one word.  A small block and enough sectors

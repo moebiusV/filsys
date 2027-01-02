@@ -86,6 +86,10 @@ typedef struct {
 
 typedef struct filsys filsys_t;  /* opaque */
 
+/* Where a volume's messages go (the checker's report, a warning): `text` is
+ * one line with its newline, and is not kept by the engine after the call. */
+typedef void (*filsys_report_t)(void *arg, const char *text);
+
 /* Geometry overrides (the V8-family's `-o` options).  All zero/-1/NULL means
  * "use the edition's default".  Applies only to the V8/V9/V10 editions. */
 typedef struct {

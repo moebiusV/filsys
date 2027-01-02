@@ -52,7 +52,7 @@ typedef struct filsys_io {
 extern const filsys_io_t filsys_io_file;
 
 /* ---- the host's image files ---------------------------------------------
- * Everything the engine does with a file of the host goes through these six,
+ * Everything the engine does with a file of the host goes through these seven,
  * defined in filsys_dev.c.  A kernel build has no such files: it mounts only
  * through filsys_open_io, and its own definitions of these refuse (-ENODEV). */
 
@@ -72,6 +72,9 @@ int filsys_host_lock(int fd, int readonly, uint64_t start, uint64_t len,
                      const char *path);
 /* Push the image open on fd to its device.  0 or -errno. */
 int filsys_host_fsync(int fd);
+/* Where a volume's messages go when none was chosen: stdout for a program,
+ * the system log in a kernel.  `arg` is not used. */
+void filsys_host_report(void *arg, const char *text);
 /* Fill the V8 family's unset geometry in *g from the volume in the image at
  * path, when it holds this edition (filsys_geom_fill). */
 void filsys_host_probe_geom(filsys_geom_t *g, int edition, const char *path,
@@ -351,6 +354,7 @@ enum filsys_slot {
     SC_P7FS_IFREE_WORDS,
     SC_FFS_WRITE_INODE_DI,
     SC_BSD211_DIR_ADD_CHUNK,
+    SC_SAY_TEXT,
     FILSYS_NSLOT
 };
 
@@ -362,6 +366,8 @@ typedef struct filsys_edition {
     int        fd;             /* open disk image */
     int        readonly;
     uint8_t    quiet;        /* a survey: the check counts and prints nothing */
+    filsys_report_t report;    /* where messages go; NULL = the host's own */
+    void      *report_arg;
     const filsys_io_t *io;     /* raw byte-slice transport (default: filsys_io_file) */
     void      *io_state;       /* state of a stacked transport (a disk-label
                                 * slice, label.c), or NULL.  When set, io
@@ -427,6 +433,12 @@ typedef struct filsys_iter_state {
 static inline size_t filsys_bufsize(const filsys_edition_t *fs) {
     return fs->desc.bsize > V7_MAXBSIZE ? fs->desc.bsize : (size_t)V7_MAXBSIZE;
 }
+
+/* A message about this volume, as printf forms it, to its report sink; nothing
+ * while fs->quiet.  FILSYS_SAY_LEN holds the longest, ncheck's path. */
+enum { FILSYS_SAY_LEN = 1280 };
+void filsys_say(struct filsys_edition *fs, const char *fmt, ...)
+    __attribute__((__format__(__printf__, 2, 3)));
 
 /* Slot `slot`'s block, of at least `n` bytes, or NULL; and all of them freed. */
 void *filsys_scratch(struct filsys_edition *fs, int slot, size_t n);

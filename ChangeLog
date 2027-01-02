@@ -1,3 +1,16 @@
+2027-01-02  David Walther
+
+	* filsys.c (filsys_say, filsys_set_report): new; a volume's messages
+	go to its report sink, formatted in a scratch block.
+	* check.c, alloc_ffs.c, ffsfs.c, alloc_freelist.c, blocktree.c,
+	pdp7fs.c, v1fs.c, alloc_v8bitmap.c: use it in place of printf.
+	* filsys_dev.c, src/linux/unixfs_kern.c,
+	src/openbsd/sys/unixfs/unixfs_kern.c (filsys_host_report): the
+	default sink; Linux's printf and puts go.
+	* filsys_engine.h (filsys_report_t), filsys_common.h, filsys.h,
+	filsys_sys.h, filsys.3, NEWS: declare and document it.
+	* test_check.c (report_sink_tests): new.
+
 2027-01-01  David Walther
 
 	* filsys_mkfs.c: take unusable -m and -n as the editions' own mkfs.c

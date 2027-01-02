@@ -91,8 +91,12 @@ gid_t filsys_gid(const filsys_t *fs);
 /* Report the owners stored in each inode (on != 0) in place of the mounting
  * user.  They are numbers of the system that wrote the disk. */
 void filsys_set_disk_owners(filsys_t *fs, int on);
-/* Run the integrity check (icheck+dcheck); reports to stdout.  Returns 0 if
- * clean, -1 if problems were found. */
+/* Send the volume's messages (filsys_check's report, and warnings) to `fn`,
+ * a line a call, in place of stdout; NULL drops them.  What filsys_open has to
+ * say is said before this can be called, and goes to stdout. */
+void filsys_set_report(filsys_t *fs, filsys_report_t fn, void *arg);
+/* Run the integrity check (icheck+dcheck); reports to stdout, or as
+ * filsys_set_report says.  Returns 0 if clean, -1 if problems were found. */
 int filsys_check(filsys_t *fs);
 
 /* ---- inspection ---------------------------------------------------------- */

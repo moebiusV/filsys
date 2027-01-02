@@ -128,6 +128,14 @@ means the volume's format rules it out.
 .BR filsys_check ()
 checks the volume, reporting on standard output, and returns 0 if it is
 clean and \-1 if not.
+.BR filsys_set_report ()
+sends the volume's messages, that report and its warnings, to a function of
+the caller's instead, called once a line with its
+.I arg
+and the text, newline included; a null function drops them.
+What
+.BR filsys_open ()
+has to say is said before a function can be set.
 .SS Reading
 .BR filsys_lookup ()
 finds a path;

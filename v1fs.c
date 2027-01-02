@@ -339,7 +339,7 @@ static void v1_chk_walk_free(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
         filsys_bno_t off = b - dstart;
         uint8_t m = (uint8_t)(1u << (off & 7));
         if (cx->bmap[off >> 3] & m) {
-            printf("block %llu used and free\n", b);
+            filsys_say(fs, "block %llu used and free\n", b);
             cx->dup_blocks++;
             rep->errors++;
         } else {

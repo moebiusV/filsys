@@ -7,7 +7,7 @@
  *	cache, a device block at a time;
  *   filsys_alloc/filsys_free: kvmalloc;
  *   filsys_now: the wall clock;
- *   printf (and puts): the engine's messages, to the kernel log;
+ *   filsys_host_report: the engine's messages, to the kernel log;
  *   filsys_host_*, filsys_dev_size: the host's files, which a kernel mount
  *	never opens, refuse;
  *   filsys_label_bind: a disk label is the kernel's own business, refused;
@@ -129,21 +129,9 @@ uint32_t filsys_random(void)
 	return get_random_u32();
 }
 
-int printf(const char *fmt, ...)
+void filsys_host_report(void *arg, const char *text)
 {
-	va_list ap;
-	int n;
-
-	va_start(ap, fmt);
-	n = vprintk(fmt, ap);
-	va_end(ap);
-	return n;
-}
-
-/* gcc makes a puts of a printf that has no arguments. */
-int puts(const char *str)
-{
-	return printk("%s\n", str);
+	printk("unixfs: %s", text);
 }
 
 int filsys_host_attach(struct filsys_edition *fs, const char *path,

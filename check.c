@@ -145,7 +145,7 @@ static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
     for (uint32_t ino = 1; ino <= maxino; ino++) {
         filsys_inode_t ip;
         if (o->inode->read_inode(fs, ino, &ip)) {
-            if (!fs->quiet) printf("inode %u unreadable\n", ino);
+            filsys_say(fs, "inode %u unreadable\n", ino);
             rep->errors++;
             continue;
         }
@@ -155,7 +155,7 @@ static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
             continue;   /* mode says free */
         rep->used_inodes++;
         if (st == FILSYS_IN_UNKNOWN) {
-            if (!fs->quiet) printf("inode %u unknown type 0%o\n", ino, ip.mode & 0177777);
+            filsys_say(fs, "inode %u unknown type 0%o\n", ino, ip.mode & 0177777);
             rep->errors++;
             if (o->block_units)
                 suspect(bad, ino, 1);
@@ -166,8 +166,8 @@ static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
         /* Reported only: which is wrong, the size or the reader, is for a
          * person to say. */
         if (ip.size > o->max_file(&fs->desc)) {
-            if (!fs->quiet) printf("inode %u size %llu is more than this format holds\n",
-                                   ino, (unsigned long long)ip.size);
+            filsys_say(fs, "inode %u size %llu is more than this format holds\n",
+                           ino, (unsigned long long)ip.size);
             rep->errors++;
         }
         cx.ino = ino;
@@ -178,7 +178,7 @@ static void own_pass(filsys_edition_t *fs, uint32_t maxino, uint8_t *state,
         if (cx.bad_blocks != were) {
             suspect(bad, ino, 1);
         } else if (past_end(fs, &ip, 0)) {
-            if (!fs->quiet) printf("inode %u has blocks past its end\n", ino);
+            filsys_say(fs, "inode %u has blocks past its end\n", ino);
             rep->errors++;
             suspect(bad, ino, 0);
         }
@@ -219,7 +219,7 @@ static void remove_dangling(filsys_edition_t *fs, const gvec_t *d,
             ip.nlink = 0;
             (void)o->inode->write_inode(fs, e->ino, &ip);
         }
-        if (!fs->quiet) printf("removed \"%s\" from dir %u\n", e->name, e->dir);
+        filsys_say(fs, "removed \"%s\" from dir %u\n", e->name, e->dir);
     }
 }
 
@@ -251,7 +251,7 @@ static void check_dots(filsys_edition_t *fs, uint32_t maxino, const uint8_t *sta
             int there = !o->dir->dir_lookup(fs, &ip, name, &have);
             if (there && have == want)
                 continue;
-            if (!fs->quiet) printf("dir %u: \"%s\" names %u, not %u\n", ino, name, have, want);
+            filsys_say(fs, "dir %u: \"%s\" names %u, not %u\n", ino, name, have, want);
             rep->errors++;
             if (!filsys_query(mode, "correct \"%s\" in dir %u", name, ino) ||
                 (there && o->dir->dir_remove(fs, &ip, name)) ||
@@ -314,7 +314,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
 {
     if (fs->desc.nocheck) {   /* no allocator walk for this format yet */
         memset(rep, 0, sizeof *rep);
-        if (!fs->quiet) printf("checking %s is not supported yet\n", fs->desc.name);
+        filsys_say(fs, "checking %s is not supported yet\n", fs->desc.name);
         return -1;
     }
     const struct filsys_ops *o = fmt->ops;
@@ -333,7 +333,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
         (mode & (FILSYS_CK_PREEN | FILSYS_CK_YES | FILSYS_CK_ASK)) &&
         !(mode & (FILSYS_CK_SALVAGE | FILSYS_CK_FORCE))) {
         if (!(mode & FILSYS_CK_QUIET))
-            if (!fs->quiet) printf("filesystem clean; skipped\n");
+            filsys_say(fs, "filesystem clean; skipped\n");
         return 0;
     }
 
@@ -345,16 +345,16 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
     /* 1. superblock sanity.  A bad superblock makes everything downstream
      * meaningless, so bail before the walks (nblk would underflow). */
     if (dstart >= dend || dend == 0) {
-        if (!fs->quiet) printf("bad superblock: data start=%llu end=%llu\n", dstart, dend);
+        filsys_say(fs, "bad superblock: data start=%llu end=%llu\n", dstart, dend);
         rep->errors++;
-        if (!fs->quiet) printf("superblock unusable; skipping check\n");
+        filsys_say(fs, "superblock unusable; skipping check\n");
         return -1;
     }
     if (o->verify)
         o->verify(fs, rep, mode, filsys_query);
     filsys_bno_t nblk = dend - dstart;
     if (nblk >= SIZE_MAX / sizeof(uint32_t) - 1) {
-        if (!fs->quiet) printf("too large to check on this machine\n");
+        filsys_say(fs, "too large to check on this machine\n");
         return -EFBIG;
     }
 
@@ -408,8 +408,8 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
      * errflag), so skip the free-list and directory phases rather than report
      * phantom "missing" blocks. */
     if (cx->bad_blocks > FILSYS_MAXBADOK) {
-        if (!fs->quiet) printf("too many bad blocks (%llu); skipping free-list and directory checks\n",
-               cx->bad_blocks);
+        filsys_say(fs, "too many bad blocks (%llu); skipping free-list and directory checks\n",
+       cx->bad_blocks);
         filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
         if (cx->owner)
             filsys_free(FILSYS_AL_SCRATCH, cx->owner, (nblk + 1) * sizeof(uint32_t));
@@ -419,7 +419,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
 
     if (mode & FILSYS_CK_SALVAGE) {
         filsys_bno_t nf = o->makefree(fs, cx);
-        if (!fs->quiet) printf("salvaged: free space rebuilt (%llu free blocks)\n", nf);
+        filsys_say(fs, "salvaged: free space rebuilt (%llu free blocks)\n", nf);
         filsys_free(FILSYS_AL_SCRATCH, state, maxino + 1);
         if (cx->owner)
             filsys_free(FILSYS_AL_SCRATCH, cx->owner, (nblk + 1) * sizeof(uint32_t));
@@ -491,13 +491,13 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
          * out by them */
         const int counted = !(mode & FILSYS_CK_SILENT);
         if (rep->free_blocks != fs->fl.tfree) {
-            if (!fs->quiet) printf("free block count wrong in superblock: %llu free but s_tfree=%llu\n",
-                   rep->free_blocks, fs->fl.tfree);
+            filsys_say(fs, "free block count wrong in superblock: %llu free but s_tfree=%llu\n",
+           rep->free_blocks, fs->fl.tfree);
             rep->errors += counted;
         }
         if (rep->inodes - rep->used_inodes != fs->fl.tinode) {
-            if (!fs->quiet) printf("free inode count wrong in superblock: %u free but s_tinode=%u\n",
-                   rep->inodes - rep->used_inodes, fs->fl.tinode);
+            filsys_say(fs, "free inode count wrong in superblock: %u free but s_tinode=%u\n",
+           rep->inodes - rep->used_inodes, fs->fl.tinode);
             rep->errors += counted;
         }
         /* Repaired as System V fsck does ("FREE BLK COUNT WRONG IN SUPERBLK
@@ -511,7 +511,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
             fs->fl.tfree = rep->free_blocks;
             fs->fl.tinode = rep->inodes - rep->used_inodes;
             if (fs->desc.ops->mark_dirty && fs->desc.ops->mark_dirty(fs) == 0)
-                if (!fs->quiet) printf("superblock totals corrected\n");
+                filsys_say(fs, "superblock totals corrected\n");
         }
     }
 
@@ -535,8 +535,8 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
             uint64_t where = 0;
             if (o->dir->dir_salvage &&
                 o->dir->dir_salvage(fs, &ip, 0, &where) == 1) {
-                if (!fs->quiet) printf("dir %u: corrupt at byte %llu\n", ino,
-                       (unsigned long long)where);
+                filsys_say(fs, "dir %u: corrupt at byte %llu\n", ino,
+               (unsigned long long)where);
                 rep->errors++;
                 if (!fs->readonly && !(mode & FILSYS_CK_PREEN) &&
                     filsys_query(mode, "salvage dir %u", ino))
@@ -565,7 +565,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
                         }
                     }
                     if (dno > maxino) {
-                        if (!fs->quiet) printf("%u bad; %u/%.*s\n", dno, ino, (int)namlen, name);
+                        filsys_say(fs, "%u bad; %u/%.*s\n", dno, ino, (int)namlen, name);
                         rep->errors++;
                         dangle_t *e = !dot && namlen < sizeof e->name
                                           ? gvec_push(&w->dangling) : NULL;
@@ -578,7 +578,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
                         continue;
                     }
                     if (!filsys_in_allocated(state[dno])) {
-                        if (!fs->quiet) printf("dir %u references free inode %u\n", ino, dno);
+                        filsys_say(fs, "dir %u references free inode %u\n", ino, dno);
                         rep->errors++;
                         dangle_t *e = !dot && state[dno] == FILSYS_IN_UNALLOC &&
                                       namlen < sizeof e->name
@@ -597,8 +597,8 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
                     /* A hole or an unreadable block: the rest of the
                      * directory is not walked, and its entries are not
                      * counted. */
-                    if (!fs->quiet) printf("dir %u: unreadable past byte %llu (%s)\n", ino,
-                           (unsigned long long)it->next_off, filsys_host_strerror(-rc));
+                    filsys_say(fs, "dir %u: unreadable past byte %llu (%s)\n", ino,
+                   (unsigned long long)it->next_off, filsys_host_strerror(-rc));
                     rep->errors++;
                 }
                 filsys_free(FILSYS_AL_SCRATCH, it, sizeof(filsys_iter_state_t) + it->bufsz);
@@ -608,8 +608,8 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
                     name_sort(w->names.v, w->names.n);
                     for (size_t i = 1; i < w->names.n; i++)
                         if (!name_cmp(w->names.v + (i - 1) * CK_NAMEW, w->names.v + i * CK_NAMEW)) {
-                            if (!fs->quiet) printf("dir %u: name \"%s\" appears more than once\n", ino,
-                                   (const char *)(w->names.v + i * CK_NAMEW));
+                            filsys_say(fs, "dir %u: name \"%s\" appears more than once\n", ino,
+                           (const char *)(w->names.v + i * CK_NAMEW));
                             rep->errors++;
                         }
                 }
@@ -642,7 +642,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
                 }
                 for (uint32_t ino = 1; ino <= maxino; ino++)
                     if (state[ino] == FILSYS_IN_IDIR && !reach[ino]) {
-                        if (!fs->quiet) printf("dir %u is not reachable from the root\n", ino);
+                        filsys_say(fs, "dir %u is not reachable from the root\n", ino);
                         rep->errors++;
                     }
                 filsys_free(FILSYS_AL_SCRATCH, reach, maxino + 1);
@@ -669,7 +669,7 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
             if (filsys_in_allocated(state[ino]) && !fs_is_dir(fs, &ip) &&
                 cnt == 0 && ino != fmt->rootino && ino != fmt->badino &&
                 (!fmt->hiddenino || ino != fmt->hiddenino)) {
-                if (!fs->quiet) printf("%u entries=0 link=%d (unreferenced)\n", ino, ip.nlink);
+                filsys_say(fs, "%u entries=0 link=%d (unreferenced)\n", ino, ip.nlink);
                 rep->orphaned++;
                 rep->errors++;
                 continue;
@@ -684,8 +684,8 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
                 continue;   /* directory/device link counts are synthesized */
             if (fmt->synth_dot && ino == fmt->rootino)
                 continue;   /* root's own link is a synthesized mount point */
-            if (!fs->quiet) printf("%u entries=%d link=%d%s\n", ino, cnt, ip.nlink,
-                   cnt > ip.nlink && !fs_is_dir(fs, &ip) ? " (too low: unsafe)" : "");
+            filsys_say(fs, "%u entries=%d link=%d%s\n", ino, cnt, ip.nlink,
+           cnt > ip.nlink && !fs_is_dir(fs, &ip) ? " (too low: unsafe)" : "");
             if (cnt > ip.nlink && !fs_is_dir(fs, &ip))
                 rep->short_links++;
             rep->errors++;
@@ -717,15 +717,15 @@ static int check_with(filsys_desc_t *fmt, filsys_edition_t *fs,
     filsys_free(FILSYS_AL_SCRATCH, cx->bmap, (nblk + 7) / 8);
 
     if (!(mode & FILSYS_CK_QUIET))
-        if (!fs->quiet) printf("used blocks=%llu  free blocks=%llu  missing=%llu  dup=%llu  inodes=%u/%u used  errors=%u\n",
-               rep->used_blocks, rep->free_blocks, rep->missing_blocks,
-               rep->dup_blocks, rep->used_inodes, rep->inodes, rep->errors);
-    if (rep->missing_blocks > 0 && !(mode & FILSYS_CK_QUIET))
-        if (!fs->quiet) printf("missing=%llu: blocks in neither a file nor the free list.  A crash or a\n"
-               "failed write leaves them (a leak, not damage), and so does a disk restored\n"
-               "by restor(8), which writes no free list.  `-s` (icheck -s) rebuilds the\n"
-               "free list from the block map.\n",
-               rep->missing_blocks);
+        filsys_say(fs, "used blocks=%llu  free blocks=%llu  missing=%llu  dup=%llu  inodes=%u/%u used  errors=%u\n",
+       rep->used_blocks, rep->free_blocks, rep->missing_blocks,
+       rep->dup_blocks, rep->used_inodes, rep->inodes, rep->errors);
+    if (rep->missing_blocks > 0 && !(mode & FILSYS_CK_QUIET)) {
+        filsys_say(fs, "missing=%llu: blocks in neither a file nor the free list.  A crash or a\n", rep->missing_blocks);
+        filsys_say(fs, "failed write leaves them (a leak, not damage), and so does a disk restored\n");
+        filsys_say(fs, "by restor(8), which writes no free list.  `-s` (icheck -s) rebuilds the\n");
+        filsys_say(fs, "free list from the block map.\n");
+    }
     return rep->errors ? -1 : 0;
 }
 
@@ -799,7 +799,7 @@ static void ncheck_dir_with(filsys_edition_t *fs, uint32_t dirino, const char *p
         else
             snprintf(path, (1024), "%s/%.*s", prefix, (int)namlen, name);
         if (eino == target) {
-            if (!fs->quiet) printf("%u\t%s\n", target, path);
+            filsys_say(fs, "%u\t%s\n", target, path);
             *found = 1;
         }
         if (fs->desc.ops->inode->read_inode(fs, eino, cip) == 0 && fs_is_dir(fs, cip))
@@ -824,7 +824,7 @@ int filsys_ncheck(filsys_edition_t *fs, uint32_t ino)
     int found = 0;
     ncheck_dir(fs, fs->desc.rootino, "/", ino, &found, 0);
     if (!found)
-        if (!fs->quiet) printf("%u: not found\n", ino);
+        filsys_say(fs, "%u: not found\n", ino);
     return 0;
 }
 
@@ -838,7 +838,7 @@ int filsys_clri(filsys_edition_t *fs, uint32_t ino)
     ip.ino = ino;
     int rc = fs->desc.ops->inode->write_inode(fs, ino, &ip);
     if (rc == 0)
-        if (!fs->quiet) printf("cleared inode %u\n", ino);
+        filsys_say(fs, "cleared inode %u\n", ino);
     return rc;
 }
 
@@ -899,7 +899,7 @@ static void preen_with(filsys_edition_t *fs, const uint32_t *ecount,
             fs->desc.ops->dir->dir_add(fs, root, lf_ino, lfname);
             root->nlink++;
             fs->desc.ops->inode->write_inode(fs, fs->desc.rootino, root);
-            if (!fs->quiet) printf("created lost+found (inode %u)\n", lf_ino);
+            filsys_say(fs, "created lost+found (inode %u)\n", lf_ino);
         }
     }
 
@@ -912,7 +912,7 @@ static void preen_with(filsys_edition_t *fs, const uint32_t *ecount,
                 ip->mode = 0;
                 ip->nlink = 0;
                 fs->desc.ops->inode->write_inode(fs, ino, ip);
-                if (!fs->quiet) printf("cleared free-but-referenced inode %u\n", ino);
+                filsys_say(fs, "cleared free-but-referenced inode %u\n", ino);
             }
             continue;
         }
@@ -937,7 +937,7 @@ static void preen_with(filsys_edition_t *fs, const uint32_t *ecount,
                     ip->mode = 0;
                     ip->nlink = 0;
                     fs->desc.ops->inode->write_inode(fs, ino, ip);
-                    if (!fs->quiet) printf("cleared unreferenced inode %u\n", ino);
+                    filsys_say(fs, "cleared unreferenced inode %u\n", ino);
                 }
                 continue;
             }
@@ -949,7 +949,7 @@ static void preen_with(filsys_edition_t *fs, const uint32_t *ecount,
                 ip->nlink = 1;
                 fs->desc.ops->inode->write_inode(fs, ino, ip);
                 fs->desc.ops->inode->write_inode(fs, lf_ino, lf);
-                if (!fs->quiet) printf("reconnected inode %u to lost+found\n", ino);
+                filsys_say(fs, "reconnected inode %u to lost+found\n", ino);
             }
         } else if (cnt == 1 && state[ino] == FILSYS_IN_IDIR && !fs->desc.synth_dot &&
                    lf_ino != 0) {
@@ -972,7 +972,7 @@ static void preen_with(filsys_edition_t *fs, const uint32_t *ecount,
                 fs->desc.ops->inode->write_inode(fs, ino, ip);
                 lf->nlink++;
                 fs->desc.ops->inode->write_inode(fs, lf_ino, lf);
-                if (!fs->quiet) printf("reconnected dir inode %u to lost+found\n", ino);
+                filsys_say(fs, "reconnected dir inode %u to lost+found\n", ino);
             }
         } else {
             if (fs->desc.synth_dot && !is_regular(fs, ip))
@@ -982,7 +982,7 @@ static void preen_with(filsys_edition_t *fs, const uint32_t *ecount,
                              ino, old, cnt)) {
                 ip->nlink = (int32_t)cnt;
                 fs->desc.ops->inode->write_inode(fs, ino, ip);
-                if (!fs->quiet) printf("inode %u link count %d -> %d\n", ino, old, ip->nlink);
+                filsys_say(fs, "inode %u link count %d -> %d\n", ino, old, ip->nlink);
             }
         }
     }
@@ -999,7 +999,7 @@ static void preen_with(filsys_edition_t *fs, const uint32_t *ecount,
                 continue;
             uint32_t want = count_links_to(fs, targets[t], maxino);
             if (want != (uint32_t)ip->nlink) {
-                if (!fs->quiet) printf("inode %u link count %d -> %u\n", targets[t], ip->nlink, want);
+                filsys_say(fs, "inode %u link count %d -> %u\n", targets[t], ip->nlink, want);
                 ip->nlink = (int32_t)want;
                 fs->desc.ops->inode->write_inode(fs, targets[t], ip);
             }
@@ -1065,7 +1065,7 @@ int filsys_resolve_dups(filsys_edition_t *fs)
             uint32_t units = fs->desc.ops->block_units
                 ? fs->desc.ops->block_units(fs, &ip, (filsys_bno_t)i) : 1;
             if (a < dstart || a >= dend || units > dend - a) {
-                if (!fs->quiet) printf("block %llu bad; inode=%u\n", a, ino);
+                filsys_say(fs, "block %llu bad; inode=%u\n", a, ino);
                 continue;
             }
             filsys_bno_t off = a - dstart;
@@ -1077,7 +1077,7 @@ int filsys_resolve_dups(filsys_edition_t *fs)
                     size_t ncap = cap ? cap * 2 : 16;
                     struct dup *nb = filsys_alloc(FILSYS_AL_SCRATCH, ncap * sizeof(*nb), 0);
                     if (!nb) {
-                        if (!fs->quiet) printf("out of memory tracking duplicates\n");
+                        filsys_say(fs, "out of memory tracking duplicates\n");
                         filsys_free(FILSYS_AL_SCRATCH, dups, cap * sizeof(*dups));
                         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
                         return -ENOMEM;
@@ -1105,16 +1105,16 @@ int filsys_resolve_dups(filsys_edition_t *fs)
     /* those met while walking indirect blocks, which are left as they are */
     filsys_bno_t deeper = cx.dup_blocks;
     if (deeper)
-        if (!fs->quiet) printf("%llu duplicate(s) under indirect blocks: not resolved\n", deeper);
+        filsys_say(fs, "%llu duplicate(s) under indirect blocks: not resolved\n", deeper);
 
     if (ndup == 0) {
         if (!deeper)
-            if (!fs->quiet) printf("no duplicate blocks\n");
+            filsys_say(fs, "no duplicate blocks\n");
         filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
         return deeper ? -1 : 0;
     }
 
-    if (!fs->quiet) printf("%zu duplicate block(s); rebuilding free list\n", ndup);
+    filsys_say(fs, "%zu duplicate block(s); rebuilding free list\n", ndup);
     fs->desc.ops->makefree(fs, &cx);
 
     int resolved = 0;
@@ -1129,7 +1129,7 @@ int filsys_resolve_dups(filsys_edition_t *fs)
             continue;
         filsys_bno_t nb;
         if (fs->desc.alloc->balloc(fs, &nb)) {
-            if (!fs->quiet) printf("block %llu dup; inode=%u: out of space\n", blk, ino);
+            filsys_say(fs, "block %llu dup; inode=%u: out of space\n", blk, ino);
             continue;
         }
         size_t bufsz = filsys_bufsize(fs);
@@ -1139,7 +1139,7 @@ int filsys_resolve_dups(filsys_edition_t *fs)
         if (buf)
             filsys_free(FILSYS_AL_BLOCK, buf, bufsz);
         if (bad) {
-            if (!fs->quiet) printf("block %llu dup; inode=%u: copy failed\n", blk, ino);
+            filsys_say(fs, "block %llu dup; inode=%u: copy failed\n", blk, ino);
             continue;
         }
         ip.addr[idx] = nb;
@@ -1147,18 +1147,18 @@ int filsys_resolve_dups(filsys_edition_t *fs)
         uint32_t units = dups[k].units;
         if (units < full &&
             fs->desc.ops->inode->free_run(fs, nb + units, full - units))
-            if (!fs->quiet) printf("block %llu dup; inode=%u: could not free the rest\n", blk, ino);
+            filsys_say(fs, "block %llu dup; inode=%u: could not free the rest\n", blk, ino);
         fs->desc.ops->inode->write_inode(fs, ino, &ip);
         for (uint32_t u = 0; u < units; u++) {
             filsys_bno_t off = nb - dstart + u;
             cx.bmap[off >> 3] |= (uint8_t)(1u << (off & 7));
         }
-        if (!fs->quiet) printf("block %llu dup; inode=%u: copied to %llu\n", blk, ino, nb);
+        filsys_say(fs, "block %llu dup; inode=%u: copied to %llu\n", blk, ino, nb);
         resolved++;
     }
     filsys_free(FILSYS_AL_SCRATCH, dups, cap * sizeof(*dups));
 
-    if (!fs->quiet) printf("resolved %d/%zu duplicates; finalizing free list\n", resolved, ndup);
+    filsys_say(fs, "resolved %d/%zu duplicates; finalizing free list\n", resolved, ndup);
     fs->desc.ops->makefree(fs, &cx);
     filsys_free(FILSYS_AL_SCRATCH, cx.bmap, (nblk + 7) / 8);
     return resolved == (int)ndup && !deeper ? 0 : -1;
@@ -1179,7 +1179,7 @@ static int filsys_add_badblocks_with(filsys_edition_t *fs, const filsys_bno_t *b
     memset(rep, 0, sizeof *rep);
     uint32_t badino = fs->desc.badino;
     if (!badino || fs->desc.alloc != &freelist_alloc_ops) {
-        if (!fs->quiet) printf("this edition has no bad-block inode\n");
+        filsys_say(fs, "this edition has no bad-block inode\n");
         return -ENOTSUP;
     }
     uint32_t maxino = o->maxino(fs);
@@ -1205,7 +1205,7 @@ static int filsys_add_badblocks_with(filsys_edition_t *fs, const filsys_bno_t *b
         for (uint32_t b = 0; b < fs->fsize; b++) {
             if (fs->io->read(fs, buf, bsize, (off_t)b * bsize + (off_t)fs->base) == 0)
                 continue;
-            if (!fs->quiet) printf("block %u cannot be read\n", b);
+            filsys_say(fs, "block %u cannot be read\n", b);
             if (n == cap) {
                 filsys_bno_t *m = filsys_alloc(FILSYS_AL_SCRATCH, (size_t)cap * 2 * sizeof *m, 1);
                 if (!m)
@@ -1253,7 +1253,7 @@ static int filsys_add_badblocks_with(filsys_edition_t *fs, const filsys_bno_t *b
         list[have++] = bip->addr[i];
     if (ind) {
         if (ind < dstart || ind >= dend || o->read_block(fs, ind, ib)) {
-            if (!fs->quiet) printf("the bad-block file's indirect block %llu is unusable\n", ind);
+            filsys_say(fs, "the bad-block file's indirect block %llu is unusable\n", ind);
             rc = -EIO;
             goto out;
         }
@@ -1275,8 +1275,8 @@ static int filsys_add_badblocks_with(filsys_edition_t *fs, const filsys_bno_t *b
         if (dup)
             continue;
         if (b < dstart || b >= dend) {
-            if (!fs->quiet) printf("bad block %llu is %s: it cannot be given up\n", b,
-                   b >= dend ? "past the data area" : "in the boot block, superblock or i-list");
+            filsys_say(fs, "bad block %llu is %s: it cannot be given up\n", b,
+           b >= dend ? "past the data area" : "in the boot block, superblock or i-list");
             rep->errors++;
             continue;
         }
@@ -1285,20 +1285,20 @@ static int filsys_add_badblocks_with(filsys_edition_t *fs, const filsys_bno_t *b
         if (used && own == badino)
             continue;   /* already listed */
         if (used) {
-            if (!fs->quiet) printf("bad block %llu belongs to inode %u: copy the file and remove it, "
-                   "then run again\n", b, own);
+            filsys_say(fs, "bad block %llu belongs to inode %u: copy the file and remove it, "
+           "then run again\n", b, own);
             rep->errors++;
             continue;
         }
         if (have == list_cap) {
-            if (!fs->quiet) printf("bad block %llu: the bad-block file is full (%u blocks)\n", b, (unsigned)list_cap);
+            filsys_say(fs, "bad block %llu: the bad-block file is full (%u blocks)\n", b, (unsigned)list_cap);
             rep->errors++;
             continue;
         }
         list[have++] = b;
         cx->bmap[(b - dstart) >> 3] |= (uint8_t)(1u << ((b - dstart) & 7));
         cx->owner[b - dstart] = badino;
-        if (!fs->quiet) printf("bad block %llu %s the bad-block file\n", b, dry ? "would go into" : "goes into");
+        filsys_say(fs, "bad block %llu %s the bad-block file\n", b, dry ? "would go into" : "goes into");
         added++;
     }
     rep->used_blocks = added;
@@ -1314,7 +1314,7 @@ static int filsys_add_badblocks_with(filsys_edition_t *fs, const filsys_bno_t *b
                 break;
             }
         if (!ind) {
-            if (!fs->quiet) printf("no free block for the bad-block file's indirect block\n");
+            filsys_say(fs, "no free block for the bad-block file's indirect block\n");
             rc = -ENOSPC;
             goto out;
         }

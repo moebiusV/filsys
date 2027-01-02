@@ -278,6 +278,11 @@ int filsys_detect(filsys_detect_t *out, int fd, uint64_t offset, uint64_t size,
     return filsys_detect_io(out, NULL, fd, offset, size, filter, why);
 }
 
+void filsys_host_report(void *arg, const char *text) {
+    (void)arg;
+    fputs(text, stdout);
+}
+
 int filsys_host_attach(filsys_edition_t *fs, const char *path, int readonly) {
     fs->fd = open(path, readonly ? O_RDONLY : O_RDWR);
     if (fs->fd < 0)

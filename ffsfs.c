@@ -1031,13 +1031,13 @@ void ffs_verify_hashes(filsys_edition_t *fs, filsys_check_t *rep, int mode,
         uint8_t *all = n >= FFS_SBREAD && n <= FFS_SBMAX
                            ? filsys_alloc(FILSYS_AL_SCRATCH, n, 0) : NULL;
         if (!all || ffs_bytes(fs, all, n, f->sbloc)) {
-            if (!fs->quiet) printf("superblock: check hash not verified: cannot read it\n");
+            filsys_say(fs, "superblock: check hash not verified: cannot read it\n");
             rep->errors++;
         } else {
             uint32_t was = bo->get32(all + SB_CKHASH);
             bo->put32(all + SB_CKHASH, 0);
             if (was != ffs_crc32c(~(uint32_t)0, all, n)) {
-                if (!fs->quiet) printf("superblock: check hash wrong\n");
+                filsys_say(fs, "superblock: check hash wrong\n");
                 rep->errors++;
                 if (ffs_may_mend(fs, mode, ask, "rewrite superblock %u", 0))
                     f->dirty = 1;       /* written with its hash */
@@ -1494,8 +1494,8 @@ static int ffs_set_clean(filsys_edition_t *fs, int clean) {
  * hears of the lock instead. */
 static int ffs_mark_dirty(filsys_edition_t *fs) {
     if (fs->fmod && !fs->desc.repair) {
-        if (!fs->quiet) printf("ufs: not writable: it was not unmounted cleanly: check it with "
-               "fsck first\n");
+        filsys_say(fs, "ufs: not writable: it was not unmounted cleanly: check it with "
+       "fsck first\n");
         return -EROFS;
     }
     return ffs_set_clean(fs, 0);
@@ -1900,7 +1900,7 @@ static int ffs_load(filsys_edition_t *fs, const uint8_t *sb) {
         fs->desc.nocheck = 1;
         if (fs->readonly && !fs->desc.repair)
             return 0;
-        if (!fs->quiet) printf("ufs: not %s: %s\n", fs->readonly ? "checkable" : "writable", why);
+        filsys_say(fs, "ufs: not %s: %s\n", fs->readonly ? "checkable" : "writable", why);
         return -EROFS;
     }
     f->sb = filsys_alloc(FILSYS_AL_MOUNT, FFS_SBREAD, 0);
@@ -1919,7 +1919,7 @@ static int ffs_load(filsys_edition_t *fs, const uint8_t *sb) {
         f->sunlog = fs->desc.bo->get32(sb + SB_SUNLOGBNO) >> shift;
     }
     if (f->solaris && ffs_unrolled(sb, fs->desc.bo) && !fs->quiet)
-        printf("ufs: the log is not rolled: what was last written may be missing\n");
+        filsys_say(fs, "ufs: the log is not rolled: what was last written may be missing\n");
     return ffs_bytes(fs, f->cs, f->cssize, (uint64_t)f->csaddr * f->fsize);
 }
 
@@ -2127,13 +2127,13 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
     int bad = 0;
     if (v->conflict) {
         ffs_verdict_text(v, text, 352);
-        if (!fs->quiet) printf("note: the superblock carries the marks of more than one system: %s\n", text);
+        filsys_say(fs, "note: the superblock carries the marks of more than one system: %s\n", text);
         bad++;
     }
     /* clusters: the summary's size says whether the groups keep cluster maps */
     if (m.clusters >= 0 && (f->contigsumsize != 0) != (m.clusters != 0)) {
-        if (!fs->quiet) printf("note: fs_contigsumsize is %u but group 0 counts %d cluster blocks\n",
-               (unsigned)f->contigsumsize, m.clusters);
+        filsys_say(fs, "note: fs_contigsumsize is %u but group 0 counts %d cluster blocks\n",
+       (unsigned)f->contigsumsize, m.clusters);
         bad++;
     }
     /* what each system's fsck holds the volume to */
@@ -2141,8 +2141,8 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
     if (one && f->flavor == FILSYS_FLAVOR_OPENBSD && f->ufs2 &&
         (bo->get32(f->sb + SB_CPG) != 1 || bo->get32(f->sb + SB_POSTBLFORMAT) != 1 ||
          bo->get32(f->sb + SB_NRPOS) != 1)) {
-        if (!fs->quiet) printf("note: OpenBSD's fsck wants fs_cpg, fs_postblformat and fs_nrpos 1 in "
-               "a UFS2 volume\n");
+        filsys_say(fs, "note: OpenBSD's fsck wants fs_cpg, fs_postblformat and fs_nrpos 1 in "
+       "a UFS2 volume\n");
         bad++;
     }
     if (one && !f->ufs2 && m.last_ncyl >= 0 && bo->get32(f->sb + SB_CPG) == 1) {
@@ -2153,8 +2153,8 @@ static int ffs_check_marks_with(filsys_edition_t *fs,
                    f->flavor == FILSYS_FLAVOR_NETBSD ?
                        (f->sb[SB_OLDFLAGS] & OLDFLAGS_UPDATED ? 1 : 0) : -1;
         if (want >= 0 && m.last_ncyl != want)
-            if (!fs->quiet) printf("note: the last group counts %d cylinders where %s's fsck "
-                   "expects %d\n", m.last_ncyl, flavor_text(f->flavor), want);
+            filsys_say(fs, "note: the last group counts %d cylinders where %s's fsck "
+           "expects %d\n", m.last_ncyl, flavor_text(f->flavor), want);
     }
     return bad;
 }

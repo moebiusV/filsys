@@ -248,7 +248,7 @@ void v8_walk_free_bitmap(filsys_edition_t *fs, filsys_chkctx_t *cx,
         filsys_bno_t off = blk - v7_data_first(f);
         uint8_t m = (uint8_t)(1u << (off & 7));
         if (cx->bmap[off >> 3] & m) {
-            if (!fs->quiet) printf("block %llu dup; bitmap\n", blk);
+            filsys_say(fs, "block %llu dup; bitmap\n", blk);
             cx->dup_blocks++;
             rep->errors++;
         } else {

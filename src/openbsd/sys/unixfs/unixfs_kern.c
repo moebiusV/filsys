@@ -179,6 +179,12 @@ filsys_random(void)
 	return arc4random();
 }
 
+void
+filsys_host_report(void *arg, const char *text)
+{
+	printf("unixfs: %s", text);
+}
+
 int
 filsys_host_attach(struct filsys_edition *fs, const char *path, int readonly)
 {

@@ -846,3 +846,69 @@ void fsck_badblock_tests(void) {
     unlink(img);
     unlink(lst);
 }
+
+/* filsys_set_report: the check's lines go where they are sent and nowhere
+ * else, and what is counted does not depend on where. */
+typedef struct {
+    size_t len;
+    char text[4096];
+} heard_t;
+
+static void hear(void *arg, const char *text) {
+    heard_t *h = arg;
+    size_t n = strlen(text);
+    if (n < sizeof h->text - h->len) {
+        memcpy(h->text + h->len, text, n + 1);
+        h->len += n;
+    }
+}
+
+void report_sink_tests(void) {
+    char cmd[256], out[1024];
+    const char *img = "test_matrix_sink.img", *cap = "test_matrix_sink.out";
+    unlink(img);
+    snprintf(cmd, sizeof cmd, "./mkfs.filsys -v v7 %s 2000 >/dev/null 2>&1", img);
+    tool_out(cmd, out, sizeof out);
+    filsys_t *fs = NULL;
+    const char *err = NULL;
+    uint32_t ino = 0;
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 0, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        (void)filsys_create(fs, "/f", 0644, 0, 0, &ino);
+        filsys_close(fs);
+    }
+    ok("report sink: a file to damage", ino != 0);
+    set_mode(img, 1024, ino, 0);        /* a name for a free inode */
+
+    static heard_t heard;
+    memset(&heard, 0, sizeof heard);
+    filsys_check_t with, without;
+    memset(&with, 0, sizeof with);
+    memset(&without, 0, sizeof without);
+    int heard_rc = -99, silent_rc = -99;
+    long printed = -1;
+    fs = NULL;
+    if (filsys_open_arch(&fs, FILSYS_V7, img, 1, 0, 0, 0, NULL, NULL, 0, NULL, 1, &err) == 0) {
+        fflush(stdout);
+        int keep = dup(1);
+        int fd = open(cap, O_RDWR | O_CREAT | O_TRUNC, 0600);
+        if (keep >= 0 && fd >= 0 && dup2(fd, 1) >= 0) {
+            filsys_set_report(fs, hear, &heard);
+            heard_rc = filsys_invariants(fs, &with);
+            filsys_set_report(fs, NULL, NULL);
+            silent_rc = filsys_invariants(fs, &without);
+            (void)filsys_check(fs);
+            fflush(stdout);
+            printed = (long)lseek(fd, 0, SEEK_END);
+            dup2(keep, 1);
+        }
+        if (fd >= 0) close(fd);
+        if (keep >= 0) close(keep);
+        filsys_close(fs);
+    }
+    ok("report sink: the lines reach the sink", strstr(heard.text, "free inode") != NULL);
+    ok("report sink: nothing goes to stdout", printed == 0);
+    ok("report sink: NULL drops them, the count is the same",
+       heard_rc == -1 && silent_rc == -1 && with.errors && with.errors == without.errors);
+    unlink(img);
+    unlink(cap);
+}

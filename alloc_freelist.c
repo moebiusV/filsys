@@ -346,7 +346,7 @@ static filsys_bno_t v7fs_makefree_buf(filsys_edition_t *fs, filsys_chkctx_t *cx,
         m = f->m;
         n = f->n;
         if (n < 1 || n > V7_COH_MAXINTN || m < 1 || m > n || n % m != 0) {
-            if (!fs->quiet) printf("invalid interleave factors in superblock (m=%u n=%u); defaulting\n", m, n);
+            filsys_say(fs, "invalid interleave factors in superblock (m=%u n=%u); defaulting\n", m, n);
             m = 1;
             n = 1;
         }
@@ -443,12 +443,12 @@ static void v7_walk_free_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
         if (bno == 0)
             break;                       /* sentinel: end of chain */
         if (bno < v7_data_first(f) || bno >= f->fsize) {
-            if (!fs->quiet) printf("free block %llu out of range [%llu,%llu)\n", bno, v7_data_first(f), f->fsize);
+            filsys_say(fs, "free block %llu out of range [%llu,%llu)\n", bno, v7_data_first(f), f->fsize);
             rep->errors++;
             break;
         }
         if (seen[bno]) {
-            if (!fs->quiet) printf("free block %llu listed twice (cycle?)\n", bno);
+            filsys_say(fs, "free block %llu listed twice (cycle?)\n", bno);
             rep->errors++;
             break;
         }
@@ -456,7 +456,7 @@ static void v7_walk_free_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
         filsys_bno_t off = bno - v7_data_first(f);
         uint8_t m = (uint8_t)(1u << (off & 7));
         if (cx->bmap[off >> 3] & m) {
-            if (!fs->quiet) printf("block %llu dup; free-list\n", bno);
+            filsys_say(fs, "block %llu dup; free-list\n", bno);
             cx->dup_blocks++;
             rep->errors++;
         } else {
@@ -464,19 +464,19 @@ static void v7_walk_free_buf(filsys_edition_t *fs, filsys_chkctx_t *cx, filsys_c
             rep->free_blocks++;   /* a duplicate is used, not free */
         }
         if (++guard > f->fsize + f->desc.nicfree) {
-            if (!fs->quiet) printf("free list does not terminate\n");
+            filsys_say(fs, "free list does not terminate\n");
             rep->errors++;
             break;
         }
         if (n == 0) {
             if (v7fs_read_block(f, bno, blk)) {
-                if (!fs->quiet) printf("cannot read free-list block %llu\n", bno);
+                filsys_say(fs, "cannot read free-list block %llu\n", bno);
                 rep->errors++;
                 break;
             }
             n = f->desc.df_nfree_wid == 4 ? f->desc.bo->get32(blk) : f->desc.bo->get16(blk);
             if (n > f->desc.nicfree) {
-                if (!fs->quiet) printf("free-list block %llu has bad count %u\n", bno, n);
+                filsys_say(fs, "free-list block %llu has bad count %u\n", bno, n);
                 rep->errors++;
                 break;
             }

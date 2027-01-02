@@ -8,6 +8,10 @@ System III, V8, V9, V10 and RetroBSD as those systems' own tools do, with
 their spacing, so low blocks are used first.  Before, a new volume was
 filled from its far end.
 
+New: filsys_set_report() sends a volume's messages (the check's report and
+warnings) to a function instead of standard output.  In the kernel drivers
+they are logged with a "unixfs:" prefix.
+
 New: filsys_next_data(), as lseek(2)'s SEEK_DATA.  extract.filsys uses it
 to step over holes, so a very sparse or wrongly sized file no longer takes
 hours, and it cuts off a file that yields far more data than the volume

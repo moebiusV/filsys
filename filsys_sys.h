@@ -6,7 +6,7 @@
  * their own.  What they take from the system is small: the fixed-width
  * integer types, size_t and NULL, the E* error numbers, the S_IF* mode bits,
  * off_t/ssize_t/uid_t/gid_t/mode_t, memcpy/memset/memcmp/strlen/strcmp/
- * strchr, and printf/snprintf for fsck's report.  Everything else (files,
+ * strchr, snprintf, and vsnprintf for fsck's report.  Everything else (files,
  * locks, the clock, memory) reaches the engine through its seams:
  * filsys_host_* (filsys_common.h), filsys_now and filsys_alloc
  * (filsys_engine.h).
@@ -25,11 +25,13 @@
 #include <sys/systm.h>      /* printf, snprintf, memcpy; libkern's mem and str */
 #include <sys/errno.h>
 #include <sys/stat.h>       /* S_IF* */
+#include <sys/stdarg.h>
 #include <sys/stdint.h>     /* the fixed-width types and their limits */
 #elif defined(__KERNEL__)
 #include <linux/errno.h>
 #include <linux/kernel.h>   /* snprintf */
 #include <linux/limits.h>
+#include <linux/stdarg.h>
 #include <linux/stat.h>     /* S_IF* */
 #include <linux/string.h>
 #include <linux/types.h>    /* the fixed-width types, uid_t, off_t, NULL */
@@ -40,11 +42,9 @@ static const int64_t INT64_MIN = S64_MIN;
 static const int64_t INT64_MAX = S64_MAX;
 static const uint32_t UINT32_MAX = U32_MAX;
 static const uint64_t UINT64_MAX = U64_MAX;
-/* The Linux frontend's: fsck's messages, to the kernel's log. */
-__printf(1, 2) int printf(const char *fmt, ...);
-int puts(const char *str);
 #else
 #include <errno.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

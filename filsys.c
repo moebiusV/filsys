@@ -316,6 +316,25 @@ void *filsys_scratch(filsys_edition_t *fs, int slot, size_t n) {
     return fs->scratch[slot].p;
 }
 
+void filsys_say(filsys_edition_t *fs, const char *fmt, ...) {
+    if (fs->quiet)
+        return;
+    /* without memory for it the format itself is better than silence */
+    const char *text = fmt;
+    char *buf = filsys_scratch(fs, SC_SAY_TEXT, FILSYS_SAY_LEN);
+    if (buf) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(buf, FILSYS_SAY_LEN, fmt, ap);
+        va_end(ap);
+        text = buf;
+    }
+    if (fs->report)
+        fs->report(fs->report_arg, text);
+    else
+        filsys_host_report(NULL, text);
+}
+
 void filsys_scratch_free(filsys_edition_t *fs) {
     for (int i = 0; i < FILSYS_NSLOT; i++) {
         filsys_free(FILSYS_AL_BLOCK, fs->scratch[i].p, fs->scratch[i].n);
@@ -980,6 +999,16 @@ int filsys_edition(const filsys_t *fs) {
 
 void filsys_set_disk_owners(filsys_t *fs, int on) {
     fs->disk_owners = on != 0;
+}
+
+static void report_nothing(void *arg, const char *text) {
+    (void)arg;
+    (void)text;
+}
+
+void filsys_set_report(filsys_t *fs, filsys_report_t fn, void *arg) {
+    fs->fs->report = fn ? fn : report_nothing;
+    fs->fs->report_arg = arg;
 }
 
 uid_t filsys_uid(const filsys_t *fs) {
