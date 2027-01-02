@@ -943,8 +943,9 @@ Previous emulator mounts and `fsck`s clean on disks labelled by
 and round-trip their labels byte for byte.  V8 is tested on a disk written and
 checked by V8 itself on SIMH VAX-11/780 (<https://github.com/timnewsham/myv8>);
 V9 is checked against V9's own `mkfs`/`fsck` under SunOS 4.1.1 (TME).  RetroBSD
-is checked both ways against its own `fsutil` (`tools/judge/retrobsd.sh`), not
-against its kernel.  All 19
+is checked both ways against its own `fsutil` (`tools/judge/retrobsd.sh`), and
+against RetroBSD itself on an emulated PIC32 board
+(`tools/judge/retrobsd-guest.sh`, with prebsd).  All 19
 editions, 6 UFS1 flavors, and 13 label kinds are additionally exercised by
 `test_matrix` and `tools/judge/snapshot.sh`.
 
