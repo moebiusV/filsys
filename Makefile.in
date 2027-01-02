@@ -102,12 +102,13 @@ bin_PROGRAMS = findfs.filsys$(EXEEXT) mkfs.filsys$(EXEEXT) \
 @WINDOWS_TRUE@am__append_2 = compat/win/posix.c
 # The functions of WinFsp's DLL that fuseops_winfsp.c test.ps1 calls.
 @HAVE_WINFSP_TRUE@am__append_3 = libwinfsp-delay.a
-@WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) $(am__append_4) \
-@WINDOWS_FALSE@	$(am__append_5) $(am__append_6) $(am__EXEEXT_2)
+@WINDOWS_FALSE@TESTS = test_matrix$(EXEEXT) test_api$(EXEEXT) \
+@WINDOWS_FALSE@	$(am__append_4) $(am__append_5) $(am__append_6) \
+@WINDOWS_FALSE@	$(am__EXEEXT_2)
 @WINDOWS_TRUE@TESTS = $(am__append_4) $(am__append_5) $(am__append_6) \
 @WINDOWS_TRUE@	$(am__EXEEXT_2)
-@WINDOWS_FALSE@check_PROGRAMS = test_matrix$(EXEEXT) $(am__EXEEXT_1) \
-@WINDOWS_FALSE@	$(am__EXEEXT_2)
+@WINDOWS_FALSE@check_PROGRAMS = test_matrix$(EXEEXT) test_api$(EXEEXT) \
+@WINDOWS_FALSE@	$(am__EXEEXT_1) $(am__EXEEXT_2)
 @WINDOWS_TRUE@check_PROGRAMS = $(am__EXEEXT_1) $(am__EXEEXT_2)
 @TEST_KERNEL_TRUE@am__append_4 = tools/check-kernel-includes.sh
 @TEST_UFS_TRUE@am__append_5 = tools/check-ufs.sh
@@ -192,8 +193,9 @@ am__libfilsys_a_SOURCES_DIST = filsys.c filsys_path.c filsys.h \
 	check_query.c instrument.c instrument.h v1fs.c v1fs.h v7fs.c \
 	v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_var.c ffsfs.c ffs.h \
 	alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c \
-	filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h \
-	unixpc.c unixpc.h unixpc_iv.h compat/win/posix.c
+	filsys_alloc_user.c public.c label.c filsys_dev.c \
+	filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h \
+	compat/win/posix.c
 am__dirstamp = $(am__leading_dot)dirstamp
 @WINDOWS_TRUE@am__objects_1 = compat/win/libfilsys_a-posix.$(OBJEXT)
 am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
@@ -213,8 +215,9 @@ am_libfilsys_a_OBJECTS = libfilsys_a-filsys.$(OBJEXT) \
 	libfilsys_a-alloc_freelist.$(OBJEXT) \
 	libfilsys_a-alloc_v8bitmap.$(OBJEXT) \
 	libfilsys_a-filsys_alloc_user.$(OBJEXT) \
-	libfilsys_a-label.$(OBJEXT) libfilsys_a-filsys_dev.$(OBJEXT) \
-	libfilsys_a-unixpc.$(OBJEXT) $(am__objects_1)
+	libfilsys_a-public.$(OBJEXT) libfilsys_a-label.$(OBJEXT) \
+	libfilsys_a-filsys_dev.$(OBJEXT) libfilsys_a-unixpc.$(OBJEXT) \
+	$(am__objects_1)
 libfilsys_a_OBJECTS = $(am_libfilsys_a_OBJECTS)
 libskalibs_a_AR = $(AR) $(ARFLAGS)
 libskalibs_a_RANLIB = $(RANLIB)
@@ -323,6 +326,11 @@ am__mount_filsys_SOURCES_DIST = mount.filsys.c fuse_core.c fuse_core.h \
 mount_filsys_OBJECTS = $(am_mount_filsys_OBJECTS)
 mount_filsys_LINK = $(CCLD) $(mount_filsys_CFLAGS) $(CFLAGS) \
 	$(AM_LDFLAGS) $(LDFLAGS) -o $@
+am__test_api_SOURCES_DIST = tests/api.c
+@WINDOWS_FALSE@am_test_api_OBJECTS = tests/test_api-api.$(OBJEXT)
+test_api_OBJECTS = $(am_test_api_OBJECTS)
+test_api_LINK = $(CCLD) $(test_api_CFLAGS) $(CFLAGS) $(AM_LDFLAGS) \
+	$(LDFLAGS) -o $@
 am__test_fuse_unlink_open_SOURCES_DIST = test_fuse_unlink_open.c
 @ENABLE_IMAGE_TESTS_TRUE@am_test_fuse_unlink_open_OBJECTS = test_fuse_unlink_open-test_fuse_unlink_open.$(OBJEXT)
 test_fuse_unlink_open_OBJECTS = $(am_test_fuse_unlink_open_OBJECTS)
@@ -395,6 +403,7 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	./$(DEPDIR)/libfilsys_a-instrument.Po \
 	./$(DEPDIR)/libfilsys_a-label.Po \
 	./$(DEPDIR)/libfilsys_a-pdp7fs.Po \
+	./$(DEPDIR)/libfilsys_a-public.Po \
 	./$(DEPDIR)/libfilsys_a-unixpc.Po \
 	./$(DEPDIR)/libfilsys_a-v1fs.Po \
 	./$(DEPDIR)/libfilsys_a-v7fs.Po \
@@ -432,7 +441,8 @@ am__depfiles_remade = ./$(DEPDIR)/disklabel.filsys.Po \
 	fuzz/$(DEPDIR)/filsys_fuzz-stage.Po \
 	fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po \
 	fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po \
-	fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
+	fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po \
+	tests/$(DEPDIR)/test_api-api.Po
 am__mv = mv -f
 AM_V_lt = $(am__v_lt_@AM_V@)
 am__v_lt_ = $(am__v_lt_@AM_DEFAULT_V@)
@@ -456,8 +466,8 @@ SOURCES = $(libfilsys_a_SOURCES) $(libskalibs_a_SOURCES) \
 	$(filsys_fuzz_seeds_SOURCES) $(filsys_fuzz_write_SOURCES) \
 	$(findfs_filsys_SOURCES) $(fsck_filsys_SOURCES) \
 	$(mkfs_filsys_SOURCES) $(mount_filsys_SOURCES) \
-	$(test_fuse_unlink_open_SOURCES) $(test_matrix_SOURCES) \
-	$(test_oracle_SOURCES)
+	$(test_api_SOURCES) $(test_fuse_unlink_open_SOURCES) \
+	$(test_matrix_SOURCES) $(test_oracle_SOURCES)
 DIST_SOURCES = $(am__libfilsys_a_SOURCES_DIST) \
 	$(am__libskalibs_a_SOURCES_DIST) \
 	$(am__disklabel_filsys_SOURCES_DIST) \
@@ -466,7 +476,7 @@ DIST_SOURCES = $(am__libfilsys_a_SOURCES_DIST) \
 	$(am__filsys_fuzz_seeds_SOURCES_DIST) \
 	$(am__filsys_fuzz_write_SOURCES_DIST) $(findfs_filsys_SOURCES) \
 	$(fsck_filsys_SOURCES) $(mkfs_filsys_SOURCES) \
-	$(am__mount_filsys_SOURCES_DIST) \
+	$(am__mount_filsys_SOURCES_DIST) $(am__test_api_SOURCES_DIST) \
 	$(am__test_fuse_unlink_open_SOURCES_DIST) \
 	$(test_matrix_SOURCES) $(am__test_oracle_SOURCES_DIST)
 am__can_run_installinfo = \
@@ -869,8 +879,8 @@ libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_engine.h \
 	instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c \
 	pdp7fs.h dir_fixed.c dir_var.c ffsfs.c ffs.h alloc_ffs.c \
 	ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c \
-	filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h \
-	unixpc.c unixpc.h unixpc_iv.h $(am__append_2)
+	filsys_alloc_user.c public.c label.c filsys_dev.c \
+	filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h $(am__append_2)
 EXTRA_DIST_WIN = compat/win/posix.h compat/win/posix.c compat/win/sys/ioctl.h compat/win/sys/queue.h compat/win/sys/uio.h
 libfilsys_a_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 filsysincludedir = $(includedir)/filsys
@@ -980,6 +990,11 @@ EXTRA_DIST = $(EXTRA_DIST_WIN) $(EXTRA_DIST_SKALIBS) fuseops_winfsp.c \
 	conformance/conformance-client.c conformance/run.sh \
 	fuzz/filsys-fuzz.c fuzz/filsys-fuzz-write.c \
 	fuzz/filsys-fuzz-seeds.c fuzz/stage.c fuzz/stage.h
+# A program that sees filsys.h and nothing else of the library.
+@WINDOWS_FALSE@test_api_SOURCES = tests/api.c
+@WINDOWS_FALSE@test_api_LDADD = libfilsys.a $(SKALIBS_LDADD)
+@WINDOWS_FALSE@test_api_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
+@WINDOWS_FALSE@test_api_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 test_matrix_SOURCES = test_matrix.c test_matrix.h test_check.c test_faults.c \
 	test_label.c test_tools.c test_ufs.c test_unixpc.c
 
@@ -1302,6 +1317,18 @@ mkfs.filsys$(EXEEXT): $(mkfs_filsys_OBJECTS) $(mkfs_filsys_DEPENDENCIES) $(EXTRA
 mount.filsys$(EXEEXT): $(mount_filsys_OBJECTS) $(mount_filsys_DEPENDENCIES) $(EXTRA_mount_filsys_DEPENDENCIES) 
 	@rm -f mount.filsys$(EXEEXT)
 	$(AM_V_CCLD)$(mount_filsys_LINK) $(mount_filsys_OBJECTS) $(mount_filsys_LDADD) $(LIBS)
+tests/$(am__dirstamp):
+	@$(MKDIR_P) tests
+	@: >>tests/$(am__dirstamp)
+tests/$(DEPDIR)/$(am__dirstamp):
+	@$(MKDIR_P) tests/$(DEPDIR)
+	@: >>tests/$(DEPDIR)/$(am__dirstamp)
+tests/test_api-api.$(OBJEXT): tests/$(am__dirstamp) \
+	tests/$(DEPDIR)/$(am__dirstamp)
+
+test_api$(EXEEXT): $(test_api_OBJECTS) $(test_api_DEPENDENCIES) $(EXTRA_test_api_DEPENDENCIES) 
+	@rm -f test_api$(EXEEXT)
+	$(AM_V_CCLD)$(test_api_LINK) $(test_api_OBJECTS) $(test_api_LDADD) $(LIBS)
 
 test_fuse_unlink_open$(EXEEXT): $(test_fuse_unlink_open_OBJECTS) $(test_fuse_unlink_open_DEPENDENCIES) $(EXTRA_test_fuse_unlink_open_DEPENDENCIES) 
 	@rm -f test_fuse_unlink_open$(EXEEXT)
@@ -1320,6 +1347,7 @@ mostlyclean-compile:
 	-rm -f compat/skalibs/*.$(OBJEXT)
 	-rm -f compat/win/*.$(OBJEXT)
 	-rm -f fuzz/*.$(OBJEXT)
+	-rm -f tests/*.$(OBJEXT)
 
 distclean-compile:
 	-rm -f *.tab.c
@@ -1358,6 +1386,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-instrument.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-label.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-pdp7fs.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-public.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-unixpc.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-v1fs.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@./$(DEPDIR)/libfilsys_a-v7fs.Po@am__quote@ # am--include-marker
@@ -1396,6 +1425,7 @@ distclean-compile:
 @AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po@am__quote@ # am--include-marker
 @AMDEP_TRUE@@am__include@ @am__quote@fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po@am__quote@ # am--include-marker
+@AMDEP_TRUE@@am__include@ @am__quote@tests/$(DEPDIR)/test_api-api.Po@am__quote@ # am--include-marker
 
 $(am__depfiles_remade):
 	@$(MKDIR_P) $(@D)
@@ -1726,6 +1756,20 @@ libfilsys_a-filsys_alloc_user.obj: filsys_alloc_user.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='filsys_alloc_user.c' object='libfilsys_a-filsys_alloc_user.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-filsys_alloc_user.obj `if test -f 'filsys_alloc_user.c'; then $(CYGPATH_W) 'filsys_alloc_user.c'; else $(CYGPATH_W) '$(srcdir)/filsys_alloc_user.c'; fi`
+
+libfilsys_a-public.o: public.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-public.o -MD -MP -MF $(DEPDIR)/libfilsys_a-public.Tpo -c -o libfilsys_a-public.o `test -f 'public.c' || echo '$(srcdir)/'`public.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-public.Tpo $(DEPDIR)/libfilsys_a-public.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='public.c' object='libfilsys_a-public.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-public.o `test -f 'public.c' || echo '$(srcdir)/'`public.c
+
+libfilsys_a-public.obj: public.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-public.obj -MD -MP -MF $(DEPDIR)/libfilsys_a-public.Tpo -c -o libfilsys_a-public.obj `if test -f 'public.c'; then $(CYGPATH_W) 'public.c'; else $(CYGPATH_W) '$(srcdir)/public.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) $(DEPDIR)/libfilsys_a-public.Tpo $(DEPDIR)/libfilsys_a-public.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='public.c' object='libfilsys_a-public.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -c -o libfilsys_a-public.obj `if test -f 'public.c'; then $(CYGPATH_W) 'public.c'; else $(CYGPATH_W) '$(srcdir)/public.c'; fi`
 
 libfilsys_a-label.o: label.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(libfilsys_a_CFLAGS) $(CFLAGS) -MT libfilsys_a-label.o -MD -MP -MF $(DEPDIR)/libfilsys_a-label.Tpo -c -o libfilsys_a-label.o `test -f 'label.c' || echo '$(srcdir)/'`label.c
@@ -2244,6 +2288,20 @@ mount_filsys-fuseops_winfsp.obj: fuseops_winfsp.c
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='fuseops_winfsp.c' object='mount_filsys-fuseops_winfsp.obj' libtool=no @AMDEPBACKSLASH@
 @AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
 @am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(mount_filsys_CPPFLAGS) $(CPPFLAGS) $(mount_filsys_CFLAGS) $(CFLAGS) -c -o mount_filsys-fuseops_winfsp.obj `if test -f 'fuseops_winfsp.c'; then $(CYGPATH_W) 'fuseops_winfsp.c'; else $(CYGPATH_W) '$(srcdir)/fuseops_winfsp.c'; fi`
+
+tests/test_api-api.o: tests/api.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_api_CFLAGS) $(CFLAGS) -MT tests/test_api-api.o -MD -MP -MF tests/$(DEPDIR)/test_api-api.Tpo -c -o tests/test_api-api.o `test -f 'tests/api.c' || echo '$(srcdir)/'`tests/api.c
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/test_api-api.Tpo tests/$(DEPDIR)/test_api-api.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api.c' object='tests/test_api-api.o' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_api_CFLAGS) $(CFLAGS) -c -o tests/test_api-api.o `test -f 'tests/api.c' || echo '$(srcdir)/'`tests/api.c
+
+tests/test_api-api.obj: tests/api.c
+@am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_api_CFLAGS) $(CFLAGS) -MT tests/test_api-api.obj -MD -MP -MF tests/$(DEPDIR)/test_api-api.Tpo -c -o tests/test_api-api.obj `if test -f 'tests/api.c'; then $(CYGPATH_W) 'tests/api.c'; else $(CYGPATH_W) '$(srcdir)/tests/api.c'; fi`
+@am__fastdepCC_TRUE@	$(AM_V_at)$(am__mv) tests/$(DEPDIR)/test_api-api.Tpo tests/$(DEPDIR)/test_api-api.Po
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	$(AM_V_CC)source='tests/api.c' object='tests/test_api-api.obj' libtool=no @AMDEPBACKSLASH@
+@AMDEP_TRUE@@am__fastdepCC_FALSE@	DEPDIR=$(DEPDIR) $(CCDEPMODE) $(depcomp) @AMDEPBACKSLASH@
+@am__fastdepCC_FALSE@	$(AM_V_CC@am__nodep@)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_api_CFLAGS) $(CFLAGS) -c -o tests/test_api-api.obj `if test -f 'tests/api.c'; then $(CYGPATH_W) 'tests/api.c'; else $(CYGPATH_W) '$(srcdir)/tests/api.c'; fi`
 
 test_fuse_unlink_open-test_fuse_unlink_open.o: test_fuse_unlink_open.c
 @am__fastdepCC_TRUE@	$(AM_V_CC)$(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(AM_CPPFLAGS) $(CPPFLAGS) $(test_fuse_unlink_open_CFLAGS) $(CFLAGS) -MT test_fuse_unlink_open-test_fuse_unlink_open.o -MD -MP -MF $(DEPDIR)/test_fuse_unlink_open-test_fuse_unlink_open.Tpo -c -o test_fuse_unlink_open-test_fuse_unlink_open.o `test -f 'test_fuse_unlink_open.c' || echo '$(srcdir)/'`test_fuse_unlink_open.c
@@ -2774,6 +2832,13 @@ test_matrix.log: test_matrix$(EXEEXT)
 	--log-file $$b.log --trs-file $$b.trs \
 	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
 	"$$tst" $(AM_TESTS_FD_REDIRECT)
+test_api.log: test_api$(EXEEXT)
+	@p='test_api$(EXEEXT)'; \
+	b='test_api'; \
+	$(am__check_pre) $(LOG_DRIVER) --test-name "$$f" \
+	--log-file $$b.log --trs-file $$b.trs \
+	$(am__common_driver_flags) $(AM_LOG_DRIVER_FLAGS) $(LOG_DRIVER_FLAGS) -- $(LOG_COMPILE) \
+	"$$tst" $(AM_TESTS_FD_REDIRECT)
 tools/check-kernel-includes.sh.log: tools/check-kernel-includes.sh
 	@p='tools/check-kernel-includes.sh'; \
 	b='tools/check-kernel-includes.sh'; \
@@ -3044,6 +3109,8 @@ distclean-generic:
 	-$(am__rm_f) compat/win/$(am__dirstamp)
 	-$(am__rm_f) fuzz/$(DEPDIR)/$(am__dirstamp)
 	-$(am__rm_f) fuzz/$(am__dirstamp)
+	-$(am__rm_f) tests/$(DEPDIR)/$(am__dirstamp)
+	-$(am__rm_f) tests/$(am__dirstamp)
 
 maintainer-clean-generic:
 	@echo "This command is intended for maintainers to use"
@@ -3090,6 +3157,7 @@ distclean: distclean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-instrument.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-label.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-pdp7fs.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-public.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-unixpc.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-v1fs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-v7fs.Po
@@ -3128,6 +3196,7 @@ distclean: distclean-am
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
+	-rm -f tests/$(DEPDIR)/test_api-api.Po
 	-rm -f Makefile
 distclean-am: clean-am distclean-compile distclean-generic \
 	distclean-hdr distclean-tags
@@ -3211,6 +3280,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f ./$(DEPDIR)/libfilsys_a-instrument.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-label.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-pdp7fs.Po
+	-rm -f ./$(DEPDIR)/libfilsys_a-public.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-unixpc.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-v1fs.Po
 	-rm -f ./$(DEPDIR)/libfilsys_a-v7fs.Po
@@ -3249,6 +3319,7 @@ maintainer-clean: maintainer-clean-am
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_seeds-filsys-fuzz-seeds.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-filsys-fuzz-write.Po
 	-rm -f fuzz/$(DEPDIR)/filsys_fuzz_write-stage.Po
+	-rm -f tests/$(DEPDIR)/test_api-api.Po
 	-rm -f Makefile
 maintainer-clean-am: distclean-am maintainer-clean-generic
 

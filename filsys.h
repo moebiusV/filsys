@@ -460,6 +460,69 @@ int filsys_link_in(filsys_t *fs, uint32_t src_ino, uint32_t dir, const char *nam
 int filsys_rename_in(filsys_t *fs, uint32_t sdir, const char *sname,
                      uint32_t tdir, const char *tname, unsigned int flags, int defer);
 
+/* ---- a volume named by options --------------------------------------------
+ *
+ * Which volume, and how, as names and values: a new option is a new name, and
+ * no struct changes.  "edition", "offset" (bytes), "slice", "label", "arch",
+ * "packing", "codec", "system", "blocksize", "freemap" (list, bitmap,
+ * bigmap), "byteorder" (le, be), "force" and "nolock" (0, 1), as
+ * mount.filsys -o and mkfs.filsys take them.  -EINVAL: no such name or
+ * value. */
+typedef struct filsys_opts filsys_opts_t;
+filsys_opts_t *filsys_opts_new(void);
+void filsys_opts_free(filsys_opts_t *o);
+int filsys_opts_set(filsys_opts_t *o, const char *name, const char *value);
+/* For filsys_make(): a bad block of the volume, and the boot block. */
+int filsys_opts_add_bad(filsys_opts_t *o, uint64_t block);
+int filsys_opts_set_boot(filsys_opts_t *o, const void *boot, size_t n);
+
+/* Make a volume of the edition named in `o` in the image or device `path`, of
+ * `blocks` blocks, or with 0 as many as the slice or the file holds.  A file
+ * that is not there is made.  0 or -errno with *why. */
+int filsys_make(const char *path, uint64_t blocks, const filsys_opts_t *o,
+                const char **why);
+
+/* Identify the volume `o` names in `path` (o NULL: any edition, the one slice
+ * that holds a filesystem), walking it where more than one reading fits.  The
+ * image is only read.  0, -ENOENT for none, or -errno, with *why.  The handle
+ * is closed with filsys_id_close. */
+typedef struct filsys_id filsys_id_t;
+int filsys_id_open(filsys_id_t **out, const char *path, const filsys_opts_t *o,
+                   const char **why);
+void filsys_id_close(filsys_id_t *id);
+int filsys_id_edition(const filsys_id_t *id);           /* FILSYS_* */
+const char *filsys_id_editions(const filsys_id_t *id);  /* "v7|sysiii" */
+const char *filsys_id_system(const filsys_id_t *id);    /* UFS, or NULL */
+const char *filsys_id_note(const filsys_id_t *id);      /* or NULL */
+/* Whether what is left undecided makes it unsafe to use, or to write. */
+int filsys_id_unsafe(const filsys_id_t *id, int writing);
+/* Open what was identified, as filsys_open does; -EINVAL where
+ * filsys_id_unsafe. */
+int filsys_id_mount(filsys_t **out, const filsys_id_t *id, int readonly,
+                    uid_t uid, gid_t gid, const char **why);
+
+/* ---- disk labels ----------------------------------------------------------
+ *
+ * A label's slices, in 512-byte sectors.  Read one from a disk, or start a new
+ * one of a kind disklabel.filsys -t names, and write it.  Each is closed with
+ * filsys_disk_close. */
+typedef struct filsys_disk filsys_disk_t;
+int filsys_disk_read(filsys_disk_t **out, const char *path, const char *label,
+                     const char **why);
+int filsys_disk_new(filsys_disk_t **out, const char *kind, const char **why);
+int filsys_disk_write(filsys_disk_t *d, const char *path, const char **why);
+void filsys_disk_close(filsys_disk_t *d);
+const char *filsys_disk_kind(const filsys_disk_t *d);
+/* "cyls", "heads", "sects", "active" (1 to 4, or none), "iv" (a UNIX PC iv(1M)
+ * description, which brings its slices). */
+int filsys_disk_set(filsys_disk_t *d, const char *name, const char *value);
+int filsys_disk_set_boot(filsys_disk_t *d, const void *boot, size_t n);
+/* Slice n: 1, with what is wanted of *start, *sectors and *type; 0: none. */
+int filsys_disk_slice(const filsys_disk_t *d, int n, uint64_t *start,
+                      uint64_t *sectors, int *type);
+int filsys_disk_set_slice(filsys_disk_t *d, int n, uint64_t start,
+                          uint64_t sectors, int type);
+
 #ifdef __cplusplus
 }
 #endif

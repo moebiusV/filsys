@@ -1,5 +1,13 @@
 2027-01-02  David Walther
 
+	* public.c: new; options, identification, disk labels and making a
+	volume behind opaque handles.
+	* filsys.h: declare them.
+	* tests/api.c: new; a program that uses filsys.h alone.
+	* Makefile.am, Makefile.in, .gitignore: build both.
+
+2027-01-02  David Walther
+
 	* filsys_mkfs.c (filsys_mkfs_image, filsys_flavor_by_name): new; the
 	opening, sizing and slice binding of mkfs.filsys.
 	* mkfs.filsys.c: use them.

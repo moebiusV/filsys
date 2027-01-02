@@ -62,7 +62,7 @@ else
 SKALIBS_LDADD = $(SKALIBS_LIBS)
 SKALIBS_DEP =
 endif
-libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_engine.h filsys_sys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h check_query.c instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_var.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c label.c filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h
+libfilsys_a_SOURCES = filsys.c filsys_path.c filsys.h filsys_engine.h filsys_sys.h filsys_ops.h filsys_common.h filsys_format.c filsys_names.c filsys_detect.c filsys_mkfs.c blocktree.c byteorder.c byteorder.h check.c check.h check_query.c instrument.c instrument.h v1fs.c v1fs.h v7fs.c v7fs.h pdp7fs.c pdp7fs.h dir_fixed.c dir_var.c ffsfs.c ffs.h alloc_ffs.c ffs_mkfs.c alloc_freelist.c alloc_v8bitmap.c filsys_alloc_user.c public.c label.c filsys_dev.c filsys_sandbox.h unixpc.c unixpc.h unixpc_iv.h
 if WINDOWS
 libfilsys_a_SOURCES += compat/win/posix.c
 endif
@@ -195,8 +195,13 @@ if WINDOWS
 TESTS =
 check_PROGRAMS =
 else
-TESTS = test_matrix
-check_PROGRAMS = test_matrix
+TESTS = test_matrix test_api
+check_PROGRAMS = test_matrix test_api
+# A program that sees filsys.h and nothing else of the library.
+test_api_SOURCES = tests/api.c
+test_api_LDADD = libfilsys.a $(SKALIBS_LDADD)
+test_api_DEPENDENCIES = libfilsys.a $(SKALIBS_DEP)
+test_api_CFLAGS = -std=c17 -Wall -Wextra -Wshadow
 endif
 # check_PROGRAMS are not built by `make` (all), which left a stale test_matrix
 # to produce false greens after an edit to the library.  Build the test programs
